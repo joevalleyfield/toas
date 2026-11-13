@@ -4368,3 +4368,174 @@ def test_run_step_async_forwards_max_turns(monkeypatch):
     monkeypatch.setattr(cli, "_run_step_async_command", lambda deps, **kwargs: calls.append(kwargs))
     cli.run_step_async(max_turns=5)
     assert calls == [{"session_path": None, "max_turns": 5}]
+
+
+@pytest.mark.parametrize(
+    ("failed", "suffix", "fixed", "expected"),
+    [
+        ("/shell add 'bad grant'", "/shell remove pwd", "/shell add pwd", "remove"),
+        ("/shell remove pwd --scope invalid", "/shell add uname", "/shell remove pwd", "add"),
+        ("/shell reset --scope invalid", "/shell add uname", "/shell reset", "add"),
+        ("```yaml\n- operation: missing\n  arguments: {}\n```", "/shell remove pwd",
+         "```yaml\n- operation: echo\n  arguments: {text: fixed}\n```", "remove"),
+    ],
+)
+def test_mixed_step_replays_executed_mutations_and_only_resumes_the_suffix(
+    monkeypatch, tmp_path, capsys, failed, suffix, fixed, expected,
+):
+    from toas.graph import active_shell_scope_grants, project_transcript, read_log
+
+    monkeypatch.chdir(tmp_path)
+    session = Path(".toas/session.md")
+    events_path = Path(".toas/events.jsonl")
+    prefix = "/config set spill.threshold_lines 80\n```yaml\n- operation: echo\n  arguments: {text: prior}\n```"
+    pending_tool = "```yaml\n- operation: echo\n  arguments: {text: pending}\n```"
+    source = f"## TOAS:USER\n\n{prefix}\n{failed}\n{suffix}\n{pending_tool}\n"
+    session.write_text(source, encoding="utf-8")
+    cli.run_step()
+
+    rendered = capsys.readouterr().out
+    assert "echo: prior" in rendered
+    assert "echo: pending" not in rendered
+    assert rendered.rstrip().endswith(f"{failed}\n{suffix}\n{pending_tool}")
+    events = read_log(str(events_path))
+    assert [event["related_to"] for event in events if event.get("kind") == "policy_override"] == ["n1"]
+    assert not any(event.get("payload", {}).get("key") == "shell.allowed" for event in events if event.get("kind") == "policy_override")
+    rebuilt = project_transcript(events)
+    assert rebuilt.rstrip().endswith(f"{failed}\n{suffix}\n{pending_tool}")
+
+    # Branch off the executed source, leaving the pending retry behind.
+    session.write_text(source + "\n## TOAS:USER\n\n/shell list\n", encoding="utf-8")
+    cli.run_step()
+    replayed = capsys.readouterr().out
+    assert "echo: prior" not in replayed
+    assert "echo: pending" not in replayed
+    assert "added: (none)" in replayed
+    assert "removed: (none)" in replayed
+
+    # Start from the finished source plus the visible recovery projection.
+    recovery_start = rendered.rindex(f"{failed}\n{suffix}\n{pending_tool}")
+    recovery = rendered[recovery_start:].replace(failed, fixed, 1)
+    session.write_text(source + "\n" + rendered[:recovery_start] + recovery, encoding="utf-8")
+    cli.run_step()
+    resumed = capsys.readouterr().out
+    assert "echo: prior" not in resumed
+    assert "echo: pending" in resumed
+    events = read_log(str(events_path))
+    assert sum(event.get("kind") == "policy_override" and event["payload"].get("key") == "spill.threshold_lines" for event in events) == 1
+    grants = active_shell_scope_grants(events)["session"]
+    assert ("pwd" in grants["removed"]) if expected == "remove" else ("uname" in grants["added"])
+    requests = [event for event in events if event.get("kind") == "tool_request"]
+    assert sum(request["payload"][0].get("args", {}).get("text") == "prior" for request in requests) == 1
+
+
+@pytest.mark.parametrize("format", ["yaml", "json exec", "yaml-anchor", "plain"])
+def test_mixed_step_recovers_partial_plan_and_later_shell(monkeypatch, tmp_path, capsys, format):
+    from toas.graph import active_shell_scope_grants, project_transcript, read_log
+
+    monkeypatch.chdir(tmp_path)
+    session = Path(".toas/session.md")
+    events_path = Path(".toas/events.jsonl")
+    if format == "json exec":
+        block = """```json exec
+[{"operation":"echo","arguments":{"text":"completed"}},{"operation":"missing","arguments":{}},
+ {"operation":"echo","arguments":{"text":"pending"}}]
+```"""
+    elif format == "plain":
+        block = """- operation: echo
+  arguments: {text: completed}
+- operation: missing
+  arguments: {}
+- operation: echo
+  arguments: {text: pending}"""
+    else:
+        block = """```yaml
+- operation: echo
+  arguments: {text: completed}
+- operation: missing
+  arguments: {}
+- operation: echo
+  arguments: {text: pending}
+```"""
+        if format == "yaml-anchor":
+            block = block.replace("{text: completed}", "&value {text: completed}").replace("{text: pending}", "*value")
+    suffix = "/shell remove ruby\n$ echo shell-after"
+    source = f"## TOAS:USER\n\n/shell add ruby\n{block}\n{suffix}\n"
+    if format == "plain":
+        source = f"## TOAS:USER\n\n{block}\n"
+        # Raw YAML is callable by itself; a prior adopted retry makes it a recovery frontier.
+        from toas.graph import write_message_events
+        write_message_events(str(events_path), [{
+            "role": "user", "content": block,
+            "metadata": {"execution_requires_evidence": True},
+            "provenance": {"source": "adopted", "mixed_turn_retry": True},
+        }])
+    session.write_text(source, encoding="utf-8")
+    cli.run_step()
+    first = capsys.readouterr().out
+    assert "echo: completed" in first
+    assert "echo: pending" not in first
+    events = read_log(str(events_path))
+    requests = [event for event in events if event.get("kind") == "tool_request"]
+    assert len(requests) == 1
+    assert [operation["tool_name"] for operation in requests[0]["payload"]] == ["echo", "missing"]
+    if format == "plain":
+        assert project_transcript(events).count("text: completed") == 1
+        return
+    assert "ruby" in active_shell_scope_grants(events)["session"]["added"]
+
+    rebuilt = project_transcript(events)
+    tail_start = rebuilt.rindex("## TOAS:USER")
+    fixed_tail = rebuilt[tail_start:].replace("missing", "echo").replace("arguments: {}", "arguments: {text: repaired}")
+    fixed_tail = fixed_tail.replace("args: {}", "args: {text: repaired}")
+    session.write_text(rebuilt[:tail_start] + fixed_tail, encoding="utf-8")
+    cli.run_step()
+    resumed = capsys.readouterr().out
+    assert "echo: repaired" in resumed
+    assert "echo: shell-after" in resumed or "source=tool.shell potency=inert\nshell-after" in resumed
+    assert "ruby" in active_shell_scope_grants(read_log(str(events_path)))["session"]["removed"]
+
+
+def test_control_mixed_retry_replays_typed_context_and_config(monkeypatch, tmp_path, capsys):
+    from toas.graph import message_lineage, read_log
+
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "project"
+    root.mkdir()
+    session = Path(".toas/session.md")
+    events_path = Path(".toas/events.jsonl")
+    (tmp_path / "settings.toml").write_text("[spill]\nthreshold_lines = 83\n", encoding="utf-8")
+    source = (
+        f"## TOAS:CONTROL\n\n/workspace add {root}\n/cd {root}\n"
+        f"/config load {tmp_path / 'settings.toml'}\n/config unset spill.threshold_lines\n"
+        "/config show spill.threshold_lines --flat\n/config set spill.threshold_lines 91\n/config set spill.threshold_lines nope\n/workspace reset\n"
+    )
+    session.write_text(source, encoding="utf-8")
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    assert "spill.threshold_lines = 40" in rendered
+    assert rendered.rstrip().endswith("/config set spill.threshold_lines nope\n/workspace reset")
+    events = read_log(str(events_path))
+    assert message_lineage(events)[-1]["role"] == "control"
+    assert {event["related_to"] for event in events if event.get("kind") in {
+        "config_override", "config_load_resolution", "policy_override", "command_context", "workspace_scope",
+    }} == {"n1"}
+    (tmp_path / "settings.toml").unlink()
+    session.write_text(source + "\n## TOAS:CONTROL\n\n/config show spill.threshold_lines\n", encoding="utf-8")
+    cli.run_step()
+    assert "91" in capsys.readouterr().out
+
+
+def test_mixed_step_retains_unsupported_fence_as_failed_source(monkeypatch, tmp_path, capsys):
+    from toas.graph import read_log
+
+    monkeypatch.chdir(tmp_path)
+    session = Path(".toas/session.md")
+    pending = "```ruby exec\nputs 1\n```\n/shell remove ruby"
+    session.write_text(f"## TOAS:USER\n\n/shell add ruby\n{pending}\n", encoding="utf-8")
+    cli.run_step()
+    assert capsys.readouterr().out.rstrip().endswith(pending)
+    events = read_log(".toas/events.jsonl")
+    requests = [event for event in events if event.get("kind") == "tool_request"]
+    assert requests[0]["payload"]["unsupported_exec"]["language"] == "ruby"
+    assert [event["payload"]["action"] for event in events if event.get("kind") == "policy_override"] == ["add"]
