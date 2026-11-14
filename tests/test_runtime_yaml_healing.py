@@ -166,6 +166,109 @@ def test_heal_candidate_yaml_unhealable_returns_none():
     assert heal_candidate_yaml(block) is None
 
 
+def test_heal_candidate_yaml_quotes_unquoted_mid_colon_intent():
+    # A phrase-colon in an unquoted intent is a high-frequency lightweight-model
+    # misfire. The heal layer must wrap the value in double quotes so the block
+    # parses; everything else stays byte-identical.
+    block = (
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/runtime/yaml_healing.py\n"
+        "  intent: Fix this: it's broke\n"
+    )
+    healed = heal_candidate_yaml(block)
+    assert healed is not None
+    parsed = yaml.safe_load(healed)
+    assert parsed[0]["operation"] == "read_file"
+    assert parsed[0]["arguments"]["path"] == "src/toas/runtime/yaml_healing.py"
+    assert parsed[0]["intent"] == "Fix this: it's broke"
+
+
+def test_heal_candidate_yaml_leaves_trailing_colon_intent_unhealed():
+    # A trailing colon is a different malformation (possibly a nested mapping or
+    # block scalar intent) and must NOT be healed.
+    block = (
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/runtime/yaml_healing.py\n"
+        "  intent: Fix this:\n"
+    )
+    assert heal_candidate_yaml(block) is None
+
+
+def test_heal_candidate_yaml_does_not_requote_clean_or_quoted_intent():
+    clean = (
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/runtime/yaml_healing.py\n"
+        "  intent: Read the healing code\n"
+    )
+    assert heal_candidate_yaml(clean) == clean
+
+    quoted = (
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/runtime/yaml_healing.py\n"
+        '  intent: "Read the healing code: a note"\n'
+    )
+    assert heal_candidate_yaml(quoted) == quoted
+
+
+def test_heal_candidate_yaml_already_quoted_intent_not_requoted():
+    # A failing block whose intent is already quoted: the recovery must decline
+    # (the startswith guard), not double-quote it.
+    block = (
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/runtime/yaml_healing.py\n"
+        '  intent: "Fix this: it''s broke"\n'
+        "  { broken: [\n"
+    )
+    assert heal_candidate_yaml(block) is None
+
+
+def test_heal_candidate_yaml_no_mid_colon_failing_block_unhealed():
+    # A failing block whose intent has no mid-value colon is a different misfire;
+    # the recovery must decline (return None), not guess.
+    block = (
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/runtime/yaml_healing.py\n"
+        "  intent: Read the healing code\n"
+        "  { broken: [\n"
+    )
+    assert heal_candidate_yaml(block) is None
+
+
+def test_heal_candidate_yaml_requoted_but_still_broken_returns_none():
+    # The mid-colon intent is re-quoted, but the block has a separate flaw the
+    # recovery does not own; the re-parse fails and the function returns None.
+    block = (
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/runtime/yaml_healing.py\n"
+        "  intent: Fix this: it's broke\n"
+        "  { broken: [\n"
+    )
+    assert heal_candidate_yaml(block) is None
+
+
+def test_extract_frontier_assistant_candidates_recovers_mid_colon_intent():
+    content = (
+        "Let me look.\n"
+        "```yaml\n"
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/runtime/yaml_healing.py\n"
+        "  intent: Fix this: it's broke\n"
+        "```\n"
+    )
+    candidates, skipped = extract_frontier_assistant_candidates(content)
+    assert len(candidates) == 1
+    assert skipped == []
+    assert candidates[0]["kind"] == "tool_plan"
+
+
 def test_extract_frontier_assistant_candidates_recovers_healed_yaml():
     content = (
         "Here is the change:\n"
