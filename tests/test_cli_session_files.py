@@ -130,3 +130,43 @@ def test_edit_ranks_bare_no_slug_file_by_date_prefix(tmp_path):
     (base / "session-261111-1100.md").write_text("newer bare")
     target = sf.run_edit(None, workdir=tmp_path, editor="ed", exec_fn=lambda *p: None)
     assert target.name == "session-261111-1100.md"
+
+
+def test_edit_preserves_spaces_and_hyphen_on_posix(tmp_path, monkeypatch):
+    workdir = tmp_path / "OneDrive - WithASpace"
+    session = workdir / ".toas" / "session.md"
+    session.parent.mkdir(parents=True)
+    session.write_text("hi")
+
+    calls: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(sf.os, "name", "posix")
+    monkeypatch.setattr(sf.os, "execvp", lambda prog, args: calls.append((prog, list(args))))
+
+    sf.run_edit(None, workdir=workdir, editor="vim")
+    assert calls == [("vim", ["vim", str(session)])]
+
+
+def test_edit_uses_subprocess_run_on_windows_for_space_paths(tmp_path, monkeypatch):
+    workdir = tmp_path / "OneDrive - WithASpace"
+    session = workdir / ".toas" / "session.md"
+    session.parent.mkdir(parents=True)
+    session.write_text("hi")
+
+    calls: list[tuple[list[str], bool]] = []
+
+    class _Done:
+        returncode = 3
+
+    def _fake_run(args, *, check=False):
+        calls.append((list(args), check))
+        return _Done()
+
+    monkeypatch.setattr(sf.os, "name", "nt")
+    monkeypatch.setattr(sf.shutil, "which", lambda prog: r"C:\Vim\vim.exe" if prog == "vim" else None)
+    monkeypatch.setattr(sf.subprocess, "run", _fake_run)
+
+    with pytest.raises(SystemExit) as exc:
+        sf.run_edit(None, workdir=workdir, editor="vim")
+
+    assert exc.value.code == 3
+    assert calls == [([r"C:\Vim\vim.exe", str(session)], False)]

@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
+import subprocess
 from datetime import datetime
 from pathlib import Path
 
@@ -72,7 +74,16 @@ def _resolve_editor() -> str:
     return "vim"
 
 
-def _open_in_editor(path: Path, *, editor: str | None = None, exec_fn=os.execvp) -> None:
+def _default_exec(prog: str, args: list[str]) -> None:
+    if os.name == "nt":
+        # Windows CRT execvp joins argv without quoting; subprocess.run uses list2cmdline.
+        resolved = shutil.which(prog) or prog
+        result = subprocess.run([resolved, *args[1:]], check=False)
+        raise SystemExit(result.returncode)
+    os.execvp(prog, args)
+
+
+def _open_in_editor(path: Path, *, editor: str | None = None, exec_fn=_default_exec) -> None:
     command = editor or _resolve_editor()
     parts = shlex.split(command)
     parts.append(str(path))
@@ -86,7 +97,7 @@ def run_new(
     workdir: Path | None = None,
     now: datetime | None = None,
     editor: str | None = None,
-    exec_fn=os.execvp,
+    exec_fn=_default_exec,
     print_fn=print,
 ) -> Path:
     base = workdir if workdir is not None else Path.cwd()
@@ -102,7 +113,7 @@ def run_edit(
     *,
     workdir: Path | None = None,
     editor: str | None = None,
-    exec_fn=os.execvp,
+    exec_fn=_default_exec,
 ) -> Path:
     base = workdir if workdir is not None else Path.cwd()
     target = Path(path) if path is not None else _most_recent_session(workdir=base)
