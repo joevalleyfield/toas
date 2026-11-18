@@ -7,7 +7,7 @@ keywords: windows, read_file, spill, CI
 
 # Restore read-file spilling on Windows
 
-Status: Implementation ready for CI verification
+Status: Completed
 
 ## Objective
 

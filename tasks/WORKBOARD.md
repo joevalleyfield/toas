@@ -154,7 +154,6 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261112-in-turn-policy-overlays]** In-turn policy overlays
-- **[T261117-windows-read-spill]** Restore the configured spill threshold for full-file reads of Windows paths in hyphenated workspaces and make the scratch-resolution error test portab...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -216,11 +215,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261117-windows-read-spill]** Restore the configured spill threshold for full-file reads of Windows paths in hyphenated workspaces and make the scratch-resolution error test portab...
 - **[T261117-new-session-turn-handle-sequence]** Status: Completed
 - **[T261116-windows-editor-spaces]** `src/toas/cli_session_files.py::_open_in_editor` invokes `os.execvp(parts[0], parts)`. On POSIX, `execvp` passes `argv` directly to the kernel, so pat...
 - **[T261111-yaml-action-block-misfire-auto-heal]** Status: CLOSED 2026-11-13; normalize misplaced shell argv and nested operation intent
 - **[T261111-vim-stream-cursor-anchor-below-run]** 
-- **[T261111-toas-new-edit-sessions]** Add two thin, file-only CLI commands that remove the friction of starting a session, without introducing any runtime semantics, seed selection, or sta...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
