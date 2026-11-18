@@ -1,9 +1,17 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-11-17
+> **Last Sync:** 2026-11-18
 
 ## 0. Manual Triage
+
+### Current focus — 2026-11-18
+
+Implement `261118-native-tool-response-harvest` under the tool-ingress parent:
+preserve native calls, retain durable evidence, and stage one editable request
+batch through existing execution semantics. Defer further alignment experiments
+until implementation gaps are closed. The experiment captures remain isolated
+on `codex/action-channel-experiments`; they are not main-branch dependencies.
 
 ### Current read — 2026-10-20
 
@@ -95,9 +103,10 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260926-state-step-requirements Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... (depends on `260926-state-simulation-checkpoint`; related `260926-state-step-contract-spike`, `260926-state-experiment-harness`, `260926-state-experiment-plan-tools`, `260803-session-rotation-lifecycle`, `260927-state-step-history-projections`, `260928-state-user-control-turn-lifecycle`, `261002-state-transcript-branching-and-modification`, `261010-state-inference-response-resilience`, `261010-state-result-history-sideslip`)
   - 261010-rolling-tool-failure-memory Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends (related `261009-batch-tool-non-fatal-execution-mode`)
-- 260803-tool-intent-ingress-separation Separate native provider tool calling, TOAS text-callable alternatives, shared step/runtime semantics, and harness observation so any supported callin... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
+- 260803-tool-intent-ingress-separation Implementation child: `261118-native-tool-response-harvest` owns inbound native response preservation and projection into the existing editable TOAS f... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
     - 260901-retry-materialization-adapters Representation-Neutral Retry Materialization (related `260901-source-reference-recovery-integration`, `260803-language-exec-fenced-block-lane`, `260831-language-write-materialization-fences`)
+  - 261118-native-tool-response-harvest Preserve native function calls from model responses and stage them as ordinary, visible, editable TOAS requests for the next step. Do not lose call-on... (related `260829-canonical-action-ingress-contract`)
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
   - 261109-payload-bound-execution-safety-hooks Payload-Bound Execution Safety Hooks and Grant Policy Convergence (related `260830-exec-grant-policy-matchers`, `261102-executable-policy-module-and-validators`, `260530-shell-lane-spawn-semantics`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
@@ -134,7 +143,7 @@ Neither dated vote is a literal current queue.
 - **[T260627-release-helper-tooling]** Release Helper Tooling ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260803-language-exec-fenced-block-lane]** Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... ⚠️ Stale
-- **[T260803-tool-intent-ingress-separation]** Separate native provider tool calling, TOAS text-callable alternatives, shared step/runtime semantics, and harness observation so any supported callin... ⚠️ Stale
+- **[T260803-tool-intent-ingress-separation]** Implementation child: `261118-native-tool-response-harvest` owns inbound native response preservation and projection into the existing editable TOAS f... ⚠️ Stale
 - **[T260806-assistance-provenance-trailers]** Capture a durable, truthful commit-provenance convention that distinguishes a Codex task UUID from TOAS's source-qualified event and familiar transcri... ⚠️ Stale
 - **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... ⚠️ Stale
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading... ⚠️ Stale
@@ -154,6 +163,7 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261112-in-turn-policy-overlays]** In-turn policy overlays
+- **[T261118-native-tool-response-harvest]** Preserve native function calls from model responses and stage them as ordinary, visible, editable TOAS requests for the next step. Do not lose call-on...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

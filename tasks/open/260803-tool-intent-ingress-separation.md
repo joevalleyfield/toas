@@ -9,6 +9,11 @@ Related: `260803-language-exec-fenced-block-lane`; `260412-json-callable-lane-pa
 
 # Tool-Intent Ingress And Harness Separation
 
+Implementation child: `261118-native-tool-response-harvest` owns inbound native
+response preservation and projection into the existing editable TOAS frontier.
+Selected 2026-11-18 ahead of further alignment experiments. Outbound schema
+advertisement and native result round-tripping remain separate parent scope.
+
 Separate native provider tool calling, TOAS text-callable alternatives, shared
 step/runtime semantics, and harness observation so any supported calling lane
 can be selected without forking capability behavior or turning the harness into
