@@ -216,11 +216,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261117-new-session-turn-handle-sequence]** Status: Completed
 - **[T261116-windows-editor-spaces]** `src/toas/cli_session_files.py::_open_in_editor` invokes `os.execvp(parts[0], parts)`. On POSIX, `execvp` passes `argv` directly to the kernel, so pat...
 - **[T261111-yaml-action-block-misfire-auto-heal]** Status: CLOSED 2026-11-13; normalize misplaced shell argv and nested operation intent
 - **[T261111-vim-stream-cursor-anchor-below-run]** 
 - **[T261111-toas-new-edit-sessions]** Add two thin, file-only CLI commands that remove the friction of starting a session, without introducing any runtime semantics, seed selection, or sta...
-- **[T261111-skill-output-spill-exemption]** Stop skill-activation output from being routed through the spill threshold. A skill's instruction block is the operator's explicitly-requested, bounde...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

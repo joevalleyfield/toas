@@ -3626,7 +3626,7 @@ def test_run_step_user_turn_with_result_and_commentary_gets_handle():
         new_from_transcript=new_nodes,
         consequences=[],
         frontier=None,
-        working=[],
+        working=[*events, *new_nodes],
         events=events,
         config=config,
     )
@@ -3757,4 +3757,98 @@ def test_has_config_diagnostic_helper():
     consequences = [{"content": "```toas-output source=config.diagnostic\nwarning\n```"}]
     assert _has_config_diagnostic(working=[], consequences=consequences, signature="warning") is True
     assert _has_config_diagnostic(working=[], consequences=[], signature="warning") is False
+
+
+def test_run_step_new_session_starts_phonetic_sequence_at_alpha_despite_prior_events(tmp_path):
+    from toas.llm import Settings
+    from toas.runtime.step_generation_runtime import GenerationRunner, build_step_cli_deps
+
+    events_path = tmp_path / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+    config = OperatorConfig(session=SessionPolicy(telemetry_decorations="compact", turn_namespace_mode="shared_dense"))
+    deps = build_step_cli_deps()
+    runner = GenerationRunner(
+        deps=deps,
+        operator_config=config,
+        base_settings=Settings(
+            llm_base_url="http://localhost:8080/v1",
+            llm_api_key="k",
+            llm_model="test-model",
+            llm_trace=False,
+            llm_transport_mode="chat_messages",
+            llm_stream_mode=True,
+        ),
+        settings_sources={"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
+        policy=type("P", (), {"extra_body": {}})(),
+        events_path=events_path,
+        stream_state={"enabled": False, "emitted": False, "ends_with_newline": True},
+    )
+
+    replies = iter(["First reply.", "Second reply."])
+    runner.invocation_port = type("Port", (), {
+        "generate": staticmethod(lambda *a, **k: {
+            "role": "assistant",
+            "content": next(replies),
+            "response": {"model": "test-model", "duration_ms": 50},
+        }),
+        "classify_error": staticmethod(lambda exc: exc),
+        "model_name": staticmethod(lambda s: "test-model"),
+        "transient_error": Exception,
+        "permanent_error": Exception,
+        "stream_presenter": type("SP", (), {}),
+        "write_audit": staticmethod(lambda *a, **k: None),
+    })()
+
+    # Simulate 10 prior turns in events.jsonl from an earlier unrelated session
+    prior_session_events = [
+        {
+            "id": f"old_{i}",
+            "role": "user" if i % 2 == 0 else "assistant",
+            "content": f"old turn {i} " + ("word " * 40),
+            "timestamp": 1000 + i,
+        }
+        for i in range(10)
+    ]
+
+    # New session starts with no LCP against old session (log=[], or old session log with 0 LCP)
+    t1 = "## TOAS:USER\n\nhello new session\n"
+    new_nodes_1, _ = run_step(
+        transcript=t1,
+        log=[],
+        generate=runner.generate,
+        config=config,
+        events=prior_session_events,
+    )
+    u1, a1 = new_nodes_1[0], new_nodes_1[1]
+    assert u1["turn_id"] == "alpha"
+    assert a1["turn_id"] == "bravo"
+    assert "duration_ms" not in u1
+    assert u1["tokens"] < 20
+
+    # Turn 2 of the new session continues cleanly at charlie -> delta
+    u1_event = {"id": "new_0", "role": "user", "content": "hello new session", "timestamp": 2000}
+    a1_event = {"id": "new_1", "role": "assistant", "content": "First reply.", "timestamp": 2005}
+    session_log = [
+        {"id": "new_0", "role": "user", "content": "hello new session"},
+        {"id": "new_1", "role": "assistant", "content": "First reply."},
+    ]
+    all_events = [*prior_session_events, u1_event, a1_event]
+    t2 = (
+        f"{u1['marker']}\n\nhello new session\n\n"
+        f"{a1['marker']}\n\nFirst reply.\n\n"
+        "## TOAS:USER\n\nsecond turn\n"
+    )
+    new_nodes_2, _ = run_step(
+        transcript=t2,
+        log=session_log,
+        generate=runner.generate,
+        config=config,
+        events=all_events,
+    )
+    u2, a2 = new_nodes_2[0], new_nodes_2[1]
+    assert u2["turn_id"] == "charlie"
+    assert a2["turn_id"] == "delta"
+    assert "duration_ms" in u2
+    assert u2["tokens"] < 30
+
 

@@ -1672,7 +1672,16 @@ def _decorate_step_telemetry(
         "telemetry_token_estimator",
         "adaptive",
     )
-    cum_items = list(events)
+    new_node_ids = {id(n) for n in new_from_transcript}
+    prior_working = [n for n in working if id(n) not in new_node_ids]
+    prior_ids = {n.get("id") for n in prior_working if isinstance(n, dict) and n.get("id")}
+    if not prior_working:
+        prior_events = []
+    elif prior_ids:
+        prior_events = [e for e in events if isinstance(e, dict) and e.get("id") in prior_ids] or list(prior_working)
+    else:
+        prior_events = list(events)
+    cum_items = list(prior_events)
 
     # 1. Human user turns in new_from_transcript
     mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
@@ -1685,11 +1694,11 @@ def _decorate_step_telemetry(
         user_ns = getattr(session_policy, "turn_assistant_namespace", "nato")
 
     prior_actual_turns = count_actual_turns(
-        events,
+        prior_working,
         role="user" if mode in {"role_partitioned", "role"} else None,
         mode=mode,
     )
-    dwell_ms = compute_human_dwell_ms(events)
+    dwell_ms = compute_human_dwell_ms(prior_events)
     human_turn_count = 0
     for node in new_from_transcript:
         cum_items.append(node)
