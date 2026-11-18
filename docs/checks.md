@@ -86,3 +86,6 @@ and pushes to primary/working branches:
   and `uv run mypy`).
 - **Shell**: executed via `bash` on all platforms (Git Bash on Windows) for
   consistent execution semantics.
+- **MSYS Vim**: one Windows-only acceptance smoke starts Git's bundled Vim in
+  a login shell and exercises the native TOAS host. The local invocation is
+  documented in [Vim verification drivers](../tests/vim/README.md).

@@ -53,11 +53,17 @@ def _start_fake_llm_server() -> tuple[ThreadingHTTPServer, threading.Thread, str
     return server, thread, f"http://{host}:{port}/v1"
 
 
-def _vim_quote(path: Path) -> str:
-    return path.as_posix().replace("'", "''")
+def _vim_path(path: Path, *, msys: bool = False) -> str:
+    if msys:
+        return f"/{path.drive[0].lower()}/{path.relative_to(path.anchor).as_posix()}"
+    return path.as_posix()
 
 
-def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
+def _vim_quote(path: Path, *, msys: bool = False) -> str:
+    return _vim_path(path, msys=msys).replace("'", "''")
+
+
+def run(vim_bin: str, timeout_s: float, *, msys_bash: str | None = None) -> dict[str, object]:
     root = Path(__file__).resolve().parents[2]
     server, thread, llm_base_url = _start_fake_llm_server()
     try:
@@ -67,10 +73,13 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
             session_path.write_text("## TOAS:USER\n\nsay hello\n", encoding="utf-8")
             out = tdp / "out.json"
             script = tdp / "script.vim"
-            plugin_path = _vim_quote(root / "vim" / "plugin" / "toas.vim")
+            msys = msys_bash is not None
+            plugin_path = _vim_quote(root / "vim" / "plugin" / "toas.vim", msys=msys)
             host_python = _vim_quote(Path(sys.executable))
-            session_quoted = _vim_quote(session_path)
-            out_path = _vim_quote(out)
+            host_session = _vim_quote(session_path)
+            session_quoted = _vim_quote(session_path, msys=msys)
+            out_path = _vim_quote(out, msys=msys)
+            workdir = _vim_quote(tdp, msys=msys)
             script.write_text(
                 "\n".join(
                     [
@@ -78,10 +87,10 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
                         "set hidden",
                         "set noswapfile",
                         "set shortmess+=I",
-                        f"source {plugin_path}",
-                        f"let g:toas_workdir = '{_vim_quote(tdp)}'",
-                        f"execute 'cd! ' . fnameescape('{_vim_quote(tdp)}')",
-                        f"let g:ToasTestLocalHostStartCmd = ['{host_python}', '-m', 'toas', 'host', 'serve', '--session', '{session_quoted}', '--stdio-json']",
+                        f"execute 'source ' . fnameescape('{plugin_path}')",
+                        f"let g:toas_workdir = '{workdir}'",
+                        f"execute 'cd! ' . fnameescape('{workdir}')",
+                        f"let g:ToasTestLocalHostStartCmd = ['{host_python}', '-m', 'toas', 'host', 'serve', '--session', '{host_session}', '--stdio-json']",
                         "let g:toas_step_nonblocking = 1",
                         "let g:toas_notice_enabled = 0",
                         "let g:toas_transport_mode = 'local_host'",
@@ -116,9 +125,17 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
             env["TOAS_LLM_API_KEY"] = "not-needed"
             env["OPENAI_API_KEY"] = "not-needed"
 
+            vim_args = ["-Nu", "NONE", "-n", "-i", "NONE"]
+            if msys_bash is not None:
+                # Keep Vim paths in MSYS form while the host argv stays native.
+                command = msys_bash
+                args = ["-lic", 'exec /usr/bin/vim -S "$@"', "toas-smoke", _vim_path(script, msys=True), *vim_args]
+            else:
+                command = vim_bin
+                args = [*vim_args, "-S", script.as_posix()]
             child = spawn(
-                vim_bin,
-                ["-Nu", "NONE", "-n", "-i", "NONE", "-S", script.as_posix()],
+                command,
+                args,
                 cwd=str(tdp),
                 env=env,
                 encoding="utf-8",
@@ -130,7 +147,8 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
                 return {"ok": False, "result": None, "stdout_tail": child.before[-1200:] if isinstance(child.before, str) else ""}
             result = json.loads(out.read_text(encoding="utf-8").strip())
             ok = (
-                result.get("run_id", "") != ""
+                child.exitstatus == 0
+                and result.get("run_id", "") != ""
                 and result.get("status") == "succeeded"
                 and result.get("transport") == "local_host_async"
                 and "hello from fake llm" in result.get("text", "")
@@ -145,9 +163,12 @@ def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--vim-bin", default="vim")
+    ap.add_argument("--msys-bash", help="Windows path to Git for Windows bash.exe. Runs its bundled MSYS Vim.")
     ap.add_argument("--timeout-s", type=float, default=20.0)
     ns = ap.parse_args()
-    out = run(ns.vim_bin, ns.timeout_s)
+    if ns.msys_bash and sys.platform != "win32":
+        ap.error("--msys-bash requires native Windows Python")
+    out = run(ns.vim_bin, ns.timeout_s, msys_bash=ns.msys_bash)
     print(json.dumps(out, sort_keys=True))
     return 0 if out["ok"] else 1
 

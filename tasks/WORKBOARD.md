@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-11-13
+> **Last Sync:** 2026-11-17
 
 ## 0. Manual Triage
 
@@ -146,14 +146,15 @@ Neither dated vote is a literal current queue.
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260901-retry-materialization-adapters]** Representation-Neutral Retry Materialization ⚠️ Stale
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
-- **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run...
+- **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... ⚠️ Stale
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends ⚠️ Stale
-- **[T261010-state-result-history-sideslip]** Status: INCEPTION; retain observed state-mode history behavior for future consideration
+- **[T261010-state-result-history-sideslip]** Status: INCEPTION; retain observed state-mode history behavior for future consideration ⚠️ Stale
 - **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results....
 - **[T261109-payload-bound-execution-safety-hooks]** Payload-Bound Execution Safety Hooks and Grant Policy Convergence
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261112-in-turn-policy-overlays]** In-turn policy overlays
+- **[T261117-windows-read-spill]** Restore the configured spill threshold for full-file reads of Windows paths in hyphenated workspaces and make the scratch-resolution error test portab...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -215,11 +216,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261116-windows-editor-spaces]** `src/toas/cli_session_files.py::_open_in_editor` invokes `os.execvp(parts[0], parts)`. On POSIX, `execvp` passes `argv` directly to the kernel, so pat...
 - **[T261111-yaml-action-block-misfire-auto-heal]** Status: CLOSED 2026-11-13; normalize misplaced shell argv and nested operation intent
 - **[T261111-vim-stream-cursor-anchor-below-run]** 
 - **[T261111-toas-new-edit-sessions]** Add two thin, file-only CLI commands that remove the friction of starting a session, without introducing any runtime semantics, seed selection, or sta...
 - **[T261111-skill-output-spill-exemption]** Stop skill-activation output from being routed through the spill threshold. A skill's instruction block is the operator's explicitly-requested, bounde...
-- **[T261111-result-turn-id-namespace-advance]** When a user turn that already carries `## RESULT` content is re-saved with *added* user content, the reconciliation path must materialize the change a...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

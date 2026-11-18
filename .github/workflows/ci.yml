@@ -77,6 +77,12 @@ jobs:
       - name: Acceptance scenarios (deterministic replay)
         run: uv run pytest tests/acceptance -m acceptance --no-cov -q
 
+      - name: MSYS Vim acceptance smoke
+        if: runner.os == 'Windows'
+        run: |
+          uv run --locked python tests/vim/vim_plugin_real_host_smoke.py \
+            --msys-bash "$(cygpath -am /bin/bash.exe)" --timeout-s 30
+
       - name: Lint (Ruff)
         run: uv run ruff check src tests
 

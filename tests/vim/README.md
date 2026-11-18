@@ -19,10 +19,17 @@ startup configuration; evidence is in
 `tasks/closed/261017-msys-vim-native-host.md`.
 
 Directly launching MSYS Vim from an uninitialized native Windows environment
-is outside the support contract. Automatic environment detection or repair is
-not required. The checked native Windows harness is not a substitute for the
-supported MSYS launch setup, and the exploratory MSYS smoke adapter has not
-been promoted into a checked harness mode.
+is outside the support contract. The Windows CI job checks the supported route
+with a separate real-host smoke. From Git Bash, run the same check locally:
+
+```bash
+uv run --locked python tests/vim/vim_plugin_real_host_smoke.py \
+  --msys-bash "$(cygpath -am /bin/bash.exe)" --timeout-s 30
+```
+
+The driver starts Git's bundled Vim through an interactive login shell. It
+checks that Vim renders a deterministic reply from the native TOAS host and
+exits successfully.
 
 The checked drivers use `vim_terminal.py`: pexpect PTYs on POSIX and pywinpty
 ConPTY on Windows. Windows `.bat`/`.cmd` Vim launchers run through cmd.exe.

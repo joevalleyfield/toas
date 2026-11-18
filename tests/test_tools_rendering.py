@@ -201,14 +201,14 @@ def test_shape_result_content_ignores_scratch_path_resolution_errors(tmp_path, m
     path_type = type(Path())
     original_resolve = path_type.resolve
     calls = 0
-    scratch_path = ".toas/scratch"
+    scratch_path = Path(".toas/scratch")
 
     def fail_during_identity_check(path, *args, **kwargs):
         nonlocal calls
-        if str(path) == scratch_path:
+        if path == scratch_path:
             calls += 1
-        if str(path) == scratch_path and calls == 2:
-            raise OSError("private path failure")
+            if calls == 2:
+                raise OSError("private path failure")
         return original_resolve(path, *args, **kwargs)
 
     monkeypatch.setattr(path_type, "resolve", fail_during_identity_check)

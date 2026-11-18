@@ -15,6 +15,7 @@ _ACTIVE_SPILL_POLICY: ContextVar[object | None] = ContextVar("toas_active_spill_
 _SPILL_OBSERVATIONS: ContextVar[list[dict] | None] = ContextVar("toas_spill_observations", default=None)
 _SPILL_TOOL_NAME: ContextVar[str | None] = ContextVar("toas_spill_tool_name", default=None)
 _SPILL_RESULTS: ContextVar[dict[int, tuple[dict, dict]] | None] = ContextVar("toas_spill_results", default=None)
+_LINE_RANGE_SUFFIX = re.compile(r":[0-9]+-[0-9]+(?: \(0 lines; file has [0-9]+ lines\))?\Z")
 
 
 @contextmanager
@@ -195,7 +196,7 @@ def render_read_file_success(
         or result.get("max_lines") is not None
         or result.get("line_start") is not None
         or result.get("line_end") is not None
-        or (isinstance(result.get("summary"), str) and ":" in result["summary"] and "-" in result["summary"])
+        or (rendered_path.startswith(f"{path}:") and _LINE_RANGE_SUFFIX.fullmatch(rendered_path[len(path):]) is not None)
     )
     is_scratch = Path(path).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
     ingestion_read = is_bounded or is_scratch
@@ -528,7 +529,7 @@ def render_import_block(  # noqa: PLR0913
 ) -> str:
     content = content.replace("\r\n", "\n").replace("\r", "\n")
     effective_source = source or "workspace"
-    is_bounded = line_start is not None or line_end is not None or (isinstance(path, str) and ":" in path and "-" in path)
+    is_bounded = line_start is not None or line_end is not None or (isinstance(path, str) and _LINE_RANGE_SUFFIX.search(path) is not None)
     effective_threshold_lines = (
         threshold_lines
         if threshold_lines is not None
