@@ -60,6 +60,14 @@ def normalize_shell_argv(
     return normalized
 
 
+def _validate_env_mapping(env_raw: object, *, error_prefix: str) -> dict[str, str] | None:
+    if env_raw is None:
+        return None
+    if not isinstance(env_raw, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env_raw.items()):
+        raise RuntimeError(f"{error_prefix}: env must be a mapping of string keys and values")
+    return dict(env_raw)
+
+
 def validate_shell_args(
     args: dict,
     *,
@@ -94,13 +102,11 @@ def validate_shell_args(
     if cwd == Path("/"):
         raise RuntimeError("tool shell disallows cwd outside workspace")
 
-    env_raw = args.get("env")
+    env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for tool shell")
     env: dict[str, str] | None = None
-    if env_raw is not None:
-        if not isinstance(env_raw, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env_raw.items()):
-            raise RuntimeError("invalid arguments for tool shell: env must be a mapping of string keys and values")
+    if env_map is not None:
         env = dict(os.environ)
-        env.update(env_raw)
+        env.update(env_map)
 
     return argv, cwd, timeout_s, env
 
@@ -148,13 +154,11 @@ def validate_shell_script_args(
     if input_val is not None and not isinstance(input_val, str):
         raise RuntimeError("invalid arguments for tool shell_script: input must be a string")
 
-    env_raw = args.get("env")
+    env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for tool shell_script")
     env: dict[str, str] | None = None
-    if env_raw is not None:
-        if not isinstance(env_raw, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env_raw.items()):
-            raise RuntimeError("invalid arguments for tool shell_script: env must be a mapping of string keys and values")
+    if env_map is not None:
         env = dict(os.environ)
-        env.update(env_raw)
+        env.update(env_map)
 
     return script, cwd, timeout_s, env
 
@@ -494,6 +498,12 @@ def execute_shell_call(
 
     resolved_cwd = _resolve_user_cwd(args=args, base_cwd=base_cwd)
 
+    user_env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for user shell command")
+    effective_env_overrides: dict[str, str | None] | None = dict(env_overrides) if env_overrides is not None else None
+    if user_env_map is not None:
+        effective_env_overrides = dict(effective_env_overrides or {})
+        effective_env_overrides.update(user_env_map)
+
     if not isinstance(command, str) or not command.strip():
         command = None
 
@@ -502,7 +512,7 @@ def execute_shell_call(
         cwd=resolved_cwd,
         timeout_s=user_timeout_s,
         command=command,
-        env_overrides=env_overrides,
+        env_overrides=effective_env_overrides,
     )
     thresh, mode = parse_spill_spec(
         args.get("spill"),

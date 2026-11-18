@@ -773,3 +773,33 @@ def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_
     assert out_usr2["ok"] is True
     assert out_usr2["spill_mode"] == "error_focus"
 
+
+def test_execute_shell_call_user_applies_and_validates_env(monkeypatch, tmp_path):
+    seen: list[dict[str, str | None] | None] = []
+
+    def fake_run_user_shell(argv, *, cwd, timeout_s=None, command=None, env_overrides=None):
+        seen.append(env_overrides)
+        return {"tool_name": "shell", "ok": True, "argv": argv, "cwd": cwd, "summary": "exit=0"}
+
+    monkeypatch.setattr("toas.tools_cluster.shell_ops.run_user_shell", fake_run_user_shell)
+
+    out = execute_shell_call(
+        {"command": "env", "env": {"FOO": "from_arg", "BAR": "2"}},
+        context="user",
+        workspace_path_fn=lambda p: Path(p),
+        effective_shell_allowed=None,
+        base_cwd=str(tmp_path),
+        env_overrides={"FOO": "from_session", "KEEP": "1"},
+    )
+    assert out["ok"] is True
+    assert seen == [{"FOO": "from_arg", "KEEP": "1", "BAR": "2"}]
+
+    with pytest.raises(RuntimeError, match="invalid arguments for user shell command: env must be a mapping"):
+        execute_shell_call(
+            {"command": "env", "env": {"FOO": 123}},
+            context="user",
+            workspace_path_fn=lambda p: Path(p),
+            effective_shell_allowed=None,
+            base_cwd=str(tmp_path),
+        )
+
