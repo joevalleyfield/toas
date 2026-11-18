@@ -68,6 +68,38 @@ def _validate_env_mapping(env_raw: object, *, error_prefix: str) -> dict[str, st
     return dict(env_raw)
 
 
+def _validate_workspace_exec_args(
+    args: dict,
+    *,
+    tool_name: str,
+    workspace_path_fn,
+) -> tuple[Path, int, dict[str, str] | None]:
+    timeout_s = args.get("timeout_s", 5)
+    if not isinstance(timeout_s, int) or timeout_s <= 0:
+        raise RuntimeError(f"invalid arguments for tool {tool_name}: timeout_s must be a positive int")
+
+    cwd_arg = args.get("cwd", ".")
+    if not isinstance(cwd_arg, str):
+        raise RuntimeError(f"invalid arguments for tool {tool_name}: cwd must be a string")
+
+    try:
+        cwd = workspace_path_fn(cwd_arg)
+    except RuntimeError as exc:
+        raise RuntimeError(f"tool {tool_name} disallows cwd outside workspace") from exc
+    if not cwd.is_dir():
+        raise RuntimeError(f"tool {tool_name} requires cwd to be a directory")
+    if cwd == Path("/"):
+        raise RuntimeError(f"tool {tool_name} disallows cwd outside workspace")
+
+    env_map = _validate_env_mapping(args.get("env"), error_prefix=f"invalid arguments for tool {tool_name}")
+    env: dict[str, str] | None = None
+    if env_map is not None:
+        env = dict(os.environ)
+        env.update(env_map)
+
+    return cwd, timeout_s, env
+
+
 def validate_shell_args(
     args: dict,
     *,
@@ -85,29 +117,11 @@ def validate_shell_args(
             "(override needed; stage in user context to run unbounded)"
         )
 
-    timeout_s = args.get("timeout_s", 5)
-    if not isinstance(timeout_s, int) or timeout_s <= 0:
-        raise RuntimeError("invalid arguments for tool shell: timeout_s must be a positive int")
-
-    cwd_arg = args.get("cwd", ".")
-    if not isinstance(cwd_arg, str):
-        raise RuntimeError("invalid arguments for tool shell: cwd must be a string")
-
-    try:
-        cwd = workspace_path_fn(cwd_arg)
-    except RuntimeError as exc:
-        raise RuntimeError("tool shell disallows cwd outside workspace") from exc
-    if not cwd.is_dir():
-        raise RuntimeError("tool shell requires cwd to be a directory")
-    if cwd == Path("/"):
-        raise RuntimeError("tool shell disallows cwd outside workspace")
-
-    env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for tool shell")
-    env: dict[str, str] | None = None
-    if env_map is not None:
-        env = dict(os.environ)
-        env.update(env_map)
-
+    cwd, timeout_s, env = _validate_workspace_exec_args(
+        args,
+        tool_name="shell",
+        workspace_path_fn=workspace_path_fn,
+    )
     return argv, cwd, timeout_s, env
 
 
@@ -134,32 +148,15 @@ def validate_shell_script_args(
             "(override needed; stage in user context to run unbounded)"
         )
 
-    timeout_s = args.get("timeout_s", 5)
-    if not isinstance(timeout_s, int) or timeout_s <= 0:
-        raise RuntimeError("invalid arguments for tool shell_script: timeout_s must be a positive int")
-
-    cwd_arg = args.get("cwd", ".")
-    if not isinstance(cwd_arg, str):
-        raise RuntimeError("invalid arguments for tool shell_script: cwd must be a string")
-    try:
-        cwd = workspace_path_fn(cwd_arg)
-    except RuntimeError as exc:
-        raise RuntimeError("tool shell_script disallows cwd outside workspace") from exc
-    if not cwd.is_dir():
-        raise RuntimeError("tool shell_script requires cwd to be a directory")
-    if cwd == Path("/"):
-        raise RuntimeError("tool shell_script disallows cwd outside workspace")
-
     input_val = args.get("input")
     if input_val is not None and not isinstance(input_val, str):
         raise RuntimeError("invalid arguments for tool shell_script: input must be a string")
 
-    env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for tool shell_script")
-    env: dict[str, str] | None = None
-    if env_map is not None:
-        env = dict(os.environ)
-        env.update(env_map)
-
+    cwd, timeout_s, env = _validate_workspace_exec_args(
+        args,
+        tool_name="shell_script",
+        workspace_path_fn=workspace_path_fn,
+    )
     return script, cwd, timeout_s, env
 
 
@@ -460,17 +457,6 @@ def execute_shell_call(
                     "stderr_len": len(result.get("stderr", "") or ""),
                 }
             )
-            thresh, mode = parse_spill_spec(
-                args.get("spill"),
-                threshold_lines=args.get("threshold_lines"),
-                spill_mode=args.get("spill_mode"),
-                tool_name="shell",
-            )
-            if thresh is not None:
-                result["threshold_lines"] = thresh
-            if mode is not None:
-                result["spill_mode"] = mode
-            return result
         except Exception as exc:
             _append_shell_diag(
                 {
@@ -485,35 +471,35 @@ def execute_shell_call(
                 }
             )
             raise
+    elif context == "user":
+        command = args.get("command")
+        argv = _resolve_user_argv(args=args, command=command)
 
-    if context != "user":
+        user_timeout_s: int | None = args.get("timeout_s")
+        if user_timeout_s is not None and (not isinstance(user_timeout_s, int) or user_timeout_s <= 0):
+            raise RuntimeError("invalid arguments for user shell command: timeout_s must be a positive int")
+
+        resolved_cwd = _resolve_user_cwd(args=args, base_cwd=base_cwd)
+
+        user_env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for user shell command")
+        effective_env_overrides: dict[str, str | None] | None = dict(env_overrides) if env_overrides is not None else None
+        if user_env_map is not None:
+            effective_env_overrides = dict(effective_env_overrides or {})
+            effective_env_overrides.update(user_env_map)
+
+        if not isinstance(command, str) or not command.strip():
+            command = None
+
+        result = run_user_shell(
+            argv,
+            cwd=resolved_cwd,
+            timeout_s=user_timeout_s,
+            command=command,
+            env_overrides=effective_env_overrides,
+        )
+    else:
         raise RuntimeError(f"invalid shell context: {context}")
 
-    command = args.get("command")
-    argv = _resolve_user_argv(args=args, command=command)
-
-    user_timeout_s: int | None = args.get("timeout_s")
-    if user_timeout_s is not None and (not isinstance(user_timeout_s, int) or user_timeout_s <= 0):
-        raise RuntimeError("invalid arguments for user shell command: timeout_s must be a positive int")
-
-    resolved_cwd = _resolve_user_cwd(args=args, base_cwd=base_cwd)
-
-    user_env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for user shell command")
-    effective_env_overrides: dict[str, str | None] | None = dict(env_overrides) if env_overrides is not None else None
-    if user_env_map is not None:
-        effective_env_overrides = dict(effective_env_overrides or {})
-        effective_env_overrides.update(user_env_map)
-
-    if not isinstance(command, str) or not command.strip():
-        command = None
-
-    res = run_user_shell(
-        argv,
-        cwd=resolved_cwd,
-        timeout_s=user_timeout_s,
-        command=command,
-        env_overrides=effective_env_overrides,
-    )
     thresh, mode = parse_spill_spec(
         args.get("spill"),
         threshold_lines=args.get("threshold_lines"),
@@ -521,10 +507,10 @@ def execute_shell_call(
         tool_name="shell",
     )
     if thresh is not None:
-        res["threshold_lines"] = thresh
+        result["threshold_lines"] = thresh
     if mode is not None:
-        res["spill_mode"] = mode
-    return res
+        result["spill_mode"] = mode
+    return result
 
 
 def _resolve_user_argv(*, args: dict, command: str | None) -> list[str]:
