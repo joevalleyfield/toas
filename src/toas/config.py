@@ -269,6 +269,17 @@ DEFAULT_SPILL_PROFILES: dict[str, SpillProfile] = {
         max_line_width=800,
         max_preview_bytes=10000,
     ),
+    "diagnostic": SpillProfile(
+        mode="head_tail",
+        head_lines=40,
+        tail_lines=40,
+        elide_duplicates=False,
+        threshold_lines=250,
+        threshold_bytes=25000,
+        preview_lines=80,
+        max_line_width=1000,
+        max_preview_bytes=12000,
+    ),
 }
 
 

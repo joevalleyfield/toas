@@ -829,12 +829,16 @@ def render_default_error(result: dict, *, status: str, tool_name: str) -> str:
         if hint:
             detail = f"{detail}\nnext valid shape:\n{hint}"
         if "\n" in detail:
+            spill_mode = result.get("spill_mode")
+            if not isinstance(spill_mode, str) or not spill_mode.strip():
+                spill_mode = "diagnostic" if tool_name == "replace_block" else None
             detail = render_fenced_output(
                 content=detail,
                 kind="result",
                 source=f"tool.{tool_name}",
                 potency="inert",
                 status="error",
+                spill_mode=spill_mode,
             )
     intention = result.get("intention")
     if not isinstance(intention, str) or not intention.strip():

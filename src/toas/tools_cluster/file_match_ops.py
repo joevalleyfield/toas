@@ -248,9 +248,11 @@ def replace_block_mismatch_diagnostics(content: str, search_block: str) -> str:
         window_start = 0 if candidate["start"] <= 0 else content.rfind("\n", 0, candidate["start"]) + 1
         window_end = len(content) if candidate["end"] >= len(content) else content.find("\n", candidate["end"]) + 1
         window_text = content[window_start:window_end]
+        start_line = content.count("\n", 0, window_start) + 1
+        end_line = start_line + max(0, window_text.rstrip("\n").count("\n"))
         lines.append(
             "best equal-length region: "
-            f"file[{window_start}:{window_end}] "
+            f"file[{window_start}:{window_end}] lines {start_line}-{end_line} "
             f"similarity={candidate['similarity']:.3f} "
             f"candidates={candidate['candidates_considered']}"
         )
@@ -276,7 +278,7 @@ def replace_block_mismatch_diagnostics(content: str, search_block: str) -> str:
                 lines.append(f"expected next: {expected_next!r}")
             if actual_next:
                 lines.append(f"actual next:   {actual_next!r}")
-            context_start = max(0, overlap.b - 40)
+            context_start = max(0, overlap.b - 40, file_end - 80)
             context_end = min(len(window_text), file_end + 40)
             lines.append(f"file context near overlap: {window_text[context_start:context_end]!r}")
 

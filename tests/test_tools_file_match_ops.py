@@ -94,3 +94,55 @@ def test_best_equal_length_region_explicit_end_fallback_path(monkeypatch):
     out = best_equal_length_region("A" * 5999 + "Z", "Z")
     assert out is not None
     assert out["start"] == 5999
+
+
+def test_replace_block_mismatch_diagnostics_renders_full_diff_without_spilling(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    from toas.tools_cluster.rendering import shape_result_content
+
+    content_lines = [f"line_{i:03d}_common_payload_text" for i in range(60)]
+    search_lines = [
+        f"line_{i:03d}_changed_paylod_text" if i % 2 == 0 else f"line_{i:03d}_common_payload_text"
+        for i in range(60)
+    ]
+    content = "\n".join(content_lines) + "\n"
+    search_block = "\n".join(search_lines) + "\n"
+
+    diag = replace_block_mismatch_diagnostics(content, search_block)
+    assert "lines 1-60" in diag
+    assert "-line_058_changed_paylod_text" in diag
+
+    rendered = shape_result_content(
+        {
+            "ok": False,
+            "tool_name": "replace_block",
+            "error": f"tool replace_block found no matches\n{diag}",
+        },
+    )
+    assert "[ERROR] replace_block:" in rendered
+    assert "best-window diff:" in rendered
+    assert "-line_058_changed_paylod_text" in rendered
+    assert "spilled to" not in rendered
+
+
+def test_replace_block_mismatch_diagnostics_bounds_large_overlap(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    from toas.tools_cluster.rendering import shape_result_content
+
+    prefix = "x" * 4500
+    content = f"{prefix}\nactual_tail\n"
+    search_block = f"{prefix}\nexpected_tail\n"
+
+    diag = replace_block_mismatch_diagnostics(content, search_block)
+    assert "file context near overlap:" in diag
+    context_line = next(line for line in diag.splitlines() if line.startswith("file context near overlap:"))
+    assert len(context_line) < 200
+
+    rendered = shape_result_content(
+        {
+            "ok": False,
+            "tool_name": "replace_block",
+            "error": f"tool replace_block found no matches\n{diag}",
+        },
+    )
+    assert "spilled to" not in rendered
