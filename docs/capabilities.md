@@ -155,6 +155,20 @@ Callable action schema supports canonical and compatibility forms:
 - compatibility aliases: `tool_name`, `args`/`arguments`, `intention`
 - shell payload guard: reject mixed `argv` + `command`/`cmd` in one call
 
+Native function responses are harvested into this same editable action lane.
+OpenAI-compatible JSON and streaming responses retain call ids, names, argument
+JSON, and call order; Gemini's normalized calls use the same ingress. A
+call-only response does not require assistant prose, and reasoning stays separate.
+Generation stages the requests; a later ordinary step executes them under
+assistant capability policy. Native calls own operation intent in a mixed
+response, whose accompanying text remains visible in an inert block. Malformed
+native batches stage no requests, and incomplete native streams fail generation.
+Original text and native calls remain in `llm_call.response`, including minimal
+trace mode. This inbound adapter does not advertise registry schemas or send
+provider-native result messages; subsequent model input uses ordinary TOAS
+transcript/result projection. Literal XML in response text is not a native API
+call and is not parsed by this adapter.
+
 ## Tooling And Execution Capabilities
 
 Built-in tool layer includes bounded model-addressable capabilities such as:

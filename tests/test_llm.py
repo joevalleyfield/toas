@@ -48,6 +48,82 @@ class _FakeClient:
         self.chat = types.SimpleNamespace(completions=_FakeCompletions(response, seen=seen))
 
 
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("content", ["", "Accompanying answer", "## TOAS:ASSISTANT\n"])
+@pytest.mark.parametrize("reasoning", ["", "Separate reasoning"])
+def test_native_calls_survive_public_response_api(stream, content, reasoning):
+    from openai.types.chat import ChatCompletion, ChatCompletionChunk
+
+    calls = [{"id": "call_a", "type": "function", "function": {"name": "echo", "arguments": '{"text":"hello"}'}}]
+    common = {"id": "completion", "created": 0, "model": "local"}
+    if stream:
+        chunks = [
+            {"content": content, "reasoning_content": reasoning, "tool_calls": [{"index": 0, **calls[0]}]},
+            {},
+        ]
+        reply = [ChatCompletionChunk(**common, object="chat.completion.chunk", choices=[{"index": 0, "delta": delta, "finish_reason": "tool_calls" if index else None}]) for index, delta in enumerate(chunks)]
+    else:
+        reply = ChatCompletion(**common, object="chat.completion", choices=[{"index": 0, "finish_reason": "tool_calls", "message": {"role": "assistant", "content": content or None, "reasoning_content": reasoning, "tool_calls": calls}}])
+    result = complete_chat_response(
+        [{"role": "user", "content": "echo"}],
+        settings=Settings(llm_stream_mode="enabled" if stream else "disabled"),
+        client=_FakeClient(reply, seen={}),
+    )
+    assert result["content"] == ("" if content.startswith("## TOAS:ASSISTANT") else content)
+    assert result["tool_calls"] == calls
+    assert result.get("reasoning_content", "") == reasoning
+    assert "content_origin" not in result
+
+
+def test_truncated_native_nonstreaming_response_is_not_a_successful_partial_batch():
+    from openai.types.chat import ChatCompletion
+
+    reply = ChatCompletion(id="c", created=0, model="m", object="chat.completion", choices=[{"index": 0, "finish_reason": "length", "message": {"role": "assistant", "content": "partial", "tool_calls": [{"id": "call", "type": "function", "function": {"name": "echo", "arguments": '{"text":"first"}'}}]}}])
+    with pytest.raises(PermanentGenerationError, match="incomplete native tool call response"):
+        complete_chat_response([], settings=Settings(), client=_FakeClient(reply, seen={}))
+
+
+def test_native_stream_reassembles_interleaved_function_calls_in_index_order():
+    from openai.types.chat import ChatCompletionChunk
+
+    pieces = [
+        {"index": 1, "id": "second", "type": "function", "function": {"name": "ec", "arguments": '{"text":'}},
+        {"index": 0, "id": "first", "type": "function", "function": {"name": "echo", "arguments": '{"text":"one"}'}},
+        {"index": 1, "function": {"name": "ho", "arguments": '"two"}'}},
+    ]
+    chunks = [ChatCompletionChunk(id="c", created=0, model="m", object="chat.completion.chunk", choices=[{"index": 0, "delta": {"tool_calls": [piece]}, "finish_reason": None}]) for piece in pieces]
+    chunks.append(ChatCompletionChunk(id="c", created=0, model="m", object="chat.completion.chunk", choices=[{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]))
+    result = complete_chat_response([], settings=Settings(llm_stream_mode="enabled"), client=_FakeClient(chunks, seen={}))
+    assert result["tool_calls"] == [
+        {"id": "first", "type": "function", "function": {"name": "echo", "arguments": '{"text":"one"}'}},
+        {"id": "second", "type": "function", "function": {"name": "echo", "arguments": '{"text":"two"}'}},
+    ]
+
+
+@pytest.mark.parametrize("ending", ["error", "eof", "length"])
+@pytest.mark.parametrize("reasoning_fallback", [False, True])
+def test_incomplete_native_stream_never_salvages_text_or_reasoning(ending, reasoning_fallback):
+    from openai.types.chat import ChatCompletionChunk
+
+    def chunks():
+        yield ChatCompletionChunk(id="c", created=0, model="m", object="chat.completion.chunk", choices=[{"index": 0, "delta": {"content": "A partial answer", "reasoning_content": "reasoning", "tool_calls": [{"index": 0, "id": "call", "type": "function", "function": {"name": "echo", "arguments": '{"text":'}}]}, "finish_reason": "length" if ending == "length" else None}])
+        if ending == "error":
+            raise RuntimeError("disconnected")
+
+    attempts = []
+
+    def create(**_kwargs):
+        attempts.append(1)
+        if reasoning_fallback and len(attempts) == 1:
+            raise RuntimeError("Failed to parse input at pos 13: <|channel|><|channel|> thought")
+        return chunks()
+
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create)))
+    with pytest.raises(GenerationError, match="native tool|disconnected"):
+        complete_chat_response([], settings=Settings(llm_stream_mode="enabled"), client=client, on_reasoning_delta=lambda _text: None)
+    assert len(attempts) == (2 if reasoning_fallback else 1)
+
+
 def _fake_response(*, content=None, model="local-model", reasoning_content=None):
     message = types.SimpleNamespace(content=content)
     if reasoning_content is not None:
@@ -2119,6 +2195,9 @@ def test_gemini_rest_tool_calls(monkeypatch):
     assert len(resp.tool_calls) == 1
     assert resp.tool_calls[0]["function"]["name"] == "search_database"
     assert json.loads(resp.tool_calls[0]["function"]["arguments"]) == {"query": "weather"}
+    response = complete_chat_response([{"role": "user", "content": "hi"}], settings=settings)
+    assert response["content"] == ""
+    assert response["tool_calls"][0]["function"] == resp.tool_calls[0]["function"]
 
 
 def test_gemini_rest_streaming_errors_inside_stream(monkeypatch):

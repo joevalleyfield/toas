@@ -9,7 +9,7 @@ Related: `260803-language-exec-fenced-block-lane`; `260412-json-callable-lane-pa
 
 # Tool-Intent Ingress And Harness Separation
 
-Implementation child: `261118-native-tool-response-harvest` owns inbound native
+Completed child: `261118-native-tool-response-harvest` implements inbound native
 response preservation and projection into the existing editable TOAS frontier.
 Selected 2026-11-18 ahead of further alignment experiments. Outbound schema
 advertisement and native result round-tripping remain separate parent scope.
@@ -89,18 +89,22 @@ execution success, or which lane is active for an ordinary session.
 - `src/toas/llm.py::BackendResponse` already has optional `tool_calls`.
 - `GeminiRESTDriver` normalizes Gemini `functionCall` parts into an
   OpenAI-shaped `tool_calls` list in streaming and non-streaming responses.
-- `OpenAIDriver` currently returns text/reasoning/usage only and does not
-  normalize native response tool calls.
+- `OpenAIDriver` preserves native calls in JSON and streaming responses,
+  including fragmented/interleaved function calls. Call-only responses are
+  accepted without fabricating text or promoting reasoning.
 - `LLMDriver.call` does not accept a provider-neutral tool-definition/schema
   input, so TOAS cannot yet advertise its live registry natively through the
   driver contract.
-- The ordinary generation/runtime path has no consumer of
-  `BackendResponse.tool_calls`; current references outside `llm.py` are tests.
-- Current response handling rejects empty textual content in paths where a
-  tool-call-only native response may legitimately contain no assistant text.
+- The public response API carries `tool_calls` to conversation generation,
+  which stages native functions through the existing editable structured lane.
+  Mixed accompanying text is visible but inert; malformed batches stage no
+  requests. Raw calls and original text remain in durable `llm_call` evidence.
+- Native calls are not yet advertised from the live registry or paired with
+  provider-native result-message projection. The inbound adapter deliberately
+  uses ordinary TOAS transcript/result context on subsequent calls.
 
-Native tool calls therefore exist as a transport-edge data field, not yet as a
-complete operator/runtime capability.
+Inbound native calls now have a transport-to-frontier path. Complete
+provider-native schema/result round-tripping remains open parent scope.
 
 ### Alternate ingress and shared execution already exist
 

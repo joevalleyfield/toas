@@ -1108,6 +1108,7 @@ def write_llm_call_record(
     requested_model: str,
     response_model: str | None = None,
     response_content: str | None = None,
+    response_tool_calls: list[dict] | None = None,
     reasoning_content: str | None = None,
     content_origin: str | None = None,
     error: str | None = None,
@@ -1137,6 +1138,8 @@ def write_llm_call_record(
             response_payload["reasoning_content"] = reasoning_content
         response_payload["has_reasoning_blocks"] = has_reasoning_blocks(response_content)
         payload["response"] = response_payload
+    if response_tool_calls is not None:
+        payload.setdefault("response", {})["tool_calls"] = response_tool_calls
     if reasoning_content is not None:
         payload["response_has_reasoning_content"] = True
     if isinstance(content_origin, str) and content_origin and content_origin != "answer":

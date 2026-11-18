@@ -31,6 +31,7 @@ from .model_invocation_contracts import (
     ResolvedModelInvocation,
     resolve_model_invocation,
 )
+from .native_tool_ingress import project_native_tool_calls
 from .yaml_healing import heal_assistant_completion
 
 
@@ -372,6 +373,9 @@ class GenerationRunner:
             if isinstance(raw_content, str)
             else raw_content
         )
+        native_calls = response.get("tool_calls")
+        if native_calls:
+            healed_content = project_native_tool_calls(raw_content, native_calls)
         node["content"] = healed_content
         model_call = {
             "request_messages": plan.messages,
@@ -391,6 +395,8 @@ class GenerationRunner:
                 else None
             ),
         }
+        if native_calls:
+            model_call["response_tool_calls"] = native_calls
         return GenerationOutcome(
             node=node,
             attempt=result.attempt,

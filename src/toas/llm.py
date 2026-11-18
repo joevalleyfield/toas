@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol, cast
 from urllib import error
 
@@ -99,6 +99,8 @@ class _StreamAccumulator:
     debug_reasoning_chunks_logged: int = 0
     pending_content: str = ""
     overrun_detected: bool = False
+    tool_calls: dict[int, dict] = field(default_factory=dict)
+    finish_reason: str | None = None
 
     @classmethod
     def create(cls) -> _StreamAccumulator:
@@ -465,9 +467,20 @@ def _process_stream_chunk(
     choices = getattr(chunk, "choices", None)
     if not isinstance(choices, list) or not choices:
         return
+    finish_reason = getattr(choices[0], "finish_reason", None)
+    if finish_reason is not None:
+        acc.finish_reason = finish_reason
     delta = getattr(choices[0], "delta", None)
     if delta is None:
         return
+    for fragment in getattr(delta, "tool_calls", None) or []:
+        call = acc.tool_calls.setdefault(fragment.index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+        call["id"] += fragment.id or ""
+        if fragment.type is not None:
+            call["type"] = fragment.type
+        if fragment.function is not None:
+            for key in ("name", "arguments"):
+                call["function"][key] += getattr(fragment.function, key) or ""
     delta_content = getattr(delta, "content", None)
     if isinstance(delta_content, str) and delta_content:
         acc.pending_content += delta_content
@@ -535,7 +548,9 @@ def _stream_backend_response(
         content = "".join(acc.content_parts)
         reasoning_content = "".join(acc.reasoning_parts) if acc.reasoning_parts else None
         content_origin = "assistant_turn_overrun" if acc.overrun_detected else "answer"
-        if not content.strip():
+        if acc.tool_calls and acc.finish_reason not in {"stop", "tool_calls"}:
+            raise PermanentGenerationError("incomplete native tool call stream")
+        if not content.strip() and not acc.tool_calls:
             if reasoning_content and reasoning_content.strip():
                 _stream_warning("using reasoning-only streamed output as assistant content (no content delta received)")
                 content = reasoning_content
@@ -549,6 +564,7 @@ def _stream_backend_response(
             usage=acc.usage,
             duration_ms=duration_ms,
             content_origin=content_origin,
+            tool_calls=[acc.tool_calls[index] for index in sorted(acc.tool_calls)] or None,
         )
 
     def _consume_stream(*, reasoning_enabled: bool) -> None:
@@ -644,6 +660,8 @@ def _stream_backend_response(
     except _AssistantTurnOverrun:
         return _finalize_accumulated_response()
     except Exception as exc:
+        if acc.tool_calls:
+            raise classify_generation_error(exc) from exc
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "[lifecycle] phase=exception type=%s msg=%r content_parts=%s reasoning_parts=%s",
@@ -669,6 +687,8 @@ def _stream_backend_response(
         try:
             _consume_stream(reasoning_enabled=False)
         except Exception as retry_exc:
+            if acc.tool_calls:
+                raise classify_generation_error(retry_exc) from retry_exc
             if acc.content_parts:
                 _stream_warning(f"returning partial streamed content after fallback stream error: {retry_exc}")
                 return _finalize_accumulated_response()
@@ -912,7 +932,7 @@ def complete_chat_response(
     )
     bounded_content, overrun_detected = _truncate_assistant_turn_overrun(backend.content)
     normalized_content = _strip_leading_assistant_header(bounded_content)
-    if not normalized_content and bounded_content:
+    if not normalized_content and bounded_content and not backend.tool_calls:
         raise PermanentGenerationError("empty chat completion content after leading assistant header")
     if stream is not None:
         stream.finish()
@@ -934,6 +954,8 @@ def complete_chat_response(
         result["reasoning_content"] = backend.reasoning_content
     if backend.content_origin != "answer":
         result["content_origin"] = backend.content_origin
+    if backend.tool_calls:
+        result["tool_calls"] = backend.tool_calls
     return result
 
 
@@ -1114,7 +1136,10 @@ class OpenAIDriver:
             raise PermanentGenerationError(f"invalid chat completion response ({summary})") from exc
 
         content = raw_content if isinstance(raw_content, str) else ""
-        if not isinstance(content, str) or not content.strip():
+        tool_calls = [call.model_dump(exclude_none=True) for call in (getattr(message, "tool_calls", None) or [])]
+        if tool_calls and response.choices[0].finish_reason not in {"stop", "tool_calls"}:
+            raise PermanentGenerationError("incomplete native tool call response")
+        if not content.strip() and not tool_calls:
             summary = _response_diagnostic_summary(response, trace_mode=settings.llm_trace)
             raise PermanentGenerationError(f"empty chat completion content ({summary})")
 
@@ -1138,6 +1163,7 @@ class OpenAIDriver:
             model=model,
             usage=usage,
             duration_ms=duration_ms,
+            tool_calls=tool_calls or None,
         )
 
 

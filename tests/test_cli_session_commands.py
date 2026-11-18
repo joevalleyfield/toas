@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +11,84 @@ import toas.runtime.step_generation_runtime as sgr
 from toas.config import OperatorConfig
 from toas.llm import PermanentGenerationError, Settings, TransientGenerationError
 from toas.runtime.step_generation_runtime import GenerationRunner
+
+
+@pytest.fixture
+def native_generation(tmp_path, monkeypatch):
+    response = {"content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"native"}'}}]}
+
+    def generate(_messages, **_kwargs):
+        return {"role": "assistant", "content": response["content"], "response": copy.deepcopy(response)}
+
+    monkeypatch.setattr(sgr, "generate_assistant_message", generate)
+    runner = GenerationRunner(
+        deps=sgr.build_step_cli_deps(), operator_config=OperatorConfig(),
+        base_settings=Settings(), settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
+        policy=SimpleNamespace(extra_body={}), events_path=tmp_path / "events.jsonl",
+        stream_state={"enabled": False, "emitted": False, "ends_with_newline": True},
+    )
+    return runner, response
+
+
+@pytest.mark.parametrize("text", ["", "I will echo it.", '```yaml\noperation: echo\narguments: {text: competing}\n```', '```bash exec\nprintf competing\n```'])
+def test_native_generation_stages_once_then_uses_ordinary_assistant_execution(native_generation, text):
+    from toas.graph import read_log
+    from toas.runtime.session_step_edges import persist_messages_and_llm_calls
+    from toas.step import step
+    from toas.transcript import render_transcript
+
+    runner, response = native_generation
+    response["content"] = text
+    nodes, out = step("## TOAS:USER\necho please\n", [], generate=runner.generate)
+    assert len(out) == 1
+    assert "[READY] native tool calls: 1" in out[0]["content"]
+    assert not any(node.get("kind") == "tool_result" for node in nodes)
+    assert out[0]["_llm_call"]["response_content"] == text
+    assert out[0]["_llm_call"]["response_tool_calls"] == response["tool_calls"]
+    working = persist_messages_and_llm_calls(runner.events_path, nodes)
+    audit = next(event for event in read_log(str(runner.events_path)) if event.get("kind") == "llm_call")
+    assert audit["payload"]["response"]["tool_calls"] == response["tool_calls"]
+    assert audit["payload"]["response"]["content"] == text
+    transcript = render_transcript(working)
+    _, executed = step(transcript, working)
+    results = [node for node in executed if node.get("payload", {}).get("tool_name") == "echo"]
+    assert len(results) == 1
+    assert results[0]["payload"]["text"] == "native"
+    assert results[0]["origin_role"] == "assistant"
+
+
+@pytest.mark.parametrize("bad_call", [
+    {"type": "custom"},
+    {"type": "function"},
+    {"type": "function", "function": {"name": "echo", "arguments": '{broken'}},
+    {"type": "function", "function": {"name": "echo", "arguments": '[]'}},
+    {"type": "function", "function": {"name": "", "arguments": '{}'}},
+    {"type": "function", "function": {"name": "echo", "arguments": None}},
+])
+def test_malformed_native_batch_is_inspectable_and_never_stages_valid_prefix(native_generation, bad_call):
+    from toas.graph import extract_plan
+    from toas.runtime.intent_arbitration_edges import select_user_intent_candidates
+
+    runner, response = native_generation
+    response["content"] = '```yaml\noperation: echo\narguments: {text: competing}\n```'
+    response["tool_calls"].append(bad_call)
+    node = runner.generate([{"role": "user", "content": "echo"}])
+    assert "[ERROR] native tool calls:" in node["content"]
+    assert "no requests staged" in node["content"]
+    assert extract_plan(node["content"]) is None
+    assert select_user_intent_candidates(content=node["content"], plan=None, operator_command=None, shell_command=None, shell_argv=None, yaml_position="tail") == []
+    assert node["_llm_call"]["response_tool_calls"] == response["tool_calls"]
+
+
+def test_native_batch_preserves_multiple_requests_and_fence_bearing_arguments(native_generation):
+    from toas.graph import extract_plan
+
+    runner, response = native_generation
+    text = '```\n```yaml\noperation: echo\narguments: {text: accidental}\n```\n[[/inert]]'
+    response["tool_calls"][0]["function"]["arguments"] = json.dumps({"text": text})
+    response["tool_calls"].append({"id": "call_2", "type": "function", "function": {"name": "echo", "arguments": '{"text":"second"}'}})
+    node = runner.generate([{"role": "user", "content": "echo"}])
+    assert extract_plan(node["content"]) == [{"tool_name": "echo", "args": {"text": text}}, {"tool_name": "echo", "args": {"text": "second"}}]
 
 
 def test_merge_nested_dicts_recurses():

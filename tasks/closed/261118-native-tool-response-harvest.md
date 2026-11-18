@@ -9,7 +9,7 @@ Related: `260829-canonical-action-ingress-contract`
 
 # Harvest native tool responses into the existing TOAS frontier
 
-Status: Ready; next implementation priority selected by the operator
+Status: Completed 2026-11-18
 
 ## Objective
 
@@ -56,6 +56,40 @@ No default prompt changes, alignment experiments, outbound registry/schema
 advertisement, hidden execution loop, or provider-native result-message
 round-trip. This is an inbound adapter to the existing transcript action lane.
 The large experiment remains solely on `codex/action-channel-experiments`.
+
+## Completion evidence
+
+- OpenAI JSON/SSE and the public response seam preserve native function calls;
+  interleaved deltas reconstruct in provider index order. Call-only responses
+  preserve empty answer text and separate reasoning. Missing/length terminal
+  states and stream errors reject partial native batches, including the
+  reasoning-parser fallback path.
+- Generation stages one canonical structured request batch, preserves mixed
+  text in a sized inert output block, and retains original calls/text in
+  `llm_call.response` at minimal trace level. Gemini's existing normalized calls
+  now survive the same public response seam.
+- Public-seam integration tests cover actual ordinary next-step execution,
+  assistant result origin, durable audit, malformed batches, competing text,
+  multiple requests, and arguments containing nested fences/inert markers.
+- Full `scripts/check.sh`: 4,155 unit tests passed, nine skipped, 17 deselected,
+  100.00% statement coverage; all 17 acceptance scenarios, Ruff, and mypy pass.
+- Actual `python -m toas step` generation and subsequent execution were run in
+  disposable workspaces against a deterministic loopback native-response
+  server, for JSON and SSE. Each flow made one provider request, staged without
+  executing, then recorded exactly one native echo execution. `toas transcript`
+  reconstructed the canonical staged content; audit retained `smoke_call_1`
+  and the original competing text. This was implementation verification, not
+  another model-alignment experiment. No large fixtures were imported.
+- Operator inspection: the canonical projection explicitly says requests are
+  staged for the next step, displays competing text as inert, and exposes the
+  editable request arguments. Original provider ids are diagnostic provenance,
+  not execution authority.
+- Presentation observation: legacy flat-stdout streaming includes provisional
+  answer text before the final canonical projection. Appending that combined
+  progress/output stream verbatim can attach the provisional text to the prior
+  user turn. Canonical durable assistant content and the typed/final projection
+  are authoritative; general flat-stdout presentation repair is outside this
+  inbound adapter. No duplicate execution occurred in the inspected flows.
 
 ## Allowed write surfaces
 
