@@ -1327,7 +1327,8 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
         include_plan_candidates=not turn_inert,
         operator_commands=operator_commands,
     )
-    live_overrides = active_config_overrides(events)
+    active_head_id = working[-2].get("id") if len(working) >= 2 and isinstance(working[-2], dict) else None
+    live_overrides = active_config_overrides(events, head_id=active_head_id)
     for candidate in candidates:
         consequence_start = len(consequences)
         with active_spill_policy(config.spill):
@@ -1369,7 +1370,10 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
                 if policy_updates:
                     records = policy_updates_to_event_records(policy_updates)
                     events.extend(records)
-                    live_overrides = _deep_merge_config_overrides(live_overrides, active_config_overrides(events))
+                    live_overrides = _deep_merge_config_overrides(
+                        live_overrides,
+                        active_config_overrides(events, head_id=active_head_id),
+                    )
                     config = apply_overrides(baseline_config or config, live_overrides)
                     live_config = getattr(execute, "__dict__", {}).get("_toas_live_config")
                     if isinstance(live_config, list):

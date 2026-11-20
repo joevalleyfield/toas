@@ -9,7 +9,7 @@ Related: `261112-in-turn-policy-overlays`; `260920-branch-projected-policy-progr
 
 # Branch-Scoped Explicit Policy Carry-Over on Continuation
 
-Status: OPEN
+Status: CLOSED
 
 ## Intent
 

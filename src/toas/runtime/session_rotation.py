@@ -333,7 +333,11 @@ def _continuation_inputs(
     handoff = str(handoff_info["handoff"])
 
     file_config = config_from_discovered_paths(workdir=workdir)
-    config = apply_overrides(file_config, active_config_overrides(events))
+    lineage = message_lineage(events)
+    continuation_parent_id = lineage[-1].get("id") if lineage else None
+    lineage_ids = {str(node["id"]) for node in lineage if isinstance(node.get("id"), str) and node.get("id")} or None
+    config_overrides = active_config_overrides(events, head_id=continuation_parent_id, lineage_ids=lineage_ids)
+    config = apply_overrides(file_config, config_overrides)
     prompt_ref = config.session.bootstrap_prompt_ref
     seed = load_prompt_ref(
         prompt_ref,
@@ -347,12 +351,13 @@ def _continuation_inputs(
     )
     commands = restoration_commands(handoff, workdir=workdir)
     grant_commands = _predecessor_grant_commands(
-        config=config,
+        config=file_config,
         predecessor_nodes=nodes,
         events=events,
+        head_id=continuation_parent_id,
+        lineage_ids=lineage_ids,
+        config_overrides=config_overrides,
     )
-    lineage = message_lineage(events)
-    continuation_parent_id = lineage[-1].get("id") if lineage else None
     start_index = int(handoff_info["command_index"])
     if not ignore_preceding_graph:
         start_index = _leading_graph_start(nodes, command_index=start_index)
@@ -377,22 +382,57 @@ def _continuation_inputs(
     }
 
 
+def _flatten_config_overrides(nested: dict, prefix: str = "") -> dict[str, object]:
+    flat: dict[str, object] = {}
+    for key, value in nested.items():
+        dotted = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(value, dict):
+            flat.update(_flatten_config_overrides(value, dotted))
+        else:
+            flat[dotted] = value
+    return flat
+
+
+def _format_config_set_value(dotted_key: str, value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (list, tuple)):
+        if dotted_key in {"runtime.python_runtime", "runtime.powershell_runtime"}:
+            return " ".join(str(item) for item in value)
+        if dotted_key == "runtime.shell_runtime":
+            return shlex.join(str(item) for item in value)
+        return ",".join(str(item) for item in value)
+    return str(value)
+
+
 def _predecessor_grant_commands(
     *,
     config: OperatorConfig,
     predecessor_nodes: list[dict],
     events: list[dict],
+    head_id: str | None = None,
+    lineage_ids: set[str] | None = None,
+    config_overrides: dict | None = None,
 ) -> list[str]:
+    from ..config import valid_config_keys
     from ..tools import SHELL_ALLOWED
     from .model_invocation_contracts import _direct_target_selection
 
     commands: list[str] = []
 
-    target = active_target_selection(events)
+    target = active_target_selection(events, head_id=head_id, lineage_ids=lineage_ids)
     if not target:
         target = _direct_target_selection(predecessor_nodes, config=config)
     if target:
         commands.append(f"/model select {target}")
+
+    if config_overrides:
+        valid_keys = valid_config_keys()
+        skip_keys = {"llm.target", "llm.targets", "llm.backends", "backend.managed_local", "spill.profiles", "shell.allowed", "shell.allowed_commands"}
+        for dotted_key, value in sorted(_flatten_config_overrides(config_overrides).items()):
+            if dotted_key in skip_keys or dotted_key not in valid_keys:
+                continue
+            commands.append(f"/config set {dotted_key} {_format_config_set_value(dotted_key, value)}")
 
     transcript_grant_events = parse_transcript_shell_grant_events(predecessor_nodes)
     combined_events = [*events, *transcript_grant_events]
@@ -400,6 +440,8 @@ def _predecessor_grant_commands(
         config,
         combined_events,
         shell_default_allowed=tuple(SHELL_ALLOWED),
+        head_id=head_id,
+        lineage_ids=lineage_ids,
     )
     configured_set = set(resolved.configured)
     effective_set = set(resolved.effective)

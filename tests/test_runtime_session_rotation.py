@@ -944,3 +944,97 @@ def test_continue_session_rolls_forward_model_selection(tmp_path, monkeypatch):
     assert "/model select qwen-local" in content
 
 
+def test_continue_session_isolates_sibling_branches_and_serializes_config_overrides(tmp_path):
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    events_path.parent.mkdir(parents=True)
+    session_path = tmp_path / ".toas" / "session.md"
+    handoff = _handoff(commands="$ jj status")
+    session_path.write_text(
+        "## TOAS:USER\n\nstart\n\n"
+        "## TOAS:USER\n\n/compact\n\n"
+        f"## TOAS:ASSISTANT\n\n{handoff}\n",
+        encoding="utf-8",
+    )
+
+    events_lines = [
+        {"kind": "message", "id": "m1", "role": "user", "content": "start", "parent": None},
+        # Sibling branch (not active head)
+        {"kind": "message", "id": "m_sib", "role": "user", "content": "sibling", "parent": "m1"},
+        {"kind": "policy_override", "related_to": "m_sib", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "cargo"}},
+        {"kind": "policy_override", "related_to": "m_sib", "payload": {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 45}},
+        {"kind": "target_selection", "related_to": "m_sib", "payload": {"action": "set", "target_id": "sibling-model"}},
+        # Active branch
+        {"kind": "message", "id": "m_act", "role": "assistant", "content": handoff, "parent": "m1"},
+        {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "pytest"}},
+        {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 15}},
+        {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "llm.targets", "scope": "session", "action": "set", "value": {}}},
+        {"kind": "target_selection", "related_to": "m_act", "payload": {"action": "set", "target_id": "active-model"}},
+        {"kind": "head", "head_id": "m_act"},
+    ]
+    import json
+
+    events_path.write_text("\n".join(json.dumps(e) for e in events_lines) + "\n", encoding="utf-8")
+
+    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="branch-scoped")
+    successor_text = (tmp_path / out["successor_path"]).read_text(encoding="utf-8")
+    assert "/model select active-model" in successor_text
+    assert "/config set shell.assistant_timeout_s 15" in successor_text
+    assert "/shell add pytest" in successor_text
+    assert "sibling-model" not in successor_text
+    assert "cargo" not in successor_text
+    assert "45" not in successor_text
+
+
+def test_continue_session_removing_control_grant_does_not_leak_predecessor_grant(tmp_path, fake_shell_subprocess, monkeypatch, capsys):
+    from toas import cli
+
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    events_path.parent.mkdir(parents=True)
+    session_path = tmp_path / ".toas" / "session.md"
+    handoff = _handoff(commands="$ jj status")
+
+    session_path.write_text(
+        "## TOAS:USER\n\nstart\n\n"
+        "## TOAS:CONTROL\n\n/shell allow pytest\n\n"
+        "## TOAS:USER\n\n/compact\n\n"
+        f"## TOAS:ASSISTANT\n\n{handoff}\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+
+    # Step predecessor so pytest grant is durably recorded in events.jsonl.
+    cli.run_step(session_path=str(session_path))
+
+    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="edited-control")
+    successor_file = tmp_path / out["successor_path"]
+    # Operator explicitly removes the /shell add pytest control turn from the continuation.
+    edited = successor_file.read_text(encoding="utf-8").replace("## TOAS:CONTROL\n\n/shell add pytest\n\n", "")
+    assistant_plan = (
+        "\n## TOAS:ASSISTANT\n\n"
+        "```yaml\n"
+        "operation: shell\n"
+        "arguments:\n"
+        "  argv: [pytest, -q]\n"
+        "intent: run tests\n"
+        "```\n"
+    )
+    successor_file.write_text(edited + assistant_plan, encoding="utf-8")
+
+    cli.run_step(session_path=str(successor_file))
+    assert not fake_shell_subprocess.called
+    assert "disallows command: pytest" in capsys.readouterr().out
+
+
+def test_format_config_set_value_variants():
+    from toas.runtime.session_rotation import _format_config_set_value
+
+    assert _format_config_set_value("extraction.allow_bare_yaml", True) == "true"
+    assert _format_config_set_value("extraction.allow_bare_yaml", False) == "false"
+    assert _format_config_set_value("runtime.python_runtime", ("uv", "run")) == "uv run"
+    assert _format_config_set_value("runtime.shell_runtime", ("bash", "-lc")) == "bash -lc"
+    assert _format_config_set_value("generation.avoid_terms", ("foo", "bar")) == "foo,bar"
+    assert _format_config_set_value("shell.assistant_timeout_s", 15) == "15"
+
+

@@ -95,6 +95,22 @@ def _flatten_dict(d: dict, prefix: str = "") -> dict[str, Any]:
     return items
 
 
+def _session_policy_start_index(events: list[dict], *, head_id: str | None) -> int:
+    successor_idx = -1
+    for idx, event in enumerate(events):
+        if event.get("kind") == "session_successor":
+            successor_idx = idx
+    if successor_idx < 0:
+        return 0
+    if isinstance(head_id, str) and head_id:
+        for idx, event in enumerate(events):
+            if event.get("kind") == "message" and event.get("id") == head_id:
+                if idx < successor_idx:
+                    return 0
+                break
+    return successor_idx + 1
+
+
 def active_policy_state(
     events: list[dict],
     *,
@@ -114,7 +130,8 @@ def active_policy_state(
     }
 
     resolved_ids = _resolve_lineage_ids(events, head_id=head_id, lineage_ids=lineage_ids)
-    for event in events:
+    start_idx = _session_policy_start_index(events, head_id=head_id)
+    for event in events[start_idx:]:
         kind = event.get("kind")
         source_id = event.get("related_to")
         if resolved_ids is not None and isinstance(source_id, str) and source_id not in resolved_ids:

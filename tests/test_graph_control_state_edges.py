@@ -246,3 +246,28 @@ def test_active_policy_state_isolates_by_branch_lineage(tmp_path):
     assert mode_b == "strict"
     assert roots_b == [root_b]
 
+
+def test_active_policy_state_isolates_across_session_successor_boundary():
+    events = [
+        {"kind": "message", "id": "m1", "role": "user", "content": "start", "parent": None},
+        {"kind": "policy_override", "related_to": "m1", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "pytest"}},
+        {"kind": "policy_override", "related_to": "m1", "payload": {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 30}},
+        {"kind": "session_successor", "payload": {"predecessor_path": ".toas/session.md", "successor_path": ".toas/s2.md", "continuation_parent_id": "m1"}},
+        {"kind": "message", "id": "m2", "role": "user", "content": "continued", "parent": "m1"},
+        {"kind": "policy_override", "related_to": "m2", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "ruff"}},
+    ]
+
+    # Inspecting the predecessor head still sees predecessor policy.
+    pre_state = active_policy_state(events, head_id="m1")
+    assert pre_state["shell_grants"]["session"]["added"] == {"pytest"}
+    assert pre_state["effective"]["shell.assistant_timeout_s"] == 30
+
+    # Active continuation head (None or m2) does not inherit pre-successor policy.
+    cont_state = active_policy_state(events)
+    assert cont_state["shell_grants"]["session"]["added"] == {"ruff"}
+    assert "shell.assistant_timeout_s" not in cont_state["effective"]
+
+    cont_explicit = active_policy_state(events, head_id="m2")
+    assert cont_explicit["shell_grants"]["session"]["added"] == {"ruff"}
+    assert "shell.assistant_timeout_s" not in cont_explicit["effective"]
+
