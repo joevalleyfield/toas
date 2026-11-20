@@ -195,7 +195,13 @@ def build_runtime_context(
     from ..graph import message_lineage
 
     lineage = message_lineage(events, head_id=None)
-    log = [{"role": event["role"], "content": event["content"], "id": event.get("id")} for event in lineage]
+    log = [
+        {
+            "role": event["role"], "content": event["content"], "id": event.get("id"),
+            **{key: event[key] for key in ("metadata", "provenance") if key in event},
+        }
+        for event in lineage
+    ]
     bind_index = 0
     boundary_message_id = None
     bind_after_boundary = False

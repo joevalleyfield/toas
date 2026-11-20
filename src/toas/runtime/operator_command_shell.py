@@ -5,6 +5,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from ..assets.presentation_loader import render_template
+from ..graph_control_state_edges import POLICY_SCOPES
 from .operator_command_registry import OperatorCommandDescriptor
 
 if TYPE_CHECKING:
@@ -162,8 +163,7 @@ def _parse_grants_and_scope(args: list[str]) -> tuple[list[str], str]:
         raise ValueError(
             "usage: /shell [add|remove|unset] <grant> [--scope <global|user|workspace|session|transient>]"
         )
-    allowed = {"global", "user", "workspace", "session", "transient"}
-    if scope not in allowed:
+    if scope not in POLICY_SCOPES:
         raise ValueError("invalid scope")
     return tokens, scope
 
@@ -195,6 +195,8 @@ def _shell_runtime_reset_result(args: list[str], *, step_mod: Any, context: Oper
         scope = args[2]
     elif len(args) != 1:
         raise ValueError("usage: /shell reset [--scope <global|user|workspace|session|transient>]")
+    if scope not in POLICY_SCOPES:
+        raise ValueError("invalid scope")
     policy_update = {"key": "shell.allowed", "scope": scope, "action": "reset"}
     effective = _shell_effective_grants(step_mod=step_mod, context=context, pending_update=policy_update)
     return render_template("shell", "shell_grants_reset", scope=scope, effective=", ".join(effective)), {"policy_update": policy_update}

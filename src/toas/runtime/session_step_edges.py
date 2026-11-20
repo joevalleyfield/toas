@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from itertools import groupby
 from pathlib import Path
 
 from ..config import OperatorConfig
@@ -32,14 +33,7 @@ from .policy_edges import extract_node_policy_updates
 
 
 def sanitize_secret_command_content(content: str) -> str:
-    lines = content.splitlines()
-    if not lines:
-        return content
-    tail = lines[-1].strip()
-    if not tail.startswith("/config secret set llm_api_key "):
-        return content
-    lines[-1] = "/config secret set llm_api_key [REDACTED]"
-    return "\n".join(lines)
+    return redact_secret_lines(content)
 
 
 def is_transient_projection_node(node: dict) -> bool:
@@ -134,6 +128,95 @@ def persist_messages_and_llm_calls(events_path: Path, persisted_message_nodes: l
     return materialized
 
 
+
+def _write_command_records(
+    *,
+    events_path: Path,
+    command: str,
+    args: list[str],
+    source_message_id: str,
+    head_id: str | None,
+    result_nodes: list[dict],
+    lineage: list[dict],
+) -> None:
+    if command == "config" and args[:3] == ["secret", "set", "llm_api_key"]:
+        args = [*args[:3], "[REDACTED]"]
+    request = write_command_request_record(
+        str(events_path), command=command, args=args, related_to=source_message_id, target_head_id=head_id,
+    )
+    tool_requests_written: set[str] = set()
+    for node in result_nodes:
+        write_command_result_record(
+            str(events_path),
+            request_id=request["payload"]["id"],
+            ok=not str(node["content"]).startswith("[ERROR]") and (node.get("payload") or {}).get("ok") is not False,
+            content=node["content"],
+            context_update=node.get("context_update"),
+            workspace_update=node.get("workspace_update"),
+            spill_telemetry=node.get("_spill_telemetry"),
+        )
+        execution = node.get("extract_execution") or node.get("replay_execution")
+        if not isinstance(execution, dict):
+            continue
+        target_index = execution.get("target_message_index")
+        request_plan = execution.get("request_plan")
+        if not isinstance(target_index, int) or not isinstance(request_plan, list):
+            continue
+        if target_index < 1 or target_index > len(lineage):
+            continue
+        target_id = lineage[target_index - 1]["id"]
+        if target_id not in tool_requests_written:
+            write_tool_request_record(str(events_path), message_id=target_id, plan=request_plan)
+            tool_requests_written.add(target_id)
+        write_tool_result_record(
+            str(events_path),
+            message_id=target_id,
+            payload=node.get("payload", {"content": node["content"]}),
+            spill_telemetry=node.get("_spill_telemetry"),
+        )
+
+
+def _write_ordered_intent_records(
+    *,
+    events_path: Path,
+    result_nodes: list[dict],
+    source_message_id: str,
+    head_id: str | None,
+    lineage: list[dict],
+) -> None:
+    executed = (node for node in result_nodes if "_executed_intent" in node)
+    for _, group in groupby(executed, key=lambda node: node["_executed_intent"]["order"]):
+        results = list(group)
+        intent = results[0]["_executed_intent"]
+        kind = intent["kind"]
+        if kind == "operator":
+            command, args = intent["value"]
+            _write_command_records(
+                events_path=events_path, command=command, args=args, source_message_id=source_message_id,
+                head_id=head_id, result_nodes=results, lineage=lineage,
+            )
+            continue
+        if kind == "plan":
+            plan = intent["value"][:len(results)]
+            toolset = intent.get("toolset")
+        elif kind == "shell":
+            plan = [{"tool_name": "shell", "args": intent["value"]}]
+            toolset = None
+        else:
+            plan = {"unsupported_exec": intent["value"]}
+            toolset = None
+        write_tool_request_record(
+            str(events_path), message_id=source_message_id, plan=plan,
+            metadata={"toolset": toolset} if toolset is not None else None,
+        )
+        for result in results:
+            write_tool_result_record(
+                str(events_path), message_id=source_message_id,
+                payload=result.get("payload", {"content": result["content"]}),
+                spill_telemetry=result.get("_spill_telemetry"),
+            )
+
+
 def stitch_frontier_records(
     *,
     events_path: Path,
@@ -150,6 +233,12 @@ def stitch_frontier_records(
         if not materialized:
             return synthetic_stdout_prefix
         frontier = materialized[-1]
+    if any("_executed_intent" in node for node in result_nodes):
+        _write_ordered_intent_records(
+            events_path=events_path, result_nodes=result_nodes, source_message_id=frontier["id"],
+            head_id=head_id, lineage=lineage,
+        )
+        return synthetic_stdout_prefix
     provenance = frontier.get("provenance")
     if result_nodes and isinstance(provenance, dict) and provenance.get("source") == "adopted":
         for candidate in reversed(materialized[:-1]):
@@ -193,51 +282,10 @@ def stitch_frontier_records(
     if frontier["role"] != "user" or operator is None or not result_nodes:
         return synthetic_stdout_prefix
     command, args = operator
-    request = write_command_request_record(
-        str(events_path),
-        command=command,
-        args=args,
-        related_to=frontier["id"],
-        target_head_id=head_id,
+    _write_command_records(
+        events_path=events_path, command=command, args=args, source_message_id=frontier["id"],
+        head_id=head_id, result_nodes=result_nodes, lineage=lineage,
     )
-    request_id = request["payload"]["id"]
-    for node in result_nodes:
-        write_command_result_record(
-            str(events_path),
-            request_id=request_id,
-            ok=not str(node["content"]).startswith("[ERROR]"),
-            content=node["content"],
-            context_update=node.get("context_update"),
-            workspace_update=node.get("workspace_update"),
-            spill_telemetry=node.get("_spill_telemetry"),
-        )
-    replay_like_nodes = [
-        node
-        for node in result_nodes
-        if isinstance(node.get("extract_execution"), dict) or isinstance(node.get("replay_execution"), dict)
-    ]
-    if replay_like_nodes:
-        tool_request_written: set[str] = set()
-        for node in replay_like_nodes:
-            execution = node.get("extract_execution") or node.get("replay_execution")
-            if not isinstance(execution, dict):
-                continue
-            target_index = execution.get("target_message_index")
-            request_plan = execution.get("request_plan")
-            if not isinstance(target_index, int) or not isinstance(request_plan, list):
-                continue
-            if target_index < 1 or target_index > len(lineage):
-                continue
-            target_id = lineage[target_index - 1]["id"]
-            if target_id not in tool_request_written:
-                write_tool_request_record(str(events_path), message_id=target_id, plan=request_plan)
-                tool_request_written.add(target_id)
-            write_tool_result_record(
-                str(events_path),
-                message_id=target_id,
-                payload=node.get("payload", {"content": node["content"]}),
-                spill_telemetry=node.get("_spill_telemetry"),
-            )
     return synthetic_stdout_prefix
 
 
@@ -254,6 +302,11 @@ def apply_result_side_effects(
     write_text_with_newline_style,
     apply_newline_style,
 ) -> None:
+    result_nodes = [
+        node for node in result_nodes
+        if "_executed_intent" not in node
+        or not (str(node["content"]).startswith("[ERROR]") or (node.get("payload") or {}).get("ok") is False)
+    ]
     _apply_queue_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_lens_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_intent_updates(events_path=events_path, result_nodes=result_nodes)
@@ -274,8 +327,9 @@ def apply_result_side_effects(
         result_nodes=result_nodes,
         source_message_id=source_message_id,
     )
-    _apply_config_updates(events_path=events_path, result_nodes=result_nodes, source_message_id=source_message_id)
-    _apply_policy_updates(events_path=events_path, result_nodes=result_nodes, source_message_id=source_message_id)
+    for node in result_nodes:
+        _apply_config_updates(events_path=events_path, result_nodes=[node], source_message_id=source_message_id)
+        _apply_policy_updates(events_path=events_path, result_nodes=[node], source_message_id=source_message_id)
     _apply_visible_prompt_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_compaction_updates(events_path=events_path, result_nodes=result_nodes)
     _apply_concept_graph_updates(events_path=events_path, result_nodes=result_nodes)

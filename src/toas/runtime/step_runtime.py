@@ -6,8 +6,10 @@ import logging
 from pathlib import Path
 from types import SimpleNamespace
 
+import yaml
+
 from ..config import OperatorConfig, apply_overrides, config_from_discovered_paths
-from ..graph import active_config_overrides
+from ..graph import active_config_overrides, normalize_tool_plan
 from ..tools_cluster.rendering import active_spill_policy
 from ..transcript import (
     _lcp,
@@ -22,6 +24,7 @@ from .frontier_resolution import (
     render_plan_recovery,
 )
 from .intent_arbitration_edges import select_user_intent_candidates
+from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
 from .operator_config_endpoint_ops import endpoint_declaration_update
 from .policy_edges import extract_node_policy_updates, policy_updates_to_event_records
@@ -263,7 +266,10 @@ def _run_user_intent_candidate(  # noqa: PLR0913
     stream_stdout_enabled: bool = True,
     frontier_content: str = "",
     generate=None,
+    record_execution: bool = False,
 ) -> None:
+    kind = candidate["kind"]
+
     def _append_nodes(nodes: list[dict]) -> None:
         appended_nodes: list[dict] = []
         for node in nodes:
@@ -276,10 +282,13 @@ def _run_user_intent_candidate(  # noqa: PLR0913
                     "order": candidate["order"],
                     "total": candidate["total"],
                 }
+            if isinstance(node, dict) and node.get("role") == "result" and (
+                candidate["total"] > 1 or record_execution
+            ):
+                node["_executed_intent"] = candidate
             appended_nodes.append(node)
         consequences.extend(appended_nodes)
 
-    kind = candidate["kind"]
     if kind == "operator":
         command, args = candidate["value"]
         try:
@@ -302,13 +311,13 @@ def _run_user_intent_candidate(  # noqa: PLR0913
                 )
             )
         except (RuntimeError, ValueError) as exc:
-            consequences.append(
+            _append_nodes([
                 make_result_node(
                     f"[ERROR] /{command}: {exc}",
                     origin_role=frontier_role,
                     origin_kind="slash_command",
                 )
-            )
+            ])
         return
     if kind == "plan":
         plan = candidate["value"]
@@ -372,6 +381,7 @@ def _run_user_intent_candidate(  # noqa: PLR0913
                     f"[ERROR] executable fence `{language} exec`: {reason}",
                     origin_role=frontier_role,
                     origin_kind="tool_call",
+                    payload={"ok": False, "error": reason},
                 )
             ]
         )
@@ -391,6 +401,14 @@ def _build_new_transcript_nodes(
     storage_tip_parent,
 ):
     nodes = step_mod.parse_transcript(transcript)
+    # Projected outcomes can sit between a mixed turn and its durable retry.
+    # Align the retry with its existing message even when those outcomes are visible.
+    for index, durable in enumerate(log[bind_index:]):
+        if (durable.get("provenance") or {}).get("mixed_turn_retry"):
+            end = index
+            while end < len(nodes) and nodes[end]["content"].startswith("## RESULT"):
+                end += 1
+            del nodes[index:end]
     # Step reconstruction is transcript/LCP authoritative.
     bind_index = _normalize_bind_index(bind_index, log)
     bound_log = log[bind_index:]
@@ -458,6 +476,16 @@ def _build_new_transcript_nodes(
     for j, node in enumerate(new_from_transcript):
         if j in corrections:
             annotated.append({**node, "provenance": {"source": "user_correction", "corrects": corrections[j]}})
+        elif (
+            i + j < len(bound_log)
+            and (bound_log[i + j].get("provenance") or {}).get("mixed_turn_retry")
+            and node["role"] == bound_log[i + j]["role"]
+        ):
+            annotated.append({
+                **node,
+                "metadata": {"execution_requires_evidence": True},
+                "provenance": {"source": "adopted", "mixed_turn_retry": True},
+            })
         elif node.get("role") == "user" and "provenance" not in node and j not in uncertain:
             annotated.append({**node, "provenance": {"source": "user_authored"}})
         elif j in replayed_assistant_ids:
@@ -490,7 +518,11 @@ def _build_new_transcript_nodes(
     return bind_index, i, annotated, divergence_parent, diagnostics
 
 
-def _branch_shell_grant_events(working: list[dict]) -> list[dict]:
+def _requires_execution_evidence(node: dict) -> bool:
+    return node.get("metadata", {}).get("execution_requires_evidence") is True
+
+
+def _branch_shell_grant_events(working: list[dict], events: list[dict] | None = None) -> list[dict]:
     """Project direct shell-grant declarations preceding the frontier.
 
     This is deliberately a narrow first reducer.  It gives a rewritten
@@ -499,7 +531,22 @@ def _branch_shell_grant_events(working: list[dict]) -> list[dict]:
     """
     from .policy import parse_transcript_shell_grant_events
 
-    return parse_transcript_shell_grant_events(working[:-1])
+    replay: list[dict] = []
+    for node in working[:-1]:
+        if _requires_execution_evidence(node):
+            replay.extend(
+                {"kind": event["kind"], "payload": event["payload"]} for event in (events or [])
+                if event.get("related_to") == node.get("id")
+                and (
+                    event.get("kind") == "shell_scope_grant"
+                    or event.get("kind") == "policy_override"
+                    and event["payload"]["key"] in {"shell.allowed", "shell.allowed_commands"}
+                )
+                and node.get("id") is not None
+            )
+        else:
+            replay.extend(parse_transcript_shell_grant_events([node]))
+    return replay
 
 
 def _adjacent_config_load_resolution(*, source_message_id: str | None, events: list[dict]) -> dict | None:
@@ -526,6 +573,28 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
     overrides: dict = {}
     applied = False
     for node in working[:-1]:
+        source_id = node.get("id")
+        if _requires_execution_evidence(node):
+            for event in events or []:
+                if not source_id or event.get("related_to") != source_id:
+                    continue
+                kind, payload = event.get("kind"), event.get("payload", {})
+                if kind == "config_override":
+                    update = payload
+                elif kind == "policy_override" and payload["key"] not in {"shell.allowed", "shell.allowed_commands"}:
+                    key, action = payload["key"], payload["action"]
+                    if action == "set":
+                        section, field = key.split(".", 1)
+                        update = {section: {field: payload["value"]}}
+                    else:
+                        update = {"__op__": action, "key": key}
+                else:
+                    continue
+                config, overrides = _apply_live_config_update(
+                    config=config, baseline_config=baseline_config, overrides=overrides, update=update,
+                )
+                applied = True
+            continue
         content = node.get("content")
         if not isinstance(content, str):
             continue
@@ -615,6 +684,7 @@ def _branch_command_context_from_direct_declarations(
     previous_command_cwd: str | None,
     workspace_mode: str,
     workspace_roots: list[str],
+    events: list[dict] | None = None,
 ) -> tuple[str, str | None, bool]:
     """Reduce valid direct `/cd` declarations before the current frontier."""
     from .operator_command_workspace import _guard_workspace_target, _resolve_cd_target
@@ -623,6 +693,12 @@ def _branch_command_context_from_direct_declarations(
     previous_cwd = previous_command_cwd
     applied = False
     for node in working[:-1]:
+        if _requires_execution_evidence(node):
+            for event in events or []:
+                if event.get("kind") == "command_context" and event.get("related_to") == node.get("id") and node.get("id"):
+                    cwd, previous_cwd = event["payload"]["cwd"], event["payload"].get("previous_cwd")
+                    applied = True
+            continue
         content = node.get("content")
         if not isinstance(content, str):
             continue
@@ -657,12 +733,19 @@ def _branch_workspace_scope_from_direct_declarations(
     working: list[dict],
     baseline_mode: str,
     baseline_roots: list[str],
+    events: list[dict] | None = None,
 ) -> tuple[str, list[str], bool]:
     """Reduce direct `/workspace` declarations before the current frontier."""
     mode = baseline_mode
     roots = list(baseline_roots)
     applied = False
     for node in working[:-1]:
+        if _requires_execution_evidence(node):
+            for event in events or []:
+                if event.get("kind") == "workspace_scope" and event.get("related_to") == node.get("id") and node.get("id"):
+                    mode, roots = event["payload"]["mode"], list(event["payload"]["roots"])
+                    applied = True
+            continue
         content = node.get("content")
         if not isinstance(content, str):
             continue
@@ -870,6 +953,8 @@ def _working_with_transcript_tail_frontier(
         materialized_tail = newly_materialized_nodes[-1]
         if transcript_tail.get("role") == materialized_tail.get("role") and transcript_tail.get("content") == materialized_tail.get("content"):
             return reconstructed_working
+    if _requires_execution_evidence(reconstructed_working[-1]) and _lcp([transcript_tail], reconstructed_working[-1:]):
+        return reconstructed_working
     return reconstructed_working[:-1] + [transcript_tail]
 
 
@@ -1290,6 +1375,32 @@ def _build_assistant_auto_staged_plan(*, step_mod, plan, config) -> dict:
     }
 
 
+def _mixed_turn_retry_content(*, content: str, candidate: dict, failed_index: int) -> str:
+    position = candidate["position"]
+    position = position if position is not None else 0
+    fence = next(
+        (fence for fence in scan_markdown_fences(content) if fence.opening_offset <= position < fence.closing_offset),
+        None,
+    )
+    start = fence.opening_offset if fence is not None else content.rfind("\n", 0, position) + 1
+    if candidate["kind"] != "plan" or failed_index == 0:
+        return content[start:].strip()
+
+    plan = candidate["value"]
+    source = extract_plan_source(content, plan=plan, source_position=position)
+    authored = "".join(source.operation_sources[failed_index:]).strip() if source is not None else ""
+    try:
+        authored_plan = normalize_tool_plan(yaml.safe_load(authored))[0]
+    except yaml.YAMLError:
+        authored_plan = None
+    remaining_plan = (
+        f"```yaml\n{authored}\n```" if authored_plan == plan[failed_index:]
+        else render_plan_as_yaml_preview(plan[failed_index:], projection_shape="yaml")
+    )
+    suffix = content[fence.closing_line_end:].strip() if fence is not None else ""
+    return "\n\n".join(part for part in (remaining_plan, suffix) if part)
+
+
 def _handle_user_or_control_frontier(  # noqa: PLR0913
     *,
     step_mod,
@@ -1327,6 +1438,11 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
         include_plan_candidates=not turn_inert,
         operator_commands=operator_commands,
     )
+    kinds = {candidate["kind"] for candidate in candidates}
+    retry = (frontier.get("provenance") or {}).get("mixed_turn_retry")
+    recover_on_failure = retry or (len(candidates) > 1 and kinds != {"shell"})
+    if recover_on_failure and "id" not in frontier:
+        frontier.setdefault("metadata", {})["execution_requires_evidence"] = True
     active_head_id = working[-2].get("id") if len(working) >= 2 and isinstance(working[-2], dict) else None
     live_overrides = active_config_overrides(events, head_id=active_head_id)
     for candidate in candidates:
@@ -1352,11 +1468,41 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
                 stream_stdout_enabled=stream_stdout_enabled,
                 frontier_content=frontier["content"],
                 generate=generate,
+                record_execution=bool(retry),
             )
-        for node in consequences[consequence_start:]:
+        emitted = consequences[consequence_start:]
+        if any(node.get("recovery_transition") == "frontier" for node in emitted):
+            break
+        failed_index = next(
+            (
+                index for index, node in enumerate(emitted)
+                if isinstance(node.get("payload"), dict) and node["payload"].get("ok") is False
+                or node.get("origin_kind") == "slash_command" and node["content"].startswith("[ERROR]")
+            ),
+            None,
+        )
+        if recover_on_failure and failed_index is not None:
+            consequences.append({
+                "role": frontier["role"],
+                "content": _mixed_turn_retry_content(
+                    content=frontier["content"], candidate=candidate, failed_index=failed_index,
+                ),
+                "metadata": {"execution_requires_evidence": True},
+                "provenance": {"source": "adopted", "mixed_turn_retry": True},
+                "recovery_transition": "frontier",
+            })
+            break
+        for node in emitted:
             if isinstance(node, dict):
+                if context_update := node.get("context_update"):
+                    command_cwd = context_update["cwd"]
+                    previous_command_cwd = context_update.get("previous_cwd")
+                if workspace_update := node.get("workspace_update"):
+                    workspace_mode = workspace_update["mode"]
+                    workspace_roots = workspace_update["roots"]
                 config_update = node.get("config_update")
                 if isinstance(config_update, dict):
+                    events.append({"kind": "config_override", "payload": config_update})
                     config, live_overrides = _apply_live_config_update(
                         config=config,
                         baseline_config=baseline_config or config,
@@ -1370,19 +1516,12 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
                 if policy_updates:
                     records = policy_updates_to_event_records(policy_updates)
                     events.extend(records)
-                    live_overrides = _deep_merge_config_overrides(
-                        live_overrides,
-                        active_config_overrides(events, head_id=active_head_id),
-                    )
+                    # Replay the ordered config deltas together so unset and restore can remove keys.
+                    live_overrides = active_config_overrides(events, head_id=active_head_id)
                     config = apply_overrides(baseline_config or config, live_overrides)
                     live_config = getattr(execute, "__dict__", {}).get("_toas_live_config")
                     if isinstance(live_config, list):
                         live_config[0] = config
-        if any(
-            isinstance(node, dict) and node.get("recovery_transition") == "frontier"
-            for node in consequences[consequence_start:]
-        ):
-            break
     return _handle_user_generation_fallback(
         step_mod=step_mod,
         frontier=frontier,
@@ -1513,7 +1652,7 @@ def run_step(  # noqa: PLR0913
 
     workspace_roots = workspace_roots or [str(Path.cwd().resolve())]
     config = config or OperatorConfig()
-    durable_events = events if events is not None else log
+    durable_events = list(events if events is not None else log)
     baseline_config = config_from_discovered_paths(workdir=Path(command_cwd).expanduser().resolve())
 
     handoff = _build_run_step_frontier_context(
@@ -1527,7 +1666,11 @@ def run_step(  # noqa: PLR0913
     # declarations in the reconstructed transcript are the Phase-1 policy
     # projection; linear callers retain the legacy durable-event fallback.
     is_rewrite = handoff.lcp_index < len(log) - handoff.bind_index
-    branch_grant_events = _branch_shell_grant_events(handoff.working_for_frontier)
+    branch_grant_events = _branch_shell_grant_events(handoff.working_for_frontier, durable_events)
+    branch_source_ids = {
+        node["id"] for node in handoff.working_for_frontier[:-1]
+        if _requires_execution_evidence(node) and "id" in node
+    }
     branch_config, branch_config_present = _branch_config_from_direct_declarations(
         step_mod=step_mod,
         working=handoff.working_for_frontier,
@@ -1540,6 +1683,7 @@ def run_step(  # noqa: PLR0913
         working=handoff.working_for_frontier,
         baseline_mode=workspace_baseline_mode,
         baseline_roots=workspace_baseline_roots,
+        events=durable_events,
     )
     context_baseline_cwd = str(Path.cwd().resolve()) if is_rewrite else command_cwd
     context_baseline_previous_cwd = None if is_rewrite else previous_command_cwd
@@ -1549,9 +1693,17 @@ def run_step(  # noqa: PLR0913
         previous_command_cwd=context_baseline_previous_cwd,
         workspace_mode=workspace_mode,
         workspace_roots=workspace_roots,
+        events=durable_events,
     )
     if is_rewrite or branch_config_present:
         config = branch_config
+    if is_rewrite and branch_source_ids:
+        # Keep command inspection and execution on the same reconstructed branch.
+        durable_events = [
+            event for event in durable_events
+            if (event.get("kind") not in {"policy_override", "config_override", "shell_scope_grant"}
+                or event.get("related_to") in branch_source_ids)
+        ]
     policy_events = durable_events if not is_rewrite and not branch_grant_events else branch_grant_events
     generate, execute = _resolve_execution_dependencies(
         step_mod=step_mod,

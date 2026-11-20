@@ -98,28 +98,36 @@ def persist_step_outputs_runtime(
 
         materialized = deps.persist_messages_and_llm_calls(events_path, persisted_message_nodes)
         frontier: dict | None = None
-        if materialized:
+        ordered_execution = any("_executed_intent" in node for node in result_nodes)
+        if ordered_execution:
+            first_result = next(index for index, node in enumerate(append_set) if node.get("role") == "result")
+            _, initial_messages, _ = deps.split_append_nodes(append_set[:first_result])
+            if initial_messages:
+                frontier = materialized[len(initial_messages) - 1]
+        elif materialized:
             frontier = materialized[-1]
-        elif result_nodes and materialized_lineage:
+        if frontier is None and result_nodes and materialized_lineage:
             from ..transcript import parse_transcript
 
             transcript_messages = [
                 n for n in parse_transcript(normalized_transcript) if n.get("role") != "result"
             ]
+            if ordered_execution and transcript_messages:
+                authored = transcript_messages[-1]
+                frontier = next(
+                    (node for node in reversed(materialized_lineage)
+                     if node.get("role") == authored["role"] and node.get("content") == authored["content"]),
+                    materialized_lineage[-1],
+                )
             idx = len(transcript_messages) - 1
-            if 0 <= idx < len(materialized_lineage):
-                frontier = materialized_lineage[idx]
-            else:
-                frontier = materialized_lineage[-1]
+            if frontier is None:
+                frontier = (
+                    materialized_lineage[idx] if 0 <= idx < len(materialized_lineage) else materialized_lineage[-1]
+                )
 
-        source_message_id = next(
-            (
-                node["id"]
-                for node in reversed(materialized)
-                if isinstance(node, dict) and isinstance(node.get("id"), str)
-            ),
+        source_message_id = (
             (frontier["id"] if isinstance(frontier, dict) and isinstance(frontier.get("id"), str) else None)
-            or (materialized_head_id if isinstance(materialized_head_id, str) else None),
+            or (materialized_head_id if isinstance(materialized_head_id, str) else None)
         )
         synthetic_stdout_prefix = deps.stitch_frontier_records(
             events_path=events_path,

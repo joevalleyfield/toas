@@ -22,6 +22,32 @@ DELIM_RE = re.compile(
     r"-\s+(operation|tool_name|name|tool))\s*:"
 )
 
+# Matches an unquoted intent/intention scalar value containing a mid-value ": "
+# (colon + space) — the lightweight-model phrase-colon misfire that breaks parsing.
+# A trailing colon (value ending in ":") is intentionally NOT matched.
+_INTENT_MID_COLON_RE = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<key>intent|intention): (?P<value>.+)$"
+)
+
+
+def _requote_mid_colon_intent(block: str) -> str | None:
+    lines = block.split("\n")
+    for i, line in enumerate(lines):
+        m = _INTENT_MID_COLON_RE.match(line)
+        if not m:
+            continue
+        value = m.group("value")
+        if value.startswith(('"', "'")):
+            continue
+        if value.endswith(":"):
+            continue
+        if ": " not in value:
+            continue
+        quoted = value.replace('"', '\\"')
+        lines[i] = f"{m.group('indent')}{m.group('key')}: \"{quoted}\""
+        return "\n".join(lines)
+    return None
+
 
 def heal_candidate_yaml(block: str) -> str | None:
     """Attempt to heal malformed candidate YAML block containing tool operations."""
@@ -125,7 +151,14 @@ def heal_candidate_yaml(block: str) -> str | None:
         yaml.safe_load(healed)
         return healed
     except yaml.YAMLError:
-        return None
+        re_quoted = _requote_mid_colon_intent(healed)
+        if re_quoted is None:
+            return None
+        try:
+            yaml.safe_load(re_quoted)
+            return re_quoted
+        except yaml.YAMLError:
+            return None
 
 
 _YAML_FENCE_RE = re.compile(

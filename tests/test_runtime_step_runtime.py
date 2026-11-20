@@ -1753,7 +1753,7 @@ def test_step_runtime_helper_execute_frontier_consequences_user_respects_text_or
         already_executed_indices=None,
     )
     assert should_return_early is False
-    assert consequences == [
+    assert [{key: value for key, value in node.items() if key != "_executed_intent"} for node in consequences] == [
         {
             "role": "result",
             "content": "plan-branch",

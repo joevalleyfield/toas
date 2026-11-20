@@ -87,13 +87,23 @@ A real CLI step with `/config set spill.threshold_lines 80`, a 50-line read,
 read inline and spilled the second. Multi-instance acceptance coverage verifies
 that two slash commands interleave with plans and shell commands.
 
-The first-failure portion remains open. The existing plan recovery path stages
-a plan-local tail; mixed user/control recovery still needs to carry later
-slash, YAML, and shell operations into the next frontier. Branch
-reconstruction currently reinterprets policy declarations in historical
-source. It must also distinguish successfully executed declarations from
-pending or failed mutations when replaying a mixed turn. Keep this dependency
-open for in-turn continuation overlays.
+### Mixed-turn first-failure recovery (2026-11-13)
+
+Mixed user/control turns now stop at the first failed action and project an
+editable frontier with that action and the authored remainder. A partially
+executed YAML plan retains the operation source where it can be parsed on its
+own. A normalized suffix covers representations whose remaining source
+depends on earlier operations. The journal records attempted tool operations
+and reached commands against the executed source turn. Reconstructed branches
+derive effective policy and context for these turns from their successful
+durable updates.
+
+Public CLI tests exercise failed grants, revokes, resets, and tools, including
+later policy inspection and edited retry. A live CLI run verified partial YAML
+failure, index rebuild, transcript projection, and retry with a pending revoke
+and shell command. The successful prefix occurred once in the journal.
+
+Reached /run recovery authority and continuation overlays remain separate.
 
 ### Thought experiment: preserving acknowledged policy across a branch
 
