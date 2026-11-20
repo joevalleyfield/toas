@@ -1,14 +1,15 @@
 Filed as: 260829-declared-objective-lane
 FKA:
-AKA: declared objective; operator objective; objective query surface
+AKA: declared objective; transcript title; outline hierarchy; markdown folding
 Legacy index: 462
 
 Related: `462`; `456`
 
 # Declared Objective Lane
 
-Replace the dormant `/intent` affordance with a clearly named declared-
-objective surface for explicit operator-maintained task context.
+Replace the dormant `/intent` affordance with a lightweight, outline-friendly
+session title (`# Title`) and a clean Markdown heading hierarchy (`H1` → `H2` →
+`H3`) across transcripts, seed prompts, continuations, and tool results.
 
 ## Historical Origin
 
@@ -19,54 +20,61 @@ Naming](../closed/456-configurable-session-transcript-path-and-naming.md).
 The former name is retained here only to explain the historical relationship;
 it is not a compatibility commitment.
 
-## Why Rename
+## Why Rework
 
-The existing affordance is an explicit user operation for declaring session-
-level task context. It is not an action request, an inferred goal, a callable
-tool intention, or an execution candidate.
+The dormant `/intent` state machine (`--status`, `--scope`, `--tag`, `--notes`,
+`intent_id`) is heavier than needed and collides with `intent` terminology used
+for action arbitration and tool metadata. In practice, a transcript itself
+operates as an outline, and the title is the only declared objective needed—if
+the heading hierarchy actually supports folding and outline navigation.
 
-The name `intent` collides with those other concepts and makes the durable
-history taxonomy harder to understand. The affordance has not been used in
-the wild, so there is no user-facing compatibility surface that requires
-retaining the old command, record kind, or field names.
+Right now, `toas new <slug> --edit` creates an empty file, and `## TOAS:USER`,
+`## TOAS:ASSISTANT`, `## TOAS:CONTROL`, `## RESULT`, and every section inside
+the seed prompt (`## TOAS ROLE & WORKING STANCE`, `## CAPABILITIES`, etc.) all
+sit flat at `##` (H2).
 
 ## Desired Semantics
 
-An operator may explicitly declare, inspect, annotate, pause, complete, or
-cancel an objective. Objective records remain append-only, non-message
-records and do not alter message numbering or lineage.
-
-An objective is optional context. It does not authorize execution, imply a
-callable action, or require a relationship to any particular tool request.
+- **H1 title from slug**: `toas new <slug>` (with or without `--edit`) seeds
+  the transcript with `# <Slug Transformed To Title>` at the top (which
+  `parse_transcript` already ignores before the first `## TOAS:...` marker).
+  Continuations carry forward or derive the `# Title`.
+- **Outline & folding hierarchy (`H1` → `H2` → `H3`)**:
+  - `## TOAS:USER`, `## TOAS:ASSISTANT`, and `## TOAS:CONTROL` remain `H2`.
+  - Headings inside the seed/system prompt and continuation preamble/handoff
+    are demoted to `###` / `####` so preamble sections fold cleanly under their
+    turn and operators can jump straight to the meat of the conversation.
+  - Tool result blocks (`### RESULT`) are `H3` nested under their turn rather
+    than competing at `H2` with `## TOAS:...` turns.
+- **Retire `/intent` and `toas intents`**: Remove the dormant `/intent`
+  command, `toas intents` CLI surface, and `write_intent_record` /
+  `active_intent` machinery rather than renaming it to `/objective`.
 
 ## Scope
 
-- replace the preferred `/intent` command family with an objective-named
-  command family;
-- rename the CLI inspection surface from `toas intents` to an objective-named
-  surface;
-- rename the durable record and helper vocabulary to objective terminology;
-- preserve append-only updates, current-objective resolution, query behavior,
-  and existing projection invariants;
-- update tests, prompt/help material, documentation, and task references;
-- remove the old product vocabulary rather than adding a compatibility alias.
+- Seed `toas new <slug>` with `# <Title>` (when a slug is provided) and carry
+  `# Title` across `continue_session`.
+- Demote seed/system prompt and continuation handoff headings so `## TOAS:...`
+  turns are the top-level outline nodes under `# Title`.
+- Demote `## RESULT` to `### RESULT` across transcript rendering, parsing, and
+  projection/finalization (including Vim/streaming/CLI surfaces).
+- Remove `/intent`, `toas intents`, and their durable record helpers/tests,
+  keeping `intent` strictly for action/tool intent.
+- Update tests, prompt/help material, documentation, and task references.
 
 ## Non-Goals
 
-- inferring objectives from transcript content;
-- representing callable action intent;
-- introducing goal/plan/action records as a universal TOAS ontology;
-- linking every objective to a tool request or execution;
-- changing message-event lineage or durable-history numbering semantics;
-- changing unrelated uses of `intent` that describe action arbitration,
+- Building a replacement `/objective` CRUD state machine (`--status`, `--scope`,
+  `--tag`, `--notes`, `objective_id`).
+- Inferring objectives from transcript content.
+- Changing unrelated uses of `intent` that describe action arbitration,
   execution metadata, or focus inference.
 
 ## Exit Criteria
 
-- the affordance is consistently named around declared objectives;
-- no product, CLI, prompt, or code compatibility path preserves `/intent`;
-- the old name appears only in historical task material;
-- tests prove objective append, query, status, note, and projection behavior;
-- the resulting vocabulary does not collide with action-intent terminology;
-- the parent historical task contains a non-destructive erratum linking here.
-
+- `toas new <slug>` writes `# <Title>` and continuations preserve/derive it.
+- Seed/continuation headings and `### RESULT` form a clean `H1` → `H2` → `H3`
+  outline that folds cleanly in Markdown/Vim.
+- No `/intent` or `toas intents` command, CLI surface, or compatibility alias
+  remains outside historical task records.
+- Full `pytest` suite and 100% coverage pass.
