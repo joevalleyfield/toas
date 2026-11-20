@@ -930,63 +930,6 @@ def write_lens_artifact_record(
     return record
 
 
-def write_intent_record(
-    path: str,
-    *,
-    intent_id: str,
-    title: str,
-    status: str,
-    scope: str | None = None,
-    tags: list[str] | None = None,
-    source: str | None = None,
-    notes: str | None = None,
-) -> dict:
-    payload: dict = {
-        "intent_id": intent_id,
-        "title": title,
-        "status": status,
-    }
-    if isinstance(scope, str) and scope:
-        payload["scope"] = scope
-    if isinstance(tags, list):
-        normalized = [tag for tag in tags if isinstance(tag, str) and tag]
-        if normalized:
-            payload["tags"] = normalized
-    if isinstance(source, str) and source:
-        payload["source"] = source
-    if isinstance(notes, str) and notes:
-        payload["notes"] = notes
-    record = {"kind": "intent", "payload": payload}
-    append_nodes(path, [record])
-    return record
-
-
-def intent_records(events: list[dict]) -> list[dict]:
-    records: list[dict] = []
-    for event in events:
-        if event.get("kind") != "intent":
-            continue
-        payload = event.get("payload")
-        if not isinstance(payload, dict):
-            continue
-        if not isinstance(payload.get("intent_id"), str) or not payload.get("intent_id"):
-            continue
-        if not isinstance(payload.get("title"), str) or not payload.get("title"):
-            continue
-        if not isinstance(payload.get("status"), str) or not payload.get("status"):
-            continue
-        records.append(event)
-    return records
-
-
-def active_intent(events: list[dict]) -> dict | None:
-    for event in reversed(intent_records(events)):
-        payload = event["payload"]
-        if payload.get("status") == "active":
-            return event
-    return None
-
-
 _COORDINATION_STATUSES = {"in_progress", "reached_barrier", "blocked", "off_track"}
 
 

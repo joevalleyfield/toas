@@ -19,7 +19,6 @@ def _deps(calls: list[tuple[str, tuple, dict]]):
         run_cancel=_rec("cancel"),
         run_backend=_rec("backend"),
         run_heads=_rec("heads"),
-        run_intents=_rec("intents"),
         run_graph=_rec("graph"),
         run_transcript=_rec("transcript"),
         run_llm_input=_rec("llm_input"),
@@ -253,7 +252,6 @@ def test_dispatch_basic_commands_and_defaults():
     dispatch_main(["cancel", "r1"], deps=deps)
     dispatch_main(["backend"], deps=deps)
     dispatch_main(["heads"], deps=deps)
-    dispatch_main(["intents"], deps=deps)
     dispatch_main(["transcript"], deps=deps)
     dispatch_main(["llm-input", "n2"], deps=deps)
     dispatch_main(["prompts"], deps=deps)
@@ -266,7 +264,6 @@ def test_dispatch_basic_commands_and_defaults():
         ("cancel", ("r1",), {}),
         ("backend", ("status",), {}),
         ("heads", (), {}),
-        ("intents", (), {}),
         ("transcript", (None,), {}),
         ("llm_input", ("n2",), {"envelope": False}),
         ("prompts", (None,), {}),
@@ -541,7 +538,6 @@ def test_dispatch_subcommand_help_routing():
         ("watch", "usage: toas watch"),
         ("cancel", "usage: toas cancel"),
         ("backend", "usage: toas backend"),
-        ("intents", "usage: toas intents"),
         ("prompt", "usage: toas prompt"),
         ("prompts", "usage: toas prompts"),
         ("session-path", "usage: toas session-path"),
@@ -593,8 +589,8 @@ def test_dispatch_is_a_command_table():
     assert _COMMANDS["transport"] is _COMMANDS["host"]
     # A registered command dispatches through the table.
     calls: list[tuple[str, tuple, dict]] = []
-    _COMMANDS["intents"](["intents"], _deps(calls))
-    assert calls == [("intents", (), {})]
+    _COMMANDS["heads"](["heads"], _deps(calls))
+    assert calls == [("heads", (), {})]
     # An unregistered command is rejected by the dispatcher, not a branch.
     with pytest.raises(SystemExit, match="unknown command: not-in-table"):
         dispatch_main(["not-in-table"], deps=_deps([]))

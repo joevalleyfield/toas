@@ -350,13 +350,6 @@ def test_run_heads_delegates(monkeypatch):
     assert calls and "ensure_file" in calls[0]
 
 
-def test_run_intents_delegates(monkeypatch):
-    calls = []
-    monkeypatch.setattr(clc, "run_surface_intents", lambda **kw: calls.append(kw))
-    clc.run_intents()
-    assert calls and "ensure_file" in calls[0]
-
-
 def test_run_history_delegates(monkeypatch):
     calls = []
     monkeypatch.setattr(clc, "run_session_views_history", lambda **kw: calls.append(kw))

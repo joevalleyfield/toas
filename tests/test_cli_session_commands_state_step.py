@@ -100,7 +100,7 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
         base_text
         + (
             "\n\n## TOAS:USER\n\nPlease inspect the current state.\n\n"
-            "## TOAS:USER\n\n## RESULT\n\nA prior result.\n"
+            "## TOAS:USER\n\n### RESULT\n\nA prior result.\n"
         )
     )
     cli_session_commands.run_step(session_path=str(session), preview=True)
@@ -476,8 +476,8 @@ def test_appended_user_and_control_intents_use_normal_frontier_and_embed_results
     assert turns[2]["role"] == "control" and turns[2]["content"] == "/pwd"
     assert turns[3]["role"] == "control" and "result from control" in turns[3]["content"]
     assert session.read_text() == transcript  # session file on disk is not mutated
-    assert "## TOAS:USER\n\n/help\n\n## TOAS:USER\n\n## RESULT" in updated
-    assert "## TOAS:CONTROL\n\n/pwd\n\n## TOAS:CONTROL\n\n## RESULT" in updated
+    assert "## TOAS:USER\n\n/help\n\n## TOAS:USER\n\n### RESULT" in updated
+    assert "## TOAS:CONTROL\n\n/pwd\n\n## TOAS:CONTROL\n\n### RESULT" in updated
 
 
 def test_resolved_user_intent_does_not_reexecute_on_subsequent_step(monkeypatch, tmp_path):
@@ -487,7 +487,7 @@ def test_resolved_user_intent_does_not_reexecute_on_subsequent_step(monkeypatch,
     transcript = (
         "## TOAS:STATE/1\n\nstate: {goal: inspect}\n\n"
         "## TOAS:USER\n\n$ cat AGENTS.md\n\n"
-        "## TOAS:USER\n\n## RESULT\n\n[OK] shell: exit=0\nstdout:\nnotes\n"
+        "## TOAS:USER\n\n### RESULT\n\n[OK] shell: exit=0\nstdout:\nnotes\n"
     )
     session.write_text(transcript)
     _ = parse_state_turn(transcript)
@@ -769,12 +769,12 @@ def test_state_step_progresses_ordinal_and_preserves_unfolding_history(monkeypat
     before_step2 = session.read_text()
     cli_session_commands.run_step(session_path=str(session), on_projection_delta=deltas.append)
     assert session.read_text() == before_step2  # disk is not mutated
-    assert any("## RESULT" in d for d in deltas)
+    assert any("### RESULT" in d for d in deltas)
     session.write_text(session.read_text() + deltas[-1])  # editor sink applies delta to buffer
     session_after_step2 = session.read_text()
     assert "## TOAS:STATE/1" in session_after_step2
     assert "## TOAS:STATE/2" in session_after_step2
-    assert "## TOAS:USER\n\n## RESULT" in session_after_step2
+    assert "## TOAS:USER\n\n### RESULT" in session_after_step2
     assert "task content" in session_after_step2
 
     # Step 3: Infer next -> streams STATE/3 while keeping RESULT block intact; disk is not mutated
@@ -786,7 +786,7 @@ def test_state_step_progresses_ordinal_and_preserves_unfolding_history(monkeypat
     session_after_step3 = session.read_text()
     assert "## TOAS:STATE/1" in session_after_step3
     assert "## TOAS:STATE/2" in session_after_step3
-    assert "## TOAS:USER\n\n## RESULT" in session_after_step3
+    assert "## TOAS:USER\n\n### RESULT" in session_after_step3
     assert "task content" in session_after_step3
     assert "## TOAS:STATE/3" in session_after_step3
     parsed3 = parse_state_turn(session_after_step3)
@@ -1317,9 +1317,9 @@ def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(
     state_turn = {"role": "state", "marker": "## TOAS:STATE/1", "content": "state: {}"}
     turns = [
         state_turn,
-        {"role": "user", "content": "## RESULT\n\nold result"},
+        {"role": "user", "content": "### RESULT\n\nold result"},
         {"role": "user", "content": "prose with attached result"},
-        {"role": "user", "content": "## RESULT\n\nnew result"},
+        {"role": "user", "content": "### RESULT\n\nnew result"},
         {"role": "user", "content": "$ echo maybe"},
     ]
     monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: True)
@@ -1363,7 +1363,7 @@ def test_state_user_command_durable_lineage_and_subsequent_inference(monkeypatch
         cli_session_commands.run_step(session_path=str(session))
         step1_out = capsys.readouterr().out
         assert "active-feature" in step1_out
-        assert "## RESULT" in step1_out
+        assert "### RESULT" in step1_out
 
         events1 = read_log(str(events_path))
         heads1 = list_heads(events1)
@@ -1391,7 +1391,7 @@ def test_state_user_command_durable_lineage_and_subsequent_inference(monkeypatch
         # Now simulate session.md update with embedded result
         session.write_text(
             session.read_text()
-            + "\n\n## TOAS:USER\n\n## RESULT\n\n[OK] shell: exit=0\nstdout:\n```text toas-output kind=stdout source=tool.shell potency=inert\nactive-feature\n```\n"
+            + "\n\n## TOAS:USER\n\n### RESULT\n\n[OK] shell: exit=0\nstdout:\n```text toas-output kind=stdout source=tool.shell potency=inert\nactive-feature\n```\n"
         )
 
         # Step 2: preview should be eligible for inference
@@ -1518,7 +1518,7 @@ def test_state_turn_tools_outside_frontier_do_not_execute(monkeypatch, tmp_path,
         "  - tool_name: shell\n"
         "    args:\n"
         "      command: echo historical-tool\n\n"
-        "## TOAS:USER\n\n## RESULT\n\n[COMPLETED] tool 0\n\n"
+        "## TOAS:USER\n\n### RESULT\n\n[COMPLETED] tool 0\n\n"
         "## TOAS:STATE/2\n\n"
         "state:\n  goal: step 2\n"
     )
@@ -1569,7 +1569,7 @@ def test_state_turn_run_command_parity(monkeypatch, tmp_path, capsys, python_com
     cli.run_step(session_path=str(session))
     out1 = capsys.readouterr().out
     assert "run-parity-success" in out1
-    assert "## RESULT" in out1
+    assert "### RESULT" in out1
     session.write_text(session.read_text() + "\n\n" + out1)
 
     # Step 2: Next step infers STATE/2 incorporating the run result
@@ -1748,7 +1748,7 @@ def test_state_intermediate_user_turn_edit_branches_dag(monkeypatch, tmp_path, c
     session.write_text(
         "## TOAS:STATE/1\n\nstate:\n  goal: original\n\n"
         f"## TOAS:USER\n\n$ {shell_command}\n\n"
-        "## RESULT\n\nturn-A\n\n"
+        "### RESULT\n\nturn-A\n\n"
         "## TOAS:STATE/2\n\nstate:\n  goal: advanced\n"
     )
     monkeypatch.chdir(tmp_path)
@@ -1851,7 +1851,7 @@ def test_state_infer_from_parses_directive_and_projects_sequence(monkeypatch, tm
     session.write_text(
         "## TOAS:STATE/1\n\nstate:\n  goal: original\n  step: 1\n\n"
         "## TOAS:USER\n\n$ echo first-command\n\n"
-        "## RESULT\n\nfirst-output\n\n"
+        "### RESULT\n\nfirst-output\n\n"
         "## TOAS:STATE/2\n\nstate:\n  goal: original\n  step: 2\n\n"
         "## TOAS:USER\n\nPlease rethink direction.\n/infer-from STATE/1\n"
     )
@@ -2476,7 +2476,7 @@ def test_run_step_state_mode_invalid_response_projects_diagnostic_and_preserves_
 
     # 2. Validation diagnostic replaced transient draft via projection delta
     assert len(projection_deltas) == 1
-    assert "## TOAS:USER\n\n## RESULT\n\n[ERROR] invalid state-step JSON response:" in projection_deltas[0]
+    assert "## TOAS:USER\n\n### RESULT\n\n[ERROR] invalid state-step JSON response:" in projection_deltas[0]
 
     # 3. Durable state logged the failure without advancing state
     events = read_log(str(events_path))
@@ -2531,7 +2531,7 @@ def test_run_step_state_mode_invalid_response_prints_diagnostic_when_no_projecti
         )
 
     out = capsys.readouterr().out
-    assert "## TOAS:USER\n\n## RESULT\n\n[ERROR] state-step model response must contain JSON text" in out
+    assert "## TOAS:USER\n\n### RESULT\n\n[ERROR] state-step model response must contain JSON text" in out
 
 
 def test_generation_runner_state_packet_fires_on_llm_completion(tmp_path):

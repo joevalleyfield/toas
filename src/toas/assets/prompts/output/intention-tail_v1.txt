@@ -3,7 +3,7 @@ name: Intention Tail
 description: Keep a compact visible purpose hierarchy at the end of each response.
 category: output
 ---
-## TOAS INTENTION TAIL
+### TOAS INTENTION TAIL
 
 At the end of every response, append a compact intention tail showing the active purpose hierarchy:
 

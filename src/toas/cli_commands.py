@@ -10,9 +10,6 @@ from .cli_surface_commands import (
     run_heads as run_surface_heads,
 )
 from .cli_surface_commands import (
-    run_intents as run_surface_intents,
-)
-from .cli_surface_commands import (
     run_llm_input as run_surface_llm_input,
 )
 from .cli_surface_commands import (
@@ -49,9 +46,6 @@ from .operator_api import (
 )
 from .operator_api import (
     index_rebuild_message as operator_index_rebuild_message,
-)
-from .operator_api import (
-    intents_lines as operator_intents_lines,
 )
 from .operator_api import (
     llm_input_messages as operator_llm_input_messages,
@@ -171,14 +165,6 @@ def run_heads(source_tokens: list[str] | None = None) -> None:
         resolve_events_path=resolve_events_path,
         operator_heads_lines=operator_heads_lines,
         source_tokens=source_tokens,
-    )
-
-
-def run_intents() -> None:
-    run_surface_intents(
-        ensure_file=_ensure_file,
-        resolve_events_path=resolve_events_path,
-        operator_intents_lines=operator_intents_lines,
     )
 
 

@@ -2818,7 +2818,7 @@ def test_operator_abridge_dry_run_reports_matching_blocks():
 ## TOAS:ASSISTANT
 here
 
-## RESULT
+### RESULT
 
 123456
 
@@ -2838,7 +2838,7 @@ def test_operator_abridge_emits_session_update_and_is_idempotent():
 ## TOAS:ASSISTANT
 here
 
-## RESULT
+### RESULT
 
 abcdef
 
@@ -2855,7 +2855,7 @@ abcdef
             "## TOAS:ASSISTANT\n"
             "here\n"
             "\n"
-            "## RESULT\n"
+            "### RESULT\n"
             "\n"
             "[RESULT: 6 chars, collapsed]\n"
             "## TOAS:USER\n"

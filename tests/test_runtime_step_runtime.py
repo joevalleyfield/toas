@@ -407,11 +407,11 @@ def test_stabilize_lcp_for_assistant_tail_replay_guard_edges():
     assert _stabilize_lcp_for_assistant_tail_replay(nodes=[], bound_log=[], lcp_index=-1) == -1
     nodes = [
         {"role": "user", "content": "changed"},
-        {"role": "assistant", "content": "## RESULT\nnew"},
+        {"role": "assistant", "content": "### RESULT\nnew"},
     ]
     bound_log = [
         {"role": "user", "content": "old"},
-        {"role": "assistant", "content": "## RESULT\nold"},
+        {"role": "assistant", "content": "### RESULT\nold"},
     ]
     assert _stabilize_lcp_for_assistant_tail_replay(nodes=nodes, bound_log=bound_log, lcp_index=1) == 1
 
@@ -1067,12 +1067,12 @@ def test_build_new_transcript_nodes_result_marker_is_not_structural_boundary():
 ## TOAS:USER
 work log
 
-## RESULT
+### RESULT
 
 green
 """
     log = [
-        {"id": "n0", "parent": None, "role": "user", "content": "work log\n\n## RESULT\n\ngreen"},
+        {"id": "n0", "parent": None, "role": "user", "content": "work log\n\n### RESULT\n\ngreen"},
     ]
     _, lcp_index, nodes, _, _ = _build_new_transcript_nodes(
         step_mod=step_mod,
@@ -1096,14 +1096,14 @@ def test_build_new_transcript_nodes_result_text_edit_branches_as_user_content_si
 ## TOAS:USER
 work log
 
-## RESULT
+### RESULT
 
 failure
 """
     log = [
         {"id": "n0", "parent": None, "role": "user", "content": "setup"},
         {"id": "n1", "parent": "n0", "role": "assistant", "content": "ran command"},
-        {"id": "n2", "parent": "n1", "role": "user", "content": "work log\n\n## RESULT\n\nsuccess"},
+        {"id": "n2", "parent": "n1", "role": "user", "content": "work log\n\n### RESULT\n\nsuccess"},
     ]
     _, lcp_index, nodes, _, _ = _build_new_transcript_nodes(
         step_mod=step_mod,
@@ -1119,7 +1119,7 @@ failure
     assert lcp_index == 0
     assert len(nodes) == 1
     assert nodes[0]["role"] == "user"
-    assert nodes[0]["content"] == "work log\n\n## RESULT\n\nfailure"
+    assert nodes[0]["content"] == "work log\n\n### RESULT\n\nfailure"
     assert nodes[0].get("parent") == "n0"
 
 
@@ -1166,7 +1166,7 @@ B
 ## TOAS:USER
 C
 
-## RESULT
+### RESULT
 
 ok
 """
@@ -1183,9 +1183,9 @@ ok
     assert i2 == 2
     assert len(n2) == 1
     assert n2[0]["role"] == "user"
-    assert n2[0]["content"] == "C\n\n## RESULT\n\nok"
+    assert n2[0]["content"] == "C\n\n### RESULT\n\nok"
     assert n2[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=t2, log=log)
-    log2 = log[:2] + [{"id": "n3", "parent": "n1", "role": "user", "content": "C\n\n## RESULT\n\nok"}]
+    log2 = log[:2] + [{"id": "n3", "parent": "n1", "role": "user", "content": "C\n\n### RESULT\n\nok"}]
 
     # Step 3: rewrite tail and ensure divergence is from latest matching boundary.
     # Regression signal from field logs was pinning to stale older boundary.
@@ -1199,7 +1199,7 @@ B
 ## TOAS:USER
 C
 
-## RESULT
+### RESULT
 
 fail
 """
@@ -1216,7 +1216,7 @@ fail
     assert i3 == 2
     assert len(n3) == 1
     assert n3[0]["role"] == "user"
-    assert n3[0]["content"] == "C\n\n## RESULT\n\nfail"
+    assert n3[0]["content"] == "C\n\n### RESULT\n\nfail"
     # Must branch from the latest stable boundary ('B' / n1), not root/stale collapse.
     assert n3[0].get("parent") == _last_shared_real_message_id(step_mod=step_mod, transcript=t3, log=log2)
 
@@ -1242,7 +1242,7 @@ B
 rebuild tail
 
 ## TOAS:USER
-## RESULT
+### RESULT
 
 Z2
 """
@@ -1349,7 +1349,7 @@ B
 rebuild tail
 
 ## TOAS:USER
-## RESULT
+### RESULT
 
 Z2
 """
@@ -1452,7 +1452,7 @@ rebuild tail
 
 ## TOAS:USER
 
-## RESULT
+### RESULT
 
 Z2
 """
@@ -1471,7 +1471,7 @@ rebuild tail
 
 ## TOAS:USER
 
-## RESULT
+### RESULT
 
 Z2 edited
 """
@@ -1513,7 +1513,7 @@ rebuild tail
 
 ## TOAS:USER
 
-## RESULT
+### RESULT
 
 Z2 edited
 """
@@ -1560,7 +1560,7 @@ rebuild tail
 
 ## TOAS:USER
 
-## RESULT
+### RESULT
 
 Z2
 """
@@ -3065,7 +3065,7 @@ def test_build_repair_frontier_renders_supported_single_repair():
 def test_stabilize_lcp_for_assistant_tail_replay_promotes_n_minus_1_to_full_match():
     nodes = [
         {"role": "user", "content": "Look around."},
-        {"role": "assistant", "content": "```yaml\noperation: shell\narguments:\n  argv: [\"pwd\"]\n```\n\n/Users/tim/Documents/Projects/toas\n## RESULT\n..."},
+        {"role": "assistant", "content": "```yaml\noperation: shell\narguments:\n  argv: [\"pwd\"]\n```\n\n/Users/tim/Documents/Projects/toas\n### RESULT\n..."},
     ]
     bound_log = [
         {"role": "user", "content": "Look around."},
@@ -3192,7 +3192,7 @@ def test_decorate_step_telemetry_disabled():
 def test_decorate_step_telemetry_human_user_and_results():
     new_nodes = [
         {"role": "user", "content": "hello world"},
-        {"role": "user", "content": "## RESULT [bravo.p1.o1]\noutput"},  # structural
+        {"role": "user", "content": "### RESULT [bravo.p1.o1]\noutput"},  # structural
     ]
     consequences = [
         {"role": "result", "content": "[OK] shell: echo 1", "payload": {"tool_name": "shell", "ok": True, "duration_ms": 15}},
@@ -3226,13 +3226,13 @@ def test_decorate_step_telemetry_human_user_and_results():
 
     # Results get hierarchical IDs and telemetry
     assert res_cons[0]["turn_id"] == "bravo.p1.o1"
-    assert "## RESULT [bravo.p1.o1 OK shell" in res_cons[0]["result_marker"]
+    assert "### RESULT [bravo.p1.o1 OK shell" in res_cons[0]["result_marker"]
     assert "15ms" in res_cons[0]["result_marker"]
     assert res_cons[0]["tokens"] == 15
     assert "15 tok" in res_cons[0]["result_marker"]
 
     assert res_cons[1]["turn_id"] == "bravo.p1.o2"
-    assert "## RESULT [bravo.p1.o2 ERROR read_file" in res_cons[1]["result_marker"]
+    assert "### RESULT [bravo.p1.o2 ERROR read_file" in res_cons[1]["result_marker"]
     assert "2ms" in res_cons[1]["result_marker"]
     assert res_cons[1]["tokens"] == 21
     assert "21 tok" in res_cons[1]["result_marker"]
@@ -3260,7 +3260,7 @@ def test_run_step_end_to_end_with_compact_telemetry(python_command):
     result_node = consequences[0]
     assert result_node["role"] == "result"
     assert result_node["turn_id"] == "alpha.p1.o1"
-    assert "## RESULT [alpha.p1.o1 OK shell" in result_node["result_marker"]
+    assert "### RESULT [alpha.p1.o1 OK shell" in result_node["result_marker"]
 
 
 def test_run_step_callable_near_miss_with_compact_telemetry():
@@ -3286,7 +3286,7 @@ operation:
     near_miss_res = consequences[0]
     assert near_miss_res["role"] == "result"
     assert near_miss_res["turn_id"] == "bravo.p1.o1"
-    assert "## RESULT [bravo.p1.o1 ERROR tool_call" in near_miss_res["result_marker"]
+    assert "### RESULT [bravo.p1.o1 ERROR tool_call" in near_miss_res["result_marker"]
 
 
 def test_run_step_multi_turn_telemetry_progression_with_generation(tmp_path):
@@ -3480,7 +3480,7 @@ def test_run_step_multi_turn_dense_shared_with_tool_results_not_sparse(tmp_path)
     assert res_1["turn_id"] == "bravo.p1.o1"
 
     # Step 3: Tool result is in transcript. Assistant continues after tool result.
-    # Result turn is logged as user role with ## RESULT container.
+    # Result turn is logged as user role with ### RESULT container.
     res_content = f"{res_1['result_marker']}\n```text\n42\n```"
     events.append({"role": "user", "content": res_content, "id": "m3"})
     t3 = (
@@ -3607,7 +3607,7 @@ def test_run_step_user_turn_with_result_and_commentary_gets_handle():
         {
             "role": "user",
             "content": (
-                "## RESULT [bravo.p1.o1 OK shell 12ms]\n"
+                "### RESULT [bravo.p1.o1 OK shell 12ms]\n"
                 "```text\n"
                 "command output\n"
                 "```\n\n"
@@ -3638,7 +3638,7 @@ def test_run_step_user_turn_with_result_and_commentary_gets_handle():
 
 def test_run_step_edits_result_turn_as_fresh_branch_and_attributes_result_to_it(tmp_path):
     result_content = (
-        "## RESULT [romeo-2.p1.o1 OK write_file 38.5k]\n"
+        "### RESULT [romeo-2.p1.o1 OK write_file 38.5k]\n"
         "[OK] write_file (x): wrote 3660 bytes"
     )
     log = [
@@ -3664,9 +3664,9 @@ def test_run_step_edits_result_turn_as_fresh_branch_and_attributes_result_to_it(
     assert edited_user["content"].endswith("$ pwd")
     assert edited_user["parent"] == "p0"
     assert edited_user["turn_id"] != "romeo-2"
-    assert "## RESULT [romeo-2.p1.o1 OK write_file" in edited_user["content"]
+    assert "### RESULT [romeo-2.p1.o1 OK write_file" in edited_user["content"]
     assert shell_result["turn_id"] == f"{edited_user['turn_id']}.p1.o1"
-    assert shell_result["result_marker"].startswith(f"## RESULT [{edited_user['turn_id']}.p1.o1 OK shell ")
+    assert shell_result["result_marker"].startswith(f"### RESULT [{edited_user['turn_id']}.p1.o1 OK shell ")
     assert log == original_log
 
 
@@ -3713,7 +3713,7 @@ hello
 ## TOAS:ASSISTANT
 hi
 
-## RESULT
+### RESULT
 ```toas-output kind=warning source=config.diagnostic potency=inert
 [!] Config Warning: toas.toml:2:Invalid value
 File was ignored; using defaults. Run /config show for details.

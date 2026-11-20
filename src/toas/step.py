@@ -304,7 +304,7 @@ def render_help_topic(query: str) -> str | None:
 
 
 _RESULT_BLOCK_RE = re.compile(
-    r"(?ms)^## RESULT(?:[ \t]+[^\r\n]*)?\n\n(.*?)(?=\n## (?:TOAS:(?:SYSTEM|USER|ASSISTANT)|RESULT)(?:[ \t]+[^\r\n]*)?\n|\Z)"
+    r"(?ms)^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?\n\n(.*?)(?=\n#{2,3} (?:TOAS:(?:SYSTEM|USER|ASSISTANT)|RESULT)(?:[ \t]+[^\r\n]*)?\n|\Z)"
 )
 _COLLAPSED_RESULT_RE = re.compile(r"^\[RESULT: \d+ chars, collapsed\]$")
 
@@ -380,7 +380,7 @@ def _compact_result_blocks(transcript: str, *, threshold: int) -> tuple[str, lis
         )
         if should_collapse:
             collapsed = f"[RESULT: {size} chars, collapsed]"
-            out.append("## RESULT\n\n" + collapsed)
+            out.append("### RESULT\n\n" + collapsed)
             edits.append({"index": block_index, "chars": size})
         else:
             out.append(match.group(0))

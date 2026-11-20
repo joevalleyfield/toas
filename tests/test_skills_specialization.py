@@ -198,7 +198,6 @@ def test_cli_dispatch_skill_specialize(monkeypatch):
         run_cancel=MagicMock(),
         run_backend=MagicMock(),
         run_heads=MagicMock(),
-        run_intents=MagicMock(),
         run_graph=MagicMock(),
         run_transcript=MagicMock(),
         run_llm_input=MagicMock(),

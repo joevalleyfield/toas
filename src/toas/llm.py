@@ -26,7 +26,7 @@ _client: OpenAI | None = None
 _client_key: tuple[str, str, str] | None = None
 _client_lock = threading.Lock()
 
-_RESULT_MARKER_RE = re.compile(r"(?m)^## RESULT(?:[ \t]+[^\r\n]*)?(?:\r?\n|$)")
+_RESULT_MARKER_RE = re.compile(r"(?m)^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?(?:\r?\n|$)")
 _ASSISTANT_USER_TURN_RE = re.compile(r"(?m)^## USER$")
 _ASSISTANT_HEADER_PREFIXES = ("## TOAS:ASSISTANT", "## ASSISTANT")
 _LEADING_ASSISTANT_HEADER_RE = re.compile(
@@ -871,7 +871,7 @@ def _render_single_user_blob(messages: list[dict]) -> str:
         f"{frontier}\n\n"
         "**Constraints:**\n"
         "1. Generate **only** the `## TOAS:ASSISTANT` turn.\n"
-        "2. Do **not** generate any `## TOAS:USER` or `## RESULT` turns.\n"
+        "2. Do **not** generate any `## TOAS:USER` or `### RESULT` turns.\n"
         "3. Follow all policies, formats, and tools established by the initial system prompt.\n"
         "4. Produce the response shape requested by that prompt."
     )

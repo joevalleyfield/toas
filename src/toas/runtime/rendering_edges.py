@@ -121,7 +121,7 @@ def render_transcript_blocks(nodes: list[dict]) -> str:
             marker = node.get("marker") or render_transcript_marker(projection_lane)
             lines.append(marker)
             lines.append("")
-            result_marker = node.get("result_marker") or "## RESULT"
+            result_marker = node.get("result_marker") or "### RESULT"
             lines.append(result_marker)
             if node.get("telemetry_comment"):
                 lines.append(node["telemetry_comment"])

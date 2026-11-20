@@ -95,7 +95,6 @@ USAGE = """Usage:
   toas cancel <run_id>
   toas backend [start|stop|restart|status]
   toas heads [--sources ...]
-  toas intents
   toas graph [anchor] [-N] [+N] [--projection temporal|consequence] [--sources ...] [--stitch-diagnostics]
   toas transcript [anchor] [--sources ...]
   toas llm-input [anchor] [--sources ...] [--envelope]
@@ -357,12 +356,6 @@ def _run_graph(
         before=before,
         after=after,
     )
-
-
-def run_intents():
-    if _rpc_stdout("intents"):
-        return
-    cli_commands.run_intents()
 
 
 def run_heads(source_tokens: list[str] | None = None):
@@ -631,7 +624,6 @@ def _build_dispatch_deps() -> DispatchDeps:
         run_cancel=run_cancel,
         run_backend=run_backend,
         run_heads=run_heads,
-        run_intents=run_intents,
         run_graph=run_graph,
         run_transcript=run_transcript,
         run_llm_input=run_llm_input,

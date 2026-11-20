@@ -11,7 +11,6 @@ from toas.graph import (
     active_command_context,
     active_compaction_projection,
     active_config_overrides,
-    active_intent,
     active_policy_state,
     active_shell_scope_grants,
     active_surface_id,
@@ -31,7 +30,6 @@ from toas.graph import (
     find_logical_index_by_id,
     find_logical_indexes_by_id,
     fsck_logical_history,
-    intent_records,
     latest_coordination_states,
     list_heads,
     message_lineage,
@@ -61,7 +59,6 @@ from toas.graph import (
     write_config_override_record,
     write_coordination_state_record,
     write_execution_queue_record,
-    write_intent_record,
     write_lens_artifact_record,
     write_llm_call_record,
     write_message_events,
@@ -1715,75 +1712,6 @@ def test_summarize_event_formats_message_and_control_records():
     )
 
 
-def test_write_intent_record_appends_non_message_record(tmp_path):
-    path = tmp_path / "events.jsonl"
-    write_intent_record(
-        str(path),
-        intent_id="i1",
-        title="stabilize 462",
-        status="active",
-        scope="task",
-        tags=["runtime", "intent"],
-        source="task:462",
-        notes="first pass",
-    )
-    assert read_log(str(path)) == [
-        {
-            "kind": "intent",
-            "payload": {
-                "intent_id": "i1",
-                "title": "stabilize 462",
-                "status": "active",
-                "scope": "task",
-                "tags": ["runtime", "intent"],
-                "source": "task:462",
-                "notes": "first pass",
-            },
-        }
-    ]
-
-
-def test_intent_records_filters_invalid_payloads(tmp_path):
-    path = tmp_path / "events.jsonl"
-    append_nodes(
-        str(path),
-        [
-            {"kind": "intent", "payload": {"intent_id": "i1", "title": "ok", "status": "active"}},
-            {"kind": "intent", "payload": {"intent_id": "", "title": "bad", "status": "active"}},
-            {"kind": "intent", "payload": {"intent_id": "i2", "title": "", "status": "active"}},
-            {"kind": "intent", "payload": {"intent_id": "i3", "title": "bad", "status": ""}},
-            {"kind": "anchor", "payload": {"offset": 1, "node_id": "n0"}},
-        ],
-    )
-    intents = intent_records(read_log(str(path)))
-    assert len(intents) == 1
-    assert intents[0]["payload"]["intent_id"] == "i1"
-
-
-def test_active_intent_returns_latest_active(tmp_path):
-    path = tmp_path / "events.jsonl"
-    write_intent_record(str(path), intent_id="i1", title="first", status="active")
-    write_intent_record(str(path), intent_id="i1", title="first", status="paused")
-    write_intent_record(str(path), intent_id="i2", title="second", status="active")
-    current = active_intent(read_log(str(path)))
-    assert current is not None
-    assert current["payload"]["intent_id"] == "i2"
-
-
-def test_intent_records_do_not_change_message_lineage(tmp_path):
-    path = tmp_path / "events.jsonl"
-    append_nodes(
-        str(path),
-        [
-            {"id": "n0", "role": "user", "content": "u", "parent": None, "metadata": {}},
-            {"id": "n1", "role": "assistant", "content": "a", "parent": "n0", "metadata": {}},
-        ],
-    )
-    write_intent_record(str(path), intent_id="i1", title="task", status="active")
-    lineage = message_lineage(read_log(str(path)))
-    assert [event["id"] for event in lineage] == ["n0", "n1"]
-
-
 def test_coordination_state_is_append_only_and_latest_per_subject(tmp_path):
     path = tmp_path / "events.jsonl"
     first = {"id": "cs-1", "procedure_id": "repair", "step_id": "verify", "subject_surface_id": "docs", "status": "in_progress", "summary": "checking"}
@@ -2678,7 +2606,6 @@ def test_graph_additional_coverage(tmp_path, monkeypatch):
         extract_plan_with_status,
         extract_user_shell_plan,
         has_reasoning_blocks,
-        intent_records,
         list_heads,
         message_lineage,
         normalize_tool_plan,
@@ -2901,9 +2828,6 @@ def test_graph_additional_coverage(tmp_path, monkeypatch):
 
     # 9. append_nodes empty return
     assert append_nodes(path, []) is None
-
-    # 10. intent_records with bad payload
-    assert intent_records([{"kind": "intent", "payload": "not-a-dict"}]) == []
 
     # 11. _normalize_shell_call_from_command with empty command
     assert _normalize_shell_call_from_command("") == (None, "missing shell command")

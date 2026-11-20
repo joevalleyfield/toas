@@ -43,7 +43,7 @@ def test_explicit_user_shell_result_is_user_scoped_and_renderable(python_command
     assert result["projection_lane"] == "user"
     assert "shell-contract" in result["content"]
     projection = render_transcript_blocks(results)
-    assert projection.startswith("## TOAS:USER\n\n## RESULT\n")
+    assert projection.startswith("## TOAS:USER\n\n### RESULT\n")
     assert "shell-contract" in projection
 
 
@@ -63,5 +63,5 @@ def test_policy_or_validation_failure_remains_a_canonical_projection() -> None:
     assert results[0]["content"].startswith("[ERROR] shell_script:")
     assert results[0]["projection_lane"] == "user"
     projection = render_transcript_blocks(results)
-    assert projection.count("## RESULT") == 1
+    assert projection.count("### RESULT") == 1
     assert "[ERROR] shell_script:" in projection

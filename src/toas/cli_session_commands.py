@@ -32,7 +32,7 @@ from .runtime.step_context_runtime import (
 from .runtime.step_generation_runtime import StepCliDeps, build_step_cli_deps
 from .runtime.step_result_runtime import persist_step_outputs_runtime
 from .tools_cluster.rendering import active_spill_policy, collect_result_spill_telemetry
-from .transcript import _lcp, parse_transcript, render_transcript
+from .transcript import _lcp, extract_transcript_title, parse_transcript, render_transcript
 
 write_text_with_newline_style = _write_text_with_newline_style
 
@@ -437,19 +437,20 @@ def _resolve_state_input_turns(
     while index < len(resolved_input_turns):
         turn = resolved_input_turns[index]
         content_stripped = turn.get("content", "").lstrip()
-        if content_stripped.startswith("## RESULT"):
+        if content_stripped.startswith(("## RESULT", "### RESULT")):
             index += 1
             continue
-        if index + 1 < len(resolved_input_turns) and resolved_input_turns[index + 1].get("content", "").lstrip().startswith("## RESULT"):
+        if index + 1 < len(resolved_input_turns) and resolved_input_turns[index + 1].get("content", "").lstrip().startswith(("## RESULT", "### RESULT")):
             index += 1
             continue
 
         step_input_turns = [
             t for t in resolved_input_turns[: index + 1]
-            if not t.get("content", "").lstrip().startswith("## RESULT")
+            if not t.get("content", "").lstrip().startswith(("## RESULT", "### RESULT"))
         ]
         step_working = [*prefix_and_state, *step_input_turns]
-        ordinary_transcript = render_transcript(step_working, spaced=True)
+        transcript_title = extract_transcript_title(normalized_transcript)
+        ordinary_transcript = render_transcript(step_working, spaced=True, title=transcript_title)
         events = read_current_log(str(events_path))
         runtime_ctx = _build_runtime_context(
             events=events,
@@ -523,7 +524,9 @@ def _resolve_state_input_turns(
                 + resolved_input_turns[index + 1 :]
             )
             normalized_transcript = render_transcript(
-                [*prefix_turns, state_turn, *resolved_input_turns], spaced=True
+                [*prefix_turns, state_turn, *resolved_input_turns],
+                spaced=True,
+                title=extract_transcript_title(normalized_transcript),
             )
             index += len(result_turns) + 1
         else:
@@ -753,9 +756,9 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             has_unresolved = False
             for index, turn in enumerate(cleaned_input_turns):
                 content_stripped = turn.get("content", "").lstrip()
-                if content_stripped.startswith("## RESULT"):
+                if content_stripped.startswith(("## RESULT", "### RESULT")):
                     continue
-                if index + 1 < len(cleaned_input_turns) and cleaned_input_turns[index + 1].get("content", "").lstrip().startswith("## RESULT"):
+                if index + 1 < len(cleaned_input_turns) and cleaned_input_turns[index + 1].get("content", "").lstrip().startswith(("## RESULT", "### RESULT")):
                     continue
                 if _frontier_has_callable_intent(
                     step_mod=step_mod,
@@ -933,7 +936,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         )
     except ValueError as exc:
         diagnostic = f"[ERROR] {exc}"
-        rendered_results = f"## TOAS:USER\n\n## RESULT\n\n{diagnostic}"
+        rendered_results = f"## TOAS:USER\n\n### RESULT\n\n{diagnostic}"
         transcript = normalized_transcript
         prefix = ""
         if transcript and not transcript.endswith(("\n", "\r")):
@@ -1011,7 +1014,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             report_text = result.get("report")
             if report_text:
                 msg += f"\n\n{report_text}"
-            rendered_results = "## TOAS:USER\n\n## RESULT\n\n" + msg
+            rendered_results = "## TOAS:USER\n\n### RESULT\n\n" + msg
         else:
             result_nodes = [
                 node for outcome in result.get("outcomes", [])
@@ -1048,7 +1051,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
                     outcome_lines.append(f"[{st.upper()}] {tool_label}: {summary}")
                 if not outcome_lines:
                     outcome_lines = [f"[{result.get('status', 'completed').upper()}] batch execution completed"]
-                rendered_results = "## TOAS:USER\n\n## RESULT\n\n" + "\n".join(outcome_lines)
+                rendered_results = "## TOAS:USER\n\n### RESULT\n\n" + "\n".join(outcome_lines)
 
         transcript = normalized_transcript
         prefix = ""

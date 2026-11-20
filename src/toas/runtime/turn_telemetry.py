@@ -11,7 +11,7 @@ _TOKEN_MULTIPLIER_RE = re.compile(r"^\d+(?:\.\d+)?[kKM]$")
 _TOKEN_SCALAR_RE = re.compile(r"^\d+tok$", re.IGNORECASE)
 _STATUS_TOKENS = {"OK", "ERROR", "FAIL", "CANCELLED"}
 _PROSE_REFERENCE_RE = re.compile(r"(?<!\\)\[\[([a-zA-Z0-9_-]+)(?:\|[^\]]+)?\]\]")
-_RESULT_HEADER_RE = re.compile(r"^## RESULT(?:[ \t]+[^\r\n]*)?$")
+_RESULT_HEADER_RE = re.compile(r"^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?$")
 _RESULT_STATUS_RE = re.compile(r"^\[(OK|ERROR|FAIL|CANCELLED)\](?:\s+.*)?$")
 _RESULT_SPILLED_RE = re.compile(r"^Output exceeded threshold(?:\s+.*)?$")
 _RESULT_SECTION_LABEL_RE = re.compile(r"^(?:stdout|stderr|preview|partial matches):\s*$")
@@ -920,7 +920,7 @@ def decorate_result_node(
         if tokens is not None:
             node["tokens"] = tokens
         if style in {"compact", "inline"}:
-            node["result_marker"] = f"## RESULT {telemetry}"
+            node["result_marker"] = f"### RESULT {telemetry}"
         elif style == "comment":
             node["telemetry_comment"] = telemetry
     return node

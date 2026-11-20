@@ -34,13 +34,22 @@ def _validate_slug(slug: str) -> str:
     return normalized
 
 
+def _slug_to_title(slug: str) -> str:
+    parts = [part for part in re.split(r"[-_.]+", slug.strip()) if part]
+    return " ".join(part.capitalize() for part in parts)
+
+
 def _create_session_file(*, slug: str | None, workdir: Path, now: datetime | None = None) -> Path:
     normalized_slug = _validate_slug(slug) if slug is not None else None
     name = _new_session_name(normalized_slug, now=now)
     target = _resolve_target_path(name, sessions_dir=_sessions_dir(workdir))
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.exists():
-        target.touch()
+        title = _slug_to_title(normalized_slug) if normalized_slug else ""
+        if title:
+            target.write_text(f"# {title}\n", encoding="utf-8")
+        else:
+            target.touch()
     return target
 
 

@@ -76,7 +76,7 @@ def test_handle_request_step_projects_operator_result_and_writes_command_records
     response = handle_request({"request_id": "r1", "op": "step", "payload": {}})
 
     assert response["ok"] is True
-    assert response["payload"]["stdout"].startswith("## TOAS:USER\n\n## RESULT\n\n")
+    assert response["payload"]["stdout"].startswith("## TOAS:USER\n\n### RESULT\n\n")
     events = Path(".toas/events.jsonl").read_text(encoding="utf-8")
     assert '"role": "user", "content": "/pwd"' in events
     assert '"kind": "command_request"' in events

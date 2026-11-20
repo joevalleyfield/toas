@@ -11,7 +11,6 @@ from toas.operator_api import (
     diff_lines,
     heads_lines,
     history_lines,
-    intents_lines,
     llm_input_messages,
     prompt_list_lines,
     prompt_text,
@@ -1310,13 +1309,6 @@ def test_prompt_text_resolves_with_configured_constraints(tmp_path, monkeypatch)
 def test_prompt_list_lines_lists_assets():
     out = prompt_list_lines()
     assert any(line.startswith("session-start") for line in out.lines)
-
-
-def test_intents_lines_reports_none_when_missing(tmp_path):
-    events_path = tmp_path / ".toas/events.jsonl"
-    events_path.parent.mkdir(parents=True, exist_ok=True)
-    out = intents_lines(events_path=events_path)
-    assert out.lines == ["intents: (none)"]
 
 
 def test_session_path_text_uses_resolved_config_path(tmp_path, monkeypatch):

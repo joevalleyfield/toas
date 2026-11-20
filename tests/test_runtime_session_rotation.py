@@ -1038,3 +1038,20 @@ def test_format_config_set_value_variants():
     assert _format_config_set_value("shell.assistant_timeout_s", 15) == "15"
 
 
+def test_continue_session_preserves_leading_h1_title(tmp_path):
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    events_path.parent.mkdir(parents=True)
+    session_path = tmp_path / ".toas" / "session.md"
+    handoff = _handoff(commands="$ jj status")
+    session_path.write_text(
+        "# Declared Objective Lane\n\n"
+        "## TOAS:USER\n\nstart\n\n"
+        "## TOAS:USER\n\n/compact\n\n"
+        f"## TOAS:ASSISTANT\n\n{handoff}\n",
+        encoding="utf-8",
+    )
+    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="titled")
+    successor_text = (tmp_path / out["successor_path"]).read_text(encoding="utf-8")
+    assert successor_text.startswith("# Declared Objective Lane\n\n## TOAS:USER\n\n")
+
+

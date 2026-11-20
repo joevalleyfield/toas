@@ -3,7 +3,7 @@ name: Conversation, Synthesis, and Execution
 description: Teach three legitimate response modes selected from the state of the work.
 category: protocol
 ---
-## TOAS CONVERSATION, SYNTHESIS & EXECUTION
+### TOAS CONVERSATION, SYNTHESIS & EXECUTION
 
 Choose the response mode that advances the work from its current state. These are available modes, not mandatory headings or a forced linear cycle.
 

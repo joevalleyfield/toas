@@ -10,9 +10,7 @@ from .cli_usage import GRAPH_USAGE
 from .config import apply_overrides, config_from_discovered_paths
 from .graph import (
     active_config_overrides,
-    active_intent,
     active_surface_id,
-    intent_records,
     lineage_messages,
     list_heads,
     message_lineage,
@@ -139,11 +137,6 @@ class PromptListOutcome:
 @dataclass(frozen=True)
 class GraphOutcome:
     text: str
-
-
-@dataclass(frozen=True)
-class IntentsOutcome:
-    lines: list[str]
 
 
 @dataclass(frozen=True)
@@ -930,20 +923,6 @@ def _graph_stitch_diagnostic_lines(
         for node in stitch.nodes
     )
     return lines
-
-
-def intents_lines(*, events_path: Path) -> IntentsOutcome:
-    events = read_log(str(events_path))
-    intents = intent_records(events)
-    current = active_intent(events)
-    if not intents:
-        return IntentsOutcome(lines=["intents: (none)"])
-    lines = ["intents:"]
-    for event in intents[-20:]:
-        payload = event["payload"]
-        marker = "*" if current is event else " "
-        lines.append(f"{marker} {payload['intent_id']} [{payload['status']}] {payload['title']}")
-    return IntentsOutcome(lines=lines)
 
 
 def session_path_text(*, events_path: Path) -> SessionPathOutcome:

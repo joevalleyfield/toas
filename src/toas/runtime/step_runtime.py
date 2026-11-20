@@ -406,7 +406,7 @@ def _build_new_transcript_nodes(
     for index, durable in enumerate(log[bind_index:]):
         if (durable.get("provenance") or {}).get("mixed_turn_retry"):
             end = index
-            while end < len(nodes) and nodes[end]["content"].startswith("## RESULT"):
+            while end < len(nodes) and nodes[end]["content"].startswith(("## RESULT", "### RESULT")):
                 end += 1
             del nodes[index:end]
     # Step reconstruction is transcript/LCP authoritative.
@@ -796,7 +796,7 @@ def _stabilize_lcp_for_assistant_tail_replay(*, nodes: list[dict], bound_log: li
         return lcp_index
     tail_content = str(tail_node.get("content", ""))
     bound_content = str(tail_bound.get("content", ""))
-    if "## RESULT" not in tail_content and "## RESULT" not in bound_content:
+    if "## RESULT" not in tail_content and "### RESULT" not in tail_content and "## RESULT" not in bound_content and "### RESULT" not in bound_content:
         return lcp_index
     # If all prior messages remain identical and only the final body differs,
     # keep full frontier alignment to avoid reusing n-1.

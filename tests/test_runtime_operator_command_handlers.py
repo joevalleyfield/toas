@@ -1718,78 +1718,6 @@ def test_prompt_workspace_session_additional_error_paths():
         handle_prompt_workspace_commands("session", ["path"], step_mod=step_mod, context=_ctx())
 
 
-def test_prompt_workspace_intent_set_list_current_status_note():
-    import toas.step as step_mod
-
-    out = handle_prompt_workspace_commands(
-        "intent",
-        ["set", "stabilize-462", "--scope", "task", "--tag", "intent", "--source", "task:462"],
-        step_mod=step_mod,
-        context=_ctx(),
-    )
-    assert out is not None
-    update = out[0]["intent_update"]
-    assert update["intent_id"] == "i1"
-    assert update["status"] == "active"
-    assert update["scope"] == "task"
-    assert update["tags"] == ["intent"]
-    assert update["source"] == "task:462"
-
-    events = [{"kind": "intent", "payload": update}]
-    listed = handle_prompt_workspace_commands("intent", ["list"], step_mod=step_mod, context=_ctx(events=events))
-    assert "- i1 [active] stabilize-462" in listed[0]["content"]
-    current = handle_prompt_workspace_commands("intent", ["current"], step_mod=step_mod, context=_ctx(events=events))
-    assert "current intent: i1 [active] stabilize-462" in current[0]["content"]
-    status = handle_prompt_workspace_commands("intent", ["status", "i1", "paused"], step_mod=step_mod, context=_ctx(events=events))
-    assert status[0]["intent_update"]["status"] == "paused"
-    note = handle_prompt_workspace_commands("intent", ["note", "i1", "next-pass"], step_mod=step_mod, context=_ctx(events=events))
-    assert note[0]["intent_update"]["notes"] == "next-pass"
-    none_list = handle_prompt_workspace_commands("intent", ["list"], step_mod=step_mod, context=_ctx(events=[]))
-    assert "(none)" in none_list[0]["content"]
-    none_current = handle_prompt_workspace_commands("intent", ["current"], step_mod=step_mod, context=_ctx(events=[]))
-    assert "(none)" in none_current[0]["content"]
-
-
-def test_prompt_workspace_intent_current_includes_notes_when_present():
-    import toas.step as step_mod
-
-    out = handle_prompt_workspace_commands(
-        "intent",
-        ["set", "stabilize-462", "--notes", "track followup"],
-        step_mod=step_mod,
-        context=_ctx(),
-    )
-    events = [{"kind": "intent", "payload": out[0]["intent_update"]}]
-    current = handle_prompt_workspace_commands("intent", ["current"], step_mod=step_mod, context=_ctx(events=events))
-    assert "notes: track followup" in current[0]["content"]
-
-
-def test_prompt_workspace_intent_errors():
-    import toas.step as step_mod
-
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["set"], step_mod=step_mod, context=_ctx())
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["set", "x", "--status", "bad"], step_mod=step_mod, context=_ctx())
-    with pytest.raises(ValueError, match="no active intent"):
-        handle_prompt_workspace_commands("intent", ["status", "current", "paused"], step_mod=step_mod, context=_ctx())
-    with pytest.raises(ValueError, match="unknown intent id: i99"):
-        handle_prompt_workspace_commands(
-            "intent",
-            ["status", "i99", "paused"],
-            step_mod=step_mod,
-            context=_ctx(events=[{"kind": "intent", "payload": {"intent_id": "i1", "title": "x", "status": "active"}}]),
-        )
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["current", "extra"], step_mod=step_mod, context=_ctx())
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["set", "   "], step_mod=step_mod, context=_ctx())
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["set", "x", "--wat"], step_mod=step_mod, context=_ctx())
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["wat"], step_mod=step_mod, context=_ctx())
-
-
 def test_prompt_workspace_coordination_declare_and_show():
     import toas.step as step_mod
 
@@ -1826,33 +1754,6 @@ def test_prompt_workspace_coordination_flags_filters_and_supersedes():
     for args in (["show", "p", "extra"], ["declare"], ["declare", " ", "s", "x", "in_progress", "ok"], ["declare", "p", "s", "x", "in_progress", "ok", "--wat", "x"], ["declare", "p", "s", "x", "in_progress", "ok", "--cohort", ""]):
         with pytest.raises(ValueError, match="usage: /coordination"):
             handle_prompt_workspace_commands("coordination", args, step_mod=step_mod, context=_ctx())
-
-
-def test_prompt_workspace_intent_status_and_note_additional_errors():
-    import toas.step as step_mod
-
-    intents = [{"kind": "intent", "payload": {"intent_id": "i1", "title": "x", "status": "active"}}]
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["status", "i1"], step_mod=step_mod, context=_ctx())
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["note", "i1"], step_mod=step_mod, context=_ctx())
-    with pytest.raises(ValueError, match="unknown intent id"):
-        handle_prompt_workspace_commands("intent", ["note", "i1", "   "], step_mod=step_mod, context=_ctx(events=[]))
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["status", "current", "bad"], step_mod=step_mod, context=_ctx(events=intents))
-    with pytest.raises(ValueError, match="usage: /intent"):
-        handle_prompt_workspace_commands("intent", ["note", "i1", ""], step_mod=step_mod, context=_ctx(events=intents))
-
-
-def test_prompt_workspace_intent_set_next_id_skips_invalid_existing_ids():
-    import toas.step as step_mod
-
-    events = [
-        {"kind": "intent", "payload": {"intent_id": "i3", "title": "x", "status": "active"}},
-        {"kind": "intent", "payload": {"intent_id": "ix", "title": "bad", "status": "active"}},
-    ]
-    out = handle_prompt_workspace_commands("intent", ["set", "next"], step_mod=step_mod, context=_ctx(events=events))
-    assert out[0]["intent_update"]["intent_id"] == "i4"
 
 
 def test_prompt_workspace_lens_list_set_remove_reset():

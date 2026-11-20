@@ -23,7 +23,7 @@ from ..graph import (
     write_session_successor_record,
 )
 from ..prompts import load_prompt_ref
-from ..transcript import parse_transcript, render_transcript
+from ..transcript import extract_transcript_title, parse_transcript, render_transcript
 from .policy import PolicyResolver, parse_transcript_shell_grant_events
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .session_file_edges import read_text_preserve_newlines
@@ -73,15 +73,17 @@ def rotation_blocker(events: list[dict]) -> str | None:
 
 
 def _section(content: str, heading: str) -> list[str]:
+    target_title = heading.lstrip("#").strip()
+    heading_re = re.compile(rf"^#{{2,4}}\s+{re.escape(target_title)}$")
     lines = content.splitlines()
     try:
-        start = next(index for index, line in enumerate(lines) if line.strip() == heading) + 1
+        start = next(index for index, line in enumerate(lines) if heading_re.fullmatch(line.strip())) + 1
     except StopIteration:
         return []
     out: list[str] = []
     for line in lines[start:]:
         stripped = line.strip()
-        if stripped.startswith("## ") or stripped.startswith("### "):
+        if re.match(r"^#{2,4}\s+", stripped):
             break
         if stripped:
             out.append(stripped)
@@ -375,6 +377,7 @@ def _continuation_inputs(
         "exclude_tail": exclude_tail,
         "prompt_ref": prompt_ref,
         "seed": seed,
+        "title": extract_transcript_title(predecessor_text),
         "commands": commands,
         "grant_commands": grant_commands,
         "continuation_parent_id": continuation_parent_id,
@@ -512,7 +515,7 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
         )
         if not has_tail or (restoration and not has_staged_restoration):
             replay_nodes.insert(handoff_index + 1, {"role": "user", "content": restoration})
-    transcript = render_transcript([_seed_message(seed), *replay_nodes], spaced=True)
+    transcript = render_transcript([_seed_message(seed), *replay_nodes], spaced=True, title=inputs.get("title"))
     return apply_newline_style(transcript, newline)
 
 

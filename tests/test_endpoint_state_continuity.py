@@ -104,8 +104,8 @@ def test_endpoint_model_refresh_survives_frontier_restep(tmp_path, monkeypatch):
     failed_output = submit("/models refresh remote")
     assert "model catalog refresh failed for remote" in failed_output
 
-    # 2. Restep: trim the failed ## RESULT block from transcript and re-execute
-    idx = transcript.rfind("## TOAS:USER\n\n## RESULT")
+    # 2. Restep: trim the failed ### RESULT block from transcript and re-execute
+    idx = transcript.rfind("## TOAS:USER\n\n### RESULT")
     assert idx != -1
     transcript = transcript[:idx].rstrip() + "\n"
     session.write_text(transcript, encoding="utf-8")

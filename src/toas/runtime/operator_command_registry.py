@@ -168,7 +168,7 @@ def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
         _handle_config_command,
         _handle_help_command,
     )
-    from .operator_command_intent import get_intent_command_descriptors
+    from .operator_command_coordination import get_coordination_command_descriptors
     from .operator_command_lens import get_lens_command_descriptors
     from .operator_command_models import get_models_command_descriptors
     from .operator_command_prompts import get_prompts_command_descriptors
@@ -194,8 +194,8 @@ def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
         get_shell_command_descriptors,
         get_workspace_command_descriptors,
         get_prompts_command_descriptors,
+        get_coordination_command_descriptors,
         get_lens_command_descriptors,
-        get_intent_command_descriptors,
         get_transcript_command_descriptors,
         get_replay_command_descriptors,
     )

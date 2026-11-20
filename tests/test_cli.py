@@ -46,6 +46,26 @@ def test_run_new_delegates_to_session_files(monkeypatch):
     assert calls == [("new", "add-task", True), ("new", None, False)]
 
 
+def test_session_files_run_new_writes_h1_title_from_slug(tmp_path):
+    from datetime import datetime
+
+    slug_path = cli.cli_session_files.run_new(
+        "declared-objective_lane",
+        workdir=tmp_path,
+        now=datetime(2026, 11, 20, 17, 30),
+        print_fn=lambda _msg: None,
+    )
+    assert slug_path.read_text(encoding="utf-8") == "# Declared Objective Lane\n"
+
+    empty_path = cli.cli_session_files.run_new(
+        None,
+        workdir=tmp_path,
+        now=datetime(2026, 11, 20, 17, 31),
+        print_fn=lambda _msg: None,
+    )
+    assert empty_path.read_text(encoding="utf-8") == ""
+
+
 def test_run_edit_delegates_to_session_files(monkeypatch):
     calls = []
     monkeypatch.setattr(cli.cli_session_files, "run_edit", lambda path: calls.append(("edit", path)))
@@ -353,7 +373,7 @@ def test_run_step_never_rewrites_session_md(monkeypatch, tmp_path, capsys):
 def test_run_step_applies_session_update_from_result_node(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     original = "## TOAS:USER\n\n/compact\n"
-    updated = "## TOAS:USER\n\n/compact\n\n## RESULT\n\n[RESULT: 123 chars, collapsed]\n"
+    updated = "## TOAS:USER\n\n/compact\n\n### RESULT\n\n[RESULT: 123 chars, collapsed]\n"
     Path(".toas/session.md").write_text(original, encoding="utf-8")
 
     def fake_step(
@@ -394,7 +414,7 @@ def test_run_step_applies_session_update_from_result_node(monkeypatch, tmp_path,
             "related_to": "c1",
         },
     ]
-    assert capsys.readouterr().out == "## TOAS:USER\n\n## RESULT\n\ncompact: collapsed 1 RESULT block(s) above threshold=500\n\n"
+    assert capsys.readouterr().out == "## TOAS:USER\n\n### RESULT\n\ncompact: collapsed 1 RESULT block(s) above threshold=500\n\n"
 
 
 def test_run_step_does_not_touch_existing_session_file(monkeypatch, tmp_path, capsys):
@@ -421,58 +441,6 @@ def test_run_step_does_not_touch_existing_session_file(monkeypatch, tmp_path, ca
     if hasattr(before_stat, "st_birthtime_ns") and hasattr(after_stat, "st_birthtime_ns"):
         assert after_stat.st_birthtime_ns == before_stat.st_birthtime_ns
     assert capsys.readouterr().out == ""
-
-
-def test_run_intents_lists_known_intents(monkeypatch, tmp_path, capsys):
-    monkeypatch.chdir(tmp_path)
-    Path(".toas").mkdir(parents=True, exist_ok=True)
-    Path(".toas/events.jsonl").write_text(
-        (
-            '{"id": "n0", "parent": null, "role": "user", "content": "root", "metadata": {}}\n'
-            '{"id": "n1", "parent": "n0", "role": "assistant", "content": "main", "metadata": {}}\n'
-            '{"id": "n2", "parent": "n0", "role": "assistant", "content": "branch", "metadata": {}}\n'
-        ),
-        encoding="utf-8",
-    )
-
-    cli.run_intents()
-    assert "intents:" in capsys.readouterr().out
-
-
-def test_run_intents_lists_known_intents_and_marks_current(monkeypatch, tmp_path, capsys):
-    monkeypatch.chdir(tmp_path)
-    Path(".toas").mkdir(parents=True, exist_ok=True)
-    Path(".toas/events.jsonl").write_text(
-        (
-            '{"kind": "intent", "payload": {"intent_id": "i1", "title": "first", "status": "active"}}\n'
-            '{"kind": "intent", "payload": {"intent_id": "i1", "title": "first", "status": "paused"}}\n'
-            '{"kind": "intent", "payload": {"intent_id": "i2", "title": "second", "status": "active"}}\n'
-        ),
-        encoding="utf-8",
-    )
-
-    cli.run_intents()
-
-    assert capsys.readouterr().out == (
-        "intents:\n"
-        "  i1 [active] first\n"
-        "  i1 [paused] first\n"
-        "* i2 [active] second\n"
-    )
-
-
-def test_run_intents_shows_none_when_empty(monkeypatch, tmp_path, capsys):
-    monkeypatch.chdir(tmp_path)
-    cli.cli_commands.run_intents()
-    assert capsys.readouterr().out == "intents: (none)\n"
-
-
-def test_run_intents_respects_rpc_stdout(monkeypatch):
-    seen = []
-    monkeypatch.setattr(cli, "_rpc_stdout", lambda op: seen.append(op) or True)
-    monkeypatch.setattr(cli.cli_commands, "run_intents", lambda: (_ for _ in ()).throw(AssertionError("should not run local")))
-    cli.run_intents()
-    assert seen == ["intents"]
 
 
 def test_main_defaults_to_step(monkeypatch):
@@ -526,17 +494,6 @@ def test_main_dispatches_backend(monkeypatch):
     monkeypatch.setattr(cli, "run_backend", lambda action: seen.append(action))
     cli.main()
     assert seen == ["status"]
-
-
-def test_main_dispatches_intents(monkeypatch):
-    seen = []
-
-    monkeypatch.setattr(cli.sys, "argv", ["toas", "intents"])
-    monkeypatch.setattr(cli, "run_intents", lambda: seen.append("intents"))
-
-    cli.main()
-
-    assert seen == ["intents"]
 
 
 def test_main_dispatches_graph(monkeypatch):
@@ -1756,14 +1713,14 @@ def test_run_step_streaming_callable_result_includes_user_and_result_markers(fak
         on_prompt_progress=None,
     ):
         if on_delta is not None:
-            on_delta("## RESULT\n\n[OK] shell: exit=0\nstdout:\n/workspace\n")
+            on_delta("### RESULT\n\n[OK] shell: exit=0\nstdout:\n/workspace\n")
         return {"role": "assistant", "content": "", "response": {"content": "", "model": "m"}}
 
     monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
     cli.run_step()
     out = capsys.readouterr().out
     assert "## TOAS:USER" in out
-    assert "## RESULT" in out
+    assert "### RESULT" in out
     assert "[OK] shell: exit=0" in out
 
 
@@ -2062,7 +2019,7 @@ def test_render_blocks_escapes_result_body_closed_set_markers():
             _result("ok\n## TOAS:ASSISTANT\nend"),
         ]
     )
-    assert "## TOAS:USER\n\n## RESULT\n\nok\n\\## TOAS:ASSISTANT\nend\n\n" == rendered
+    assert "## TOAS:USER\n\n### RESULT\n\nok\n\\## TOAS:ASSISTANT\nend\n\n" == rendered
 
 
 def test_run_step_ignores_prompt_progress_after_content_starts(monkeypatch, tmp_path, capsys):
@@ -2285,7 +2242,7 @@ def test_run_step_writes_tool_request_and_result_records_for_callable_tail(monke
         {"kind": "tool_request", "related_to": "n1", "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
         {"kind": "tool_result", "related_to": "n1", "payload": {"content": "ran echo"}},
     ]
-    assert "## TOAS:USER\n\n## RESULT\n\nran echo\n\n" == capsys.readouterr().out
+    assert "## TOAS:USER\n\n### RESULT\n\nran echo\n\n" == capsys.readouterr().out
 
 
 def test_run_step_first_failure_records_attempted_prefix_and_stages_direct_recovery(monkeypatch, tmp_path, capsys):
@@ -2434,7 +2391,7 @@ def test_run_step_prints_user_bridge_before_result_for_assistant_callable_tail(m
         {"kind": "tool_request", "related_to": "n1", "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
         {"kind": "tool_result", "related_to": "n1", "payload": {"content": "ran echo"}},
     ]
-    assert "## TOAS:USER\n\n## RESULT\n\nran echo\n\n" == capsys.readouterr().out
+    assert "## TOAS:USER\n\n### RESULT\n\nran echo\n\n" == capsys.readouterr().out
 
 
 def test_run_step_prints_user_bridge_before_result_for_user_callable_tail(monkeypatch, tmp_path, capsys):
@@ -2471,7 +2428,7 @@ def test_run_step_prints_user_bridge_before_result_for_user_callable_tail(monkey
         {"kind": "tool_request", "related_to": "n1", "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
         {"kind": "tool_result", "related_to": "n1", "payload": {"content": "ran echo"}},
     ]
-    assert "## TOAS:USER\n\n## RESULT\n\nran echo\n\n" == capsys.readouterr().out
+    assert "## TOAS:USER\n\n### RESULT\n\nran echo\n\n" == capsys.readouterr().out
 
 
 def test_run_step_writes_shell_tool_request_and_result_records_for_dollar_tail(monkeypatch, tmp_path, capsys):
@@ -2532,7 +2489,7 @@ def test_run_step_writes_shell_tool_request_and_result_records_for_dollar_tail(m
             },
         },
     ]
-    assert capsys.readouterr().out == "## TOAS:USER\n\n## RESULT\n\n[OK] shell: exit=0\nstdout:\n/workspace\n\n"
+    assert capsys.readouterr().out == "## TOAS:USER\n\n### RESULT\n\n[OK] shell: exit=0\nstdout:\n/workspace\n\n"
 
 
 def test_run_step_redacts_config_secret_command_before_durability(monkeypatch, tmp_path):
@@ -2714,7 +2671,7 @@ def test_run_step_persists_command_context_updates_from_results(monkeypatch, tmp
             "related_to": "n1",
         },
     ]
-    assert capsys.readouterr().out == "## TOAS:USER\n\n## RESULT\n\n/tmp\n\n"
+    assert capsys.readouterr().out == "## TOAS:USER\n\n### RESULT\n\n/tmp\n\n"
 
 
 def test_run_step_persists_workspace_scope_updates_from_results(monkeypatch, tmp_path, capsys):
@@ -2758,7 +2715,7 @@ def test_run_step_persists_workspace_scope_updates_from_results(monkeypatch, tmp
             "related_to": "n1",
         },
     ]
-    assert capsys.readouterr().out == "## TOAS:USER\n\n## RESULT\n\nmode=unbounded\n\n"
+    assert capsys.readouterr().out == "## TOAS:USER\n\n### RESULT\n\nmode=unbounded\n\n"
 
 
 def test_main_rejects_unknown_command(monkeypatch):
@@ -2771,12 +2728,12 @@ def test_main_rejects_unknown_command(monkeypatch):
 def test_run_step_prefers_rpc_when_available(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli, "_rpc_enabled_for_call", lambda: True)
-    monkeypatch.setattr(cli, "rpc_request", lambda op, payload=None: {"stdout": "## RESULT\n\nok\n\n"})
+    monkeypatch.setattr(cli, "rpc_request", lambda op, payload=None: {"stdout": "### RESULT\n\nok\n\n"})
     monkeypatch.setattr(cli, "_run_step", lambda: (_ for _ in ()).throw(AssertionError("should not run local")))
 
     cli.run_step()
 
-    assert capsys.readouterr().out == "## RESULT\n\nok\n\n"
+    assert capsys.readouterr().out == "### RESULT\n\nok\n\n"
 
 
 def test_run_step_falls_back_to_local_when_rpc_fails(monkeypatch, tmp_path):
@@ -3694,7 +3651,7 @@ def test_run_step_local_result_tail_rewrite_steps_new_sibling_not_previous_tip(m
         encoding='utf-8',
     )
     Path('.toas/session.md').write_text(
-        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nC\n\n## RESULT\n\nedited\n',
+        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nC\n\n### RESULT\n\nedited\n',
         encoding='utf-8',
     )
     monkeypatch.setattr(cli, '_rpc_stdout', lambda _op: False)
@@ -3710,7 +3667,7 @@ def test_run_step_local_result_tail_rewrite_steps_new_sibling_not_previous_tip(m
     message_events = [event for event in events if 'id' in event and 'role' in event]
     id_to_event = {event['id']: event for event in message_events}
 
-    edited_user = [event for event in message_events if event['role'] == 'user' and '## RESULT\n\nedited' in event['content']]
+    edited_user = [event for event in message_events if event['role'] == 'user' and '### RESULT\n\nedited' in event['content']]
     assert edited_user, 'expected edited user sibling to be persisted'
     edited_id = edited_user[-1]['id']
     assert id_to_event[edited_id]['parent'] == 'n1'
@@ -3741,7 +3698,7 @@ def test_run_step_local_truncate_rebuild_result_tail_does_not_rebase_to_root(mon
     monkeypatch.setattr(sgr, 'generate_assistant_message', lambda *_args, **_kwargs: {'role': 'assistant', 'content': 'next'})
 
     Path('.toas/session.md').write_text(
-        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n',
+        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n',
         encoding='utf-8',
     )
     cli._run_step()
@@ -3772,7 +3729,7 @@ def test_repro_frontier_drift_sequence_reduced_fixture_red(monkeypatch, tmp_path
 
     # Tail rewrite/truncate style mutation with inline RESULT text.
     Path('.toas/session.md').write_text(
-        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n',
+        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n',
         encoding='utf-8',
     )
     cli._run_step()
@@ -3803,7 +3760,7 @@ def test_run_step_local_end_to_end_control_sequence_emits_no_boundary_lag_signat
 
         # Introduce control turn, then continue with tail rewrite including RESULT content.
         session_path.write_text(
-            '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n',
+            '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n',
             encoding='utf-8',
         )
         cli._run_step()
@@ -3863,7 +3820,7 @@ def test_capture_red_case_build_new_transcript_nodes_inputs_for_reduction(monkey
     cli._run_step()
 
     session_path.write_text(
-        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n',
+        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n',
         encoding='utf-8',
     )
     cli._run_step()
@@ -3955,7 +3912,7 @@ def test_run_step_local_interaction_trace_includes_downstream_boundary_transitio
     cli._run_step()
 
     session_path.write_text(
-        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n',
+        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n',
         encoding='utf-8',
     )
     cli._run_step()
@@ -4008,13 +3965,13 @@ def test_run_step_local_interaction_trace_three_step_control_rewrite_sequence(mo
     cli._run_step()
     # step 2
     session_path.write_text(
-        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n',
+        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n',
         encoding='utf-8',
     )
     cli._run_step()
     # step 3: mutate only tail content
     session_path.write_text(
-        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2 edited\n',
+        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2 edited\n',
         encoding='utf-8',
     )
     cli._run_step()
@@ -4109,7 +4066,7 @@ def test_run_step_local_end_to_end_control_sequence_trace_dump_for_interaction_f
     session_path.write_text('## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nC\n', encoding='utf-8')
     cli._run_step()
     session_path.write_text(
-        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n',
+        '## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n',
         encoding='utf-8',
     )
     cli._run_step()
@@ -4134,7 +4091,7 @@ def test_run_step_local_frontier_selection_uses_rewritten_tail_not_divergence_pa
         session_path.write_text("## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nC\n", encoding="utf-8")
         cli._run_step()
         session_path.write_text(
-            "## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n",
+            "## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n",
             encoding="utf-8",
         )
         cli._run_step()
@@ -4164,11 +4121,11 @@ def test_run_step_local_frontier_selection_uses_rewritten_tail_not_divergence_pa
     [
         (
             "control_plus_result_tail_rewrite",
-            "## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n## RESULT\n\nZ2\n",
+            "## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:CONTROL\n\n/session show\n\n## TOAS:USER\n\nrebuild tail\n\n## TOAS:USER\n\n### RESULT\n\nZ2\n",
         ),
         (
             "result_only_tail_rewrite",
-            "## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nrebuild tail\n\n## RESULT\n\nZ2\n",
+            "## TOAS:USER\n\nA\n\n## TOAS:ASSISTANT\n\nB\n\n## TOAS:USER\n\nrebuild tail\n\n### RESULT\n\nZ2\n",
         ),
         (
             "shell_shorthand_tail_rewrite",

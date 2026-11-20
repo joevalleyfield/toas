@@ -101,7 +101,7 @@ def emit_tool_events_from_line(
             }
         )
         return
-    if stripped == "## RESULT" or stripped.startswith("## RESULT "):
+    if stripped in {"## RESULT", "### RESULT"} or stripped.startswith(("## RESULT ", "### RESULT ")):
         run.meta["in_result_block"] = True
         emit_stream_event(run, "tool_progress", {"stage": "result_block"}, lane="tool", phase="delta")
         return
@@ -300,8 +300,8 @@ def _is_rendered_assistant_projection(text: str) -> bool:
 
 def _recovery_note_text(*, visible_reasoning: bool) -> str:
     if visible_reasoning:
-        return "## RESULT\n\n[WARN] no answer arrived; using already-streamed reasoning as the substantive completion\n\n"
-    return "## RESULT\n\n[WARN] no answer arrived; surfaced best-effort assistant content recovered from typed reasoning\n\n"
+        return "### RESULT\n\n[WARN] no answer arrived; using already-streamed reasoning as the substantive completion\n\n"
+    return "### RESULT\n\n[WARN] no answer arrived; surfaced best-effort assistant content recovered from typed reasoning\n\n"
 
 
 def _emit_answer_text(run: AsyncRun, text: str) -> None:

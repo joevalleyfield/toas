@@ -14,6 +14,17 @@ _THINKING_START_MARKER = "## TOAS:THINKING"
 _THINKING_END_MARKER = "## /TOAS:THINKING"
 _CODE_FENCE_OPEN_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 _CODE_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})[ \t]*$")
+_TITLE_LINE_RE = re.compile(r"^#\s+(.+?)\s*$")
+
+
+def extract_transcript_title(text: str) -> str | None:
+    for line in text.splitlines():
+        if _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line.rstrip()):
+            break
+        match = _TITLE_LINE_RE.fullmatch(line)
+        if match:
+            return match.group(1)
+    return None
 
 
 def escape_transcript_content(content: str) -> str:
@@ -37,7 +48,7 @@ def render_transcript_marker(role: str) -> str:
     raise ValueError(f"invalid transcript role: {role}")
 
 
-def render_transcript(messages: list[dict], *, spaced: bool = False) -> str:
+def render_transcript(messages: list[dict], *, spaced: bool = False, title: str | None = None) -> str:
     blocks = []
     for message in messages:
         separator = "\n\n" if spaced else "\n"
@@ -49,7 +60,11 @@ def render_transcript(messages: list[dict], *, spaced: bool = False) -> str:
             blocks.append(f"{prefix}{separator}{body}\n")
         else:
             blocks.append(f"{marker}{separator}{body}\n")
-    return "\n".join(blocks)
+    rendered = "\n".join(blocks)
+    if isinstance(title, str) and title.strip():
+        heading = title.strip() if title.strip().startswith("# ") else f"# {title.strip()}"
+        return f"{heading}\n\n{rendered}" if rendered else f"{heading}\n"
+    return rendered
 
 
 def parse_transcript(text: str) -> list[dict]:

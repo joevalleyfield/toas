@@ -22,10 +22,6 @@ class _CliStub:
         return None
 
     @staticmethod
-    def run_intents():
-        return None
-
-    @staticmethod
     def run_prompts(prefix=None):
         return None
 
@@ -92,7 +88,6 @@ def test_run_op_capture_stdout_unknown_op_raises():
             {"source_tokens": ["segments", "hot"]},
             ("run_heads", (), {"source_tokens": ["segments", "hot"]}),
         ),
-        ("intents", {}, ("run_intents", ())),
         ("prompts", {"prefix": "rpc"}, ("run_prompts", ("rpc",))),
         (
             "transcript",

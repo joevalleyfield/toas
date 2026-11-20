@@ -191,7 +191,7 @@ def render_tool_definitions(
         raise ValueError(f"unsupported canonical arguments key: {canonical_arguments_key}")
 
     lines = [
-        "## TOAS TOOL DEFINITIONS",
+        "### TOAS TOOL DEFINITIONS",
         "",
         "When invoking workspace actions, use only the following effective tool signatures:",
         "",

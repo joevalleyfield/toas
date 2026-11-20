@@ -31,7 +31,6 @@ class DispatchDeps:
     run_cancel: Callable[..., None]
     run_backend: Callable[..., None]
     run_heads: Callable[..., None]
-    run_intents: Callable[[], None]
     run_graph: Callable[..., None]
     run_transcript: Callable[..., None]
     run_llm_input: Callable[..., None]
@@ -126,10 +125,6 @@ def _handle_heads(argv: list[str], deps: DispatchDeps) -> None:
         deps.run_heads()
     else:
         deps.run_heads(source_tokens=source_tokens)
-
-
-def _handle_intents(argv: list[str], deps: DispatchDeps) -> None:
-    deps.run_intents()
 
 
 def _handle_graph(argv: list[str], deps: DispatchDeps) -> None:
@@ -326,7 +321,6 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "cancel": _handle_cancel,
     "backend": _handle_backend,
     "heads": _handle_heads,
-    "intents": _handle_intents,
     "graph": _handle_graph,
     "transcript": _handle_transcript,
     "llm-input": _handle_llm_input,

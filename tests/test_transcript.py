@@ -510,5 +510,18 @@ def test_transcript_compact_turn_id_parsing_and_invariance():
     assert "turn_id" not in llm_input[1]
 
 
+def test_extract_and_render_transcript_title():
+    from toas.transcript import extract_transcript_title
+
+    text = "# Declared Objective Lane\n\n## TOAS:USER\n\nhello\n"
+    assert extract_transcript_title(text) == "Declared Objective Lane"
+    assert extract_transcript_title("## TOAS:USER\n\n# Not Title\n") is None
+
+    rendered = render_transcript([{"role": "user", "content": "hello"}], spaced=True, title="Declared Objective Lane")
+    assert rendered.startswith("# Declared Objective Lane\n\n## TOAS:USER\n\nhello\n")
+    assert parse_transcript(rendered) == [{"role": "user", "content": "hello"}]
+    assert render_transcript([], title="# Already Prefixed") == "# Already Prefixed\n"
+
+
 
 

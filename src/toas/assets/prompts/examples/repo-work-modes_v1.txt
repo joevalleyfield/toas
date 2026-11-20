@@ -3,9 +3,9 @@ name: Repo Work Mode Examples
 description: Demonstrate bounded gather, no-call synthesis, and conservative execution.
 category: examples
 ---
-## TOAS FEW-SHOT EXAMPLES
+### TOAS FEW-SHOT EXAMPLES
 
-### Example 1: Bounded multi-operation discovery
+#### Example 1: Bounded multi-operation discovery
 
 User: Check how configuration and command arguments are handled in the runner.
 
@@ -25,7 +25,7 @@ Assistant:
   intent: Inspect the already-known entrypoint's argument and configuration setup
 ```
 
-### Example 2: Synthesis and trade-off alignment
+#### Example 2: Synthesis and trade-off alignment
 
 User: Should we update the parser to use Pydantic or stay with argparse?
 
@@ -35,7 +35,7 @@ Assistant:
 
 I would proceed with `argparse` plus a dataclass unless the configuration model is about to become substantially nested or externally consumed.
 
-### Example 3: Approved execution followed by verification
+#### Example 3: Approved execution followed by verification
 
 User: Proceed with the dataclass option and run the relevant tests.
 

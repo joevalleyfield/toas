@@ -289,7 +289,7 @@ def test_apply_result_side_effects_updates_secret_and_session(monkeypatch, tmp_p
     events_path = tmp_path / "events.jsonl"
     session_path = tmp_path / "session.md"
     runtime_secrets: dict[str, str] = {}
-    writes = {"queue": 0, "lens": 0, "intent": 0, "coordination": 0, "context": 0, "workspace": 0, "config": 0, "load": 0, "policy": 0}
+    writes = {"queue": 0, "lens": 0, "coordination": 0, "context": 0, "workspace": 0, "config": 0, "load": 0, "policy": 0}
 
     monkeypatch.setattr(
         "toas.runtime.session_step_edges.write_execution_queue_record",
@@ -298,10 +298,6 @@ def test_apply_result_side_effects_updates_secret_and_session(monkeypatch, tmp_p
     monkeypatch.setattr(
         "toas.runtime.session_step_edges.write_lens_artifact_record",
         lambda *_args, **_kwargs: writes.__setitem__("lens", writes["lens"] + 1),
-    )
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_intent_record",
-        lambda *_args, **_kwargs: writes.__setitem__("intent", writes["intent"] + 1),
     )
     monkeypatch.setattr(
         "toas.runtime.session_step_edges.write_coordination_state_record",
@@ -342,11 +338,6 @@ def test_apply_result_side_effects_updates_secret_and_session(monkeypatch, tmp_p
                 "use_when": "planning",
             },
         },
-        {
-            "role": "result",
-            "content": "x",
-            "intent_update": {"intent_id": "i1", "title": "stabilize", "status": "active"},
-        },
         {"role": "result", "content": "x", "coordination_state_update": {"id": "cs-1"}},
         {"role": "result", "content": "x", "context_update": {"cwd": str(tmp_path), "previous_cwd": str(tmp_path)}},
         {"role": "result", "content": "x", "workspace_update": {"mode": "strict", "roots": [str(tmp_path)]}},
@@ -373,7 +364,7 @@ def test_apply_result_side_effects_updates_secret_and_session(monkeypatch, tmp_p
     )
 
     assert runtime_secrets["llm_api_key"] == "k1"
-    assert writes == {"queue": 1, "lens": 1, "intent": 1, "coordination": 1, "context": 1, "workspace": 1, "config": 1, "load": 0, "policy": 1}
+    assert writes == {"queue": 1, "lens": 1, "coordination": 1, "context": 1, "workspace": 1, "config": 1, "load": 0, "policy": 1}
     assert session_path.read_text(encoding="utf-8") == "## TOAS:USER\n\nhi\n"
 
 
@@ -691,43 +682,6 @@ def test_compaction_side_effect_persists_advisory_content_verbatim(tmp_path, con
     assert events[0]["role"] == "assistant"
     assert events[0]["content"] == content
     assert events[1]["kind"] == "compaction_projection"
-
-
-def test_apply_result_side_effects_ignores_invalid_intent_updates(monkeypatch, tmp_path):
-    events_path = tmp_path / "events.jsonl"
-    session_path = tmp_path / "session.md"
-    writes = {"intent": 0}
-
-    monkeypatch.setattr(
-        "toas.runtime.session_step_edges.write_intent_record",
-        lambda *_args, **_kwargs: writes.__setitem__("intent", writes["intent"] + 1),
-    )
-
-    result_nodes = [
-        {"role": "result", "content": "x", "intent_update": "bad"},
-        {"role": "result", "content": "x", "intent_update": {"intent_id": "", "title": "t", "status": "active"}},
-        {"role": "result", "content": "x", "intent_update": {"intent_id": "i1", "title": "", "status": "active"}},
-        {"role": "result", "content": "x", "intent_update": {"intent_id": "i1", "title": "t", "status": ""}},
-        {
-            "role": "result",
-            "content": "x",
-            "intent_update": {"intent_id": "i2", "title": "ok", "status": "active", "tags": "not-a-list"},
-        },
-    ]
-
-    apply_result_side_effects(
-        events_path=events_path,
-        result_nodes=result_nodes,
-        operator_config=OperatorConfig(),
-        session_path=session_path,
-        session_newline="\n",
-        runtime_secrets={},
-        serialize_operator_config_toml=lambda _cfg: "",
-        write_text_with_newline_style=lambda **_kwargs: None,
-        apply_newline_style=lambda text, _nl: text,
-    )
-
-    assert writes["intent"] == 1
 
 
 def test_stitch_frontier_records_ignores_invalid_replay_execution_shapes(monkeypatch, tmp_path):

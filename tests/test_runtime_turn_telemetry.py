@@ -252,7 +252,7 @@ def test_decorate_result_node():
         "payload": {"tool_name": "shell", "ok": True, "duration_ms": 120, "timestamp": "2026-11-12T10:18:20Z"},
     }
     decorated_compact = decorate_result_node(node_compact, style="compact", turn_id="charlie")
-    assert decorated_compact["result_marker"] == "## RESULT [charlie OK shell 10:18:20 120ms]"
+    assert decorated_compact["result_marker"] == "### RESULT [charlie OK shell 10:18:20 120ms]"
     assert decorated_compact["duration_ms"] == 120
     assert decorated_compact["timestamp"] == "2026-11-12T10:18:20Z"
     assert decorated_compact["metadata"] == {"duration_ms": 120, "timestamp": "2026-11-12T10:18:20Z"}
@@ -263,7 +263,7 @@ def test_decorate_result_node():
         "payload": {"tool_name": "shell", "ok": True, "duration_ms": 120, "timestamp": "2026-11-12T10:18:20Z"},
     }
     decorated_inline = decorate_result_node(node_inline, style="inline")
-    assert decorated_inline["result_marker"] == "## RESULT [target=shell t=10:18:20 duration=120ms status=OK]"
+    assert decorated_inline["result_marker"] == "### RESULT [target=shell t=10:18:20 duration=120ms status=OK]"
 
     # comment style with failure
     node_comment = {
@@ -276,12 +276,12 @@ def test_decorate_result_node():
     # error inferred from [ERROR] content prefix without payload
     node_err_prefix = {"role": "result", "content": "[ERROR] /unknown: not found", "origin_kind": "slash_command"}
     dec_err = decorate_result_node(node_err_prefix, style="compact", turn_id="bravo.p1.o1")
-    assert dec_err["result_marker"] == "## RESULT [bravo.p1.o1 ERROR slash_command]"
+    assert dec_err["result_marker"] == "### RESULT [bravo.p1.o1 ERROR slash_command]"
 
     # user_shell mapped to tool_name shell
     node_shell = {"role": "result", "content": "hello", "origin_kind": "user_shell"}
     dec_shell = decorate_result_node(node_shell, style="compact", turn_id="alpha.p1.o1")
-    assert dec_shell["result_marker"] == "## RESULT [alpha.p1.o1 OK shell]"
+    assert dec_shell["result_marker"] == "### RESULT [alpha.p1.o1 OK shell]"
 
 
 def test_resolve_node_handle():
@@ -329,7 +329,7 @@ def test_extract_human_user_content():
 
     # Pure result fenced
     fenced_result = (
-        "## RESULT [bravo.p1.o1 OK shell 12ms]\n"
+        "### RESULT [bravo.p1.o1 OK shell 12ms]\n"
         "```text\n"
         "some output\n"
         "```\n"
@@ -338,7 +338,7 @@ def test_extract_human_user_content():
 
     # Result with harness status and footer
     harness_result = (
-        "## RESULT [bravo.p1.o1 ERROR shell 12ms]\n"
+        "### RESULT [bravo.p1.o1 ERROR shell 12ms]\n"
         "[ERROR] Command failed\n"
         "Output exceeded threshold\n"
         "stdout:\n"
@@ -356,12 +356,12 @@ def test_extract_human_user_content():
     assert extract_human_user_content(harness_result) == ""
 
     # Human content before result
-    before = "Please look at this:\n\n## RESULT [bravo.p1.o1]\n```text\nres\n```"
+    before = "Please look at this:\n\n### RESULT [bravo.p1.o1]\n```text\nres\n```"
     assert extract_human_user_content(before) == "Please look at this:"
 
     # Human content after result fence
     after = (
-        "## RESULT [bravo.p1.o1 OK shell 12ms]\n"
+        "### RESULT [bravo.p1.o1 OK shell 12ms]\n"
         "```text\n"
         "some output\n"
         "```\n\n"
@@ -371,28 +371,28 @@ def test_extract_human_user_content():
 
     # Human content between results
     between = (
-        "## RESULT [bravo.p1.o1 OK shell 12ms]\n"
+        "### RESULT [bravo.p1.o1 OK shell 12ms]\n"
         "```text\n"
         "output 1\n"
         "```\n\n"
         "Notice this first error above.\n\n"
-        "## RESULT [bravo.p1.o2 OK shell 15ms]\n"
+        "### RESULT [bravo.p1.o2 OK shell 15ms]\n"
         "```text\n"
         "output 2\n"
         "```\n"
     )
     assert extract_human_user_content(between) == "Notice this first error above."
 
-    # Unfenced single-line output right below ## RESULT
-    unfenced = "## RESULT [bravo.p1.o1]\noutput"
+    # Unfenced single-line output right below ### RESULT
+    unfenced = "### RESULT [bravo.p1.o1]\noutput"
     assert extract_human_user_content(unfenced) == ""
 
     # Multiple lines with unfenced result and subsequent human commentary
-    unfenced_with_prose = "## RESULT [bravo.p1.o1]\noutput\nWhat does this mean?"
+    unfenced_with_prose = "### RESULT [bravo.p1.o1]\noutput\nWhat does this mean?"
     assert extract_human_user_content(unfenced_with_prose) == "What does this mean?"
 
     status_then_user_command = (
-        "## RESULT [romeo-2.p1.o1 OK write_file 38.5k]\n"
+        "### RESULT [romeo-2.p1.o1 OK write_file 38.5k]\n"
         "[OK] write_file (x): wrote 3660 bytes\n\n"
         "$ pwd"
     )
@@ -403,12 +403,12 @@ def test_is_human_user_turn():
     assert not is_human_user_turn({})
     assert not is_human_user_turn({"role": "assistant", "content": "hi"})
     assert not is_human_user_turn({"role": "user", "content": ""})
-    assert not is_human_user_turn({"role": "user", "content": "## RESULT [bravo.p1.o1]\noutput"})
+    assert not is_human_user_turn({"role": "user", "content": "### RESULT [bravo.p1.o1]\noutput"})
     assert is_human_user_turn({"role": "user"})
     assert is_human_user_turn({"role": "user", "content": "What is the weather?"})
     assert is_human_user_turn({"role": "user", "content": "$ ls -la"})
-    assert is_human_user_turn({"role": "user", "content": "Human note\n\n## RESULT [bravo.p1.o1]\noutput"})
-    assert is_human_user_turn({"role": "user", "content": "## RESULT [bravo.p1.o1]\n```\nout\n```\nUser comment"})
+    assert is_human_user_turn({"role": "user", "content": "Human note\n\n### RESULT [bravo.p1.o1]\noutput"})
+    assert is_human_user_turn({"role": "user", "content": "### RESULT [bravo.p1.o1]\n```\nout\n```\nUser comment"})
 
 
 def test_is_actual_turn():
@@ -418,7 +418,7 @@ def test_is_actual_turn():
     assert is_actual_turn({"role": "state", "content": "state content"})
     assert is_actual_turn({"role": "state-diff", "content": "diff content"})
     assert is_actual_turn({"role": "user", "content": "Hello"})
-    assert not is_actual_turn({"role": "user", "content": "## RESULT [bravo.p1.o1]\n```\nout\n```"})
+    assert not is_actual_turn({"role": "user", "content": "### RESULT [bravo.p1.o1]\n```\nout\n```"})
     assert not is_actual_turn({"role": "result", "payload": {}})
     assert not is_actual_turn({"role": "system", "content": "prompt"})
 
@@ -427,8 +427,8 @@ def test_count_actual_turns():
     history = [
         {"role": "user", "content": "First turn"},
         {"role": "assistant", "content": "Running a tool..."},
-        {"role": "user", "content": "## RESULT [bravo.p1.o1]\n```\nout\n```"},
-        {"role": "user", "content": "## RESULT [bravo.p1.o2]\n```\nout 2\n```"},
+        {"role": "user", "content": "### RESULT [bravo.p1.o1]\n```\nout\n```"},
+        {"role": "user", "content": "### RESULT [bravo.p1.o2]\n```\nout 2\n```"},
         {"role": "assistant", "content": "All done!"},
     ]
 
@@ -449,7 +449,7 @@ def test_decorate_user_turn_node():
     node_raw = {"role": "user", "content": "hi"}
     assert decorate_user_turn_node(node_raw, style="off") == node_raw
 
-    structural = {"role": "user", "content": "## RESULT [bravo.p1.o1]\noutput"}
+    structural = {"role": "user", "content": "### RESULT [bravo.p1.o1]\noutput"}
     assert decorate_user_turn_node(structural, style="compact") == structural
 
     # compact without duration (first turn)
@@ -807,5 +807,5 @@ def test_decorate_result_node_tokens():
         turn_id="charlie.p1.o1",
         tokens=2100,
     )
-    assert decorated["result_marker"] == "## RESULT [charlie.p1.o1 OK shell 45ms 2.1k]"
+    assert decorated["result_marker"] == "### RESULT [charlie.p1.o1 OK shell 45ms 2.1k]"
     assert decorated["tokens"] == 2100

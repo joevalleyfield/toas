@@ -119,9 +119,6 @@ CANCEL_USAGE = "usage: toas cancel <run_id>"
 BACKEND_USAGE = "usage: toas backend [start|stop|restart|status]"
 
 
-INTENTS_USAGE = "usage: toas intents"
-
-
 PROMPT_USAGE = "usage: toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]"
 
 
@@ -195,7 +192,6 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "watch": WATCH_USAGE,
     "cancel": CANCEL_USAGE,
     "backend": BACKEND_USAGE,
-    "intents": INTENTS_USAGE,
     "prompt": PROMPT_USAGE,
     "prompts": PROMPTS_USAGE,
     "skill": SKILL_USAGE,

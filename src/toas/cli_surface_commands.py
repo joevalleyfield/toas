@@ -18,19 +18,6 @@ def run_heads(
         print_fn(line)
 
 
-def run_intents(
-    *,
-    ensure_file: Callable,
-    resolve_events_path: Callable,
-    operator_intents_lines: Callable,
-    print_fn: Callable = print,
-) -> None:
-    events_path = resolve_events_path()
-    ensure_file(events_path)
-    for line in operator_intents_lines(events_path=events_path).lines:
-        print_fn(line)
-
-
 def run_transcript(
     *,
     ensure_file: Callable,

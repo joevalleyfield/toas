@@ -377,7 +377,7 @@ one
 
 **Constraints:**
 1. Generate **only** the `## TOAS:ASSISTANT` turn.
-2. Do **not** generate any `## TOAS:USER` or `## RESULT` turns.
+2. Do **not** generate any `## TOAS:USER` or `### RESULT` turns.
 3. Follow all policies, formats, and tools established by the initial system prompt.
 4. Produce the response shape requested by that prompt."""
     )
@@ -393,7 +393,7 @@ def test_render_single_user_blob_repeats_complete_projected_user_frontier_withou
             "content": (
                 "literal follow-up\n"
                 "$ pwd\n\n"
-                "## RESULT\nrequested and operator results that must not be repeated"
+                "### RESULT\nrequested and operator results that must not be repeated"
             ),
         },
     ]
@@ -418,7 +418,7 @@ literal follow-up
 
 **Constraints:**
 1. Generate **only** the `## TOAS:ASSISTANT` turn.
-2. Do **not** generate any `## TOAS:USER` or `## RESULT` turns.
+2. Do **not** generate any `## TOAS:USER` or `### RESULT` turns.
 3. Follow all policies, formats, and tools established by the initial system prompt.
 4. Produce the response shape requested by that prompt."""
     )
@@ -431,7 +431,7 @@ def test_render_single_user_blob_summarizes_user_yaml_execution_as_operator_resu
             "content": (
                 "check the result\n"
                 "```yaml\noperation: shell\narguments:\n  argv: [\"pwd\"]\n```\n\n"
-                "## RESULT\nlarge result"
+                "### RESULT\nlarge result"
             ),
         },
     ]
@@ -448,7 +448,7 @@ def test_render_single_user_blob_summarizes_user_yaml_execution_as_operator_resu
 
 def test_render_single_user_blob_summarizes_unattributed_result_as_requested():
     rendered = _render_single_user_blob(
-        [{"role": "user", "content": "continue the task\n\n## RESULT\nlarge legacy result"}]
+        [{"role": "user", "content": "continue the task\n\n### RESULT\nlarge legacy result"}]
     )
     tail = rendered[rendered.index("## TASK") :]
 
@@ -2280,7 +2280,7 @@ again
 
 **Constraints:**
 1. Generate **only** the `## TOAS:ASSISTANT` turn.
-2. Do **not** generate any `## TOAS:USER` or `## RESULT` turns.
+2. Do **not** generate any `## TOAS:USER` or `### RESULT` turns.
 3. Follow all policies, formats, and tools established by the initial system prompt.
 4. Produce the response shape requested by that prompt."""
     )

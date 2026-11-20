@@ -41,20 +41,6 @@ def test_run_heads_ensures_events_and_prints_lines():
     ]
 
 
-def test_run_intents_ensures_events_and_prints_lines():
-    calls = []
-    events_path = Path("events.jsonl")
-
-    surface.run_intents(
-        ensure_file=lambda path: calls.append(("ensure", path)),
-        resolve_events_path=lambda: events_path,
-        operator_intents_lines=lambda *, events_path: calls.append(("intents", events_path)) or _Lines(["intent"]),
-        print_fn=lambda line: calls.append(("print", line)),
-    )
-
-    assert calls == [("ensure", events_path), ("intents", events_path), ("print", "intent")]
-
-
 def test_run_transcript_passes_head_and_preserves_text_end():
     calls = []
     events_path = Path("events.jsonl")

@@ -36,7 +36,7 @@ def test_render_transcript_blocks_formats_result_and_escapes_markers():
     )
     assert rendered == (
         "## TOAS:USER\n\nhello\n\n"
-        "## TOAS:USER\n\n## RESULT\n\nok\n\\## TOAS:ASSISTANT\nend\n\n"
+        "## TOAS:USER\n\n### RESULT\n\nok\n\\## TOAS:ASSISTANT\nend\n\n"
     )
 
 
@@ -53,7 +53,7 @@ def test_render_transcript_blocks_result_uses_control_projection_lane_when_prese
             _result("hidden op output", origin_role="control", origin_kind="slash_command"),
         ]
     )
-    assert rendered == "## TOAS:CONTROL\n\n## RESULT\n\nhidden op output\n\n"
+    assert rendered == "## TOAS:CONTROL\n\n### RESULT\n\nhidden op output\n\n"
 
 
 def test_format_content_preview_truncates_first_line_when_not_full():
@@ -74,7 +74,7 @@ def test_render_transcript_blocks_allows_raw_result_rendering():
     )
     assert rendered == (
         "## TOAS:CONTROL\n\n/prompt dynamic/capabilities/start-here_v1\n\n"
-        "## TOAS:USER\n\n## RESULT\n\n## TOAS:USER\n\nhello\n\n"
+        "## TOAS:USER\n\n### RESULT\n\n## TOAS:USER\n\nhello\n\n"
     )
 
 
@@ -119,7 +119,7 @@ def test_render_transcript_blocks_wraps_risky_result_lines_inert():
             _result("/help tools\n$ pwd\n/path/like/value"),
         ]
     )
-    assert rendered == "## TOAS:USER\n\n## RESULT\n\n```inert\n/help tools\n$ pwd\n/path/like/value\n```\n\n"
+    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```inert\n/help tools\n$ pwd\n/path/like/value\n```\n\n"
 
 
 def test_render_transcript_blocks_does_not_wrap_safe_result_summary():
@@ -128,7 +128,7 @@ def test_render_transcript_blocks_does_not_wrap_safe_result_summary():
             _result("done: 3 files changed"),
         ]
     )
-    assert rendered == "## TOAS:USER\n\n## RESULT\n\ndone: 3 files changed\n\n"
+    assert rendered == "## TOAS:USER\n\n### RESULT\n\ndone: 3 files changed\n\n"
 
 
 def test_render_transcript_blocks_does_not_rewrap_existing_inert_result():
@@ -137,7 +137,7 @@ def test_render_transcript_blocks_does_not_rewrap_existing_inert_result():
             _result("```inert\n/help tools\n```"),
         ]
     )
-    assert rendered == "## TOAS:USER\n\n## RESULT\n\n```inert\n/help tools\n```\n\n"
+    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```inert\n/help tools\n```\n\n"
 
 
 def test_render_transcript_blocks_does_not_rewrap_text_inert_response_fence():
@@ -146,7 +146,7 @@ def test_render_transcript_blocks_does_not_rewrap_text_inert_response_fence():
             _result("```text (inert response)\n/help tools\n```"),
         ]
     )
-    assert rendered == "## TOAS:USER\n\n## RESULT\n\n```text (inert response)\n/help tools\n```\n\n"
+    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```text (inert response)\n/help tools\n```\n\n"
 
 
 def test_render_transcript_blocks_wraps_path_like_line_and_ignores_unknown_slash_command():
@@ -155,7 +155,7 @@ def test_render_transcript_blocks_wraps_path_like_line_and_ignores_unknown_slash
             _result("/notacmd value\n/foo/bar"),
         ]
     )
-    assert rendered == "## TOAS:USER\n\n## RESULT\n\n```inert\n/notacmd value\n/foo/bar\n```\n\n"
+    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```inert\n/notacmd value\n/foo/bar\n```\n\n"
 
 
 def test_render_transcript_blocks_respects_transcript_inert_false_for_risky_result():
@@ -164,7 +164,7 @@ def test_render_transcript_blocks_respects_transcript_inert_false_for_risky_resu
             _result("/prompt session-start\n/prompt session-start/templates/pragmatic-default_v1", transcript_inert=False),
         ]
     )
-    assert rendered == "## TOAS:USER\n\n## RESULT\n\n/prompt session-start\n/prompt session-start/templates/pragmatic-default_v1\n\n"
+    assert rendered == "## TOAS:USER\n\n### RESULT\n\n/prompt session-start\n/prompt session-start/templates/pragmatic-default_v1\n\n"
 
 
 def test_render_transcript_blocks_respects_transcript_inert_true_for_leaf_prompt_content():
@@ -173,7 +173,7 @@ def test_render_transcript_blocks_respects_transcript_inert_true_for_leaf_prompt
             _result("/help tools", transcript_inert=True),
         ]
     )
-    assert rendered == "## TOAS:USER\n\n## RESULT\n\n```inert\n/help tools\n```\n\n"
+    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```inert\n/help tools\n```\n\n"
 
 
 def test_maybe_inert_wrap_result_content_edge_paths():
@@ -216,11 +216,11 @@ def test_render_transcript_blocks_with_telemetry_decorations():
     # Result node with telemetry comment and result marker
     result_node = _result(
         "summary: OK",
-        result_marker="## RESULT [status=OK duration=42ms]",
+        result_marker="### RESULT [status=OK duration=42ms]",
         telemetry_comment="<!-- toas: status=OK duration=42ms -->",
     )
     rendered_result = render_transcript_blocks([result_node])
-    assert "## RESULT [status=OK duration=42ms]\n<!-- toas: status=OK duration=42ms -->\n\nsummary: OK" in rendered_result
+    assert "### RESULT [status=OK duration=42ms]\n<!-- toas: status=OK duration=42ms -->\n\nsummary: OK" in rendered_result
 
     # Result node rendered as assistant message with telemetry
     as_msg_result = _result(

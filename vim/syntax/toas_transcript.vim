@@ -19,7 +19,7 @@ syn match toasRoleAssistant '^## TOAS:ASSISTANT\%(/[^[:space:]]\+\)\?\%(\s\+.*\)
 syn match toasRoleControl '^## TOAS:CONTROL\%(/[^[:space:]]\+\)\?\%(\s\+.*\)\?$'
 syn match toasRoleState '^## TOAS:STATE\%(/[^[:space:]]\+\)\?\%(\s\+.*\)\?$'
 syn match toasRoleStateDiff '^## TOAS:STATE-DIFF\%(/[^[:space:]]\+\)\?\%(\s\+.*\)\?$'
-syn match toasResultHeading '^## RESULT\%(\s\+.*\)\?$'
+syn match toasResultHeading '^#\{2,3\} RESULT\%(\s\+.*\)\?$'
 syn match toasSubregionAssistantHeading '^## ASSISTANT$'
 syn match toasTelemetryComment '^<!--\s*toas:\s*.*-->$'
 syn match toasProseReference '\[\[[a-zA-Z0-9_-]\+\%(|[^]]\+\)\?\]\]'

@@ -519,7 +519,7 @@ def test_every_registered_tool_has_success_error_and_projection_rendering():
         )
 
     projection = render_transcript_blocks(rendered_blocks)
-    assert projection.count("## TOAS:USER\n\n## RESULT") == len(REGISTRY)
+    assert projection.count("## TOAS:USER\n\n### RESULT") == len(REGISTRY)
     for tool_name in REGISTRY:
         assert projection.count(f"[OK] {tool_name}:") == 1
 
