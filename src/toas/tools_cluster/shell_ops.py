@@ -19,7 +19,11 @@ from ..runtime.environment_policy import (
 )
 from ..runtime.shell_runtime import configured_shell_runtime
 from ..runtime.tool_stream_context import emit_tool_done
-from ..shell_grants import compound_shell_command_count, shell_command_decision, shell_script_segment_commands
+from ..shell_grants import (
+    compound_shell_command_count,
+    shell_command_decision,
+    shell_script_segment_commands,
+)
 from .rendering import DEFAULT_SPILL_SAFETY_BRAKE_BYTES, get_active_spill_policy
 from .shell_streaming import run_streaming_subprocess
 from .spill_ops import parse_spill_spec

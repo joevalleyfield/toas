@@ -47,7 +47,6 @@ from .tools_cluster.shell_ops import shell_launcher_argv as shell_launcher_argv_
 from .tools_cluster.shell_ops import (
     validate_shell_script_args as validate_shell_script_args_cluster,
 )
-from .tools_cluster.spill_ops import parse_spill_spec
 from .tools_cluster.survey_ops import run_code_survey as run_cluster_code_survey
 
 
