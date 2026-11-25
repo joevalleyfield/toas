@@ -263,6 +263,7 @@ Example split workflow:
   - no arg: list top-level prompt namespaces
   - non-leaf prefix: list children
   - leaf ref: render prompt content (fragment or composed template asset)
+  - shortcuts: `code-fences` (`session-start/templates/pragmatic-fence-read_v1`), `default` (`session-start/templates/pragmatic-default_v2`), `state-swe` (`state/swe_v1`), `state-triage` (`state/triage_v1`)
 - `/prompts [prefix]` remains as a compatibility alias.
 - `/model [name]`:
   - no arg: list available models from current capability space (catalog first, fallback/defaults after)

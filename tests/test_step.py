@@ -1657,6 +1657,16 @@ def test_operator_prompt_renders_state_template_as_raw_turn():
     assert not out[0]["content"].endswith("## TOAS:USER\n\n")
 
 
+def test_operator_prompt_shortcuts_render_templates_and_state():
+    _, code_fences_out = step("## TOAS:USER\n/prompt code-fences\n", [])
+    _, canonical_out = step("## TOAS:USER\n/prompt session-start/templates/pragmatic-fence-read_v1\n", [])
+    assert code_fences_out == canonical_out
+
+    _, state_swe_out = step("## TOAS:USER\n/prompt state-swe\n", [])
+    assert state_swe_out[0]["transcript_render"] == "raw_turn"
+    assert state_swe_out[0]["content"].startswith("## TOAS:STATE/1\n\nprotocol:\n  handle: toas.state-step/1")
+
+
 def test_operator_prompts_supports_top_level_browse():
     transcript = """\
 ## TOAS:USER

@@ -244,6 +244,7 @@ Async primary-surface ownership and cutover controls:
 Prompt system capabilities:
 - file-backed prompt library with versioned assets
 - first-class composed template assets (for example under `session-start/templates/*`) rendered through the same `toas prompt`/`/prompt` surface
+- short prompt ref aliases (`code-fences`, `default`, `state-swe`, `state-triage`) accepted by `/prompt`, `toas prompt`, and `session.bootstrap_prompt_ref`
 - prompt browsing and explicit rendering
 - dynamic capability-advertisement prompts
 - profile-based capability advertisement controls via config (`capability_advertisement.profile`, `capability_advertisement.hidden_tools`)

@@ -820,3 +820,18 @@ def test_state_template_prompts_loading_and_listing():
     with pytest.raises(RuntimeError, match="missing prompt: state/nonexistent"):
         load_prompt_asset("state/nonexistent")
 
+
+@pytest.mark.parametrize(
+    ("alias", "canonical"),
+    [
+        ("code-fences", "session-start/templates/pragmatic-fence-read_v1"),
+        ("default", "session-start/templates/pragmatic-default_v2"),
+        ("state-swe", "state/swe_v1"),
+        ("state-triage", "state/triage_v1"),
+    ],
+)
+def test_prompt_ref_aliases_resolve_to_canonical_assets(alias: str, canonical: str):
+    assert load_prompt_asset(alias).ref == canonical
+    assert load_prompt_ref(alias) == load_prompt_ref(canonical)
+
+

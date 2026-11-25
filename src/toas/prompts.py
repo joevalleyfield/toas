@@ -89,6 +89,13 @@ _CONSTRAINT_ALIASES = {
     "tools-guidance-first-edit-pass": "shared/constraints/tools-guidance-first-edit-pass",
     "tools-guidance-full": "shared/constraints/tools-guidance-full",
 }
+_PROMPT_REF_ALIASES = {
+    "code-fences": "session-start/templates/pragmatic-fence-read_v1",
+    "default": "session-start/templates/pragmatic-default_v2",
+    "state-swe": "state/swe_v1",
+    "state-triage": "state/triage_v1",
+}
+
 
 def parse_prompt_ref(ref: str) -> str:
     normalized = ref.strip().strip("/")
@@ -96,7 +103,7 @@ def parse_prompt_ref(ref: str) -> str:
         raise RuntimeError(f"invalid prompt ref: {ref}")
     if ".." in normalized.split("/"):
         raise RuntimeError(f"invalid prompt ref: {ref}")
-    return normalized
+    return _PROMPT_REF_ALIASES.get(normalized, normalized)
 
 
 def _split_frontmatter(text: str) -> tuple[dict, str]:
