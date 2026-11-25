@@ -474,7 +474,7 @@ def _render_v2_dynamic_block(
         options = {}
     if not isinstance(options, dict):
         raise RuntimeError("invalid template v2 renderer options: expected a mapping")
-    allowed = {"canonical_arguments_key", "profile", "hidden_tools"}
+    allowed = {"canonical_arguments_key", "profile", "hidden_tools", "exclude_tools", "inert_schema"}
     unknown = set(options) - allowed
     if unknown:
         raise RuntimeError(f"invalid template v2 renderer options: {', '.join(sorted(unknown))}")
@@ -484,9 +484,16 @@ def _render_v2_dynamic_block(
         raise RuntimeError("invalid template v2 renderer profile")
     if not isinstance(hidden, (list, tuple)) or not all(isinstance(name, str) for name in hidden):
         raise RuntimeError("invalid template v2 renderer hidden_tools")
+    excluded = options.get("exclude_tools", [])
+    if not isinstance(excluded, list) or not all(isinstance(name, str) for name in excluded):
+        raise RuntimeError("invalid template v2 renderer exclude_tools")
+    inert_schema = options.get("inert_schema", False)
+    if not isinstance(inert_schema, bool):
+        raise RuntimeError("invalid template v2 renderer inert_schema")
     return render_tool_definitions(
         profile=profile,
-        hidden_tools=tuple(hidden),
+        hidden_tools=(*hidden, *excluded),
+        inert_schema=inert_schema,
         canonical_arguments_key=str(options.get("canonical_arguments_key", "arguments")),
     )
 

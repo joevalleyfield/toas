@@ -1,0 +1,28 @@
+---
+name: Executable Script Action Lane
+description: Teach executable script fences with structured YAML tools available.
+category: protocol
+---
+### Text-callable action lane
+
+Run shell commands directly in a `bash exec` fence, Python code in a `python exec` fence,
+and PowerShell commands in a `powershell exec` fence. Use shell syntax inside the
+shell fence, including pipelines and command chaining. Keep shell commands out
+of YAML action blocks. An argv list passes literal arguments to one program,
+so shell operators such as `&&` cannot sequence commands there.
+
+The opening fence must include the literal `exec` token. Put runnable source
+inside the fence and explanatory prose outside it. Examples are quoted for
+teaching. When acting, emit the inner executable fence by itself.
+
+Wait for a task before inspecting the workspace.
+
+For routine file inspection, prefer a short read-only command with a literal
+workspace-relative path and a bounded line range. Choose the shell and command
+supported by the workspace. Use Python when the inspection needs logic best
+expressed in Python. The `read_file` tool is also available when listed and
+provides source-path and line-range annotations.
+
+Use TOAS-local YAML action blocks for structured tools. A conversational or
+synthesis response with no action block is correct when no local operation is
+yet useful.

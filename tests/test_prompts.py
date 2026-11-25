@@ -22,6 +22,7 @@ from toas.prompts import (
     parse_prompt_ref,
     prompt_messages,
 )
+from toas.runtime.intent_arbitration_edges import select_user_intent_candidates
 from toas.tools import SHELL_ALLOWED
 
 
@@ -173,8 +174,25 @@ def test_list_prompt_assets_can_filter_session_start_templates():
     assert [asset.ref for asset in assets] == [
         "session-start/templates/pragmatic-default_v1",
         "session-start/templates/pragmatic-default_v2",
+        "session-start/templates/pragmatic-fence-read_v1",
     ]
     assert assets[0].metadata["category"] == "templates"
+
+
+def test_pragmatic_fence_read_teaches_shell_without_staging_its_examples():
+    content = load_prompt_ref("session-start/templates/pragmatic-fence-read_v1")
+    assert "```bash exec\npwd && ls -la\n```" in content
+    assert "- shell (args:" not in content
+    assert "- shell_script (args:" not in content
+    assert "- read_file (args:" in content
+    assert select_user_intent_candidates(
+        content=content,
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+    ) == []
 
 
 def test_pragmatic_default_template_includes_procedure_bootstrap_example():
@@ -332,6 +350,14 @@ def test_template_v2_validation_fails_loudly_and_covers_optional_defaults():
         (
             {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"profile": 3}}]},
             "invalid template v2 renderer profile",
+        ),
+        (
+            {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"exclude_tools": [3]}}]},
+            "invalid template v2 renderer exclude_tools",
+        ),
+        (
+            {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"inert_schema": 3}}]},
+            "invalid template v2 renderer inert_schema",
         ),
         (
             {**base, "blocks": [{"id": "renderer", "renderer": "capability/tool-definitions_v1", "options": {"hidden_tools": 3}}]},

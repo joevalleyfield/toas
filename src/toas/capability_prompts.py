@@ -185,6 +185,7 @@ def render_tool_definitions(
     profile: str = "core",
     hidden_tools: tuple[str, ...] = (),
     canonical_arguments_key: str = "arguments",
+    inert_schema: bool = False,
 ) -> str:
     """Render the text-callable tool inventory at an explicit prompt position."""
     if canonical_arguments_key not in {"arguments", "params", "args"}:
@@ -213,7 +214,7 @@ def render_tool_definitions(
             "",
             "Schema format:",
             "",
-            "```yaml",
+            "```yaml inert" if inert_schema else "```yaml",
             "operation: <operation_name>",
             f"{canonical_arguments_key}:",
             "  key: value",

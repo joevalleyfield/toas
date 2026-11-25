@@ -1,0 +1,90 @@
+---
+name: Repo Work Mode Examples with Script Fences
+description: Demonstrate bounded reads in executable fences, no-call synthesis, and conservative execution.
+category: examples
+---
+### TOAS FEW-SHOT EXAMPLES
+
+#### Example: Inspect the working directory
+
+User: Show the current directory and list its contents.
+
+Assistant:
+
+````inert
+```bash exec
+pwd && ls -la
+```
+````
+
+#### Example 1: Bounded file read
+
+User: Read the first 35 lines of `src/example_cli.py` to check how it handles command arguments.
+
+Assistant in a Bash workspace:
+
+````inert
+```bash exec
+head -n 35 src/example_cli.py
+```
+````
+
+Assistant in a PowerShell workspace:
+
+````inert
+```powershell exec
+Get-Content -LiteralPath 'src/example_cli.py' -TotalCount 35
+```
+````
+
+#### Example 2: Inspect a file with Python
+
+User: In the first 35 lines of `src/example_cli.py`, show lines containing `argparse` and their line numbers.
+
+Assistant:
+
+````inert
+```python exec
+from itertools import islice
+from pathlib import Path
+
+with Path("src/example_cli.py").open(encoding="utf-8") as source:
+    for number, line in enumerate(islice(source, 35), start=1):
+        if "argparse" in line:
+            print(f"{number}: {line}", end="")
+```
+````
+
+#### Example 3: Synthesis and trade-off alignment
+
+User: Should we update the parser to use Pydantic or stay with argparse?
+
+Assistant:
+
+`argparse` plus a dataclass is the better fit here. It preserves the lightweight dependency profile and keeps serialization straightforward, at the cost of writing explicit coercion for complex nested values. Pydantic would buy stronger validation and environment mapping, but that benefit does not justify a new runtime dependency for the current configuration surface.
+
+I would proceed with `argparse` plus a dataclass unless the configuration model is about to become substantially nested or externally consumed.
+
+#### Example 4: Approved execution followed by verification
+
+User: Proceed with the dataclass option and run the relevant tests.
+
+Assistant:
+
+````inert
+```yaml
+operation: replace_block
+arguments:
+  path: src/example_config.py
+  search_block: |
+    def load_config():
+        return {}
+  replacement_block: |
+    from dataclasses import dataclass
+
+    @dataclass
+    class Config:
+        verbose: bool = False
+intent: Apply the approved dataclass refactor to the example target; stage the relevant test after this edit succeeds
+```
+````

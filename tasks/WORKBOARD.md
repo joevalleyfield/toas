@@ -160,7 +160,6 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261112-in-turn-policy-overlays]** In-turn policy overlays
-- **[T261124-pragmatic-fence-read-seed]** Teach Bash, Python, and PowerShell execution fences in an opt-in pragmatic seed.
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -222,11 +221,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261124-pragmatic-fence-read-seed]** Teach Bash, Python, and PowerShell execution fences in an opt-in pragmatic seed.
 - **[T261118-user-shell-yaml-env]** Ensure `args["env"]` on YAML `shell` calls executed in `context="user"` is validated and merged into `env_overrides` passed to `run_user_shell`, match...
 - **[T261118-tighten-shell-ops-validation]** Eliminate duplicated `timeout_s`/`cwd`/`env` validation between `validate_shell_args` and `validate_shell_script_args`, and converge the `parse_spill_...
 - **[T261118-native-tool-response-harvest]** Preserve native function calls from model responses and stage them as ordinary, visible, editable TOAS requests for the next step. Do not lose call-on...
 - **[T261118-branch-scoped-continuation-policy]** Status: CLOSED
-- **[T261118-bound-replace-block-diagnostics]** Prevent `replace_block` mismatch diagnostics from spilling under the default `40`-line / `4000`-byte threshold without truncating `best-window diff`, ...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
