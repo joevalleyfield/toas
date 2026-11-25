@@ -5,33 +5,32 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-11-18
+### Current focus — 2026-11-25
 
-Completed `261118-native-tool-response-harvest` under the tool-ingress parent:
-native calls survive transport, retain durable evidence, and stage one editable
-request batch through existing execution semantics. Outbound native schema
-advertisement and result round-tripping remain parent scope. Defer further
-alignment experiments until implementation gaps are closed. Experiment captures
-remain isolated on `codex/action-channel-experiments`; they are not main-branch
-dependencies.
+Make the recently landed scoped config workflow discoverable and verify it
+through the transcript. File-backed policy and a single policy snapshot per
+step have landed. The [scoped config task](open/261125-scoped-config-set.md)
+tracks writing and clearing durable defaults. Focused tests and CLI inspection
+verified the persistence fix and operator help. Closure awaits a full check
+run with working socket binds and bundled skill discovery.
 
-### Current read — 2026-10-20
+Recent effort also added native response harvesting, XML call harvesting,
+assistant executable fence recognition, and prompt shortcuts. The
+[tool-ingress parent](open/260803-tool-intent-ingress-separation.md) still
+tracks native schema advertisement and result round-tripping. Select further
+ingress work through a concrete provider or operator workflow. Experimental
+captures on `codex/action-channel-experiments` remain independent.
 
-The 46 open tasks are an inventory of implementation, requirements, research,
-and deferred work. They are not 46 ready jobs. Several broad parents contain
-landed slices and need a remaining-gap audit before further implementation.
-The full inventory and review evidence are recorded in
-[open-set review](closed/261020-open-set-workboard-review.md).
+### Queue reading
 
-The present product pressure is making local-model operation dependable:
-state-mode request/response quality, visible branch-local policy, faithful
-execution/recovery, and practical editor/platform behavior. Architecture and
-durable-history invariants constrain that work. The segmented-storage and
-corruption-refusal proof chain is complete enough to stop driving the queue.
+The generated queue includes implementation, requirements, research, and
+deferred work. Several broad parents contain landed slices and need a
+remaining-gap audit. The dated inventory and theme counts below come from the
+[October 20 open-set review](closed/261020-open-set-workboard-review.md).
 
-### Where the open set stands
+### October 20 inventory
 
-| Theme | Open | Current disposition |
+| Theme | Open | Review disposition |
 | --- | ---: | --- |
 | State-mode operation | 5 | Alpha exists. Request-composition/resilience has concrete experiments; artifact capture and failure memory need bounded design choices. |
 | Policy, authority, and explicit objectives | 4 | Branch-projected policy program, scoped engine, provenance inspection, and one-shot ingress are complete. Central exec-grant matchers and declared objectives remain open. |
@@ -44,18 +43,13 @@ corruption-refusal proof chain is complete enough to stop driving the queue.
 
 ### Practical sequence
 
-1. **Audit remaining scope before adding code.** Grant matchers, retry
-   materialization, ingress/fence parents, and the state alpha parent describe
-   substantial landed work. Compare acceptance criteria with current artifacts;
-   close satisfied scope or name the exact remaining gap. Do not mistake a
-   historical progress paragraph for a fresh defect.
-2. **Choose a concrete operator-facing slice.** The clearest documented fronts
-   are `261010-state-inference-response-resilience` (selectable request
-   composition; configuration/history policy still needs agreement),
-   `260830-exec-grant-policy-matchers` (centralizing post-resolution
-   executable grant authorization), and `261010-rolling-tool-failure-memory`
-   (compact tool failure memory to prevent dead loops). This is a candidate
-   list, not three simultaneous implementation commitments.
+1. **Reconcile landed work with its tasks and operator docs.** Start with
+   the scoped config check gate, then audit the remaining scope of ingress,
+   executable fences, and retry materialization against current artifacts.
+2. **Choose a concrete operator-facing slice.** State response resilience and
+   executable grant matchers have closed. Revisit state-mode reliability with
+   fresh prompt/proposal evidence, or evaluate rolling tool failure memory
+   against a current repeat-failure transcript.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
@@ -183,9 +177,10 @@ Neither dated vote is a literal current queue.
   MSYS Bash → MSYS Vim → native TOAS/Python is a primary supported workflow;
   launching MSYS Vim outside its initialized environment is unsupported and
   requires no detection or repair feature.
-- **State-mode reliability:** Recorded model format/composition failures are
-  under `261010-state-inference-response-resilience`; inspect proposal and
-  state-maintenance quality as well as format adherence.
+- **State-mode reliability:** The closed
+  [response-resilience task](closed/261010-state-inference-response-resilience.md)
+  records the format fixes and experiment evidence. Use a current transcript
+  to assess proposal and state-maintenance quality before opening follow-on work.
 
 The October 5 speculative tool-kind latch failure was fixed under
 `261005-vim-frontier-tool-heuristic-and-kind-latch`. The broader latency question
@@ -236,8 +231,8 @@ should return only with a current timing reproduction.
 - State-step has an integrated alpha; model-fit and observation ergonomics
   are the remaining product questions, rather than whether the alpha exists.
 - Branch-local config, grants, target selection, command/workspace context,
-  and immutable config-load reconstitution have landed; effective provenance
-  inspection remains a separate open surface.
+  and immutable config-load reconstitution have landed. Effective provenance
+  inspection shipped through [`/config show --sources`](closed/260920-effective-policy-provenance-inspection.md).
 - Segmented history, source-selection parity, and fatal-integrity refusal have
   landed. New history work should identify an observed affordance gap.
 - Recent endpoint discovery/selection, continuity, and help fixes improve local
