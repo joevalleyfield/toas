@@ -982,6 +982,18 @@ def test_shell_script_tool_runs_allowed_script():
     assert result["spill_mode"] == "head"
 
 
+def test_shell_script_compound_command_scales_spill_threshold_with_500_line_cap():
+    five_parts = " && ".join(["echo ok"] * 5)
+    res_five = execute_call({"tool_name": "shell_script", "args": {"script": five_parts}})
+    assert res_five["threshold_lines"] == 200
+    assert res_five["threshold_bytes"] == 20000
+
+    twenty_parts = " && ".join(["echo ok"] * 20)
+    res_twenty = execute_call({"tool_name": "shell_script", "args": {"script": twenty_parts}})
+    assert res_twenty["threshold_lines"] == 500
+    assert res_twenty["threshold_bytes"] == 80000
+
+
 def test_shell_script_tool_rejects_disallowed_leading_command():
     with pytest.raises(RuntimeError, match="tool shell_script disallows command: python .*override needed"):
         execute_call({"tool_name": "shell_script", "args": {"script": "python -V"}})

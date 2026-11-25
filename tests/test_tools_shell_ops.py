@@ -773,6 +773,15 @@ def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_
     assert out_usr2["ok"] is True
     assert out_usr2["spill_mode"] == "error_focus"
 
+    out_compound = execute_shell_call(
+        {"command": "echo a && echo b && echo c", "cwd": str(tmp_path)},
+        context="user",
+        workspace_path_fn=lambda p: Path(p),
+        effective_shell_allowed=None,
+    )
+    assert out_compound["threshold_lines"] == 120
+    assert out_compound["threshold_bytes"] == 12000
+
 
 def test_execute_shell_call_user_applies_and_validates_env(monkeypatch, tmp_path):
     seen: list[dict[str, str | None] | None] = []

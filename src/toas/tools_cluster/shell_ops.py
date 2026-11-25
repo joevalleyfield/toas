@@ -19,9 +19,12 @@ from ..runtime.environment_policy import (
 )
 from ..runtime.shell_runtime import configured_shell_runtime
 from ..runtime.tool_stream_context import emit_tool_done
-from ..shell_grants import shell_command_decision, shell_script_segment_commands
+from ..shell_grants import compound_shell_command_count, shell_command_decision, shell_script_segment_commands
+from .rendering import DEFAULT_SPILL_SAFETY_BRAKE_BYTES, get_active_spill_policy
 from .shell_streaming import run_streaming_subprocess
 from .spill_ops import parse_spill_spec
+
+COMPOUND_SHELL_MAX_THRESHOLD_LINES = 500
 
 SHELL_OPERATOR_TOKENS = {"|", "||", "&&", ";", ">", ">>", "<", "2>", "&>"}
 
@@ -500,17 +503,38 @@ def execute_shell_call(
     else:
         raise RuntimeError(f"invalid shell context: {context}")
 
+    apply_shell_spill_options(
+        result,
+        args,
+        tool_name="shell",
+        script=command if context == "user" else None,
+    )
+    return result
+
+
+def apply_shell_spill_options(
+    result: dict,
+    args: dict,
+    *,
+    tool_name: str,
+    script: str | None = None,
+) -> None:
     thresh, mode = parse_spill_spec(
         args.get("spill"),
         threshold_lines=args.get("threshold_lines"),
         spill_mode=args.get("spill_mode"),
-        tool_name="shell",
+        tool_name=tool_name,
     )
     if thresh is not None:
         result["threshold_lines"] = thresh
+    elif script:
+        span_count = compound_shell_command_count(script)
+        if span_count > 1:
+            policy = get_active_spill_policy()
+            result["threshold_lines"] = min(policy.threshold_lines * span_count, COMPOUND_SHELL_MAX_THRESHOLD_LINES)
+            result["threshold_bytes"] = min(policy.threshold_bytes * span_count, DEFAULT_SPILL_SAFETY_BRAKE_BYTES)
     if mode is not None:
         result["spill_mode"] = mode
-    return result
 
 
 def _resolve_user_argv(*, args: dict, command: str | None) -> list[str]:

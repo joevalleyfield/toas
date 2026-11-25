@@ -39,6 +39,7 @@ from .tools_cluster.registry import (
     validate_call as validate_registered_call,
 )
 from .tools_cluster.rendering import shape_result_content as shape_tool_result_content
+from .tools_cluster.shell_ops import apply_shell_spill_options as apply_shell_spill_options_cluster
 from .tools_cluster.shell_ops import execute_shell_call as execute_shell_call_cluster
 from .tools_cluster.shell_ops import run_subprocess as run_subprocess_cluster
 from .tools_cluster.shell_ops import run_user_shell as run_user_shell_cluster
@@ -350,16 +351,7 @@ def _run_shell_script(args: dict) -> dict:
     result["tool_name"] = "shell_script"
     result["script"] = script
     result["runtime_source"] = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
-    thresh, mode = parse_spill_spec(
-        args.get("spill"),
-        threshold_lines=args.get("threshold_lines"),
-        spill_mode=args.get("spill_mode"),
-        tool_name="shell_script",
-    )
-    if thresh is not None:
-        result["threshold_lines"] = thresh
-    if mode is not None:
-        result["spill_mode"] = mode
+    apply_shell_spill_options_cluster(result, args, tool_name="shell_script", script=script)
     return result
 
 

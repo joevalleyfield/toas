@@ -179,3 +179,8 @@ def shell_command_decision(
 
 def shell_script_segment_commands(script: str) -> list[str]:
     return _SCRIPT_SEGMENTER(script)
+
+
+def compound_shell_command_count(script: str) -> int:
+    """Return the number of logical shell commands in a script (minimum 1)."""
+    return max(1, len(shell_script_segment_commands(script)))
