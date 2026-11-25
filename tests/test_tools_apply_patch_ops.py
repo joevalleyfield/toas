@@ -58,6 +58,36 @@ def test_run_apply_patch_update_auto_preserves_existing_crlf(tmp_path, monkeypat
         assert handle.read() == "new\r\n"
 
 
+@pytest.mark.parametrize("atomic", [True, False])
+@pytest.mark.parametrize("policy, newline", [("auto", b"\r\n"), ("lf", b"\n"), ("crlf", b"\r\n")])
+def test_run_apply_patch_move_preserves_or_normalizes_source_newlines(tmp_path, monkeypatch, atomic, policy, newline):
+    monkeypatch.chdir(tmp_path)
+    Path("toas.toml").write_text(f'[tool_writes]\nnewline_style = "{policy}"\n', encoding="utf-8")
+    source = Path("source.txt")
+    source.write_bytes(b"old\r\nkeep")
+    patch = """*** Begin Patch
+*** Update File: source.txt
+*** Move to: intermediate.txt
+@@
+-old
++new
+ keep
+*** Update File: intermediate.txt
+*** Move to: target.txt
+@@
+-new
++final
+ keep
+*** End Patch"""
+
+    result = run_apply_patch({"patch": patch, "atomic": atomic}, workspace_path_fn=lambda p: Path(p).resolve())
+
+    assert result["ok"]
+    assert not source.exists()
+    assert not Path("intermediate.txt").exists()
+    assert Path("target.txt").read_bytes() == b"final" + newline + b"keep"
+
+
 def test_run_apply_patch_add_uses_configured_crlf_style(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("toas.toml").write_text('[tool_writes]\nnewline_style = "crlf"\n', encoding="utf-8")

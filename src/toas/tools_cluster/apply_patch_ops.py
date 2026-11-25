@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib
 from difflib import SequenceMatcher, unified_diff
 
+from ..runtime.rendering_edges import apply_newline_style, detect_newline_style
+from ..runtime.session_file_edges import read_text_preserve_newlines
 from .file_write_edges import write_text_with_tool_newline_policy
 
 
@@ -465,7 +467,7 @@ def run_apply_patch(args: dict, *, workspace_path_fn) -> dict:
             if p in file_state:
                 return file_state[p]
             if p.is_file():
-                content = p.read_text(encoding="utf-8")
+                content = read_text_preserve_newlines(p)
                 file_state[p] = content
                 return content
             return None
@@ -497,7 +499,7 @@ def run_apply_patch(args: dict, *, workspace_path_fn) -> dict:
                     content = "\n".join(hunk["lines"])
                     if hunk["lines"] and not content.endswith("\n"):
                         content += "\n"
-                    file_state[path] = content
+                    file_state[path] = apply_newline_style(content, "\r\n" if newline_style_policy == "crlf" else "\n")
                     planned_actions.append({"type": "write", "path": path, "content": content})
                     touched.append(path_arg)
                     continue
@@ -520,23 +522,26 @@ def run_apply_patch(args: dict, *, workspace_path_fn) -> dict:
                     original_lines = content.splitlines()
                     updated_lines = apply_update_change_chunks(original_lines, hunk["change_chunks"], path_arg)
                     updated = "\n".join(updated_lines)
-                    if content.endswith("\n"):
+                    if content.endswith(("\n", "\r")):
                         updated += "\n"
-                    file_state[path] = updated
+                    write_policy = newline_style_policy
+                    if write_policy == "auto":
+                        write_policy = "crlf" if detect_newline_style(content) == "\r\n" else "lf"
+                    file_state[path] = apply_newline_style(updated, "\r\n" if write_policy == "crlf" else "\n")
 
                     move_to = hunk.get("move_to")
                     if isinstance(move_to, str) and move_to:
                         target = workspace_path_fn(move_to)
                         if path_exists(target):
                             raise RuntimeError(f"tool apply_patch move failed: target exists: {move_to}")
-                        file_state[target] = updated
+                        file_state[target] = file_state[path]
                         file_state[path] = None
                         planned_actions.append({"type": "delete", "path": path})
-                        planned_actions.append({"type": "write", "path": target, "content": updated})
+                        planned_actions.append({"type": "write", "path": target, "content": updated, "newline_policy": write_policy})
                         touched.append(path_arg)
                         touched.append(move_to)
                     else:
-                        planned_actions.append({"type": "write", "path": path, "content": updated})
+                        planned_actions.append({"type": "write", "path": path, "content": updated, "newline_policy": write_policy})
                         touched.append(path_arg)
                     continue
 
@@ -563,7 +568,7 @@ def run_apply_patch(args: dict, *, workspace_path_fn) -> dict:
                 write_text_with_tool_newline_policy(
                     path=p,
                     text=action["content"],
-                    newline_style_policy=newline_style_policy,
+                    newline_style_policy=action.get("newline_policy", newline_style_policy),
                 )
 
         unique_touched = list(dict.fromkeys(touched))

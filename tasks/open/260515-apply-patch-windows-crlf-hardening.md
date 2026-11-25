@@ -27,6 +27,18 @@ Investigate and harden `apply_patch` behavior on Windows/CRLF files with explici
 - redesign of entire patch grammar
 - speculative heuristics that risk silent mispatching
 
+## Implementation Progress
+
+- 2026-11-24. Reproduced and fixed CRLF-to-LF conversion in atomic update-and-move
+  under `tool_writes.newline_style = "auto"`. Regression coverage exercises
+  chained moves in both execution modes, both explicit normalization settings,
+  and preservation of a missing final newline.
+- Ordinary CRLF matching already succeeds with LF or CRLF patch input. Context
+  failures show the expected chunk and a nearby diff. Newline-specific
+  diagnostics remain outside this fix.
+- Task 415 owns the general patch request, response, and retry contract. This
+  task covers newline handling in matching and writes.
+
 ## Acceptance Criteria
 
 - reproducible tests cover at least one CRLF mismatch/failure mode
