@@ -3,15 +3,28 @@ FKA: 365-transcript-lcp-checkpoint-optimization-for-modifier-resolution
 AKA: lcp optimization; modifier checkpoint; transcript replay
 Legacy index: 365
 
-keywords: runtime, investigation, parked, performance, lcp, modifier
+keywords: runtime, investigation, performance, lcp, modifier
 
 # Transcript LCP Checkpoint Optimization
 
 Optimize transcript-modifier resolution (`/shell`, `/env`, related command-derived state) using LCP/checkpoint state recovery plus tail replay.
 
-## Status Note
+## Decision
 
-Deferred. Keep open, but do not schedule implementation until modifier correctness work is explicitly complete.
+Closed 2026-11-24. Rejected the checkpoint proposal.
+
+The proposed checkpoints would cache the environment overrides and shell
+permissions derived from transcript entries. The prefix comparison itself
+already works on parsed messages in memory. In a local warm-cache benchmark
+with synthetic histories, a fully matching prefix took 0.84 ms for 10,000
+turns and 4.56 ms for 50,000 turns. The default hot journal soft limit is 4 MB.
+
+The investigation found no measured operator latency problem that warrants
+adding checkpoint state and validating it across transcript edits and branches.
+The cause of the reported production hangs remains unverified. This closure
+creates no performance follow-up.
+
+## Original Proposal
 
 ## Why Now
 
