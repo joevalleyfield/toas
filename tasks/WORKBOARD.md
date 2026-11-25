@@ -160,6 +160,10 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261112-in-turn-policy-overlays]** In-turn policy overlays
+- **[T261125-persist-user-and-workspace-policy-in-config-files]** Persist user and workspace policy in config files
+- **[T261125-run-explicitly-selected-shell-operations-with-user-authority]** Run explicitly selected shell operations with user authority
+- **[T261125-set-up-and-select-models-without-discovery]** Set up and select models without discovery
+- **[T261125-use-one-policy-snapshot-per-step]** Use one policy snapshot per step
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

@@ -17,14 +17,17 @@ Keep continuation policy overlays and their results visible to the operator with
 ## Requirements
 
 - Generate a single user turn containing the continuation handoff, policy
-  overlay, and restoration plan. Apply the overlay before the plan.
+  overlay, and staged restoration work. TOAS may stage a `/run` selection or
+  restate the full remainder. Execution requires a user step and runs under
+  user authority. The staged work does not depend on same-step shell grants.
 - Preserve the overlay and its outcome in durable history and in the operator
   transcript, including after rebuild. Use an in-turn structure whose source
   and results are omitted from model projection. Keep the surrounding user
   content in the same model message.
 - Give the model the effective policy for the selected lineage. Surface real
   capability changes without exposing the overlay command or its result.
-  An equivalent grant produces no capability delta.
+  The grant takes effect on the next step. An equivalent grant produces no
+  capability delta.
 - Keep the existing `TOAS:CONTROL` turn boundary and its input/output elision.
   An operator can move overlay actions into a control turn by editing.
 - Apply ordinary first-failure recovery to the overlay and restoration plan.
@@ -35,5 +38,7 @@ Keep continuation policy overlays and their results visible to the operator with
 Generate and step a real continuation. Inspect the operator transcript after
 rebuild and compare it with `toas llm-input --envelope` and the actual model
 request. Cover a changed grant, an equivalent grant, and a failed overlay
-that leaves the restoration plan staged. The changed grant must affect the
-plan when it runs. The equivalent grant must produce no capability delta.
+that leaves the restoration plan staged. Verify that staged work does not
+execute automatically and that an explicitly stepped restoration can run
+without the overlay grant. The changed grant must affect assistant capabilities
+on the next step. The equivalent grant must produce no capability delta.
