@@ -210,6 +210,7 @@ def discover_skills(
     # 3. Global user dirs:
     #    - ~/.gemini/antigravity/skills
     #    - ~/.config/toas/skills
+    #    - ~/.agents/skills
     # 4. Bundled TOAS skills
 
     candidates: list[tuple[Path, str]] = []
@@ -225,6 +226,7 @@ def discover_skills(
         (ws / "skills", "workspace"),
         (home / ".gemini" / "antigravity" / "skills", "global"),
         (home / ".config" / "toas" / "skills", "global"),
+        (home / ".agents" / "skills", "global"),
     ])
 
     bundled_dir = _bundled_skills_dir()

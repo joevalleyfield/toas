@@ -20,8 +20,9 @@ from toas.operator_api import (
 from toas.runtime.request_ops import run_op_capture_stdout
 
 
-def test_operator_skill_text_success():
-    outcome = skill_text(name="record-task")
+def test_operator_skill_text_success(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    outcome = skill_text(name="record-task", workspace_root=tmp_path / "workspace")
     assert outcome.name == "record-task"
     assert "Flexible repository task recording" in outcome.description
     assert outcome.scope == "bundled"

@@ -226,6 +226,24 @@ def test_discover_skills_hierarchical_precedence(tmp_path: Path):
     assert len(beta_active_rec.shadows) == 1
 
 
+def test_discover_shared_user_skills_with_workspace_and_bundled_precedence(tmp_path: Path):
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    shared = home / ".agents" / "skills"
+    local = workspace / ".agents" / "skills"
+    for root, name in ((shared, "record-task"), (shared, "coordinator"), (local, "coordinator")):
+        skill = root / name / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(f"---\nname: {name}\n---\nInstructions", encoding="utf-8")
+
+    catalog = discover_skills(workspace_root=workspace, home_dir=home)
+
+    assert catalog.skills["record-task"].path == shared / "record-task" / "SKILL.md"
+    assert catalog.skills["record-task"].scope == "global"
+    assert catalog.skills["coordinator"].path == local / "coordinator" / "SKILL.md"
+    assert catalog.skills["coordinator"].scope == "workspace"
+
+
 def test_discover_skills_alias_collisions(tmp_path: Path):
     ws = tmp_path / "workspace"
     ws.mkdir()
