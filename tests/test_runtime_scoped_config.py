@@ -1,10 +1,10 @@
 """Tests for scoped /config set and /config unset persistence."""
 from __future__ import annotations
 
-import tomllib
 from pathlib import Path
 
 import pytest
+import tomllib
 
 from toas import step as step_mod
 from toas.config import OperatorConfig, config_from_discovered_paths

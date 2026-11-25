@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import os
 import tempfile
-import tomllib
 from pathlib import Path
 from typing import Any
+
+import tomllib
 
 from ..config import discover_config_paths
 from .policy_edges import _toml_literal, _toml_table_key
