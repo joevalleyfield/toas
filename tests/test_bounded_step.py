@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from toas import cli
 from toas.graph import read_log
 from toas.runtime import step_generation_runtime as sgr
@@ -84,7 +86,11 @@ def test_bounded_step_quiescent_early_stop(monkeypatch, tmp_path):
     assert outcome.stop_reason == "quiescent"
 
 
-def test_bounded_step_multi_turn_chaining(monkeypatch, tmp_path):
+@pytest.mark.parametrize("tool_content", [
+    "```yaml\n- tool_name: echo\n  args:\n    text: hello_bounded\n```",
+    "```bash exec\necho hello_bounded\n```",
+], ids=["yaml", "fence"])
+def test_bounded_step_multi_turn_chaining(monkeypatch, tmp_path, tool_content):
     monkeypatch.chdir(tmp_path)
     _setup_workspace(tmp_path)
 
@@ -95,7 +101,7 @@ def test_bounded_step_multi_turn_chaining(monkeypatch, tmp_path):
         call_count += 1
         if call_count == 1:
             # Turn 1: tool call
-            content = "```yaml\n- tool_name: echo\n  args:\n    text: hello_bounded\n```"
+            content = tool_content
             return {
                 "role": "assistant",
                 "content": content,
@@ -110,7 +116,7 @@ def test_bounded_step_multi_turn_chaining(monkeypatch, tmp_path):
 
     monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
 
-    outcome = cli.run_step(max_turns=5)
+    outcome = cli.run_step(max_turns=4)
     # Turn 1: assistant tool call
     # Turn 2: tool execution (no LLM call)
     # Turn 3: assistant final text

@@ -653,3 +653,9 @@ Useful additions include preferred interactive output shapes, shell transcript
 examples with stderr or multiline commands, desired first non-shell runner,
 CommonMark round-trip artifacts from web LLMs/editors, and opinions on whether
 `exec` should remain the only initial info-string attribute.
+
+## Counted stepping
+
+Bounded stepping now uses the assistant plan selector when deciding whether
+an executable fence needs another step. The four-turn regression covers a
+promptless Bash fence and a YAML plan through the counted CLI step path.

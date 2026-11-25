@@ -255,14 +255,11 @@ def stitch_frontier_records(
         yaml_position=operator_config.extraction.yaml_position,
     ) or extract_user_shell_plan(frontier["content"])
     operator = extract_operator_command_tail(frontier["content"])
-    if plan is not None and result_nodes:
-        persisted_plan = _selected_plan_payload(
-            content=frontier["content"],
-            fallback_plan=plan,
-            operator_config=operator_config,
-        )
-        if persisted_plan is None:
-            persisted_plan = plan
+    if result_nodes and (persisted_plan := _selected_plan_payload(
+        content=frontier["content"],
+        fallback_plan=plan,
+        operator_config=operator_config,
+    ) or plan) is not None:
         toolset = _selected_plan_toolset(
             content=frontier["content"],
             fallback_plan=plan,

@@ -1889,7 +1889,7 @@ def _frontier_has_callable_intent(*, step_mod, frontier: dict | None, working: l
     if not isinstance(frontier, dict):
         return False
     (
-        _turn_inert,
+        turn_inert,
         plan,
         operator_command,
         _operator_commands,
@@ -1907,6 +1907,11 @@ def _frontier_has_callable_intent(*, step_mod, frontier: dict | None, working: l
             shell_command is not None,
             shell_argv is not None,
             loose_command is not None,
+            not turn_inert and frontier.get("role") == "assistant" and _select_assistant_plan_candidates(
+                content=frontier["content"],
+                plan=plan,
+                yaml_position=config.extraction.yaml_position,
+            ),
         )
     )
 
