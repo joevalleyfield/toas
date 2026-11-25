@@ -22,6 +22,7 @@ from .operator_command_registry import (
     get_default_operator_command_registry,
 )
 from .operator_config_endpoint_ops import config_endpoint_result
+from .scoped_config import CONFIG_FILE_SCOPES, CONFIG_SCOPES, write_scoped_config_value
 
 _PROJECT_CONFIG_DEFAULT_PATH = ".toas/config.toml"
 _YAML_POSITION_COMPAT_NOTE = (
@@ -30,7 +31,9 @@ _YAML_POSITION_COMPAT_NOTE = (
 )
 
 _CONFIG_USAGE = (
-    "usage: /config [show|list] [FILTER] [--flat] [--sources] | /config paths | /config values <key> | /config set <key> <value> | /config unset <key> "
+    "usage: /config [show|list] [FILTER] [--flat] [--sources] | /config paths | /config values <key> | "
+    "/config set <key> <value> [--scope <global|user|workspace|session>] | "
+    "/config unset <key> [--scope <global|user|workspace|session>] "
     "| /config endpoint [list|add|set|remove|capture] ... | /config target [list|add|set|remove] ... | /config restore | /config load [path] | /config save [path] | /config secret ..."
 )
 
@@ -660,10 +663,29 @@ def _validate_known_config_key(dotted_key: str, *, step_mod) -> None:
         raise ValueError(f"unknown config key: {dotted_key}\nvalid keys: {', '.join(keys)}\ntry: /config show")
 
 
+def _parse_config_scope_args(args: list[str], *, expected_positional: int, usage: str) -> tuple[list[str], str]:
+    tokens = list(args[1:])
+    scope = "session"
+    if "--scope" in tokens:
+        scope_idx = tokens.index("--scope")
+        if scope_idx + 2 != len(tokens):
+            raise ValueError(usage)
+        scope = tokens[scope_idx + 1]
+        tokens = tokens[:scope_idx]
+    if len(tokens) != expected_positional or any(token.startswith("--") for token in tokens):
+        raise ValueError(usage)
+    if scope not in CONFIG_SCOPES:
+        raise ValueError(f"invalid scope: {scope} (expected one of: {', '.join(sorted(CONFIG_SCOPES))})")
+    return tokens, scope
+
+
 def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> tuple[str, dict]:
-    if len(args) != 3:
-        raise ValueError("usage: /config set <key> <value>")
-    dotted_key, raw_value = args[1], args[2]
+    tokens, scope = _parse_config_scope_args(
+        args,
+        expected_positional=2,
+        usage="usage: /config set <key> <value> [--scope <global|user|workspace|session>]",
+    )
+    dotted_key, raw_value = tokens
     _validate_known_config_key(dotted_key, step_mod=step_mod)
     try:
         new_config = step_mod.apply_dotted_override(context.config, dotted_key, raw_value)
@@ -677,6 +699,20 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
 
     before = step_mod.flatten_config(context.config)
     updated = step_mod.flatten_config(new_config)
+    if scope in CONFIG_FILE_SCOPES:
+        path = write_scoped_config_value(
+            scope,
+            dotted_key,
+            action="set",
+            value=updated[dotted_key],
+            workdir=Path(context.command_cwd).expanduser().resolve(),
+        )
+        return (
+            f"config updated in {path} (scope={scope})\n"
+            f"  {dotted_key} = {updated[dotted_key]!r}\n"
+            "takes effect on the next step",
+            {},
+        )
     changed = [(key, before.get(key), updated.get(key)) for key in updated if before.get(key) != updated.get(key)]
     if changed:
         lines = ["effective changes (session scope):"]
@@ -709,10 +745,25 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
 
 
 def _config_unset_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> tuple[str, dict]:
-    if len(args) != 2:
-        raise ValueError("usage: /config unset <key>")
-    dotted_key = args[1]
+    tokens, scope = _parse_config_scope_args(
+        args,
+        expected_positional=1,
+        usage="usage: /config unset <key> [--scope <global|user|workspace|session>]",
+    )
+    dotted_key = tokens[0]
     _validate_known_config_key(dotted_key, step_mod=step_mod)
+    if scope in CONFIG_FILE_SCOPES:
+        path = write_scoped_config_value(
+            scope,
+            dotted_key,
+            action="unset",
+            workdir=Path(context.command_cwd).expanduser().resolve(),
+        )
+        return (
+            f"config unset in {path} (scope={scope}): {dotted_key}\n"
+            "takes effect on the next step",
+            {},
+        )
     lines = [
         f"Unset override for {dotted_key}.",
         "Underlying value now comes from project config or environment/defaults.",
