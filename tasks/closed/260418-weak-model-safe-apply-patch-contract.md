@@ -3,13 +3,31 @@ FKA: 415-weak-model-safe-apply-patch-contract-exploration
 AKA: patch safety; weak model contract; apply_patch recovery
 Legacy index: 415
 
-keywords: tooling, exploration, parked, contract, correctness, recovery
+keywords: tooling, exploration, contract, correctness, recovery
 
 Related: `260515-apply-patch-windows-crlf-hardening`; `260622-staged-replay-trailing-edge-newline-healing`
 
 # Weak-Model Safe apply_patch Contract Exploration
 
 Explore and define a weak-model-safe `apply_patch` tool contract that improves first-pass correctness and guided recovery for lower-prior models.
+
+## Decision
+
+Closed 2026-11-24. Superseded by the patch behavior already shipped.
+
+[Patch atomicity and healing](261106-apply-patch-atomicity-and-healing.md)
+made validation of every hunk before writing the default, added context diffs
+and indentation recovery, and limited non-atomic retries to unapplied hunks.
+[CRLF hardening](260515-apply-patch-windows-crlf-hardening.md) added
+newline diagnostics and consistent newline preservation in update-and-move
+hunks.
+
+Those changes resolved the practical recovery problem. The remaining proposals
+for a validation-only call, expanded error taxonomy, retry handles, and a model
+evaluation have no concrete unresolved failure to address. This closure opens
+no follow-up work.
+
+## Original Proposal
 
 ## Why Now
 
