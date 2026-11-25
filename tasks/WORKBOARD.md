@@ -130,7 +130,7 @@ Neither dated vote is a literal current queue.
 - **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise. ⚠️ Stale
 - **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
 - **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
-- **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior. ⚠️ Stale
+- **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior.
 - **[T260530-shell-lane-spawn-semantics]** Track and defer a focused cleanup to eliminate unintended behavior differences between assistant and user shell execution lanes by centralizing spawn ... ⚠️ Stale
 - **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more... ⚠️ Stale
 - **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination ⚠️ Stale
@@ -160,7 +160,6 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261112-in-turn-policy-overlays]** In-turn policy overlays
-- **[T261125-skill-advertisement-policy]** Configure advertised skills
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -222,11 +221,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261125-skill-advertisement-policy]** Configure advertised skills
 - **[T261124-pragmatic-fence-read-seed]** Teach Bash, Python, and PowerShell execution fences in an opt-in pragmatic seed.
 - **[T261118-user-shell-yaml-env]** Ensure `args["env"]` on YAML `shell` calls executed in `context="user"` is validated and merged into `env_overrides` passed to `run_user_shell`, match...
 - **[T261118-tighten-shell-ops-validation]** Eliminate duplicated `timeout_s`/`cwd`/`env` validation between `validate_shell_args` and `validate_shell_script_args`, and converge the `parse_spill_...
 - **[T261118-native-tool-response-harvest]** Preserve native function calls from model responses and stage them as ordinary, visible, editable TOAS requests for the next step. Do not lose call-on...
-- **[T261118-branch-scoped-continuation-policy]** Status: CLOSED
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

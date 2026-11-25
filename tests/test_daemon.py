@@ -102,6 +102,57 @@ def test_handle_request_prompt_returns_prompt_stdout(monkeypatch, tmp_path):
     assert "Stay inside the local TOAS action protocol" in response["payload"]["stdout"]
 
 
+def test_prompt_skill_advertisement_local_and_daemon(monkeypatch, tmp_path):
+    import pytest
+
+    from toas.operator_api import prompt_text, skills_list_lines
+    from toas.tools import execute_call
+
+    pytest.importorskip("tomllib")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    for root, name, description in (
+        (tmp_path / "home", "board", "Global board."),
+        (tmp_path, "board", "Workspace board."),
+        (tmp_path, "narrative", "Capture a narrative."),
+    ):
+        source = root / ".agents" / "skills" / name / "SKILL.md"
+        source.parent.mkdir(parents=True)
+        source.write_text(
+            f"---\nname: {name}\ndescription: {description}\nalias: {name}-alias\n---\nInstructions.",
+            encoding="utf-8",
+        )
+    ref = "session-start/templates/pragmatic-default_v2"
+    config = tmp_path / "toas.toml"
+    bundled = {"code-review", "jj-scratch-workspace", "record-task"}
+    for settings, expected in (
+        ("", bundled | {"board", "narrative"}),
+        ('skill_denylist = ["board"]', bundled | {"narrative"}),
+        ('skill_allowlist = ["board", "narrative"]\nskill_denylist = ["narrative"]', {"board"}),
+        ("skill_allowlist = []", set()),
+    ):
+        config.write_text(f"[capability_advertisement]\n{settings}\n", encoding="utf-8")
+        local = prompt_text(events_path=Path(".toas/events.jsonl"), ref=ref).text
+        response = handle_request({"request_id": "r1", "op": "prompt", "payload": {"ref": ref}})
+        assert response["ok"] is True
+        assert response["payload"]["stdout"].strip() == local.strip()
+        catalog = local.split("```skills block_id=skills_catalog\n", 1)[1].split("```", 1)[0]
+        names = {line.removeprefix("- ").split(":", 1)[0] for line in catalog.splitlines() if line.startswith("- ")}
+        assert names == expected
+        inventory = skills_list_lines()
+        assert {row["name"] for row in inventory.skills if row["is_advertised"]} == expected
+        assert inventory.lines[-1] == "* = advertised to the model"
+        assert ("- board * [workspace]" in "\n".join(inventory.lines)) == ("board" in expected)
+        if "board" in expected:
+            assert "- board: Workspace board." in catalog
+        if not expected:
+            assert "No skills advertised." in catalog
+
+    result = execute_call({"tool_name": "skill", "args": {"name": "board-alias"}})
+    assert result["ok"] is True
+    assert result["description"] == "Workspace board."
+
+
 def test_handle_request_stream_read_uses_stream_read_helper(monkeypatch):
     seen = {}
     daemon._REQUEST_HANDLER_RUNTIME = None

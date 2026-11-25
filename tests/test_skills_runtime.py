@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from toas.config import OperatorConfig, apply_dotted_override
 from toas.skills import (
     SkillCatalog,
     activate_skill,
@@ -95,7 +96,7 @@ Do not include these instructions in the compact catalog.
 def test_render_skills_catalog_empty():
     empty_catalog = SkillCatalog(skills={}, aliases={}, records=[])
     out = render_skills_catalog(empty_catalog)
-    assert "No skills available." in out
+    assert "No skills advertised." in out
 
 
 def test_handle_skills_commands_skills_listing(tmp_path: Path):
@@ -104,6 +105,9 @@ def test_handle_skills_commands_skills_listing(tmp_path: Path):
     context = MagicMock()
     context.command_cwd = str(tmp_path)
     context.frontier_role = "user"
+    context.config = apply_dotted_override(
+        OperatorConfig(), "capability_advertisement.skill_allowlist", "code-review"
+    )
 
     # 1. With bundled skills present
     nodes = handle_skills_commands("skills", [], step_mod=step_mod, context=context)
@@ -111,6 +115,9 @@ def test_handle_skills_commands_skills_listing(tmp_path: Path):
     assert len(nodes) == 1
     assert "Available Skills:" in nodes[0]["content"]
     assert "/record-task" in nodes[0]["content"]
+    assert "/record-task *" not in nodes[0]["content"]
+    assert "/code-review *" in nodes[0]["content"]
+    assert "* = advertised to the model" in nodes[0]["content"]
 
     # 2. When empty
     empty_catalog = SkillCatalog(skills={}, aliases={}, records=[])

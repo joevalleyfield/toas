@@ -23,9 +23,10 @@ def _ensure_file(path: Path) -> None:
         path.touch()
 
 
-def resolve_events_path() -> Path:
-    preferred = Path(".toas/events.jsonl")
-    legacy = Path("events.jsonl")
+def resolve_events_path(workspace_root: Path | None = None) -> Path:
+    root = workspace_root or Path(".")
+    preferred = root / ".toas/events.jsonl"
+    legacy = root / "events.jsonl"
     if preferred.exists():
         return preferred
     if legacy.exists():

@@ -168,6 +168,11 @@ class ShellPolicy:
 class CapabilityAdvertisementPolicy:
     profile: str = "core"
     hidden_tools: tuple[str, ...] = ()
+    skill_allowlist: tuple[str, ...] | None = None
+    skill_denylist: tuple[str, ...] = ()
+
+
+DEFAULT_CAPABILITY_ADVERTISEMENT = CapabilityAdvertisementPolicy()
 
 
 @dataclass(frozen=True)

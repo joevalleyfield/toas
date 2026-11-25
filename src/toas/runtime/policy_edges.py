@@ -112,11 +112,11 @@ def _target_toml_lines(targets: object) -> list[str]:
 def serialize_operator_config_toml(config: OperatorConfig) -> str:
     nested = asdict(config)
     lines: list[str] = []
-    for section in ("extraction", "generation", "llm", "runtime", "storage", "backend", "backend_startup"):
+    for section in ("extraction", "generation", "llm", "runtime", "storage", "capability_advertisement", "backend", "backend_startup"):
         values = nested[section]
         lines.append(f"[{section}]")
         for key, value in values.items():
-            if section == "llm" and key == "targets":
+            if (section, key) == ("llm", "targets") or (key == "skill_allowlist" and value is None):
                 continue
             lines.append(f"{key} = {_toml_literal(value)}")
         lines.append("")

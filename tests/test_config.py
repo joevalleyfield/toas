@@ -67,6 +67,24 @@ def test_default_config_fields():
     assert config.backend == BackendPolicy()
 
 
+def test_skill_advertisement_config_round_trip(tmp_path):
+    pytest.importorskip("tomllib")
+    from toas.runtime.policy_edges import serialize_operator_config_toml
+
+    defaults = OperatorConfig()
+    assert "skill_allowlist" not in serialize_operator_config_toml(defaults)
+    config = apply_dotted_override(defaults, "capability_advertisement.skill_allowlist", "[]")
+    config = apply_dotted_override(config, "capability_advertisement.skill_denylist", "workboard, code-review")
+    path = tmp_path / "toas.toml"
+    path.write_text(serialize_operator_config_toml(config), encoding="utf-8")
+    effective = flatten_config(config_from_file(path))
+
+    assert effective["capability_advertisement.skill_allowlist"] == ()
+    assert effective["capability_advertisement.skill_denylist"] == ("workboard", "code-review")
+    with pytest.raises(ValueError, match="expected a list of skill names"):
+        apply_overrides(defaults, {"capability_advertisement": {"skill_allowlist": "workboard"}})
+
+
 def test_flatten_config_produces_dotted_keys():
     config = OperatorConfig()
     flat = flatten_config(config)

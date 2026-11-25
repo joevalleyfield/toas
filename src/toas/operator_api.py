@@ -566,6 +566,7 @@ def prompt_text(*, events_path: Path, ref: str, mode: str = "direct", constraint
             policy=policy,
             capability_profile=operator_config.capability_advertisement.profile,
             capability_hidden_tools=operator_config.capability_advertisement.hidden_tools,
+            skill_advertisement=operator_config.capability_advertisement,
             prompt_ingress=operator_config.prompt.ingress,
             prompt_output_profile=operator_config.prompt.output_profile,
         )
@@ -679,10 +680,12 @@ def skills_list_lines(
     workspace_root: Path | None = None,
     catalog: Any | None = None,
 ) -> SkillsListOutcome:
+    from .runtime.request_ops import resolve_events_path
     from .skills import discover_skills
+    from .skills.runtime import SKILL_ADVERTISEMENT_LEGEND, advertised_skill_names
 
+    ws = workspace_root or Path.cwd().resolve()
     if catalog is None:
-        ws = workspace_root or Path.cwd().resolve()
         catalog = discover_skills(workspace_root=ws)
     records = catalog.records
 
@@ -703,6 +706,11 @@ def skills_list_lines(
         msg = f"No skills matched filter: '{filter_text}'" if filter_text else "No skills discovered."
         return SkillsListOutcome(skills=(), lines=(msg,))
 
+    file_config = config_from_discovered_paths(workdir=ws)
+    overrides = active_config_overrides(read_log(str(resolve_events_path(ws))))
+    policy = apply_overrides(file_config, overrides).capability_advertisement
+    advertised = advertised_skill_names(catalog, policy)
+
     lines.append("Discovered Skills:")
     for rec in records:
         status_parts = []
@@ -717,7 +725,9 @@ def skills_list_lines(
         status_str = "; ".join(status_parts)
 
         alias_str = ", ".join(f"/{a}" for a in rec.skill.aliases)
-        line1 = f"- {rec.skill.name} [{rec.skill.scope}] (aliases: {alias_str})"
+        is_advertised = rec.is_active and rec.skill.name in advertised
+        marker = " *" if is_advertised else ""
+        line1 = f"- {rec.skill.name}{marker} [{rec.skill.scope}] (aliases: {alias_str})"
         line2 = f"  source: {rec.skill.path}"
         line3 = f"  description: {rec.skill.description or '(none)'}"
         line4 = f"  status: {status_str}"
@@ -731,8 +741,10 @@ def skills_list_lines(
             "description": rec.skill.description,
             "status": status_str,
             "is_active": rec.is_active,
+            "is_advertised": is_advertised,
         })
 
+    lines.append(SKILL_ADVERTISEMENT_LEGEND)
     return SkillsListOutcome(skills=tuple(items), lines=tuple(lines))
 
 

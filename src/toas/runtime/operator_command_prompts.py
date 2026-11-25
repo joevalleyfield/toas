@@ -57,6 +57,7 @@ def handle_prompt_command(
             policy=step_mod.generation_policy_from_config(context.config),
             capability_profile=context.config.capability_advertisement.profile,
             capability_hidden_tools=context.config.capability_advertisement.hidden_tools,
+            skill_advertisement=context.config.capability_advertisement,
             prompt_ingress=context.config.prompt.ingress,
             prompt_output_profile=context.config.prompt.output_profile,
         )

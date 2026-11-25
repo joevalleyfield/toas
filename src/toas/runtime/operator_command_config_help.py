@@ -684,11 +684,19 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
             f"no effective change for {dotted_key}: already {updated[dotted_key]}",
             "session override recorded; effective value was already the requested value.",
         ]
+    previous = before[dotted_key]
+    revert = f"/config set {dotted_key} {previous}"
+    if dotted_key in {"capability_advertisement.skill_allowlist", "capability_advertisement.skill_denylist"}:
+        if previous is None:
+            revert = f"/config unset {dotted_key}"
+        else:
+            prior_names = ",".join(previous) or "[]"
+            revert = f"/config set {dotted_key} {prior_names}"
     lines.extend(
         [
             "",
             "Persist in project defaults by editing .toas/config.toml (or toas.toml compatibility path).",
-            f"Revert in-session with: /config set {dotted_key} {before[dotted_key]}",
+            f"Revert in-session with: {revert}",
         ]
     )
     if dotted_key == "extraction.yaml_position":

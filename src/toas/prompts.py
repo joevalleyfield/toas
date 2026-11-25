@@ -14,6 +14,7 @@ from .capability_prompts import (
     render_tool_definitions,
     visible_tool_names,
 )
+from .config import DEFAULT_CAPABILITY_ADVERTISEMENT, CapabilityAdvertisementPolicy
 from .tools_guidance import render_tools_guidance_compact
 
 _FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n?", re.DOTALL)
@@ -121,6 +122,7 @@ def _load_asset_or_none(
     policy: BackendGenerationPolicy | None = None,
     capability_profile: str = "core",
     capability_hidden_tools: tuple[str, ...] = (),
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
 ) -> PromptAsset | None:
     normalized = parse_prompt_ref(ref)
     try:
@@ -129,6 +131,7 @@ def _load_asset_or_none(
             policy=policy,
             capability_profile=capability_profile,
             capability_hidden_tools=capability_hidden_tools,
+            skill_advertisement=skill_advertisement,
         )
     except RuntimeError as exc:
         if f"missing prompt: {normalized}" in str(exc):
@@ -211,6 +214,7 @@ def _load_required_layer(
     policy: BackendGenerationPolicy | None = None,
     capability_profile: str = "core",
     capability_hidden_tools: tuple[str, ...] = (),
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
 ) -> str:
     for ref in candidates:
         asset = _load_asset_or_none(
@@ -218,6 +222,7 @@ def _load_required_layer(
             policy=policy,
             capability_profile=capability_profile,
             capability_hidden_tools=capability_hidden_tools,
+            skill_advertisement=skill_advertisement,
         )
         if asset is not None:
             return asset.content
@@ -235,6 +240,7 @@ class PromptComposer:
         policy: BackendGenerationPolicy | None = None,
         capability_profile: str = "core",
         capability_hidden_tools: tuple[str, ...] = (),
+        skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
         prompt_ingress: str | None = None,
         prompt_output_profile: str | None = None,
     ) -> None:
@@ -242,6 +248,7 @@ class PromptComposer:
         self.policy = policy
         self.capability_profile = capability_profile
         self.capability_hidden_tools = capability_hidden_tools
+        self.skill_advertisement = skill_advertisement
         self.prompt_ingress = prompt_ingress
         self.prompt_output_profile = prompt_output_profile
 
@@ -257,6 +264,7 @@ class PromptComposer:
                 policy=self.policy,
                 capability_profile=self.capability_profile,
                 capability_hidden_tools=self.capability_hidden_tools,
+                skill_advertisement=self.skill_advertisement,
                 prompt_ingress=self.prompt_ingress,
                 prompt_output_profile=self.prompt_output_profile,
             )
@@ -272,6 +280,7 @@ class PromptComposer:
                         policy=self.policy,
                         capability_profile=self.capability_profile,
                         capability_hidden_tools=self.capability_hidden_tools,
+                        skill_advertisement=self.skill_advertisement,
                     )
                     if mimic_asset is not None:
                         layers.append(mimic_asset.content)
@@ -282,6 +291,7 @@ class PromptComposer:
                     policy=self.policy,
                     capability_profile=self.capability_profile,
                     capability_hidden_tools=self.capability_hidden_tools,
+                    skill_advertisement=self.skill_advertisement,
                 )
             )
 
@@ -292,6 +302,7 @@ class PromptComposer:
                     policy=self.policy,
                     capability_profile=self.capability_profile,
                     capability_hidden_tools=self.capability_hidden_tools,
+                    skill_advertisement=self.skill_advertisement,
                 )
                 if schema_asset is not None:
                     layers.append(schema_asset.content)
@@ -303,6 +314,7 @@ class PromptComposer:
                 policy=self.policy,
                 capability_profile=self.capability_profile,
                 capability_hidden_tools=self.capability_hidden_tools,
+                skill_advertisement=self.skill_advertisement,
             )
             layers.append(constraint_asset.content)
 
@@ -335,6 +347,7 @@ class PromptComposer:
                 policy=self.policy,
                 capability_profile=self.capability_profile,
                 capability_hidden_tools=self.capability_hidden_tools,
+                skill_advertisement=self.skill_advertisement,
             )
             if social is not None:
                 layers.append(social.content)
@@ -347,6 +360,7 @@ class PromptComposer:
                     policy=self.policy,
                     capability_profile=self.capability_profile,
                     capability_hidden_tools=self.capability_hidden_tools,
+                    skill_advertisement=self.skill_advertisement,
                 )
                 if mimic_asset is not None:
                     layers.append(mimic_asset.content)
@@ -356,6 +370,7 @@ class PromptComposer:
                     policy=self.policy,
                     capability_profile=self.capability_profile,
                     capability_hidden_tools=self.capability_hidden_tools,
+                    skill_advertisement=self.skill_advertisement,
                 )
             )
             if target.allow_schema:
@@ -365,6 +380,7 @@ class PromptComposer:
                     policy=self.policy,
                     capability_profile=self.capability_profile,
                     capability_hidden_tools=self.capability_hidden_tools,
+                    skill_advertisement=self.skill_advertisement,
                 )
                 if schema_asset is not None:
                     layers.append(schema_asset.content)
@@ -376,6 +392,7 @@ class PromptComposer:
                 policy=self.policy,
                 capability_profile=self.capability_profile,
                 capability_hidden_tools=self.capability_hidden_tools,
+                skill_advertisement=self.skill_advertisement,
             )
             layers.append(constraint_asset.content)
 
@@ -388,6 +405,7 @@ def _render_template_asset(
     policy: BackendGenerationPolicy | None = None,
     capability_profile: str = "core",
     capability_hidden_tools: tuple[str, ...] = (),
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None = None,
     prompt_output_profile: str | None = None,
 ) -> str | None:
@@ -401,6 +419,7 @@ def _render_template_asset(
             policy=policy,
             capability_profile=capability_profile,
             capability_hidden_tools=capability_hidden_tools,
+            skill_advertisement=skill_advertisement,
             prompt_ingress=prompt_ingress,
             prompt_output_profile=prompt_output_profile,
         )
@@ -426,6 +445,7 @@ def _render_template_asset(
         policy=policy,
         capability_profile=capability_profile,
         capability_hidden_tools=capability_hidden_tools,
+        skill_advertisement=skill_advertisement,
     )
     return composer.compose_template(refs, constraints=constraints)
 
@@ -463,13 +483,14 @@ def _render_v2_dynamic_block(
     options: object,
     capability_profile: str,
     capability_hidden_tools: tuple[str, ...],
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
 ) -> str:
     if renderer not in _V2_RENDERERS:
         raise RuntimeError(f"invalid template v2 renderer: {renderer}")
     if renderer == "capability/skills-catalog_v1":
         from .skills import render_skills_catalog
 
-        return render_skills_catalog()
+        return render_skills_catalog(advertisement=skill_advertisement)
     if options is None:
         options = {}
     if not isinstance(options, dict):
@@ -493,6 +514,7 @@ def _render_v2_dynamic_block(
     return render_tool_definitions(
         profile=profile,
         hidden_tools=(*hidden, *excluded),
+        skill_advertisement=skill_advertisement,
         inert_schema=inert_schema,
         canonical_arguments_key=str(options.get("canonical_arguments_key", "arguments")),
     )
@@ -504,6 +526,7 @@ def _render_template_v2(
     policy: BackendGenerationPolicy | None,
     capability_profile: str,
     capability_hidden_tools: tuple[str, ...],
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None,
     prompt_output_profile: str | None,
 ) -> str:
@@ -552,6 +575,7 @@ def _render_template_v2(
                 policy=policy,
                 capability_profile=capability_profile,
                 capability_hidden_tools=capability_hidden_tools,
+                skill_advertisement=skill_advertisement,
             ).content
         else:
             content = _render_v2_dynamic_block(
@@ -559,6 +583,7 @@ def _render_template_v2(
                 options=block.get("options"),
                 capability_profile=capability_profile,
                 capability_hidden_tools=capability_hidden_tools,
+                skill_advertisement=skill_advertisement,
             )
         if block.get("separator_before"):
             content = f"---\n\n{content}"
@@ -573,6 +598,7 @@ def load_prompt_asset(
     policy: BackendGenerationPolicy | None = None,
     capability_profile: str = "core",
     capability_hidden_tools: tuple[str, ...] = (),
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None = None,
     prompt_output_profile: str | None = None,
 ) -> PromptAsset:
@@ -639,6 +665,7 @@ def load_prompt_asset(
         policy=policy,
         capability_profile=capability_profile,
         capability_hidden_tools=capability_hidden_tools,
+        skill_advertisement=skill_advertisement,
         prompt_ingress=prompt_ingress,
         prompt_output_profile=prompt_output_profile,
     )
@@ -656,6 +683,7 @@ def load_prompt(
     policy: BackendGenerationPolicy | None = None,
     capability_profile: str = "core",
     capability_hidden_tools: tuple[str, ...] = (),
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None = None,
     prompt_output_profile: str | None = None,
 ) -> str:
@@ -666,6 +694,7 @@ def load_prompt(
         policy=policy,
         capability_profile=capability_profile,
         capability_hidden_tools=capability_hidden_tools,
+        skill_advertisement=skill_advertisement,
         prompt_ingress=prompt_ingress,
         prompt_output_profile=prompt_output_profile,
     )
@@ -679,6 +708,7 @@ def load_prompt_ref(
     policy: BackendGenerationPolicy | None = None,
     capability_profile: str = "core",
     capability_hidden_tools: tuple[str, ...] = (),
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None = None,
     prompt_output_profile: str | None = None,
 ) -> str:
@@ -687,6 +717,7 @@ def load_prompt_ref(
         policy=policy,
         capability_profile=capability_profile,
         capability_hidden_tools=capability_hidden_tools,
+        skill_advertisement=skill_advertisement,
         prompt_ingress=prompt_ingress,
         prompt_output_profile=prompt_output_profile,
     )

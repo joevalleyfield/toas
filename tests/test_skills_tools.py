@@ -5,6 +5,7 @@ from toas.capability_prompts import (
     _tool_summary,
     render_tool_definitions,
 )
+from toas.config import CapabilityAdvertisementPolicy
 from toas.tools import (
     REGISTRY,
     execute_call,
@@ -117,9 +118,11 @@ def test_dynamic_v2_skills_catalog_block():
         options={},
         capability_profile="core",
         capability_hidden_tools=(),
+        skill_advertisement=CapabilityAdvertisementPolicy(skill_allowlist=("record-task",)),
     )
     assert "Available Skills:" in rendered
     assert "record-task" in rendered
+    assert "- code-review:" not in rendered
     assert "```skills block_id=skills_catalog" in rendered
 
 

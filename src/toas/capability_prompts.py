@@ -1,5 +1,6 @@
 from .assets.loader import load_packaged_asset
 from .backend_policy import BackendGenerationPolicy, default_backend_policy
+from .config import DEFAULT_CAPABILITY_ADVERTISEMENT, CapabilityAdvertisementPolicy
 from .tools import REGISTRY, SHELL_ALLOWED
 
 _CORE_TOOLS = (
@@ -184,6 +185,7 @@ def render_tool_definitions(
     *,
     profile: str = "core",
     hidden_tools: tuple[str, ...] = (),
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     canonical_arguments_key: str = "arguments",
     inert_schema: bool = False,
 ) -> str:
@@ -230,7 +232,7 @@ def render_tool_definitions(
     if "skill" in tools or "activate_skill" in tools:
         from .skills import render_skills_catalog
 
-        lines.extend(["", "Available Skills:", render_skills_catalog()])
+        lines.extend(["", "Available Skills:", render_skills_catalog(advertisement=skill_advertisement)])
     return "\n".join(lines)
 
 

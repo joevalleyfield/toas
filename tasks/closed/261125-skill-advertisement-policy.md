@@ -3,7 +3,7 @@ FKA:
 AKA: configure advertised skills
 Legacy index:
 
-keywords: active, feature, runtime, skills, prompts, configuration
+keywords: feature, runtime, skills, prompts, configuration
 
 Related: `261106-standard-agent-skills-integration`; `260524-workboard-as-control-surface`
 
@@ -45,3 +45,16 @@ current behavior.
    workspace shadowing, and activation by name of an unadvertised skill.
 3. Changing the policy applies to future catalog rendering through the local and
    daemon paths.
+
+
+## Completion
+
+Implemented 2026-11-25. Both prompt renderers consume the effective
+`capability_advertisement.skill_allowlist` and `skill_denylist` settings.
+Project TOML and session overrides support the same selection, including an
+empty allowlist. Config save preserves the distinction between omitted and
+empty. The operator inventory and explicit skill activation continue using
+the complete discovered catalog. The operator inventory marks advertised
+skills with an asterisk. Regression coverage verifies local and
+daemon rendering, workspace shadowing, and activation of a hidden skill by
+alias. Named groups and automatic dependency loading are deferred.

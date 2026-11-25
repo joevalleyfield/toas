@@ -243,7 +243,15 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     shell_values["environment"] = classes["EnvironmentPolicy"](**environment_values)
     shell = classes["ShellPolicy"](**shell_values)
 
-    capability_advertisement = classes["CapabilityAdvertisementPolicy"](**merged.get("capability_advertisement", {}))
+    advertisement_values = dict(merged.get("capability_advertisement", {}))
+    for key in ("skill_allowlist", "skill_denylist"):
+        values = advertisement_values[key]
+        if key == "skill_allowlist" and values is None:
+            continue
+        if not isinstance(values, (list, tuple)) or not all(isinstance(name, str) for name in values):
+            raise ValueError(f"capability_advertisement.{key}: expected a list of skill names")
+        advertisement_values[key] = tuple(values)
+    capability_advertisement = classes["CapabilityAdvertisementPolicy"](**advertisement_values)
     session = classes["SessionPolicy"](**merged.get("session", {}))
     tool_writes = classes["ToolWritePolicy"](**merged.get("tool_writes", {}))
     backend_startup = classes["BackendStartupPolicy"](**merged.get("backend_startup", {}))

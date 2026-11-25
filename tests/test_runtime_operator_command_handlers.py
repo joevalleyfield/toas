@@ -2779,6 +2779,27 @@ def test_config_set_feedback_reports_only_effective_changes(monkeypatch):
     assert "runtime.streaming_mode" not in content
 
 
+@pytest.mark.parametrize(
+    ("key", "prior", "revert"),
+    [
+        ("skill_allowlist", None, "unset capability_advertisement.skill_allowlist"),
+        ("skill_allowlist", "[]", "set capability_advertisement.skill_allowlist []"),
+        ("skill_denylist", "first,second", "set capability_advertisement.skill_denylist first,second"),
+    ],
+)
+def test_config_set_skill_advertisement_revert_command(key, prior, revert):
+    import toas.step as step_mod
+
+    dotted_key = f"capability_advertisement.{key}"
+    config = OperatorConfig()
+    if prior is not None:
+        config = step_mod.apply_dotted_override(config, dotted_key, prior)
+    result = handle_config_help_commands(
+        "config", ["set", dotted_key, "workboard"], step_mod=step_mod, context=_ctx(config=config)
+    )
+    assert f"Revert in-session with: /config {revert}" in result[0]["content"]
+
+
 def test_config_set_feedback_reports_unchanged_effective_value(monkeypatch):
     import toas.step as step_mod
 

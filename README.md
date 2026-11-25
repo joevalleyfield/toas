@@ -353,6 +353,12 @@ In session:
 /config backend capture local
 ```
 
+Set `capability_advertisement.skill_allowlist` to advertise only the listed skill
+names. Omit it to start with all discovered skills, or set it to `[]` to advertise
+none. `capability_advertisement.skill_denylist` removes names from either
+selection. These settings only affect model-facing catalogs. Skills remain
+available by name or alias.
+
 Choose the shell executable and its command-mode flags in project config:
 
 ```toml
@@ -413,6 +419,8 @@ hot_journal_limit_mb = 4            # decimal MB; 0 disables automatic events.js
 [capability_advertisement]
 profile = "core"                   # core|full|debug
 hidden_tools = ["echo_block"]
+# skill_allowlist = ["capture-work-narrative", "workboard"]
+# skill_denylist = ["workboard"]
 
 [backend]
 mode = "external"                  # external|managed-local
