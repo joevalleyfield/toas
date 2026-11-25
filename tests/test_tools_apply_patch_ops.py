@@ -88,6 +88,32 @@ def test_run_apply_patch_move_preserves_or_normalizes_source_newlines(tmp_path, 
     assert Path("target.txt").read_bytes() == b"final" + newline + b"keep"
 
 
+@pytest.mark.parametrize("atomic", [True, False])
+def test_run_apply_patch_crlf_context_mismatch_diagnostics(tmp_path, monkeypatch, atomic):
+    monkeypatch.chdir(tmp_path)
+    target = Path("a.txt")
+    original = b"start\r\nactual\r\nend\r\n"
+    target.write_bytes(original)
+    patch = """*** Begin Patch
+*** Update File: a.txt
+@@
+ start
+-wanted
++new
+ end
+*** End Patch"""
+
+    with pytest.raises(RuntimeError, match="context mismatch") as exc:
+        run_apply_patch({"patch": patch, "atomic": atomic}, workspace_path_fn=lambda p: Path(p).resolve())
+
+    message = str(exc.value)
+    assert "Line endings: patch LF, target CRLF." in message
+    assert "Matching compares line text after removing line endings." in message
+    assert "--- actual\n+++ expected" in message
+    assert "-actual\n+wanted" in message
+    assert target.read_bytes() == original
+
+
 def test_run_apply_patch_add_uses_configured_crlf_style(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     Path("toas.toml").write_text('[tool_writes]\nnewline_style = "crlf"\n', encoding="utf-8")

@@ -3,7 +3,7 @@ FKA: 513-apply-patch-windows-crlf-matching-instrumentation-and-hardening
 AKA: windows patch; crlf instrumentation; apply_patch diagnostics
 Legacy index: 513
 
-keywords: tooling, hardening, parked, correctness, crlf, windows, instrumentation
+keywords: tooling, hardening, correctness, crlf, windows, instrumentation
 
 Related: `260418-weak-model-safe-apply-patch-contract`; `260622-staged-replay-trailing-edge-newline-healing`
 
@@ -27,15 +27,18 @@ Investigate and harden `apply_patch` behavior on Windows/CRLF files with explici
 - redesign of entire patch grammar
 - speculative heuristics that risk silent mispatching
 
-## Implementation Progress
+## Completion
+
+Closed 2026-11-24.
 
 - 2026-11-24. Reproduced and fixed CRLF-to-LF conversion in atomic update-and-move
   under `tool_writes.newline_style = "auto"`. Regression coverage exercises
   chained moves in both execution modes, both explicit normalization settings,
   and preservation of a missing final newline.
 - Ordinary CRLF matching already succeeds with LF or CRLF patch input. Context
-  failures show the expected chunk and a nearby diff. Newline-specific
-  diagnostics remain outside this fix.
+  failures show the expected chunk, a nearby diff, and the detected patch
+  and target line endings. Regression tests verify the diagnostic and
+  unchanged target bytes in both execution modes.
 - Task 415 owns the general patch request, response, and retry contract. This
   task covers newline handling in matching and writes.
 

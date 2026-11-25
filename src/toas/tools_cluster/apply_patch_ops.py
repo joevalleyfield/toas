@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import importlib
+import re
 from difflib import SequenceMatcher, unified_diff
 
 from ..runtime.rendering_edges import apply_newline_style, detect_newline_style
-from ..runtime.session_file_edges import read_text_preserve_newlines
 from .file_write_edges import write_text_with_tool_newline_policy
+
+
+class PatchContextMismatch(RuntimeError):
+    pass
 
 
 class ApplyPatchExecutionError(RuntimeError):
@@ -422,7 +426,7 @@ def apply_update_change_lines(original_lines: list[str], change_lines: list[str]
             else:
                 diff_text = format_chunk_mismatch_diff(original_lines, old_chunk)
                 diff_msg = f"\n{diff_text}" if diff_text else ""
-                raise RuntimeError(
+                raise PatchContextMismatch(
                     "tool apply_patch failed to apply update chunk"
                     f" (context mismatch in {path_arg}; expected chunk not found; chunk: {preview}){diff_msg}"
                 )
@@ -431,10 +435,23 @@ def apply_update_change_lines(original_lines: list[str], change_lines: list[str]
     return original_lines[:start] + new_chunk + original_lines[end:]
 
 
-def apply_update_change_chunks(original_lines: list[str], change_chunks: list[list[str]], path_arg: str) -> list[str]:
-    updated_lines = list(original_lines)
-    for change_lines in change_chunks:
-        updated_lines = apply_update_change_lines(updated_lines, change_lines, path_arg)
+def describe_patch_line_endings(text: str) -> str:
+    endings = set(re.findall(r"\r\n|\r|\n", text))
+    return " + ".join(label for ending, label in (("\r\n", "CRLF"), ("\n", "LF"), ("\r", "CR")) if ending in endings) or "none"
+
+
+def apply_update_change_chunks(content: str, change_chunks: list[list[str]], path_arg: str, patch: str) -> list[str]:
+    updated_lines = content.splitlines()
+    try:
+        for change_lines in change_chunks:
+            updated_lines = apply_update_change_lines(updated_lines, change_lines, path_arg)
+    except PatchContextMismatch as err:
+        patch_endings = describe_patch_line_endings(patch)
+        file_endings = describe_patch_line_endings(content)
+        raise PatchContextMismatch(
+            f"{err}\nLine endings: patch {patch_endings}, target {file_endings}. "
+            "Matching compares line text after removing line endings. Check the diff for context changes."
+        ) from None
     return updated_lines
 
 
@@ -467,7 +484,8 @@ def run_apply_patch(args: dict, *, workspace_path_fn) -> dict:
             if p in file_state:
                 return file_state[p]
             if p.is_file():
-                content = read_text_preserve_newlines(p)
+                with p.open(encoding="utf-8", newline="") as handle:
+                    content = handle.read()
                 file_state[p] = content
                 return content
             return None
@@ -519,8 +537,7 @@ def run_apply_patch(args: dict, *, workspace_path_fn) -> dict:
                     if content_maybe is None:
                         raise RuntimeError(f"tool apply_patch update failed: file does not exist: {path_arg}")
                     content = content_maybe
-                    original_lines = content.splitlines()
-                    updated_lines = apply_update_change_chunks(original_lines, hunk["change_chunks"], path_arg)
+                    updated_lines = apply_update_change_chunks(content, hunk["change_chunks"], path_arg, patch)
                     updated = "\n".join(updated_lines)
                     if content.endswith(("\n", "\r")):
                         updated += "\n"
@@ -630,11 +647,11 @@ def run_apply_patch(args: dict, *, workspace_path_fn) -> dict:
             if kind == "update":
                 if not path.is_file():
                     raise RuntimeError(f"tool apply_patch update failed: file does not exist: {path_arg}")
-                original = path.read_text(encoding="utf-8")
-                original_lines = original.splitlines()
-                updated_lines = apply_update_change_chunks(original_lines, hunk["change_chunks"], path_arg)
+                with path.open(encoding="utf-8", newline="") as handle:
+                    original = handle.read()
+                updated_lines = apply_update_change_chunks(original, hunk["change_chunks"], path_arg, patch)
                 updated = "\n".join(updated_lines)
-                if original.endswith("\n"):
+                if original.endswith(("\n", "\r")):
                     updated += "\n"
                 write_text_with_tool_newline_policy(
                     path=path,
