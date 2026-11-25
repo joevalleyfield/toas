@@ -22,6 +22,7 @@ from .executable_fence_lanes import (
 from .fence_activation import classify_fence_activation
 from .frontier_resolution import extract_operator_command_spans, yaml_sources_with_offsets
 from .markdown_fence import scan_markdown_fences
+from .xml_tool_call_lanes import extract_xml_tool_call_plans
 
 _YAML_BLOCK_RE = re.compile(r"```yaml\s*\n(.*?)\n```", re.DOTALL)
 
@@ -82,6 +83,8 @@ def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, s
             (*candidate, None) for candidate in extract_interpreter_exec_plans(content)
         ] + [
             (*candidate, None) for candidate in extract_write_fence_plans(content)
+        ] + [
+            (*candidate, "toas") for candidate in extract_xml_tool_call_plans(content)
         ]
 
     candidates: list[tuple[list[dict], int, str | None]] = []
@@ -113,6 +116,7 @@ def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, s
         + [(*candidate, None) for candidate in extract_powershell_exec_plans(content)]
         + [(*candidate, None) for candidate in extract_interpreter_exec_plans(content)]
         + [(*candidate, None) for candidate in extract_write_fence_plans(content)]
+        + [(*candidate, "toas") for candidate in extract_xml_tool_call_plans(content)]
     )
 
 

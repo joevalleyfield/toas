@@ -15,6 +15,7 @@ from ..shell_intent import (
 from ..tools import validate_call
 from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
+from .xml_tool_call_lanes import extract_xml_tool_call_plans
 from .yaml_healing import heal_candidate_yaml
 
 _STAGED_PLAN_RE = re.compile(r"```yaml staged\s*\n(.*?)\n```", re.DOTALL)
@@ -400,4 +401,21 @@ def extract_frontier_assistant_candidates(content: str, *, projection_shape: str
             continue
         if looks_callable:
             skipped.append(f"{i}. callable-looking YAML block did not match supported shapes")
+    for tool_plan, _offset in extract_xml_tool_call_plans(content):
+        invalid = None
+        for item in tool_plan:
+            try:
+                validate_call(item)
+            except RuntimeError as exc:
+                invalid = str(exc)
+                break
+        if invalid is not None:
+            skipped.append(f"xml. invalid tool plan item: {invalid}")
+            continue
+        verbose_preview = _render_plan_yaml(tool_plan)
+        preview = render_plan_preview(tool_plan, projection_shape=projection_shape)
+        candidate = {"kind": "tool_plan", "preview": preview, "adopt": preview}
+        candidate["preview_verbose"] = verbose_preview
+        candidate["adopt_verbose"] = verbose_preview
+        candidates.append(candidate)
     return candidates, skipped
