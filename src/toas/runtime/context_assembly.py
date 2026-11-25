@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..config import OperatorConfig
+from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
+from .policy import PolicyResolver
+
 
 @dataclass(frozen=True)
 class LensArtifact:
@@ -315,10 +319,26 @@ def build_context_packet(
     working: list[dict],
     project_messages_fn,
     events: list[dict] | None = None,
+    config: OperatorConfig | None = None,
 ) -> ContextPacket:
     # Keep base model-input semantics stable, and layer deterministic lens artifacts
     # beside the packet so callers can add policy/gating incrementally.
     messages = project_messages_fn(working)
+    if config is not None and events and any(
+        message.get("role") == "user" and POLICY_OVERLAY_RE.search(message.get("content", ""))
+        for message in working
+    ):
+        lineage_ids = {message["id"] for message in working if isinstance(message.get("id"), str)}
+        resolved = PolicyResolver().resolve_shell_grants(config, events, lineage_ids=lineage_ids)
+        if resolved.effective != resolved.configured:
+            grants = ", ".join(resolved.effective) if resolved.effective else "(none)"
+            messages = [{"role": "system", "content": f"Effective assistant shell grants: {grants}"}, *messages]
+    working = [
+        {**message, "content": POLICY_OVERLAY_RE.sub("", message["content"]).strip()}
+        if message.get("role") == "user" and POLICY_OVERLAY_START in message.get("content", "")
+        else message
+        for message in working
+    ]
     artifacts = collect_lens_artifacts(working)
     if events:
         durable_artifacts = collect_lens_artifacts_from_events(events)

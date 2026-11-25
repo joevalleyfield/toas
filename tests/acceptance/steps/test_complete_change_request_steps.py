@@ -279,7 +279,7 @@ def then_frontier_staged(acceptance_state: dict) -> None:
     projected_text = "\n\n".join(str(message.get("content", "")) for message in projected_input)
     assert "You are collaborating as a Pragmatic Senior Engineer" in projected_text
     assert "acceptance S1 staged frontier" in projected_text
-    assert projected_input[0]["content"].startswith("## TOAS ROLE & WORKING STANCE")
+    assert projected_input[0]["content"].startswith("### TOAS ROLE & WORKING STANCE")
     assert not projected_text.startswith("\n\n")
     assert acceptance_state["history_events"][-1] == "frontier_staged"
 

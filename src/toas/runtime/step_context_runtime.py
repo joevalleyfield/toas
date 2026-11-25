@@ -8,8 +8,8 @@ from typing import cast
 
 from ..config import (
     ConfigDiagnostic,
+    OperatorConfig,
     apply_overrides,
-    config_from_discovered_paths,
     discover_config_paths,
     load_file_config_with_diagnostics,
 )
@@ -276,14 +276,28 @@ def resolve_runtime_generation_context(
     file_nested: dict[str, object] = {}
     file_key_sources: dict[str, str] = {}
     config_diagnostics: list[ConfigDiagnostic] = []
+    file_config = OperatorConfig()
+    grant_sources: dict[str, str] = {}
     for candidate in discover_config_paths(workdir=Path.cwd()):
         loaded, diags = load_file_config_with_diagnostics(candidate)
         config_diagnostics.extend(diags)
         if loaded:
+            previous_grants = set(file_config.shell.allowed_commands)
+            file_config = apply_overrides(file_config, loaded)
+            current_grants = set(file_config.shell.allowed_commands)
+            grant_sources = {grant: source for grant, source in grant_sources.items() if grant in current_grants}
+            shell = loaded.get("shell", {})
+            declared = loaded.get("shell_grants", {}).get("add", ())
+            introduced = current_grants - previous_grants
+            if "allowed_commands" in shell or "allowed" in shell:
+                introduced = current_grants
+            for grant in (introduced | set(declared)) & current_grants:
+                grant_sources[grant] = str(candidate)
             file_nested = merge_nested_dicts(file_nested, loaded)
+            if loaded.get("shell_grants"):
+                file_key_sources["shell.allowed_commands"] = str(candidate)
             for dotted in flatten_nested_config(loaded):
                 file_key_sources[dotted] = str(candidate)
-    file_config = config_from_discovered_paths(workdir=Path.cwd())
     policy_state = active_policy_state(events, head_id=head_id, lineage_ids=lineage_ids)
     session_overrides = policy_state["config_overrides"]
     operator_config = apply_overrides(file_config, session_overrides)
@@ -304,6 +318,7 @@ def resolve_runtime_generation_context(
             )
         ),
     )
+    config_sources.update({f"shell.grant.{grant}": source for grant, source in grant_sources.items()})
     settings, settings_sources = deps.settings_for_runtime(operator_config, session_overrides=session_overrides)
     policy = deps.generation_policy_from_config(operator_config)
     stream_state = cast(dict[str, object], {"enabled": False, "emitted": False, "ends_with_newline": True})
@@ -315,6 +330,7 @@ def resolve_runtime_generation_context(
         policy=policy,
         events_path=events_path,
         stream_state=stream_state,
+        file_config=file_config,
     )
     return operator_config, config_sources, generation_runner, stream_state
 

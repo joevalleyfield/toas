@@ -21,3 +21,9 @@ Treat an explicit user /run selection as approval to execute those shell operati
 ## Acceptance
 
 An explicit user selection can run a shell command absent from assistant grants. Automatic assistant execution of the same command remains bounded. Unselected operations are not executed, and a failed selection retains its recovery behavior.
+
+## Completion
+
+User `/run` routes selected shell operations through the existing user shell lane. Non-shell selection keeps its existing bounds. Source provenance and first-failure recovery remain covered.
+
+Ran a two-operation transcript through the CLI and verified that `/run p1.o1` executed only the selected `printf` operation. Assistant shell policy checks remain covered by the suite.

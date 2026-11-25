@@ -174,47 +174,32 @@ Editor ownership behavior:
 
 ### Shell Grant Scopes
 
-`/shell` grant mutations are operational-state updates (durable policy), not transcript-text reconstruction.
-
-Usage:
-
 - `/shell list`
 - `/shell add <grant> [--scope <scope>]`
 - `/shell remove <grant> [--scope <scope>]`
 - `/shell unset <grant> [--scope <scope>]`
 - `/shell reset [--scope <scope>]`
 
-Default mutation scope is `session`.
+A step uses one policy snapshot. Shell grant changes take effect on the next
+step. The default mutation scope is `session`.
 
-Supported scopes:
+| Scope | Storage |
+| --- | --- |
+| `global` | System config, typically `/etc/toas/config.toml` on Unix or `%ProgramData%/toas/config.toml` on Windows. Set `TOAS_SYSTEM_CONFIG` to relocate it. |
+| `user` | User config at `~/.config/toas/config.toml`, with the existing `~/.toas.toml` taking precedence when present. |
+| `workspace` | Project config at `.toas/config.toml`, with the existing project `toas.toml` taking precedence when present. |
+| `session` | Session history for the current transcript lineage. |
+| `transient` | Highest-priority grant layer for the current transcript lineage. |
 
-- `global`
-- `user`
-- `workspace`
-- `head`
-- `session`
-- `transient`
+Layers apply from defaults through global, user, workspace, session, and
+transient. `unset` clears a grant edit at the selected scope, and `reset`
+clears that scope's grant edits. Legacy history records labeled global, user,
+or workspace remain in history. Restore any desired grants explicitly in the
+corresponding config scope.
 
-Scope semantics:
-
-| Scope | Meaning | Persistence |
-| --- | --- | --- |
-| `global` | Broad baseline policy intended to apply across TOAS usage. | Durable config-backed layer. |
-| `user` | User-level baseline policy across repositories. | Durable config-backed layer. |
-| `workspace` | Repository/workdir-local baseline policy. | Durable config-backed layer. |
-| `head` | Lineage/head-local policy for a selected branch of history. | Durable graph record layer. |
-| `session` | Current working session policy (default mutation target). | Durable graph record layer. |
-| `transient` | Highest-priority short-lived override lane for immediate control. | Durable graph record layer (intended as temporary override semantics). |
-
-Effective precedence (highest to lowest):
-
-1. `transient`
-2. `session`
-3. `head`
-4. `workspace`
-5. `user`
-6. `global`
-7. defaults
+An explicit user `/run` selection executes shell operations with the same
+authority as a user `$` command. Assistant shell execution uses the effective
+grant policy.
 
 Examples:
 

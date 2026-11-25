@@ -42,3 +42,9 @@ that leaves the restoration plan staged. Verify that staged work does not
 execute automatically and that an explicitly stepped restoration can run
 without the overlay grant. The changed grant must affect assistant capabilities
 on the next step. The equivalent grant must produce no capability delta.
+
+## Completion
+
+Continuation stages the policy overlay and restoration commands in a user turn. An explicit step executes restoration with user authority. Durable command results reappear in the operator projection. Model projection hides the overlay commands and results and supplies the effective grant policy on the next step.
+
+Verified changed, equivalent, and failed overlays. Compared the actual model request to `toas llm-input --envelope` using a loopback endpoint. Both showed effective grants and omitted the overlay source and results.

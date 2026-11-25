@@ -22,3 +22,9 @@ Accept explicitly supplied model IDs when endpoints cannot list models, with com
 ## Acceptance
 
 With model listing unavailable, select an explicit model on an existing endpoint and bootstrap and select on a new endpoint. The next inference uses the exact declared ID. A rejected model produces a clear inference error. Existing catalog-based selection still works.
+
+## Completion
+
+Model selection accepts explicit IDs without catalog discovery and preserves unambiguous shorthand. Bootstrap can declare and select an explicit model in one session config record. Naming the endpoint and model keeps local validation; the next inference reports provider errors.
+
+A loopback endpoint observed no discovery request during bootstrap, received the exact model ID `vendor/exact` in inference, and returned an error that TOAS surfaced.

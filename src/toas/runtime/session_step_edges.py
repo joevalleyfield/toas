@@ -137,11 +137,13 @@ def _write_command_records(
     head_id: str | None,
     result_nodes: list[dict],
     lineage: list[dict],
+    policy_overlay: bool = False,
 ) -> None:
     if command == "config" and args[:3] == ["secret", "set", "llm_api_key"]:
         args = [*args[:3], "[REDACTED]"]
     request = write_command_request_record(
         str(events_path), command=command, args=args, related_to=source_message_id, target_head_id=head_id,
+        policy_overlay=policy_overlay,
     )
     tool_requests_written: set[str] = set()
     for node in result_nodes:
@@ -192,7 +194,7 @@ def _write_ordered_intent_records(
             command, args = intent["value"]
             _write_command_records(
                 events_path=events_path, command=command, args=args, source_message_id=source_message_id,
-                head_id=head_id, result_nodes=results, lineage=lineage,
+                head_id=head_id, result_nodes=results, lineage=lineage, policy_overlay=intent.get("policy_overlay", False),
             )
             continue
         if kind == "plan":

@@ -123,9 +123,9 @@ def test_endpoint_model_refresh_survives_frontier_restep(tmp_path, monkeypatch):
     assert "restep-model" in known
     assert "last refresh: (never)" not in known
 
-    # 4. Unknown model gives informative error instead of "not uniquely identified"
+    # 4. An explicit ID outside the catalog can be selected.
     missing = submit("/model select remote nonexistent")
-    assert "unknown model in remote: nonexistent" in missing
+    assert "selected model: nonexistent" in missing
 
     # 5. Model select succeeds
     selected = submit("/model select remote restep-model")

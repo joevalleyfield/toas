@@ -9,7 +9,8 @@ from types import SimpleNamespace
 import yaml
 
 from ..config import OperatorConfig, apply_overrides, config_from_discovered_paths
-from ..graph import active_config_overrides, normalize_tool_plan
+from ..graph import normalize_tool_plan
+from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 from ..tools_cluster.rendering import active_spill_policy
 from ..transcript import (
     _lcp,
@@ -27,7 +28,6 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
 from .operator_config_endpoint_ops import endpoint_declaration_update
-from .policy_edges import extract_node_policy_updates, policy_updates_to_event_records
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import (
     ReconciliationDiagnostics,
@@ -62,12 +62,10 @@ def _resolve_execution_dependencies(
     if execute is not None:
         return generate_fn, execute
 
-    live_config = [config]
-
     def execute_fn(_working, plan):
         executable_policy = resolve_executable_grant_policy(
             workspace_root=command_cwd,
-            config=live_config[0],
+            config=config,
         )
         return step_mod._execute_plan(
             plan,
@@ -76,22 +74,21 @@ def _resolve_execution_dependencies(
             workspace_mode=workspace_mode,
             workspace_roots=workspace_roots,
             env_modifiers=step_mod.resolve_effective_env_modifiers(_working),
-            shell_allowed_commands=step_mod.resolve_effective_shell_allowed(_working, live_config[0], events),
+            shell_allowed_commands=step_mod.resolve_effective_shell_allowed(_working, config, events),
             executable_grant_policy=executable_policy,
-            assistant_timeout_s=live_config[0].shell.assistant_timeout_s,
+            assistant_timeout_s=config.shell.assistant_timeout_s,
             assistant_timeout_source=(config_sources or {}).get("shell.assistant_timeout_s", "default"),
             stream_stdout_enabled=(
                 stream_stdout_enabled
                 if stream_stdout_enabled is not None
                 else step_mod.resolve_effective_shell_stream_stdout(
-                    live_config[0],
+                    config,
                     step_mod.resolve_effective_env_modifiers(_working),
                 )
             ),
         )
 
     execute_fn.__dict__["_toas_default_executor"] = True
-    execute_fn.__dict__["_toas_live_config"] = live_config
     return generate_fn, execute_fn
 
 
@@ -269,6 +266,12 @@ def _run_user_intent_candidate(  # noqa: PLR0913
     record_execution: bool = False,
 ) -> None:
     kind = candidate["kind"]
+    position = candidate.get("position")
+    if kind == "operator" and position is not None and any(
+        overlay.start() < position < overlay.end() for overlay in POLICY_OVERLAY_RE.finditer(frontier_content)
+    ):
+        candidate = {**candidate, "policy_overlay": True}
+        record_execution = True
 
     def _append_nodes(nodes: list[dict]) -> None:
         appended_nodes: list[dict] = []
@@ -581,8 +584,12 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
                 kind, payload = event.get("kind"), event.get("payload", {})
                 if kind == "config_override":
                     update = payload
-                elif kind == "policy_override" and payload["key"] not in {"shell.allowed", "shell.allowed_commands"}:
+                elif kind == "policy_override":
                     key, action = payload["key"], payload["action"]
+                    if key in {"shell.allowed", "shell.allowed_commands"} and (
+                        action in {"add", "remove", "reset"} or action == "unset" and payload.get("value") is not None
+                    ):
+                        continue
                     if action == "set":
                         section, field = key.split(".", 1)
                         update = {section: {field: payload["value"]}}
@@ -835,7 +842,6 @@ def _execute_frontier_consequences(  # noqa: PLR0913
     config_sources: dict[str, str] | None,
     already_executed_indices,
     stream_stdout_enabled: bool | None = None,
-    baseline_config=None,
 ):
     consequences: list[dict] = []
     should_return_early = False
@@ -889,7 +895,6 @@ def _execute_frontier_consequences(  # noqa: PLR0913
             env_modifiers=env_modifiers,
             stream_stdout_enabled=stream_stdout_enabled,
             generate=generate,
-            baseline_config=baseline_config,
         )
     diagnostic_notice = (config_sources or {}).get("__diagnostics__")
     if diagnostic_notice and not _has_config_diagnostic(
@@ -985,7 +990,6 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
     env_modifiers,
     stream_stdout_enabled: bool,
     generate,
-    baseline_config=None,
 ) -> bool:
     if _should_project_assistant_single_shell(step_mod=step_mod, frontier=frontier, loose_command=loose_command, plan=plan):
         consequences.append(step_mod._assistant_loose_command_projection(loose_command, recovered=loose_command_recovered))
@@ -1015,7 +1019,6 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
             env_modifiers=env_modifiers,
             stream_stdout_enabled=stream_stdout_enabled,
             generate=generate,
-            baseline_config=baseline_config,
         )
         if _should_return_after_user_or_control(consequences):
             return should_return_early
@@ -1383,6 +1386,9 @@ def _mixed_turn_retry_content(*, content: str, candidate: dict, failed_index: in
         None,
     )
     start = fence.opening_offset if fence is not None else content.rfind("\n", 0, position) + 1
+    for overlay in POLICY_OVERLAY_RE.finditer(content):
+        if overlay.start() < start < overlay.end():
+            return POLICY_OVERLAY_START + "\n" + content[start:].strip()
     if candidate["kind"] != "plan" or failed_index == 0:
         return content[start:].strip()
 
@@ -1426,7 +1432,6 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
     env_modifiers,
     stream_stdout_enabled: bool,
     generate,
-    baseline_config=None,
 ) -> bool:
     candidates = _select_user_intent_candidates(
         content=frontier["content"],
@@ -1443,8 +1448,6 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
     recover_on_failure = retry or (len(candidates) > 1 and kinds != {"shell"})
     if recover_on_failure and "id" not in frontier:
         frontier.setdefault("metadata", {})["execution_requires_evidence"] = True
-    active_head_id = working[-2].get("id") if len(working) >= 2 and isinstance(working[-2], dict) else None
-    live_overrides = active_config_overrides(events, head_id=active_head_id)
     for candidate in candidates:
         consequence_start = len(consequences)
         with active_spill_policy(config.spill):
@@ -1500,28 +1503,6 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
                 if workspace_update := node.get("workspace_update"):
                     workspace_mode = workspace_update["mode"]
                     workspace_roots = workspace_update["roots"]
-                config_update = node.get("config_update")
-                if isinstance(config_update, dict):
-                    events.append({"kind": "config_override", "payload": config_update})
-                    config, live_overrides = _apply_live_config_update(
-                        config=config,
-                        baseline_config=baseline_config or config,
-                        overrides=live_overrides,
-                        update=config_update,
-                    )
-                    live_config = getattr(execute, "__dict__", {}).get("_toas_live_config")
-                    if isinstance(live_config, list):
-                        live_config[0] = config
-                policy_updates = extract_node_policy_updates(node)
-                if policy_updates:
-                    records = policy_updates_to_event_records(policy_updates)
-                    events.extend(records)
-                    # Replay the ordered config deltas together so unset and restore can remove keys.
-                    live_overrides = active_config_overrides(events, head_id=active_head_id)
-                    config = apply_overrides(baseline_config or config, live_overrides)
-                    live_config = getattr(execute, "__dict__", {}).get("_toas_live_config")
-                    if isinstance(live_config, list):
-                        live_config[0] = config
     return _handle_user_generation_fallback(
         step_mod=step_mod,
         frontier=frontier,
@@ -1648,13 +1629,14 @@ def run_step(  # noqa: PLR0913
     events: list[dict] | None = None,
     stream_stdout_enabled: bool | None = None,
     bind_index: int = 0,
+    file_config: OperatorConfig | None = None,
 ):
     step_mod = importlib.import_module("toas.step")
 
     workspace_roots = workspace_roots or [str(Path.cwd().resolve())]
     config = config or OperatorConfig()
     durable_events = list(events if events is not None else log)
-    baseline_config = config_from_discovered_paths(workdir=Path(command_cwd).expanduser().resolve())
+    baseline_config = file_config or config_from_discovered_paths(workdir=Path(command_cwd).expanduser().resolve())
 
     handoff = _build_run_step_frontier_context(
         step_mod=step_mod,
@@ -1765,7 +1747,6 @@ def run_step(  # noqa: PLR0913
         config_sources=config_sources,
         already_executed_indices=already_executed_indices,
         stream_stdout_enabled=stream_stdout_enabled,
-        baseline_config=baseline_config,
     )
     if callable_intent_present and not consequences:
         _append_frontier_debug(

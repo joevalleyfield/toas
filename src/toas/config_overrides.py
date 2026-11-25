@@ -205,6 +205,11 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         shell_values["allowed_commands"] = normalize_shell_grants(
             tuple(str(item).strip() for item in shell_values["allowed_commands"] if str(item).strip())
         )
+    if (edits := nested.get("shell_grants")) is not None:
+        allowed = set(shell_values["allowed_commands"])
+        allowed.difference_update(normalize_shell_grants(edits.get("remove", ())))
+        allowed.update(normalize_shell_grants(edits.get("add", ())))
+        shell_values["allowed_commands"] = tuple(sorted(allowed))
     environment_values = dict(shell_values.get("environment", {}))
     raw_profiles = environment_values.get("profiles", ())
     profiles = []

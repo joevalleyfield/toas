@@ -11,7 +11,6 @@ from .config import apply_overrides, config_from_discovered_paths
 from .graph import (
     active_config_overrides,
     active_surface_id,
-    lineage_messages,
     list_heads,
     message_lineage,
     project_llm_input,
@@ -541,11 +540,14 @@ def llm_input_messages(
     # one message-content layer above it (`shape_messages_for_packet`). Transport
     # re-rendering (e.g. single_user_blob) is not a message-content change and is
     # intentionally not reflected here.
-    working = lineage_messages(events, head_id=selected)
+    working = message_lineage(events, head_id=selected)
+    file_config = config_from_discovered_paths(workdir=Path.cwd())
+    config = apply_overrides(file_config, active_config_overrides(events, head_id=selected))
     packet = build_context_packet(
         working=working,
         project_messages_fn=project_llm_input_from_messages,
         events=events,
+        config=config,
     )
     return LLMInputOutcome(messages=shape_messages_for_packet(packet))
 

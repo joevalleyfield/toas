@@ -1,5 +1,12 @@
 import re
 
+POLICY_OVERLAY_START = "<!-- TOAS:POLICY -->"
+POLICY_OVERLAY_END = "<!-- /TOAS:POLICY -->"
+POLICY_OVERLAY_RE = re.compile(
+    rf"^{re.escape(POLICY_OVERLAY_START)}\n.*?^{re.escape(POLICY_OVERLAY_END)}(?:\n|$)",
+    re.MULTILINE | re.DOTALL,
+)
+
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
@@ -42,6 +49,10 @@ def project_llm_input_from_messages(messages: list[dict]) -> list[dict]:
         if message["role"] in {"control", "state", "state-diff"}:
             continue
         content = message["content"]
+        if message["role"] == "user" and POLICY_OVERLAY_START in content:
+            content = POLICY_OVERLAY_RE.sub("", content).strip()
+            if not content:
+                continue
         if message["role"] == "assistant":
             content = strip_reasoning_blocks(content).strip()
             if not content:

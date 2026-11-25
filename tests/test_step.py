@@ -714,8 +714,7 @@ def test_operator_shell_add_update_confirmation_contract():
     _, out = step(transcript, [])
     content = out[0]["content"]
     assert content.startswith("shell grant updated: add prefix:jj")
-    assert "\neffective: " in content
-    assert "prefix:jj" in content.split("\neffective: ")[1]
+    assert "takes effect on the next step" in content
 
 
 def test_operator_shell_remove_update_confirmation_contract():
@@ -726,8 +725,7 @@ def test_operator_shell_remove_update_confirmation_contract():
     _, out = step(transcript, [])
     content = out[0]["content"]
     assert content.startswith("shell grant updated: remove echo")
-    assert "\neffective: " in content
-    assert "echo" not in content.split("\neffective: ")[1]
+    assert "takes effect on the next step" in content
 
 
 def test_operator_shell_unset_update_confirmation_contract():
@@ -737,9 +735,8 @@ def test_operator_shell_unset_update_confirmation_contract():
 """
     _, out = step(transcript, [])
     content = out[0]["content"]
-    assert content.startswith("shell grant updated: remove echo (scope=session)")
-    assert "\neffective: " in content
-    assert "echo" not in content.split("\neffective: ")[1]
+    assert content.startswith("shell grant updated: unset echo (scope=session)")
+    assert "takes effect on the next step" in content
 
 
 def test_operator_shell_reset_update_confirmation_contract():
@@ -750,10 +747,10 @@ def test_operator_shell_reset_update_confirmation_contract():
     _, out = step(transcript, [])
     content = out[0]["content"]
     assert content.startswith("shell grants reset (scope=session)")
-    assert "\neffective: " in content
+    assert "takes effect on the next step" in content
 
 
-def test_chained_shell_allow_and_run_in_same_user_turn_authorizes_immediately():
+def test_chained_shell_allow_and_run_uses_user_authority():
     transcript = """\
 ## TOAS:ASSISTANT
 ```yaml
@@ -772,13 +769,12 @@ def test_chained_shell_allow_and_run_in_same_user_turn_authorizes_immediately():
     assert len(out) >= 2
     assert out[0]["role"] == "result"
     assert "shell grant updated: add whoami" in out[0]["content"]
-    assert "whoami" in out[0]["content"].split("effective: ")[1]
     assert out[1]["role"] == "result"
     assert out[1]["payload"].get("ok") is True
     assert "[OK] shell:" in out[1]["content"]
 
 
-def test_chained_shell_deny_and_run_in_same_user_turn_blocks_immediately():
+def test_chained_shell_deny_does_not_block_explicit_user_run():
     transcript = """\
 ## TOAS:ASSISTANT
 ```yaml
@@ -797,10 +793,9 @@ def test_chained_shell_deny_and_run_in_same_user_turn_blocks_immediately():
     assert len(out) >= 2
     assert out[0]["role"] == "result"
     assert "shell grant updated: remove echo" in out[0]["content"]
-    assert "echo" not in out[0]["content"].split("effective: ")[1]
     assert out[1]["role"] == "result"
-    assert out[1]["payload"].get("ok") is False
-    assert "tool shell disallows command: echo" in out[1]["content"]
+    assert out[1]["payload"].get("ok") is True
+    assert "[OK] shell:" in out[1]["content"]
 
 
 def test_operator_shell_config_add_update_confirmation_contract():
@@ -3575,7 +3570,7 @@ def test_step_user_mixed_plan_and_slash_command_runs_in_text_order_by_default():
     assert out[1]["intent_execution"] == {"id": "d2", "kind": "operator", "order": 2, "total": 2}
 
 
-def test_step_config_before_and_after_yaml_uses_live_values_in_authored_order(tmp_path, monkeypatch):
+def test_step_config_before_and_after_yaml_preserves_snapshot_and_order(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "data.txt").write_text("sample line\n" * 50, encoding="utf-8")
     transcript = """\
@@ -3600,11 +3595,11 @@ arguments:
     _, out = step(transcript, [], command_cwd=str(tmp_path))
 
     assert [node["intent_execution"]["kind"] for node in out] == ["operator", "plan", "operator", "plan"]
-    assert "spilled to" not in out[1]["content"]
+    assert "spilled to" in out[1]["content"]
     assert "spilled to" in out[3]["content"]
 
 
-def test_step_user_tool_uses_live_spill_config(tmp_path, monkeypatch):
+def test_step_user_tool_uses_snapshot_spill_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "data.txt").write_text(
         "\n".join(f"data line {number:03}" for number in range(1, 101)) + "\n",
@@ -3630,13 +3625,8 @@ def test_step_user_tool_uses_live_spill_config(tmp_path, monkeypatch):
 
     _, out = step(transcript, [], command_cwd=str(tmp_path))
     reads = [node["content"] for node in out if node.get("payload", {}).get("tool_name") == "read_file"]
-    full_read, limited_read = reads
-
-    assert "spilled to" not in full_read
-    assert full_read.count("short line") == 60
-    assert "lines=1..65 of 100" in limited_read
-    assert "data line 065" in limited_read
-    assert "data line 066" not in limited_read
+    assert len(reads) == 2
+    assert all("spilled to" in read for read in reads)
 
 
 def test_step_control_multi_slash_command_runs_in_source_order_by_default():

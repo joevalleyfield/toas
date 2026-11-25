@@ -209,18 +209,3 @@ def extract_node_policy_updates(node: dict) -> list[dict]:
         valid.append(item)
     return valid
 
-
-def policy_updates_to_event_records(
-    updates: list[dict],
-    *,
-    source_message_id: str | None = None,
-) -> list[dict]:
-    records: list[dict] = []
-    for update in updates:
-        payload = dict(update)
-        record: dict[str, Any] = {"kind": "policy_override", "payload": payload}
-        if source_message_id is not None:
-            record["related_to"] = source_message_id
-        records.append(record)
-    return records
-

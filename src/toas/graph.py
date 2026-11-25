@@ -853,11 +853,14 @@ def write_command_request_record(
     args: list[str],
     related_to: str | None = None,
     target_head_id: str | None = None,
+    policy_overlay: bool = False,
 ) -> dict:
     request_id = f"c{len(read_log(path))}"
     payload: dict = {"id": request_id, "command": command, "args": args}
     if target_head_id is not None:
         payload["target_head_id"] = target_head_id
+    if policy_overlay:
+        payload["policy_overlay"] = True
     record = {"kind": "command_request", "payload": payload}
     if related_to is not None:
         record["related_to"] = related_to
@@ -1443,6 +1446,17 @@ def alignment_anchor_index(
 
 
 def project_transcript(events: list[dict], head_id: str | None = None) -> str:
+    overlay_requests: dict[str, str] = {}
+    overlay_results: dict[str, list[dict]] = {}
+    for record in events:
+        payload = record.get("payload", {})
+        related_to = record.get("related_to")
+        if record.get("kind") == "command_request" and payload.get("policy_overlay") and related_to:
+            overlay_requests[payload["id"]] = related_to
+        if record.get("kind") == "command_result" and related_to in overlay_requests:
+            overlay_results.setdefault(overlay_requests[related_to], []).append(
+                {"role": "result", "marker": "### RESULT", "content": payload["content"]},
+            )
     messages = []
     for event in _lineage(events, head_id=head_id):
         msg: dict[str, Any] = {"role": event["role"], "content": event["content"]}
@@ -1453,6 +1467,8 @@ def project_transcript(events: list[dict], head_id: str | None = None) -> str:
             if "telemetry_comment" in metadata:
                 msg["telemetry_comment"] = metadata["telemetry_comment"]
         messages.append(msg)
+        if isinstance(event_id := event.get("id"), str):
+            messages.extend(overlay_results.get(event_id, []))
     return render_transcript(messages, spaced=True)
 
 

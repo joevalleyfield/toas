@@ -193,7 +193,6 @@ def test_branch_shell_grant_events_reduce_scoped_and_reset_declarations():
     )
 
     assert events == [
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "workspace", "action": "add", "value": "sh"}},
         {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "reset"}},
     ]
 
@@ -2329,7 +2328,7 @@ def test_repair_command_arg_reads_frontier_repair_from_payload():
     assert _repair_command_arg(result=result) == "search_indent=2"
 
 
-def test_handle_user_frontier_applies_config_update_before_later_operator():
+def test_handle_user_frontier_keeps_step_snapshot_for_later_operator():
     seen_configs = []
 
     def execute_operator(*_args, **kwargs):
@@ -2349,7 +2348,6 @@ def test_handle_user_frontier_applies_config_update_before_later_operator():
     config = OperatorConfig()
     def execute(*_args, **_kwargs):
         return []
-    execute._toas_live_config = [config]
     _handle_user_or_control_frontier(
         step_mod=step_mod,
         frontier={"role": "user", "content": "/config set extraction.yaml_position any\n/config show"},
@@ -2381,117 +2379,7 @@ def test_handle_user_frontier_applies_config_update_before_later_operator():
 
     assert len(seen_configs) == 2
     assert seen_configs[0].extraction.yaml_position == "tail"
-    assert seen_configs[1].extraction.yaml_position == "any"
-    assert execute._toas_live_config[0].extraction.yaml_position == "any"
-
-
-def test_handle_user_frontier_applies_unset_to_later_operator():
-    baseline = OperatorConfig()
-    effective = apply_overrides(baseline, {"llm": {"model": "session-model"}})
-    seen_configs = []
-
-    def execute_operator(*_args, **kwargs):
-        seen_configs.append(kwargs["config"])
-        if len(seen_configs) == 1:
-            return [
-                real_step_mod.make_result_node(
-                    "unset",
-                    origin_role="user",
-                    origin_kind="slash_command",
-                    config_update={"__op__": "unset", "key": "llm.model"},
-                )
-            ]
-        return [real_step_mod.make_result_node("shown", origin_role="user", origin_kind="slash_command")]
-
-    _handle_user_or_control_frontier(
-        step_mod=SimpleNamespace(_execute_operator_command=execute_operator),
-        frontier={"role": "user", "content": "/config unset llm.model\n/config show"},
-        consequences=[],
-        plan=None,
-        operator_command=("config", ["show"]),
-        operator_commands=[
-            ("config", ["unset", "llm.model"]),
-            ("config", ["show"]),
-        ],
-        shell_command=None,
-        shell_argv=None,
-        turn_inert=False,
-        execute=lambda *_a, **_k: [],
-        events=[{"kind": "config_override", "payload": {"llm": {"model": "session-model"}}}],
-        working=[{"role": "user", "content": "frontier"}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=effective,
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda *_a, **_k: [],
-        baseline_config=baseline,
-    )
-
-    assert seen_configs[0].llm.model == "session-model"
-    assert seen_configs[1].llm.model == baseline.llm.model
-
-
-def test_handle_user_frontier_applies_restore_to_later_operator():
-    baseline = OperatorConfig()
-    effective = apply_overrides(
-        baseline,
-        {"llm": {"model": "session-model"}, "extraction": {"yaml_position": "first"}},
-    )
-    seen_configs = []
-
-    def execute_operator(*_args, **kwargs):
-        seen_configs.append(kwargs["config"])
-        if len(seen_configs) == 1:
-            return [
-                real_step_mod.make_result_node(
-                    "restored",
-                    origin_role="user",
-                    origin_kind="slash_command",
-                    config_update={"__op__": "restore"},
-                )
-            ]
-        return [real_step_mod.make_result_node("shown", origin_role="user", origin_kind="slash_command")]
-
-    _handle_user_or_control_frontier(
-        step_mod=SimpleNamespace(_execute_operator_command=execute_operator),
-        frontier={"role": "user", "content": "/config restore\n/config show"},
-        consequences=[],
-        plan=None,
-        operator_command=("config", ["show"]),
-        operator_commands=[("config", ["restore"]), ("config", ["show"])],
-        shell_command=None,
-        shell_argv=None,
-        turn_inert=False,
-        execute=lambda *_a, **_k: [],
-        events=[
-            {
-                "kind": "config_override",
-                "payload": {"llm": {"model": "session-model"}, "extraction": {"yaml_position": "first"}},
-            }
-        ],
-        working=[{"role": "user", "content": "frontier"}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=effective,
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda *_a, **_k: [],
-        baseline_config=baseline,
-    )
-
-    assert seen_configs[0] == effective
-    assert seen_configs[1] == baseline
+    assert seen_configs[1].extraction.yaml_position == "tail"
 
 
 def test_apply_live_config_update_merges_nested_overrides_and_keeps_sibling():

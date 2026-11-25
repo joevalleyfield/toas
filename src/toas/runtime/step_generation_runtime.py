@@ -135,6 +135,7 @@ class GenerationRunner:
         policy: BackendGenerationPolicy,
         events_path: Path,
         stream_state: dict[str, object],
+        file_config: OperatorConfig | None = None,
         invocation_port: ModelInvocationPort | None = None,
         stream_stdout_enabled: bool | None = None,
         stream_thinking_enabled: bool | None = None,
@@ -151,6 +152,7 @@ class GenerationRunner:
         self.deps = deps
         self.invocation_port = invocation_port or _default_invocation_port()
         self.operator_config = operator_config
+        self.file_config = file_config
         self.base_settings = base_settings
         self.settings_sources = settings_sources
         self.policy = policy

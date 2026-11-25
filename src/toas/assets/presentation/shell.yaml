@@ -10,12 +10,6 @@ shell_config_reset: |-
 shell_config_updated: |-
   config shell grants updated: {sub} {grant}
   config baseline: {baseline}
-shell_grants_reset: |-
-  shell grants reset (scope={scope})
-  effective: {effective}
-shell_grants_updated: |-
-  shell grant{plural} updated: {action} {grants} (scope={scope})
-  effective: {effective}
 shell_policy_view: |-
   effective shell grants:
   {effective}

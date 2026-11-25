@@ -210,7 +210,8 @@ def test_resolve_model_invocation_with_request_messages_and_discovered_select(tm
     inv2 = resolve_model_invocation(
         working=[
             {"role": "user", "content": "/model select ep1 model-1"},
-            {"role": "user", "content": "/model select ep1 unknown-model"},  # triggers ValueError in discovered_model_selection
+            {"role": "user", "content": "/model select ep1 unknown-model"},
+            {"role": "user", "content": "/model select removed-endpoint model-1"},
         ],
         operator_config=config,
         base_settings=Settings(llm_base_url="http://default", llm_model="base"),

@@ -202,20 +202,30 @@ def _stage(selections: list[SourceSelection], provenance: dict) -> list[dict]:
 
 def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, context: OperatorCommandContext) -> list[dict]:
     plan = [call for selection in selections for call in selection.plan]
-    nodes = step_mod._execute_plan(
-        plan,
-        origin_role="assistant",
-        command_cwd=context.command_cwd,
-        workspace_mode=context.workspace_mode,
-        workspace_roots=context.workspace_roots,
-        env_modifiers=step_mod.resolve_effective_env_modifiers(context.working),
-        shell_allowed_commands=step_mod.resolve_effective_shell_allowed(context.working, context.config, context.events),
-        stream_stdout_enabled=step_mod.resolve_effective_shell_stream_stdout(
-            context.config,
-            step_mod.resolve_effective_env_modifiers(context.working),
-        ),
-        assistant_timeout_s=context.config.shell.assistant_timeout_s,
-    )
+    env_modifiers = step_mod.resolve_effective_env_modifiers(context.working)
+    run_context = {
+        "command_cwd": context.command_cwd,
+        "workspace_mode": context.workspace_mode,
+        "workspace_roots": context.workspace_roots,
+        "env_modifiers": env_modifiers,
+        "stream_stdout_enabled": step_mod.resolve_effective_shell_stream_stdout(context.config, env_modifiers),
+    }
+
+    def execute_bounded(calls):
+        return step_mod._execute_plan(
+            calls,
+            origin_role="assistant",
+            assistant_timeout_s=context.config.shell.assistant_timeout_s,
+            shell_allowed_commands=step_mod.resolve_effective_shell_allowed(context.working, context.config, context.events),
+            **run_context,
+        )
+
+    if context.frontier_role == "user" and any(call.get("tool_name") in {"shell", "shell_script"} for call in plan):
+        nodes = step_mod._execute_plan_user_context(
+            plan, origin_role="user", execute_non_shell=execute_bounded, **run_context,
+        )
+    else:
+        nodes = execute_bounded(plan)
     for node in nodes:
         if isinstance(node, dict):
             node["source_reference"] = provenance

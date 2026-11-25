@@ -222,16 +222,13 @@ class PolicyResolver:
         self,
         config: OperatorConfig,
         events: list[dict],
-        shell_default_allowed: tuple[str, ...] = (),
         *,
         head_id: str | None = None,
         lineage_ids: set[str] | None = None,
     ) -> ResolvedShellGrants:
         from ..graph import POLICY_SCOPES, active_shell_scope_grants
 
-        configured = normalize_shell_grants(
-            config.shell.allowed_commands if config.shell.allowed_commands else shell_default_allowed
-        )
+        configured = normalize_shell_grants(config.shell.allowed_commands)
         allowed = set(configured)
         sources: dict[str, set[str]] = {grant: {"defaults"} for grant in configured}
         scope_state = active_shell_scope_grants(events, head_id=head_id, lineage_ids=lineage_ids)
@@ -290,9 +287,9 @@ class PolicyResolver:
 
 
 def parse_transcript_shell_grant_events(nodes: list[dict]) -> list[dict]:
-    from ..graph import POLICY_SCOPES
+    from ..graph_control_state_edges import HISTORY_POLICY_SCOPES
 
-    allowed_scopes = set(POLICY_SCOPES)
+    allowed_scopes = HISTORY_POLICY_SCOPES
     events: list[dict] = []
     for node in nodes:
         content = node.get("content")
@@ -322,19 +319,18 @@ def parse_transcript_shell_grant_events(nodes: list[dict]) -> list[dict]:
                         tokens = tokens[:scope_idx]
                     else:
                         continue
-                if scope in allowed_scopes:
-                    action_kind = "add" if action in {"add", "allow"} else ("remove" if action in {"remove", "deny"} else "unset")
-                    for grant_token in tokens:
-                        if grant_token and not grant_token.startswith("--"):
-                            events.append({
-                                "kind": "policy_override",
-                                "payload": {
-                                    "key": "shell.allowed",
-                                    "scope": scope,
-                                    "action": action_kind,
-                                    "value": grant_token,
-                                },
-                            })
+                action_kind = "add" if action in {"add", "allow"} else ("remove" if action in {"remove", "deny"} else "unset")
+                for grant_token in tokens:
+                    if grant_token and not grant_token.startswith("--"):
+                        events.append({
+                            "kind": "policy_override",
+                            "payload": {
+                                "key": "shell.allowed",
+                                "scope": scope,
+                                "action": action_kind,
+                                "value": grant_token,
+                            },
+                        })
             elif action == "reset":
                 scope = "session"
                 if len(args) == 3 and args[1] == "--scope":

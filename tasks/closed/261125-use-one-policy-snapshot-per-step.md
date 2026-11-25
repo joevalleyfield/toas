@@ -22,3 +22,9 @@ Remove generic same-turn config replay while preserving ordered mixed-turn execu
 ## Acceptance
 
 A policy write followed by inspection in the same step sees the step snapshot. The next step sees the change. Verify relative execution after a directory change and retry after a failed mixed command. Check the diff for removal of temporary policy replay and mutable executor config.
+
+## Completion
+
+Step setup passes its file snapshot through to branch reconstruction. Removed temporary event replay and mutable executor configuration from the mixed-turn loop. Ordered context changes, recovery, and explicit configuration-import replay remain covered.
+
+A mixed `/shell add` and `/shell list` kept the prior snapshot, and the following step reported the new grant. Spill policy tests exercise the same snapshot rule on mixed tool turns.

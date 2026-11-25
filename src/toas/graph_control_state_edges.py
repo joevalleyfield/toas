@@ -3,7 +3,8 @@ from typing import Any
 
 from .config_overrides import deep_merge
 
-POLICY_SCOPES = ("global", "user", "workspace", "session", "transient")
+HISTORY_POLICY_SCOPES = ("session", "transient")
+POLICY_SCOPES = ("global", "user", "workspace", *HISTORY_POLICY_SCOPES)
 
 
 def _resolve_lineage_ids(
@@ -145,32 +146,30 @@ def active_policy_state(
             scope = payload.get("scope")
             action = payload.get("action")
             value = payload.get("value")
-            if not isinstance(key, str) or not key or not isinstance(scope, str) or scope not in scopes or not isinstance(action, str):
+            if not isinstance(key, str) or not key or scope not in HISTORY_POLICY_SCOPES or not isinstance(action, str):
                 continue
             canon_key = "shell.allowed_commands" if key in {"shell.allowed", "shell.allowed_commands"} else key
 
-            if canon_key == "shell.allowed_commands":
+            grant_edit = action in {"add", "remove", "reset"} or action == "unset" and value is not None
+            if canon_key == "shell.allowed_commands" and grant_edit:
                 coll = scopes[scope]["collections"]["shell.allowed_commands"]
                 if action == "reset":
                     coll["added"].clear()
                     coll["removed"].clear()
                     coll["sources"].clear()
-                elif action == "add":
-                    vals = [value] if isinstance(value, str) else (value if isinstance(value, (list, tuple, set)) else [])
-                    for v in vals:
-                        if isinstance(v, str) and v:
-                            coll["added"].add(v)
-                            coll["removed"].discard(v)
-                            if isinstance(source_id, str):
-                                coll["sources"][v] = source_id
-                elif action in {"remove", "unset"}:
-                    vals = [value] if isinstance(value, str) else (value if isinstance(value, (list, tuple, set)) else [])
-                    for v in vals:
-                        if isinstance(v, str) and v:
-                            coll["removed"].add(v)
-                            coll["added"].discard(v)
-                            if isinstance(source_id, str):
-                                coll["sources"][v] = source_id
+                else:
+                    values = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple, set)) else ()
+                    for grant in values:
+                        if not isinstance(grant, str) or not grant:
+                            continue
+                        coll["added"].discard(grant)
+                        coll["removed"].discard(grant)
+                        if action == "unset":
+                            coll["sources"].pop(grant, None)
+                            continue
+                        coll["added" if action == "add" else "removed"].add(grant)
+                        if isinstance(source_id, str):
+                            coll["sources"][grant] = source_id
             else:
                 if action == "restore":
                     scopes[scope]["scalars"].clear()
@@ -205,7 +204,7 @@ def active_policy_state(
             scope = payload.get("scope", "session")
             if scope == "head":
                 scope = "session"
-            if not isinstance(scope, str) or scope not in scopes:
+            if scope not in HISTORY_POLICY_SCOPES:
                 continue
             action = payload.get("action")
             grant = payload.get("grant")
@@ -260,29 +259,6 @@ def active_policy_state(
                     if isinstance(source_id, str):
                         scopes["session"]["sources"][k] = source_id
 
-    has_shell_collection_edits = any(
-        scopes[s]["collections"]["shell.allowed_commands"]["added"]
-        or scopes[s]["collections"]["shell.allowed_commands"]["removed"]
-        for s in POLICY_SCOPES
-    )
-    if has_shell_collection_edits:
-        from .config import ShellPolicy
-
-        current_allowed = list(ShellPolicy().allowed_commands)
-        for scope in POLICY_SCOPES:
-            coll = scopes[scope]["collections"]["shell.allowed_commands"]
-            for r in sorted(coll["removed"]):
-                if r in current_allowed:
-                    current_allowed.remove(r)
-            for a in sorted(coll["added"]):
-                if a not in current_allowed:
-                    current_allowed.append(a)
-            if coll["added"] or coll["removed"]:
-                scopes[scope]["config"] = deep_merge(
-                    scopes[scope]["config"],
-                    {"shell": {"allowed_commands": tuple(current_allowed)}},
-                )
-
     effective_scalars: dict[str, Any] = {}
     scalar_sources: dict[str, dict[str, Any]] = {}
     for scope in reversed(POLICY_SCOPES):
@@ -293,20 +269,6 @@ def active_policy_state(
                     "scope": scope,
                     "source_id": scopes[scope]["sources"].get(k),
                 }
-
-    if "shell.allowed_commands" not in scalar_sources and has_shell_collection_edits:
-        for scope in reversed(POLICY_SCOPES):
-            coll = scopes[scope]["collections"]["shell.allowed_commands"]
-            if coll["added"] or coll["removed"]:
-                last_src = list(coll["sources"].values())[-1] if coll["sources"] else None
-                scalar_sources["shell.allowed_commands"] = {
-                    "scope": scope,
-                    "source_id": last_src,
-                }
-                break
-
-    if "shell.allowed_commands" not in effective_scalars and has_shell_collection_edits:
-        effective_scalars["shell.allowed_commands"] = tuple(current_allowed)
 
     if "shell.allowed_commands" in scalar_sources and "shell.allowed" not in scalar_sources:
         scalar_sources["shell.allowed"] = scalar_sources["shell.allowed_commands"]

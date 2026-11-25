@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from ..assets.presentation_loader import render_template
 from ..graph_control_state_edges import POLICY_SCOPES
 from .operator_command_registry import OperatorCommandDescriptor
+from .scoped_shell_config import write_scoped_shell_grants
 
 if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
@@ -63,7 +64,7 @@ def _shell_config_baseline(*, step_mod: Any, context: OperatorCommandContext) ->
     return tuple(
         sorted(
             step_mod.normalize_shell_grants(
-                context.config.shell.allowed_commands if context.config.shell.allowed_commands else step_mod.SHELL_ALLOWED
+                context.config.shell.allowed_commands
             )
         )
     )
@@ -126,28 +127,6 @@ def _handle_shell_config(args: list[str], *, step_mod: Any, context: OperatorCom
     return handler(args[1], args, step_mod=step_mod, context=context, baseline=baseline)
 
 
-def _shell_effective_grants(
-    *,
-    step_mod: Any,
-    context: OperatorCommandContext,
-    pending_update: dict | None = None,
-) -> tuple[str, ...]:
-    events = list(context.events) if context.events is not None else []
-    if pending_update:
-        record: dict = {
-            "kind": "policy_override",
-            "payload": {
-                "key": pending_update["key"],
-                "scope": pending_update["scope"],
-                "action": pending_update["action"],
-            },
-        }
-        if "value" in pending_update:
-            record["payload"]["value"] = pending_update["value"]
-        events.append(record)
-    return step_mod.resolve_effective_shell_allowed(context.working, context.config, events)
-
-
 def _parse_grants_and_scope(args: list[str]) -> tuple[list[str], str]:
     tokens = list(args[1:])
     scope = "session"
@@ -177,16 +156,18 @@ def _shell_runtime_mutation_result(args: list[str], *, step_mod: Any, context: O
     action = args[0]
     raw_grants, scope = _parse_grants_and_scope(args)
     grants = [_parse_shell_grant_or_raise(g, step_mod=step_mod) for g in raw_grants]
-    normalized_action = "add" if action in {"allow", "add"} else "remove"
+    normalized_action = {"allow": "add", "deny": "remove"}.get(action, action)
+    if scope in {"global", "user", "workspace"}:
+        path = write_scoped_shell_grants(scope, normalized_action, tuple(grants))
+        return f"shell grants updated in {path} (scope={scope})\ntakes effect on the next step", {}
     policy_update = {
         "key": "shell.allowed",
         "scope": scope,
         "action": normalized_action,
         "value": tuple(grants),
     }
-    effective = _shell_effective_grants(step_mod=step_mod, context=context, pending_update=policy_update)
-    plural = "s" if len(grants) > 1 else ""
-    return render_template("shell", "shell_grants_updated", plural=plural, action=normalized_action, grants=" ".join(grants), scope=scope, effective=", ".join(effective)), {"policy_update": policy_update}
+    subject = "shell grant" if len(grants) == 1 else "shell grants"
+    return f"{subject} updated: {normalized_action} {' '.join(grants)} (scope={scope})\ntakes effect on the next step", {"policy_update": policy_update}
 
 
 def _shell_runtime_reset_result(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
@@ -197,9 +178,11 @@ def _shell_runtime_reset_result(args: list[str], *, step_mod: Any, context: Oper
         raise ValueError("usage: /shell reset [--scope <global|user|workspace|session|transient>]")
     if scope not in POLICY_SCOPES:
         raise ValueError("invalid scope")
-    policy_update = {"key": "shell.allowed", "scope": scope, "action": "reset"}
-    effective = _shell_effective_grants(step_mod=step_mod, context=context, pending_update=policy_update)
-    return render_template("shell", "shell_grants_reset", scope=scope, effective=", ".join(effective)), {"policy_update": policy_update}
+    if scope in {"global", "user", "workspace"}:
+        path = write_scoped_shell_grants(scope, "reset")
+        return f"shell grants reset in {path} (scope={scope})\ntakes effect on the next step", {}
+    update = {"key": "shell.allowed", "scope": scope, "action": "reset"}
+    return f"shell grants reset (scope={scope})\ntakes effect on the next step", {"policy_update": update}
 
 
 def _handle_shell_list(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> Any:
@@ -208,6 +191,10 @@ def _handle_shell_list(args: list[str], *, step_mod: Any, context: OperatorComma
         context.config,
         context.events,
     )
+    for grant, origins in sources.items():
+        path = (context.config_sources or {}).get(f"shell.grant.{grant}")
+        if path and "defaults" in origins:
+            sources[grant] = (origins - {"defaults"}) | {path}
     policy_renderer = getattr(step_mod, "render_shell_policy_view", render_shell_policy_view)
     return policy_renderer(effective, baseline, sources, transcript_added, transcript_removed)
 

@@ -202,9 +202,8 @@ def test_resolve_shell_grants():
     res = resolver.resolve_shell_grants(config, events)
     assert "cat" not in res.effective
     assert "non-existent" not in res.effective
-    assert "prefix:git" in res.effective
+    assert "prefix:git" not in res.effective
     assert "echo" in res.effective
-    assert "workspace" in res.sources["prefix:git"]
     assert "transient" in res.sources["cat"]
     assert "non-existent" not in res.sources
     assert res.session_added == ("echo",)
@@ -265,26 +264,20 @@ def test_parse_transcript_shell_grant_events_comprehensive():
         {"role": "control", "content": "/shell add echo --scope"},
         {"role": "control", "content": "/shell reset\n/shell reset --scope transient\n/shell reset --scope bad"},
         {"role": "control", "content": "/shell add jj git --scope user"},
-        {"role": "control", "content": "/shell allow ruff mypy"},
+        {"role": "control", "content": "/shell allow ruff mypy --scope transient"},
         {"role": "control", "content": "/shell remove cat sed tail"},
         {"role": "control", "content": "/shell unset awk grep --scope global"},
     ]
     events = parse_transcript_shell_grant_events(nodes)
     assert events == [
         {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "pytest"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "workspace", "action": "add", "value": "uv"}},
         {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "echo"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "workspace", "action": "remove", "value": "ls"}},
         {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "reset"}},
         {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "transient", "action": "reset"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "user", "action": "add", "value": "jj"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "user", "action": "add", "value": "git"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "ruff"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "mypy"}},
+        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "transient", "action": "add", "value": "ruff"}},
+        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "transient", "action": "add", "value": "mypy"}},
         {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "cat"}},
         {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "sed"}},
         {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "tail"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "global", "action": "unset", "value": "awk"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "global", "action": "unset", "value": "grep"}},
     ]
 

@@ -755,7 +755,7 @@ def test_continue_session_respects_continuation_name_format_config(tmp_path):
     assert out["suggested_path"] == ".toas/session-261029-1625.md"
 
 
-def test_continue_session_serializes_custom_grants_into_control_turn(tmp_path):
+def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_path):
     handoff = _handoff(commands="$ jj status")
     session_path = tmp_path / ".toas" / "session.md"
     session_path.parent.mkdir(parents=True)
@@ -771,13 +771,13 @@ def test_continue_session_serializes_custom_grants_into_control_turn(tmp_path):
     successor_file = tmp_path / out["successor_path"]
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
     roles = [node["role"] for node in nodes]
-    assert roles == ["user", "user", "assistant", "control", "user"]
-    assert nodes[3]["role"] == "control"
-    assert nodes[3]["content"] == "/shell add pytest uv"
-    assert nodes[4]["content"] == "$ cat src/toas/step.py\n$ jj status"
+    assert roles == ["user", "user", "assistant", "user"]
+    assert "/shell add pytest uv" in nodes[3]["content"]
+    from toas.graph import project_llm_input_from_messages
+    assert project_llm_input_from_messages(nodes)[-1]["content"] == "$ cat src/toas/step.py\n$ jj status"
 
 
-def test_continue_session_serializes_removed_grants_into_control_turn(tmp_path):
+def test_continue_session_serializes_removed_grants_into_restoration_turn(tmp_path):
     handoff = _handoff(commands="$ jj status")
     session_path = tmp_path / ".toas" / "session.md"
     session_path.parent.mkdir(parents=True)
@@ -792,8 +792,8 @@ def test_continue_session_serializes_removed_grants_into_control_turn(tmp_path):
     out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="denied")
     successor_file = tmp_path / out["successor_path"]
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
-    assert nodes[3]["role"] == "control"
-    assert nodes[3]["content"] == "/shell remove echo"
+    assert nodes[3]["role"] == "user"
+    assert "/shell remove echo" in nodes[3]["content"]
 
 
 def test_continue_session_does_not_serialize_when_grants_match_baseline(tmp_path):
@@ -862,8 +862,8 @@ def test_render_successor_supports_grant_commands():
         grant_commands=["/shell add pytest"],
     )
     nodes = parse_transcript(rendered)
-    assert [node["role"] for node in nodes] == ["user", "assistant", "control", "user"]
-    assert nodes[2]["content"] == "/shell add pytest"
+    assert [node["role"] for node in nodes] == ["user", "assistant", "user"]
+    assert "/shell add pytest" in nodes[2]["content"]
 
 
 def test_render_successor_replay_supports_custom_grant_commands():
@@ -1010,7 +1010,7 @@ def test_continue_session_removing_control_grant_does_not_leak_predecessor_grant
     out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="edited-control")
     successor_file = tmp_path / out["successor_path"]
     # Operator explicitly removes the /shell add pytest control turn from the continuation.
-    edited = successor_file.read_text(encoding="utf-8").replace("## TOAS:CONTROL\n\n/shell add pytest\n\n", "")
+    edited = successor_file.read_text(encoding="utf-8").replace("<!-- TOAS:POLICY -->\n/shell add pytest\n<!-- /TOAS:POLICY -->\n\n", "")
     assistant_plan = (
         "\n## TOAS:ASSISTANT\n\n"
         "```yaml\n"
@@ -1055,3 +1055,54 @@ def test_continue_session_preserves_leading_h1_title(tmp_path):
     assert successor_text.startswith("# Declared Objective Lane\n\n## TOAS:USER\n\n")
 
 
+
+
+@pytest.mark.parametrize("grant,restoration", [("pytest", True), ("echo", True), (None, True), ("pytest", False)])
+def test_continuation_policy_overlay_waits_for_user_step_and_stays_out_of_model_input(
+    tmp_path, fake_shell_subprocess, monkeypatch, grant, restoration,
+):
+    from toas import cli
+    from toas.operator_api import llm_input_messages
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir()
+    handoff = _handoff(files="", commands="$ printf restored" if restoration else "")
+    tail = "\n## TOAS:USER\n\n$ printf restored\n" if restoration else ""
+    session.write_text(
+        "## TOAS:USER\n\nstart\n\n"
+        f"## TOAS:CONTROL\n\n/shell add {grant or 'pytest'}\n\n"
+        f"## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n{tail}",
+        encoding="utf-8",
+    )
+    outcome = continue_session(workdir=tmp_path, predecessor_path=str(session), accepted_name="staged")
+    successor = tmp_path / outcome["successor_path"]
+    assert not fake_shell_subprocess.called
+    staged = successor.read_text(encoding="utf-8")
+    if grant == "echo":
+        assert "<!-- TOAS:POLICY -->" not in staged
+    else:
+        assert "/shell add pytest" in staged
+    if grant is None:
+        successor.write_text(staged.replace("/shell add pytest", "/shell add"), encoding="utf-8")
+
+    cli.run_step(session_path=str(successor))
+    assert fake_shell_subprocess.call_count == int(restoration and grant is not None)
+    events_path = session.parent / "events.jsonl"
+    from toas.graph import project_transcript
+    rebuilt = project_transcript(read_log(str(events_path)))
+    if grant == "pytest":
+        assert "/shell add pytest" in rebuilt
+        assert "shell grant updated" in rebuilt
+    if grant is None:
+        assert "[ERROR] /shell:" in rebuilt
+        assert rebuilt.count("<!-- TOAS:POLICY -->") == 2
+        assert rebuilt.rstrip().endswith("$ printf restored")
+    envelope = llm_input_messages(events_path=events_path, envelope=True).messages
+    capabilities = [message["content"] for message in envelope if message["content"].startswith("Effective assistant shell grants:")]
+    if grant == "pytest":
+        assert len(capabilities) == 1 and "pytest" in capabilities[0]
+    else:
+        assert not capabilities
+    assert not any("/shell add" in message["content"] or "shell grant updated" in message["content"] for message in envelope)

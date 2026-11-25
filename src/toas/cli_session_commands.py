@@ -96,6 +96,8 @@ def _build_step_kwargs(
         step_kwargs["workspace_roots"] = runtime_ctx["workspace_roots"]
     if "config" in params:
         step_kwargs["config"] = operator_config
+    if "file_config" in params:
+        step_kwargs["file_config"] = runtime_ctx.get("file_config")
     if "config_sources" in params:
         step_kwargs["config_sources"] = config_sources
     if "events" in params:
@@ -307,6 +309,7 @@ def run_step(
     if debug_prompt_progress_file is not None:
         generation_runner.debug_prompt_progress_file = debug_prompt_progress_file
 
+    runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
     build_kwargs = {
         "deps": deps,
         "runtime_ctx": runtime_ctx,
@@ -475,6 +478,7 @@ def _resolve_state_input_turns(
             stream_state.setdefault("enabled", False)
             stream_state.setdefault("emitted", False)
             stream_state.setdefault("ends_with_newline", True)
+        runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
         step_kwargs = _build_step_kwargs(
             deps=deps,
             runtime_ctx=runtime_ctx,

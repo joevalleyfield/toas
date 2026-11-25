@@ -8,7 +8,7 @@ from pathlib import Path
 from ..backend_policy import BackendGenerationPolicy, generation_policy_from_config
 from ..cli_streaming import StreamPresenter
 from ..config import EndpointRateLimitPolicy, OperatorConfig
-from ..graph import active_target_selection, read_log, write_llm_call_record
+from ..graph import active_policy_state, read_log, write_llm_call_record
 from ..llm import (
     PermanentGenerationError,
     Settings,
@@ -49,28 +49,24 @@ def _direct_target_selection(working: list[dict], *, config: OperatorConfig | No
 
                 try:
                     disc = discovered_model_selection(config, args[2], args[3])
-                    selected = disc.get("policy_update", {}).get("value") or disc.get("target_selection_update", {}).get("target_id")
+                    if "config_update" not in disc:
+                        selected = disc["policy_update"]["value"]
                 except ValueError:
                     continue
     return selected
 
 
 def _branch_visible_target_selection(*, working: list[dict], events: list[dict], config: OperatorConfig | None = None) -> str | None:
-    direct = _direct_target_selection(working, config=config)
+    message_positions = {
+        message["id"]: position for position, message in enumerate(working) if isinstance(message.get("id"), str)
+    }
+    state = active_policy_state(events, lineage_ids=set(message_positions))
+    source_id = state["sources"].get("llm.target", {}).get("source_id")
+    direct = _direct_target_selection(working[message_positions.get(source_id, -1) + 1:], config=config)
     if direct is not None:
         return direct
-
-    visible_message_ids = {message.get("id") for message in working if isinstance(message.get("id"), str)}
-    compatible_events = [
-        event
-        for event in events
-        if event.get("kind") != "target_selection"
-        or event.get("related_to") is None
-        or event.get("related_to") in visible_message_ids
-    ]
-    active = active_target_selection(compatible_events)
-    if active:
-        return active
+    if state["target"]:
+        return state["target"]
     if config is not None and config.llm.target:
         return config.llm.target
     return None
@@ -153,6 +149,7 @@ def resolve_model_invocation(
             working=working,
             project_messages_fn=project_messages,
             events=events,
+            config=operator_config,
         )
         messages = shape_messages_for_packet(packet)
     else:

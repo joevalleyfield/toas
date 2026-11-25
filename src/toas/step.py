@@ -529,7 +529,6 @@ def _resolve_shell_grants_with_sources(
     resolved = PolicyResolver().resolve_shell_grants(
         config,
         events or [],
-        shell_default_allowed=tuple(SHELL_ALLOWED),
         head_id=resolved_head_id,
         lineage_ids=lineage_ids,
     )
@@ -664,6 +663,7 @@ def _execute_plan_user_context(
     workspace_roots: list[str],
     env_modifiers: dict[str, str | None] | None = None,
     stream_stdout_enabled: bool | None = None,
+    execute_non_shell: Callable[[list[dict]], list[dict]] | None = None,
 ) -> list[dict]:
     nodes: list[dict] = []
     for call in plan:
@@ -715,7 +715,7 @@ def _execute_plan_user_context(
                 break
             continue
 
-        plan_results = _execute_plan(
+        plan_results = execute_non_shell([call]) if execute_non_shell is not None else _execute_plan(
             [call],
             origin_role=origin_role,
             command_cwd=command_cwd,
@@ -913,6 +913,7 @@ def step(
     events: list[dict] | None = None,
     stream_stdout_enabled: bool | None = None,
     bind_index: int = 0,
+    file_config: OperatorConfig | None = None,
 ):
     from .runtime.step_runtime import run_step
 
@@ -931,4 +932,5 @@ def step(
         events=events,
         stream_stdout_enabled=stream_stdout_enabled,
         bind_index=bind_index,
+        file_config=file_config,
     )

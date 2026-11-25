@@ -1028,6 +1028,8 @@ def test_write_policy_override_record_appends_non_message_record(tmp_path):
 
 def test_active_shell_scope_grants_accumulates_add_remove_and_reset():
     events = [
+        {"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "add", "grant": "clear-me"}},
+        {"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "reset"}},
         {"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "add", "grant": "a"}},
         {"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "remove", "grant": "a"}},
         {"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "add", "grant": "b"}},

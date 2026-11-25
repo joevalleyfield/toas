@@ -375,16 +375,30 @@ def test_parse_config_value_backend_startup_thinking_budget_tokens():
     assert parse_config_value("backend_startup.thinking_budget_tokens", "128") == 128
 
 
-def test_discover_config_paths_order(tmp_path):
+def test_discover_config_paths_order(tmp_path, monkeypatch):
+    system = tmp_path / "system.toml"
+    monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(system))
     home = tmp_path / "home"
     workdir = tmp_path / "workdir"
     expected = (
+        system,
         home / ".config" / "toas" / "config.toml",
         home / ".toas.toml",
         workdir / ".toas" / "config.toml",
         workdir / "toas.toml",
     )
     assert discover_config_paths(workdir=workdir, home=home) == expected
+
+
+def test_discover_system_config_uses_platform_location(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.delenv("TOAS_SYSTEM_CONFIG")
+    monkeypatch.setattr("toas.config.sys.platform", "darwin")
+    assert discover_config_paths(workdir=tmp_path)[0] == Path("/etc/toas/config.toml")
+    monkeypatch.setattr("toas.config.sys.platform", "win32")
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path))
+    assert discover_config_paths(workdir=tmp_path)[0] == tmp_path / "toas" / "config.toml"
 
 
 def test_load_file_config_returns_empty_on_old_python(monkeypatch, tmp_path):

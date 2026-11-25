@@ -30,10 +30,10 @@ def test_discovered_selection_preserves_api_path_and_reuses_created_target():
     assert updated.llm.endpoints[0].default_model == ""
     repeated = discovered_model_selection(updated, "local", model)
     assert "config_update" not in repeated
-    assert repeated["policy_update"] == result["policy_update"]
+    assert repeated["policy_update"]["value"] == result["config_update"]["llm"]["target"]
     conflict = replace(config, llm=replace(config.llm, targets=(TargetCatalogEntry(id=target.id, endpoint="other", model="other"),)))
     distinct = discovered_model_selection(conflict, "local", model)
-    assert distinct["policy_update"]["value"] != target.id
+    assert distinct["config_update"]["llm"]["target"] != target.id
 
 
 def test_selection_exact_model_name_not_ambiguous_with_prefixed_or_suffixed_variants():
@@ -42,8 +42,7 @@ def test_selection_exact_model_name_not_ambiguous_with_prefixed_or_suffixed_vari
     config = OperatorConfig(llm=LLMPolicy(endpoints=(endpoint,)))
     res = discovered_model_selection(config, "local", "model-1")
     assert res["content"].startswith("selected model: model-1\n")
-    with pytest.raises(ValueError, match="unknown model in local: model-"):
-        discovered_model_selection(config, "local", "model-")
+    assert apply_overrides(config, discovered_model_selection(config, "local", "model-")["config_update"]).llm.targets[0].model == "model-"
 
 
 def test_selection_requires_unambiguous_catalog_identity():
@@ -52,18 +51,18 @@ def test_selection_requires_unambiguous_catalog_identity():
     assert selection_commands(endpoint) == ["/model select local a/model", "/model select local b/model"]
     with pytest.raises(ValueError, match="not uniquely identified"):
         discovered_model_selection(config, "local", "model")
-    with pytest.raises(ValueError, match="unknown model in local: missing"):
-        discovered_model_selection(config, "local", "missing")
+    assert apply_overrides(config, discovered_model_selection(config, "local", "missing")["config_update"]).llm.targets[0].model == "missing"
     empty_endpoint = EndpointCatalogEntry(id="local", base_url="http://local/v1", models=())
     empty_config = OperatorConfig(llm=LLMPolicy(endpoints=(empty_endpoint,)))
-    with pytest.raises(ValueError, match="no known models for endpoint local"):
-        discovered_model_selection(empty_config, "local", "any-model")
+    assert apply_overrides(empty_config, discovered_model_selection(empty_config, "local", "any-model")["config_update"]).llm.targets[0].model == "any-model"
     assert discovered_model_selection(config, "local", "a/model")["config_update"]["llm"]["targets"]
     first = apply_overrides(config, discovered_model_selection(config, "local", "a/model")["config_update"])
     second = discovered_model_selection(first, "local", "b/model")
     both = apply_overrides(first, second["config_update"])
     assert {item.model for item in both.llm.targets} == {"a/model", "b/model"}
     assert len({item.id for item in both.llm.targets}) == 2
+    with pytest.raises(ValueError, match="model ID must be non-empty"):
+        discovered_model_selection(config, "local", " ")
     with pytest.raises(ValueError, match="unknown endpoint"):
         discovered_model_selection(config, "missing", "model")
 

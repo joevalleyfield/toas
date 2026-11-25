@@ -4496,3 +4496,76 @@ def test_mixed_step_retains_unsupported_fence_as_failed_source(monkeypatch, tmp_
     requests = [event for event in events if event.get("kind") == "tool_request"]
     assert requests[0]["payload"]["unsupported_exec"]["language"] == "ruby"
     assert [event["payload"]["action"] for event in events if event.get("kind") == "policy_override"] == ["add"]
+
+
+def test_file_scoped_shell_grants_take_effect_on_next_step_and_cross_projects(tmp_path, monkeypatch, capsys):
+    from toas.graph import read_log
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    system = tmp_path / "system" / "toas.toml"
+    monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(system))
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    for project in (first, second):
+        (project / ".toas").mkdir(parents=True)
+
+    def submit(project, commands):
+        monkeypatch.chdir(project)
+        session = project / ".toas" / "session.md"
+        with session.open("a", encoding="utf-8") as stream:
+            stream.write(f"\n## TOAS:USER\n\n{commands}\n")
+        cli.run_step(session_path=str(session))
+        return capsys.readouterr().out
+
+    project_config = first / ".toas" / "config.toml"
+    project_config.write_text("# keep this comment\n[shell]\nassistant_timeout_s = 21\n", encoding="utf-8")
+    same_step = submit(first, "/shell add grep --scope user\n/shell list")
+    assert "takes effect on the next step" in same_step
+    assert "- grep (source:" not in same_step
+    assert "(source: " + str(Path.home() / ".config" / "toas" / "config.toml") + ")" in submit(second, "/shell list")
+
+    assert str(system) in submit(first, "/shell add awkx --scope global")
+    assert "- awkx (source:" in submit(second, "/shell list")
+    submit(first, "/shell remove grep --scope workspace")
+    inspected = submit(first, "/config show shell.allowed_commands --sources")
+    assert "'grep'" not in inspected
+    assert str(project_config) in inspected
+    assert project_config.read_text(encoding="utf-8").startswith("# keep this comment\n[shell]\nassistant_timeout_s = 21\n")
+    assert "- grep (source:" in submit(second, "/shell list")
+    submit(first, "/shell unset grep --scope workspace")
+    assert "- grep (source:" in submit(first, "/shell list")
+
+    records = read_log(str(first / ".toas" / "events.jsonl"))
+    assert all(record.get("kind") != "policy_override" for record in records)
+    submit(first, "/config set shell.allowed_commands printf")
+    effective = submit(first, "/config show shell.allowed_commands --sources")
+    assert "('printf',)" in effective
+    assert "'grep'" not in effective
+
+
+def test_file_scope_write_failure_retains_original_config_and_grants(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    toas_dir = tmp_path / ".toas"
+    toas_dir.mkdir(exist_ok=True)
+    config = toas_dir / "config.toml"
+    original = "[shell]\nassistant_timeout_s = 11\n"
+    config.write_text(original, encoding="utf-8")
+    lock = toas_dir / ".config.toml.toas-lock"
+    lock.touch()
+    session = toas_dir / "session.md"
+    session.write_text("## TOAS:USER\n\n/shell add grep --scope workspace\n", encoding="utf-8")
+    cli.run_step(session_path=str(session))
+    assert "cannot lock shell config" in capsys.readouterr().out
+    assert config.read_text(encoding="utf-8") == original
+    assert lock.exists()
+    lock.unlink()
+
+    for original in ("[shell\n", '[shell_grants]\nadd = ["echo"]\n'):
+        config.write_text(original, encoding="utf-8")
+        with session.open("a", encoding="utf-8") as stream:
+            stream.write("\n## TOAS:USER\n\n/shell add grep --scope workspace\n")
+        cli.run_step(session_path=str(session))
+        assert "cannot update shell config" in capsys.readouterr().out
+        assert config.read_text(encoding="utf-8") == original
+        assert not lock.exists()

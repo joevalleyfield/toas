@@ -1206,7 +1206,7 @@ def test_config_show_execution_structured_flat_and_sources():
     )[0]["content"]
     assert "shell.assistant_timeout_s = 5" in flat
     assert "tool_writes.newline_style = auto" in flat
-    assert "shell.allowed_commands = ('echo', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc', 'rg', 'find', 'sed', 'awk')" in flat
+    assert "shell.allowed_commands = ('awk', 'cat', 'echo', 'find', 'head', 'ls', 'pwd', 'rg', 'sed', 'tail', 'wc')" in flat
     assert "backend.mode" not in flat
     assert "runtime.async_runs" not in flat
 
@@ -1219,7 +1219,7 @@ def test_config_show_execution_structured_flat_and_sources():
     assert with_sources == sources_first
     assert "shell.assistant_timeout_s = 5    [source=env]" in with_sources
     assert "tool_writes.newline_style = auto    [source=config_file]" in with_sources
-    assert "shell.allowed_commands = ('echo', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc', 'rg', 'find', 'sed', 'awk')    [source=default]" in with_sources
+    assert "shell.allowed_commands = ('awk', 'cat', 'echo', 'find', 'head', 'ls', 'pwd', 'rg', 'sed', 'tail', 'wc')    [source=default]" in with_sources
     assert "backend.mode" not in with_sources
 
 
@@ -1523,14 +1523,15 @@ def test_parse_scope_supports_explicit_scope_and_rejects_bad_shapes():
         _parse_scope(["add", "echo", "--scope", "banana"])
 
 
-def test_shell_runtime_mutation_multi_grant():
+def test_shell_runtime_mutation_multi_grant(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     import toas.step as step_mod
 
     out = handle_prompt_workspace_commands(
         "shell", ["allow", "jj", "pytest", "uv"], step_mod=step_mod, context=_ctx()
     )
     assert "shell grants updated: add jj pytest uv (scope=session)" in out[0]["content"]
-    assert "effective: awk, cat, echo, find, head, jj, ls, pwd, pytest, rg, sed, tail, uv, wc" in out[0]["content"]
+    assert "takes effect on the next step" in out[0]["content"]
     assert out[0]["policy_update"] == {
         "key": "shell.allowed",
         "scope": "session",
@@ -1541,15 +1542,11 @@ def test_shell_runtime_mutation_multi_grant():
     out_scoped = handle_prompt_workspace_commands(
         "shell", ["deny", "sed", "awk", "--scope", "workspace"], step_mod=step_mod, context=_ctx()
     )
-    assert "shell grants updated: remove sed awk (scope=workspace)" in out_scoped[0]["content"]
-    assert "sed" not in out_scoped[0]["content"].split("effective: ")[1]
-    assert "awk" not in out_scoped[0]["content"].split("effective: ")[1]
-    assert out_scoped[0]["policy_update"] == {
-        "key": "shell.allowed",
-        "scope": "workspace",
-        "action": "remove",
-        "value": ("sed", "awk"),
-    }
+    assert "scope=workspace" in out_scoped[0]["content"]
+    assert "policy_update" not in out_scoped[0]
+    from toas.config import config_from_discovered_paths
+    config = config_from_discovered_paths(workdir=tmp_path)
+    assert {"sed", "awk"}.isdisjoint(config.shell.allowed_commands)
 
 
 def test_shell_reset_rejects_invalid_scope_shape(monkeypatch):
@@ -1564,16 +1561,16 @@ def test_shell_reset_rejects_invalid_scope_shape(monkeypatch):
         handle_prompt_workspace_commands("shell", ["wat"], step_mod=step_mod, context=_ctx())
 
 
-def test_shell_reset_accepts_explicit_scope():
+def test_shell_reset_accepts_explicit_scope(tmp_path, monkeypatch):
     import toas.step as step_mod
 
-    events = [
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "workspace", "action": "add", "value": "cargo"}},
-    ]
-    out = handle_prompt_workspace_commands("shell", ["reset", "--scope", "workspace"], step_mod=step_mod, context=_ctx(events=events))
-    assert "shell grants reset (scope=workspace)" in out[0]["content"]
-    assert "cargo" not in out[0]["content"].split("effective: ")[1]
-    assert out[0]["policy_update"] == {"key": "shell.allowed", "scope": "workspace", "action": "reset"}
+    monkeypatch.chdir(tmp_path)
+    out = handle_prompt_workspace_commands(
+        "shell", ["reset", "--scope", "workspace"], step_mod=step_mod, context=_ctx(),
+    )[0]
+    assert "shell grants reset in" in out["content"]
+    assert "scope=workspace" in out["content"]
+    assert "policy_update" not in out
 
 
 def test_prompt_workspace_pwd_and_cd_usage_and_previous_dir_errors(tmp_path):
@@ -2622,7 +2619,7 @@ def test_config_endpoint_bootstrap_refreshes_promotes_and_selects(monkeypatch):
     assert selected["config_update"]["llm"]["targets"] == {
         "remote-qwen3.6": {"endpoint": "remote", "model": "qwen3.6"}
     }
-    assert selected["policy_update"] == {"key": "llm.target", "scope": "session", "action": "set", "value": "remote-qwen3.6"}
+    assert selected["config_update"]["llm"]["target"] == "remote-qwen3.6"
 
 
 def test_config_endpoint_bootstrap_failure_is_atomic_and_requires_explicit_phases(monkeypatch):

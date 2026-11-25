@@ -1,3 +1,4 @@
+import os
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -473,10 +474,18 @@ def config_from_file(path: Path) -> OperatorConfig:
     return config
 
 
+def system_config_path() -> Path:
+    if configured := os.environ.get("TOAS_SYSTEM_CONFIG"):
+        return Path(configured).expanduser().resolve()
+    root = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) if sys.platform == "win32" else Path("/etc")
+    return root / "toas" / "config.toml"
+
+
 def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[Path, ...]:
     wd = workdir.resolve()
     home_dir = (home or Path.home()).expanduser().resolve()
     return (
+        system_config_path(),
         home_dir / ".config" / "toas" / "config.toml",
         home_dir / ".toas.toml",
         wd / ".toas" / "config.toml",

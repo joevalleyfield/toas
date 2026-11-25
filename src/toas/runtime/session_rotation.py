@@ -22,6 +22,7 @@ from ..graph import (
     surface_bindings,
     write_session_successor_record,
 )
+from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
 from ..prompts import load_prompt_ref
 from ..transcript import extract_transcript_title, parse_transcript, render_transcript
 from .policy import PolicyResolver, parse_transcript_shell_grant_events
@@ -419,7 +420,6 @@ def _predecessor_grant_commands(
     config_overrides: dict | None = None,
 ) -> list[str]:
     from ..config import valid_config_keys
-    from ..tools import SHELL_ALLOWED
     from .model_invocation_contracts import _direct_target_selection
 
     commands: list[str] = []
@@ -443,7 +443,6 @@ def _predecessor_grant_commands(
     resolved = PolicyResolver().resolve_shell_grants(
         config,
         combined_events,
-        shell_default_allowed=tuple(SHELL_ALLOWED),
         head_id=head_id,
         lineage_ids=lineage_ids,
     )
@@ -458,6 +457,13 @@ def _predecessor_grant_commands(
     return commands
 
 
+def _restoration_content(commands: list[str], overlay: list[str]) -> str:
+    lines = [f"$ {command}" for command in commands]
+    if overlay:
+        lines[:0] = [POLICY_OVERLAY_START, *overlay, POLICY_OVERLAY_END, ""]
+    return "\n".join(lines).strip()
+
+
 def _render_successor(
     *,
     seed: str,
@@ -467,10 +473,7 @@ def _render_successor(
     grant_commands: list[str] | None = None,
 ) -> str:
     messages: list[dict] = [_seed_message(seed), {"role": "assistant", "content": handoff}]
-    if grant_commands:
-        messages.append({"role": "control", "content": "\n".join(grant_commands)})
-    restoration = "\n".join(f"$ {command}" for command in commands)
-    messages.append({"role": "user", "content": restoration})
+    messages.append({"role": "user", "content": _restoration_content(commands, grant_commands or [])})
     transcript = render_transcript(messages, spaced=True)
     return apply_newline_style(transcript, newline)
 
@@ -479,6 +482,7 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
     replay_nodes = [dict(node) for node in inputs["replay_nodes"]]
     handoff_index = int(inputs["handoff_index"])
     grant_commands = inputs.get("grant_commands", [])
+    needed: list[str] = []
     if grant_commands:
         existing_grant_events = parse_transcript_shell_grant_events(replay_nodes)
         existing_state = active_policy_state(existing_grant_events)
@@ -490,7 +494,6 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
             if isinstance(node.get("content"), str)
             for line in node["content"].splitlines()
         }
-        needed: list[str] = []
         for cmd in grant_commands:
             parts = shlex.split(cmd)
             if len(parts) >= 3 and parts[0] == "/shell" and parts[1] == "add":
@@ -503,19 +506,19 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
                     needed.append(f"/shell remove {' '.join(pending)}")
             elif cmd not in existing_lines:
                 needed.append(cmd)
+    if inputs["exclude_tail"]:
         if needed:
             replay_nodes.insert(handoff_index + 1, {"role": "control", "content": "\n".join(needed)})
-            handoff_index += 1
-    if not inputs["exclude_tail"]:
+    else:
         commands = inputs["commands"]
-        restoration = "\n".join(f"$ {command}" for command in commands)
-        has_tail = bool(replay_nodes[handoff_index + 1 :])
-        has_staged_restoration = any(
-            node.get("role") == "user" and str(node.get("content", "")) == restoration
-            for node in replay_nodes[handoff_index + 1 : handoff_index + 2]
-        )
-        if not has_tail or (restoration and not has_staged_restoration):
-            replay_nodes.insert(handoff_index + 1, {"role": "user", "content": restoration})
+        restoration = _restoration_content(commands, [])
+        position = handoff_index + 1
+        tail = replay_nodes[position] if position < len(replay_nodes) else None
+        content = _restoration_content(commands, needed)
+        if tail and tail.get("role") == "user" and str(tail.get("content", "")) == restoration:
+            replay_nodes[position] = {**tail, "content": content}
+        elif not tail or content:
+            replay_nodes.insert(position, {"role": "user", "content": content})
     transcript = render_transcript([_seed_message(seed), *replay_nodes], spaced=True, title=inputs.get("title"))
     return apply_newline_style(transcript, newline)
 

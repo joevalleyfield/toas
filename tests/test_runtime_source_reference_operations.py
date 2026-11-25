@@ -267,7 +267,7 @@ def test_failed_referenced_bash_fence_preserves_fence_form_and_materializes_time
         resolve_effective_env_modifiers = staticmethod(_Step.resolve_effective_env_modifiers)
         resolve_effective_shell_allowed = staticmethod(_Step.resolve_effective_shell_allowed)
         resolve_effective_shell_stream_stdout = staticmethod(_Step.resolve_effective_shell_stream_stdout)
-        _execute_plan = staticmethod(lambda _plan, **_kwargs: [{"role": "result", "content": "failed", "payload": {"ok": False}}])
+        _execute_plan_user_context = staticmethod(lambda _plan, **_kwargs: [{"role": "result", "content": "failed", "payload": {"ok": False}}])
 
     content = "```bash exec\nset -e\nprintf 'hello\\n'\n```"
     out = handle_source_reference_commands(
@@ -370,7 +370,8 @@ def test_completed_shell_failure_does_not_create_reference_recovery():
             return [{"kind": "plan", "value": [{"tool_name": "shell", "args": {"argv": ["false"]}}]}]
 
         @staticmethod
-        def _execute_plan(plan, **_kwargs):
+        def _execute_plan_user_context(plan, *, origin_role, **_kwargs):
+            assert origin_role == "user"
             return [
                 {
                     "role": "result",

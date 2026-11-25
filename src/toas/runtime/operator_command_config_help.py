@@ -159,8 +159,6 @@ def _effective_config_values(
     if events is not None and config is not None:
         from ..graph import active_policy_state
         policy = active_policy_state(events, head_id=head_id, lineage_ids=lineage_ids)
-        if "shell.allowed_commands" in policy.get("effective", {}):
-            values["shell.allowed_commands"] = policy["effective"]["shell.allowed_commands"]
         if "llm.target" in policy.get("effective", {}) and not values.get("llm.target"):
             values["llm.target"] = policy["effective"]["llm.target"]
     return values
@@ -438,6 +436,9 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
         head_id=head_id,
         lineage_ids=lineage_ids,
     )
+    flat["shell.allowed_commands"] = step_mod.resolve_effective_shell_allowed(
+        context.working, context.config, context.events,
+    )
     keys = _config_key_matches(list(flat), filter_text)
     if filter_text is not None and not keys:
         return (
@@ -483,15 +484,16 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
         [
             "",
             "precedence stack (highest to lowest):",
-            "  1. transient (in-memory; expires after immediate next step)",
+            "  1. transient (branch-local policy)",
             "  2. session (working transcript session.md)",
             "  3. workspace (.toas/config.toml)",
             "  4. user (~/.config/toas/config.toml)",
-            "  5. global / defaults (built-in system defaults)",
+            "  5. global (system config; relocatable with TOAS_SYSTEM_CONFIG)",
+            "  6. built-in defaults",
             "",
             "timing semantics:",
             "  - session overrides (via /config set) are written to durable events when the current step completes.",
-            "  - they take effect immediately in-memory for subsequent commands in the same turn, and are reloaded from lineage.",
+            "  - changes take effect on the next step.",
             "",
             "runtime-adjustable by TOAS:",
             "  generation.*",
@@ -848,7 +850,7 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
 
     if select and target_model is None:
         raise ValueError("/config endpoint bootstrap --select requires --target MODEL")
-    if (all_targets or target_model is not None) and not refresh:
+    if all_targets and not refresh:
         raise ValueError("/config endpoint bootstrap target promotion requires --refresh")
 
     from ..config import EndpointCatalogEntry
@@ -898,7 +900,7 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
                 additions[target_id] = {"endpoint": endpoint_id, "model": model_id}
         phase_lines.append(f"target promotion: {len(additions)} created")
     elif target_model is not None:
-        if target_model not in endpoint.models:
+        if refresh and target_model not in endpoint.models:
             return (
                 f"endpoint bootstrap could not find requested model: {target_model}\n"
                 f"known models: {', '.join(endpoint.models) or '(none)'}\n"
@@ -915,15 +917,13 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
     llm_update: dict[str, object] = {"endpoints": config_endpoints}
     if additions:
         llm_update["targets"] = additions
-    update: dict[str, object] = {"llm": llm_update}
-    fields: dict[str, object] = {"config_update": update}
     if select and target_model is not None:
         target_id = _target_id_for_model(endpoint_id, target_model)
-        fields["policy_update"] = {"key": "llm.target", "scope": "session", "action": "set", "value": target_id}
+        llm_update["target"] = target_id
         phase_lines.append(f"active selection: {target_id}")
     else:
         phase_lines.append("active selection: unchanged")
-    return "endpoint bootstrap complete\n" + "\n".join(phase_lines), fields
+    return "endpoint bootstrap complete\n" + "\n".join(phase_lines), {"config_update": {"llm": llm_update}}
 
 
 def _config_target_bulk_add_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> str | tuple[str, dict]:
