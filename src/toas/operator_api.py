@@ -45,6 +45,7 @@ from .runtime.context_assembly import build_context_packet, shape_messages_for_p
 from .runtime.diff_ancestry_view_edges import build_ancestry_lines, build_diff_lines
 from .runtime.history_view_edges import build_heads_row_input
 from .runtime.model_invocation_contracts import GenerationCompletion
+from .runtime.policy import PolicyResolver
 from .runtime.presentation_edges import (
     format_heads_row,
     format_recent_event_row,
@@ -560,6 +561,7 @@ def prompt_text(*, events_path: Path, ref: str, mode: str = "direct", constraint
     policy = generation_policy_from_config(operator_config)
     prompt_mode = mode or operator_config.prompt.mode
     prompt_constraints = constraints if constraints is not None else list(operator_config.prompt.constraints)
+    shell_allowed_commands = PolicyResolver().resolve_shell_grants(operator_config, events).effective
     return PromptOutcome(
         text=load_prompt_ref(
             ref,
@@ -571,6 +573,7 @@ def prompt_text(*, events_path: Path, ref: str, mode: str = "direct", constraint
             skill_advertisement=operator_config.capability_advertisement,
             prompt_ingress=operator_config.prompt.ingress,
             prompt_output_profile=operator_config.prompt.output_profile,
+            shell_allowed_commands=shell_allowed_commands,
         )
     )
 

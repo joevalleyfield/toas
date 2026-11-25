@@ -50,8 +50,11 @@ def _tool_summary(name: str) -> str:
     return name
 
 
-def _shell_limits() -> str:
-    allowed = ", ".join(sorted(SHELL_ALLOWED))
+def _shell_limits(
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
+) -> str:
+    commands = SHELL_ALLOWED if shell_allowed_commands is None else shell_allowed_commands
+    allowed = ", ".join(sorted({str(cmd).strip() for cmd in commands if str(cmd).strip()})) or "(none)"
     return (
         "shell/shell_script are workspace-bounded; timeout_s accepts any positive integer and omitted values use "
         f"shell.assistant_timeout_s; allowed commands: {allowed}"
@@ -188,6 +191,7 @@ def render_tool_definitions(
     skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     canonical_arguments_key: str = "arguments",
     inert_schema: bool = False,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
 ) -> str:
     """Render the text-callable tool inventory at an explicit prompt position."""
     if canonical_arguments_key not in {"arguments", "params", "args"}:
@@ -212,7 +216,7 @@ def render_tool_definitions(
         [
             "```",
             "",
-            _shell_limits(),
+            _shell_limits(shell_allowed_commands),
             "",
             "Schema format:",
             "",

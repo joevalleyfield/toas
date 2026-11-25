@@ -60,6 +60,11 @@ def handle_prompt_command(
             skill_advertisement=context.config.capability_advertisement,
             prompt_ingress=context.config.prompt.ingress,
             prompt_output_profile=context.config.prompt.output_profile,
+            shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
+                context.working,
+                context.config,
+                context.events,
+            ),
         )
     except RuntimeError:
         exact = None

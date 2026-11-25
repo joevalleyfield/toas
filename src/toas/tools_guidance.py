@@ -4,7 +4,11 @@ from .tools import REGISTRY as TOOL_REGISTRY
 from .tools import SHELL_ALLOWED
 
 
-def _tool_lines(*, compact: bool) -> list[str]:
+def _tool_lines(
+    *,
+    compact: bool,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
+) -> list[str]:
     lines: list[str] = ["tools:"]
     lines.append("")
     for name in sorted(TOOL_REGISTRY):
@@ -19,7 +23,8 @@ def _tool_lines(*, compact: bool) -> list[str]:
             lines.append("  use when structured query/path/limit handling is needed; for first-pass discovery prefer `$ rg ...`.")
             lines.append("  timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s")
         if name == "shell":
-            allowed = ", ".join(sorted(SHELL_ALLOWED))
+            commands = SHELL_ALLOWED if shell_allowed_commands is None else shell_allowed_commands
+            allowed = ", ".join(sorted({str(cmd).strip() for cmd in commands if str(cmd).strip()})) or "(none)"
             lines.append(f"  allowed commands: {allowed}")
             lines.append("  timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s")
             lines.append("  limits: workspace-bounded")
@@ -34,5 +39,7 @@ def render_tools_help_full() -> str:
     return "\n".join(_tool_lines(compact=False))
 
 
-def render_tools_guidance_compact() -> str:
-    return "\n".join(_tool_lines(compact=True))
+def render_tools_guidance_compact(
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
+) -> str:
+    return "\n".join(_tool_lines(compact=True, shell_allowed_commands=shell_allowed_commands))

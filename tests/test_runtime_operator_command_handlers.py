@@ -326,6 +326,24 @@ def test_prompt_workspace_prompt_honors_config_defaults_and_inline_overrides(mon
     assert seen["constraints"] == ["tools-guidance-core", "no-chatty"]
 
 
+def test_prompt_workspace_prompt_renders_added_and_removed_shell_grants():
+    import toas.step as step_mod
+
+    events = [
+        {"id": "n1", "parent": None, "role": "control", "content": "/shell allow git"},
+        {"kind": "shell_scope_grant", "related_to": "n1", "payload": {"scope": "session", "action": "add", "grant": "git"}},
+        {"id": "n2", "parent": "n1", "role": "control", "content": "/shell remove cat"},
+        {"kind": "shell_scope_grant", "related_to": "n2", "payload": {"scope": "session", "action": "remove", "grant": "cat"}},
+    ]
+    out = handle_prompt_workspace_commands(
+        "prompt",
+        ["code-fences"],
+        step_mod=step_mod,
+        context=_ctx(events=events),
+    )
+    assert "allowed commands: awk, echo, find, git, head, ls, pwd, rg, sed, tail, wc" in out[0]["content"]
+
+
 def test_prompt_workspace_prompt_prefix_fallback_and_unknown(monkeypatch):
     import toas.step as step_mod
 

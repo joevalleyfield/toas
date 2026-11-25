@@ -1667,6 +1667,18 @@ def test_operator_prompt_shortcuts_render_templates_and_state():
     assert state_swe_out[0]["content"].startswith("## TOAS:STATE/1\n\nprotocol:\n  handle: toas.state-step/1")
 
 
+def test_operator_prompt_reflects_added_and_removed_shell_grants():
+    config = OperatorConfig(
+        shell=ShellPolicy(
+            allowed_commands=("awk", "echo", "find", "git", "head", "ls", "pwd", "rg", "sed", "tail", "wc"),
+        )
+    )
+    transcript = "## TOAS:USER\n/prompt code-fences\n"
+    _, out = step(transcript, [], config=config)
+    content = out[0]["content"]
+    assert "allowed commands: awk, echo, find, git, head, ls, pwd, rg, sed, tail, wc" in content
+
+
 def test_operator_prompts_supports_top_level_browse():
     transcript = """\
 ## TOAS:USER

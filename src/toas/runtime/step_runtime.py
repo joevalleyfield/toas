@@ -1536,6 +1536,7 @@ def _build_bootstrap_node(*, step_mod, config) -> dict:
         skill_advertisement=config.capability_advertisement,
         prompt_ingress=config.prompt.ingress,
         prompt_output_profile=config.prompt.output_profile,
+        shell_allowed_commands=step_mod.resolve_effective_shell_allowed([], config),
     )
     return {
         "role": "user",

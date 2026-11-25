@@ -835,3 +835,19 @@ def test_prompt_ref_aliases_resolve_to_canonical_assets(alias: str, canonical: s
     assert load_prompt_ref(alias) == load_prompt_ref(canonical)
 
 
+def test_prompt_renders_effective_shell_allowed_commands():
+    rendered = load_prompt_ref("code-fences", shell_allowed_commands=("git", "rg"))
+    assert "allowed commands: git, rg" in rendered
+    assert "allowed commands: awk, cat" not in rendered
+
+    empty_rendered = load_prompt_ref("code-fences", shell_allowed_commands=())
+    assert "allowed commands: (none)" in empty_rendered
+
+    constrained = load_prompt_ref(
+        "default",
+        constraints=["tools-guidance-core"],
+        shell_allowed_commands=("git", "rg"),
+    )
+    assert constrained.count("allowed commands: git, rg") == 2
+
+

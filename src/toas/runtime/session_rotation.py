@@ -342,6 +342,12 @@ def _continuation_inputs(
     config_overrides = active_config_overrides(events, head_id=continuation_parent_id, lineage_ids=lineage_ids)
     config = apply_overrides(file_config, config_overrides)
     prompt_ref = config.session.bootstrap_prompt_ref
+    resolved_grants = PolicyResolver().resolve_shell_grants(
+        config,
+        events,
+        head_id=continuation_parent_id,
+        lineage_ids=lineage_ids,
+    )
     seed = load_prompt_ref(
         prompt_ref,
         mode=config.prompt.mode,
@@ -352,6 +358,7 @@ def _continuation_inputs(
         skill_advertisement=config.capability_advertisement,
         prompt_ingress=config.prompt.ingress,
         prompt_output_profile=config.prompt.output_profile,
+        shell_allowed_commands=resolved_grants.effective,
     )
     commands = restoration_commands(handoff, workdir=workdir)
     grant_commands = _predecessor_grant_commands(

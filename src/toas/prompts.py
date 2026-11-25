@@ -250,6 +250,7 @@ class PromptComposer:
         skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
         prompt_ingress: str | None = None,
         prompt_output_profile: str | None = None,
+        shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
     ) -> None:
         self.mode = _validate_mode(mode)
         self.policy = policy
@@ -258,6 +259,7 @@ class PromptComposer:
         self.skill_advertisement = skill_advertisement
         self.prompt_ingress = prompt_ingress
         self.prompt_output_profile = prompt_output_profile
+        self.shell_allowed_commands = shell_allowed_commands
 
     def compose_ref(self, ref: str, *, mode: str | None = None, constraints: list[str] | None = None) -> str:
         normalized = parse_prompt_ref(ref)
@@ -274,6 +276,7 @@ class PromptComposer:
                 skill_advertisement=self.skill_advertisement,
                 prompt_ingress=self.prompt_ingress,
                 prompt_output_profile=self.prompt_output_profile,
+                shell_allowed_commands=self.shell_allowed_commands,
             )
             layers.append(asset.content)
         else:
@@ -322,6 +325,7 @@ class PromptComposer:
                 capability_profile=self.capability_profile,
                 capability_hidden_tools=self.capability_hidden_tools,
                 skill_advertisement=self.skill_advertisement,
+                shell_allowed_commands=self.shell_allowed_commands,
             )
             layers.append(constraint_asset.content)
 
@@ -400,6 +404,7 @@ class PromptComposer:
                 capability_profile=self.capability_profile,
                 capability_hidden_tools=self.capability_hidden_tools,
                 skill_advertisement=self.skill_advertisement,
+                shell_allowed_commands=self.shell_allowed_commands,
             )
             layers.append(constraint_asset.content)
 
@@ -415,6 +420,7 @@ def _render_template_asset(
     skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None = None,
     prompt_output_profile: str | None = None,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
 ) -> str | None:
     template = metadata.get("template")
     if not isinstance(template, dict):
@@ -429,6 +435,7 @@ def _render_template_asset(
             skill_advertisement=skill_advertisement,
             prompt_ingress=prompt_ingress,
             prompt_output_profile=prompt_output_profile,
+            shell_allowed_commands=shell_allowed_commands,
         )
 
     refs = template.get("refs")
@@ -453,6 +460,7 @@ def _render_template_asset(
         capability_profile=capability_profile,
         capability_hidden_tools=capability_hidden_tools,
         skill_advertisement=skill_advertisement,
+        shell_allowed_commands=shell_allowed_commands,
     )
     return composer.compose_template(refs, constraints=constraints)
 
@@ -491,6 +499,7 @@ def _render_v2_dynamic_block(
     capability_profile: str,
     capability_hidden_tools: tuple[str, ...],
     skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
 ) -> str:
     if renderer not in _V2_RENDERERS:
         raise RuntimeError(f"invalid template v2 renderer: {renderer}")
@@ -524,6 +533,7 @@ def _render_v2_dynamic_block(
         skill_advertisement=skill_advertisement,
         inert_schema=inert_schema,
         canonical_arguments_key=str(options.get("canonical_arguments_key", "arguments")),
+        shell_allowed_commands=shell_allowed_commands,
     )
 
 
@@ -536,6 +546,7 @@ def _render_template_v2(
     skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None,
     prompt_output_profile: str | None,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
 ) -> str:
     document = template.get("document")
     if document not in _V2_DOCUMENTS:
@@ -591,6 +602,7 @@ def _render_template_v2(
                 capability_profile=capability_profile,
                 capability_hidden_tools=capability_hidden_tools,
                 skill_advertisement=skill_advertisement,
+                shell_allowed_commands=shell_allowed_commands,
             )
         if block.get("separator_before"):
             content = f"---\n\n{content}"
@@ -608,6 +620,7 @@ def load_prompt_asset(
     skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None = None,
     prompt_output_profile: str | None = None,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
 ) -> PromptAsset:
     normalized = parse_prompt_ref(ref)
     if normalized in _DYNAMIC_PROMPTS:
@@ -635,7 +648,7 @@ def load_prompt_asset(
         )
         return PromptAsset(
             ref=normalized,
-            content=f"{prefix}\n\n{render_tools_guidance_compact()}",
+            content=f"{prefix}\n\n{render_tools_guidance_compact(shell_allowed_commands=shell_allowed_commands)}",
             metadata={"category": "constraint"},
         )
     if normalized.startswith("state/"):
@@ -675,6 +688,7 @@ def load_prompt_asset(
         skill_advertisement=skill_advertisement,
         prompt_ingress=prompt_ingress,
         prompt_output_profile=prompt_output_profile,
+        shell_allowed_commands=shell_allowed_commands,
     )
     if rendered_template is not None:
         content = rendered_template
@@ -693,6 +707,7 @@ def load_prompt(
     skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None = None,
     prompt_output_profile: str | None = None,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
 ) -> str:
     return load_prompt_ref(
         f"{kind}/{version}",
@@ -704,6 +719,7 @@ def load_prompt(
         skill_advertisement=skill_advertisement,
         prompt_ingress=prompt_ingress,
         prompt_output_profile=prompt_output_profile,
+        shell_allowed_commands=shell_allowed_commands,
     )
 
 
@@ -718,6 +734,7 @@ def load_prompt_ref(
     skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
     prompt_ingress: str | None = None,
     prompt_output_profile: str | None = None,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
 ) -> str:
     composer = PromptComposer(
         mode=mode,
@@ -727,6 +744,7 @@ def load_prompt_ref(
         skill_advertisement=skill_advertisement,
         prompt_ingress=prompt_ingress,
         prompt_output_profile=prompt_output_profile,
+        shell_allowed_commands=shell_allowed_commands,
     )
     return composer.compose_ref(ref, constraints=constraints)
 
