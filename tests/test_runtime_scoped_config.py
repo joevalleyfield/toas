@@ -154,3 +154,53 @@ def test_scoped_config_lock_and_non_table_errors(tmp_path):
             value=10,
             workdir=workdir,
         )
+
+
+@pytest.mark.parametrize("action", ["set", "unset"])
+def test_file_scope_preserves_nested_array_tables(tmp_path, action):
+    path = tmp_path / ".toas" / "config.toml"
+    path.parent.mkdir()
+    original = """\
+[[llm.backends]]
+name = "local"
+[llm.backends.generation]
+max_tokens = 512
+[[llm.backends]]
+name = "backup"
+[llm.backends.generation]
+max_tokens = 128
+"""
+    path.write_text(original, encoding="utf-8")
+    expected = tomllib.loads(original)
+    context = _make_context(tmp_path)
+    if action == "set":
+        args = [action, "generation.max_retries", "3"]
+        expected["generation"] = {"max_retries": 3}
+    else:
+        args = [action, "generation.max_retries"]
+    nodes = _run_config([*args, "--scope", "workspace"], context=context)
+    assert "scope=workspace" in nodes[0]["content"]
+    assert tomllib.loads(path.read_text(encoding="utf-8")) == expected
+
+
+def test_file_scope_serializes_tuple_setting_as_toml_array(tmp_path):
+    context = _make_context(tmp_path)
+    _run_config(
+        ["set", "capability_advertisement.skill_allowlist", "read-file,workboard", "--scope", "workspace"],
+        context=context,
+    )
+    path = tmp_path / ".toas" / "config.toml"
+    assert tomllib.loads(path.read_text(encoding="utf-8")) == {
+        "capability_advertisement": {"skill_allowlist": ["read-file", "workboard"]},
+    }
+
+
+def test_file_scope_refuses_lossy_serialization_without_replacing_original(tmp_path):
+    path = tmp_path / ".toas" / "config.toml"
+    path.parent.mkdir()
+    original = b"# keep this file intact\nrecorded_at = 2026-11-25\n"
+    path.write_bytes(original)
+    context = _make_context(tmp_path)
+    with pytest.raises(ValueError, match="cannot preserve existing config values"):
+        _run_config(["set", "generation.max_retries", "3", "--scope", "workspace"], context=context)
+    assert path.read_bytes() == original

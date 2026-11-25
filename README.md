@@ -294,7 +294,22 @@ That matches a local OpenAI-compatible `llama-cpp` style setup.
 
 ## Config Workflow
 
-Use `/config` for in-session overrides and `.toas/config.toml` for project defaults (`toas.toml` remains a compatibility path).
+By default, `/config set` and `/config unset` change session overrides. Use
+`--scope workspace` to write project defaults from the transcript:
+
+```text
+/config set generation.max_tokens 4096 --scope workspace
+/config show generation.max_tokens --sources
+/config unset generation.max_tokens --scope workspace
+```
+
+File scopes are `workspace`, `user`, and `global`. TOAS reports the file it
+updated. The workspace scope usually writes `.toas/config.toml` and uses
+`toas.toml` when that compatibility file exists. Use `/config paths` to inspect
+the resolved files. On the next step, `/config show <key> --sources` shows the
+effective value and its winning source. A session override can still take
+precedence over a file edit. A successful file edit can reformat the TOML and
+remove comments.
 
 For your first model, add its server and discover what it offers:
 

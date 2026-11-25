@@ -15,7 +15,9 @@ CONFIG_FILE_SCOPES = frozenset({"global", "user", "workspace"})
 CONFIG_SCOPES = frozenset({"global", "user", "workspace", "session"})
 
 
-def _serialize_toml_table(mapping: dict[str, Any], *, prefix: tuple[str, ...] = ()) -> list[str]:
+def _serialize_toml_table(
+    mapping: dict[str, Any], *, prefix: tuple[str, ...] = (), emit_header: bool = True
+) -> list[str]:
     lines: list[str] = []
     scalar_items: list[tuple[str, Any]] = []
     table_items: list[tuple[str, dict[str, Any]]] = []
@@ -29,7 +31,7 @@ def _serialize_toml_table(mapping: dict[str, Any], *, prefix: tuple[str, ...] = 
         else:
             scalar_items.append((key, value))
 
-    if prefix and scalar_items:
+    if emit_header and prefix and (scalar_items or not mapping):
         header = ".".join(_toml_table_key(part) for part in prefix)
         lines.append(f"[{header}]")
     for key, value in scalar_items:
@@ -48,7 +50,7 @@ def _serialize_toml_table(mapping: dict[str, Any], *, prefix: tuple[str, ...] = 
         header = ".".join(_toml_table_key(part) for part in (*prefix, key))
         for item_idx, item in enumerate(items):
             lines.append(f"[[{header}]]")
-            lines.extend(_serialize_toml_table(item))
+            lines.extend(_serialize_toml_table(item, prefix=(*prefix, key), emit_header=False))
             if item_idx + 1 < len(items) or idx + 1 < len(array_table_items):
                 lines.append("")
 
@@ -127,11 +129,12 @@ def write_scoped_config_value(
         parsed = tomllib.loads(current) if current.strip() else {}
         parts = dotted_key.split(".")
         if action == "set" and value is not None:
-            _set_nested_key(parsed, parts, value)
+            _set_nested_key(parsed, parts, list(value) if isinstance(value, tuple) else value)
         else:
             _unset_nested_key(parsed, parts)
         rendered = _serialize_toml_document(parsed)
-        tomllib.loads(rendered)
+        if tomllib.loads(rendered) != parsed:
+            raise ValueError("cannot preserve existing config values")
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
             temporary = Path(output.name)
             output.write(rendered)
