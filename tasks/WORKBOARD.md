@@ -160,6 +160,7 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261112-in-turn-policy-overlays]** In-turn policy overlays
+- **[T261124-pragmatic-fence-read-seed]** Teach Bash, Python, and PowerShell execution fences in an opt-in pragmatic seed.
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
