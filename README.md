@@ -275,6 +275,10 @@ Example split workflow:
   - `/env set <KEY> <VALUE>`
   - `/env unset <KEY>`
 - `/extract [--verbose] [index]` previews/adopts callable intent from the latest assistant message.
+- `/run p1` runs the first executable plan in the latest assistant turn.
+  `/run p1.o2` selects its second operation. A bare `/run` selects the whole turn's executable sequence.
+- `/stage p1` emits a user turn containing `/run p1`. Step that turn when
+  you want to execute the reference.
 - `/replay [--dry-run] [--index <n>] [--force]` re-executes historical callable intent.
 - queue continuation controls for replayed multi-op plans:
   - `/replay --resume <queue_id>`

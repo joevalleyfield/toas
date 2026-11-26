@@ -83,7 +83,8 @@ Current commands:
 Execution contract:
 - `step` execution is transcript-frontier authoritative.
 - Only current frontier content (user/assistant/control) can select what executes next.
-- `/replay` is the explicit non-frontier callable selection mechanism.
+- A frontier `/run` references executable source in the latest prior assistant
+  turn. `/replay` selects historical callable intent.
 - Projection targeting (`transcript [head_id]`, `llm-input [head_id]`) is read-only and does not redirect subsequent `step`.
 - Resuming from a lineage is projection plus an explicit operator redirect
   (`toas transcript <head_id> > <session_path>`), not a separate writeback

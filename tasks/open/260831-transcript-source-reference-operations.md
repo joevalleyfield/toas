@@ -279,6 +279,9 @@ the remaining part of that selected source range. There is no distinct
   single operations, operation tails, and positive/negative coordinates.
 - Quiet staging now projects an explicit `/run` reference with source-message
   and selector provenance; it does not copy source into user YAML or execute.
+- The README documents the local selectors. A live CLI step confirmed that
+  `/stage p1` emits `/run p1` and that stepping the emitted turn executes the
+  selected plan.
 - Referenced `/run` execution uses the assistant authority/policy lane and
   records source-reference provenance on projected results.
 - The implementation intentionally leaves verbose materialization, finite
