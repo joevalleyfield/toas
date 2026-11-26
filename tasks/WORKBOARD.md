@@ -19,12 +19,16 @@ source and enforce the visible timeout. A failed referenced JSON fence now
 appears in an inert preview with a reason and the bounded continuation.
 Review [local intake](in/README.md) at the start of the next pass.
 
-Reconcile [XML call harvesting](open/261125-xml-tool-call-harvester.md) against
-its captured Qwen `read_file` workflow next. The parser and extraction wiring
-landed in `617b6ade`. The task still needs evidence from the captured workflow
-before closing or selecting follow-on ingress work. The
-[tool-ingress parent](open/260803-tool-intent-ingress-separation.md) tracks
-native schema advertisement and result round-tripping.
+[XML call harvesting](closed/261125-xml-tool-call-harvester.md) is verified
+and closed. The captured Qwen `read_file` shape worked at the assistant
+frontier and through editable `/extract` adoption. Fenced and explicitly
+inert copies produced no tool events or candidates.
+
+Review the remaining scope of the
+[tool-ingress parent](open/260803-tool-intent-ingress-separation.md) next.
+Inbound native calls already reach the editable frontier. Identify the
+first missing transition in an observed provider-native call and result
+workflow before opening a schema advertisement or result projection slice.
 
 ### Queue reading
 
@@ -48,9 +52,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify XML call harvesting against the captured workflow.** Use the
-   observed tool output and extraction behavior to close the existing task
-   or bound its remaining gap.
+1. **Bound the remaining native tool round-trip gap.** Start with the
+   shipped inbound adapter and one provider trace. Use that evidence to
+   establish the next acceptance criterion in the existing ingress parent.
 2. **Choose a concrete operator-facing slice.** State response resilience and
    executable grant matchers have closed. Revisit state-mode reliability with
    fresh prompt/proposal evidence, or evaluate rolling tool failure memory
