@@ -1018,12 +1018,16 @@ def test_step_runtime_bootstrap_helpers_build_expected_shapes():
     step_mod = SimpleNamespace(
         load_prompt_ref=_load_prompt_ref,
         generation_policy_from_config=lambda _cfg: "policy",
+        resolve_effective_shell_allowed=real_step_mod.resolve_effective_shell_allowed,
     )
-    cfg = OperatorConfig()
-    cfg = cfg.__class__(session=cfg.session.__class__(**{**cfg.session.__dict__, "bootstrap_prompt_ref": "session-start"}))
+    cfg = OperatorConfig(
+        session=SessionPolicy(bootstrap_prompt_ref="session-start"),
+        shell=ShellPolicy(allowed_commands=("pwd",)),
+    )
     node = _build_bootstrap_node(step_mod=step_mod, config=cfg)
     assert node == {"role": "user", "content": "seed content", "provenance": {"source": "bootstrap_seed"}}
     assert seen["ref"] == "session-start"
+    assert seen["shell_allowed_commands"] == ("pwd",)
 
     new_nodes, out = _bootstrap_seed_consequences(step_mod=step_mod, config=cfg)
     assert new_nodes == [node]

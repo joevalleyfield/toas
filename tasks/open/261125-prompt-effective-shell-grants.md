@@ -24,3 +24,10 @@ defaults.
   `tools-guidance-*` constraints.
 - `/prompt`, `toas prompt`, bootstrap seed generation, and session rotation
   pass the resolved effective shell grants.
+
+## Bootstrap verification
+
+The bootstrap shape test now uses the runtime's shell-grant resolver and
+asserts that its configured `pwd` grant reaches the prompt loader. The two
+focused bootstrap tests passed. In a fresh workspace, `toas step` with
+`tools-guidance-core` rendered `allowed commands: pwd` in the seed prompt.
