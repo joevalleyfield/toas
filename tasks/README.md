@@ -5,10 +5,10 @@ This directory holds active, closed, and recurring task files.
 ## Local Intake
 
 PM reviews [`tasks/in/`](in/README.md) at the start of triage alongside
-the workboard and existing tasks. Incoming notes stay local until the PM
-accepts work for the tracked queue. The generated workboard inbox reads the
-tracked checklist in `tasks/open/inbox.md`. Check `tasks/in/` directly for
-local notes.
+the workboard and existing tasks. Each triaged note becomes a tracked task
+or is recorded on the task that already owns the work. Act or defer in
+`tasks/open/`. Record rejections in `tasks/closed/`. The generated workboard
+inbox reads `tasks/open/inbox.md`, so list `tasks/in/` directly for local notes.
 
 ## Filename Naming Scheme
 

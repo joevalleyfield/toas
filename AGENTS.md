@@ -133,8 +133,9 @@ New task files: `tasks/open/YYMMDD-short-intent.md` — see `tasks/README.md` fo
 
 For PM triage, read [the task workflow](tasks/README.md) and check the local
 [intake directory](tasks/in/README.md) alongside the workboard before selecting
-the next issue. Intake notes are ignored by version control. Check the directory
-on disk, including when the workboard shows no inbox items.
+the next issue. List `tasks/in/` directly because incoming notes are ignored
+by version control. Give each incoming note a tracked disposition in that
+triage pass. Act or defer in `tasks/open/`. Record rejections in `tasks/closed/`.
 
 ## Important Files
 

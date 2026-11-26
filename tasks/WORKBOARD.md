@@ -165,7 +165,6 @@ Neither dated vote is a literal current queue.
 - **[T261125-compound-shell-spill-budget]** Scale default `threshold_lines` and `threshold_bytes` for compound shell commands (`&&`, `||`, `;`, multiline scripts) by the number of logical subcom...
 - **[T261125-prompt-ref-shortcuts]** Add short aliases for common `/prompt` templates
 - **[T261125-xml-tool-call-harvester]** Harvest XML `<tool_call>` blocks emitted literally in assistant responses (such as Qwen `<tool_call><function=read_file><path>...</path></function></t...
-- **[T261126-pm-local-intake]** Verify PM discovery of local task intake
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -229,11 +228,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261126-pm-local-intake]** Verify PM discovery of local task intake
 - **[T261125-use-one-policy-snapshot-per-step]** Use one policy snapshot per step
 - **[T261125-skill-advertisement-policy]** Configure advertised skills
 - **[T261125-set-up-and-select-models-without-discovery]** Set up and select models without discovery
 - **[T261125-scoped-config-set]** Allow `/config set <key> <value> [--scope <global|user|workspace|session>]` and `/config unset <key> [--scope <global|user|workspace|session>]` to per...
-- **[T261125-run-explicitly-selected-shell-operations-with-user-authority]** Run explicitly selected shell operations with user authority
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
