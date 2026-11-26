@@ -33,3 +33,12 @@ Describe context, motivation, and references here.
 - The temporary subdirectory inspection note receives a clear disposition.
 - If the note is accepted, its durable successor appears in the normal task
   queue and the generated workboard reflects the promotion.
+
+## Progress
+
+- The generic PM skill starts discovery at the target project's root and
+  scoped instructions. TOAS routes PM runs from `AGENTS.md` to the local
+  intake policy. Intake notes stay ignored until the PM records accepted
+  work in the tracked queue.
+- The existing subdirectory inspection note remains local. Its disposition
+  is pending the next PM cycle.

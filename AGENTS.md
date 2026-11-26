@@ -129,6 +129,13 @@ Keep the mode boundary explicit in code paths and tests:
 
 New task files: `tasks/open/YYMMDD-short-intent.md` — see `tasks/README.md` for the convention and continuity fields (`Filed as:`, `FKA:`, `AKA:`, `Legacy index:`).
 
+## Project Management Intake
+
+For PM triage, read [the task workflow](tasks/README.md) and check the local
+[intake directory](tasks/in/README.md) alongside the workboard before selecting
+the next issue. Intake notes are ignored by version control. Check the directory
+on disk, including when the workboard shows no inbox items.
+
 ## Important Files
 
 - [README.md](README.md)

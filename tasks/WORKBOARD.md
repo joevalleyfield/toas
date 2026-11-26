@@ -19,9 +19,8 @@ keep the authored source and bounded continuation inert. Keep
 [retry materialization](open/260901-retry-materialization-adapters.md) focused
 on the reproduced `json exec` gap. Carry the authored source through selection
 and show an inert preview with an explicit reason when timeout patching is
-unsupported. The
-[temporary subdirectory inspection report](in/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
-remains in intake for a separate bounded investigation.
+unsupported. Review [local intake](in/README.md) before selecting the next
+issue so incoming reports can be assessed alongside existing work.
 
 Recent effort also added native response harvesting, XML call harvesting,
 assistant executable fence recognition, and prompt shortcuts. The

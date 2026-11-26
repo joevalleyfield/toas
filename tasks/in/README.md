@@ -1,30 +1,19 @@
-# TOAS Task Inbox
+# TOAS Task Intake
 
-This directory (`tasks/in/`) is the intake surface for TOAS work delegated from the workspace level (Documents/Journal).
+Drop incoming work here as a short Markdown note with the intent, context,
+and any source links. Notes stay on this machine and are ignored by version
+control. This README is the tracked entry point.
 
-## Pattern
+During triage, the PM reads the notes alongside the workboard, open tasks,
+and relevant landed changes, then records a disposition.
 
-When workspace coordination identifies work that belongs to TOAS:
-1. A note is created in this directory with minimal context
-2. TOAS triages at its own cadence
-3. TOAS either: claims it as an open task (move to `tasks/open/`), defers it, or rejects it
+- **Accept** by creating a normal task in `tasks/open/` or updating the task
+  that already owns the work. Carry over the source context, sync the
+  workboard, and commit the durable task change. Remove the local note once
+  the tracked task preserves the handoff.
+- **Defer** by recording the reason or reconsideration trigger on the local
+  note.
+- **Decline** by recording the reason on the local note or in the originating
+  handoff. A note can be removed once the reason is recorded elsewhere.
 
-## Project Decision
-
-- Keep `tasks/in/` version-controlled as the durable workspace-to-project
-  intake boundary.
-- Keep incoming notes minimal. They describe delegated intent, not a ready
-  implementation contract.
-- Triage the directory on demand. Promote accepted work by expanding the note
-  to the normal TOAS task format and moving it to `tasks/open/`.
-- Leave deferred notes in place with a short disposition. Remove rejected
-  notes only after recording why they do not belong in TOAS.
-- Keep this README when the inbox is empty so the intake boundary remains
-  discoverable.
-
-## Current Scope
-
-Notes in this directory are raw workspace-level delegations. No acceptance
-criteria or implementation assumptions are required at intake.
-
-TOAS interprets intent and decides next steps.
+See [the task workflow](../README.md) for task metadata and queue conventions.

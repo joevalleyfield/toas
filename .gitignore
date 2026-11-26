@@ -19,3 +19,5 @@ session.*~
 tests/vendor/vader.vim/
 test-results/.last-run.json
 *.gitbundle
+/tasks/in/*
+!/tasks/in/README.md
