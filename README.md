@@ -489,18 +489,13 @@ The gated routine set is portable and uses `uv` directly:
 ```bash
 uv run pytest
 uv run pytest tests/acceptance -m acceptance --no-cov -q
+uv run ruff check src tests
+uv run mypy
 ```
 
 Default test runs include coverage checks by default (`--cov=toas`,
 `--cov-fail-under=100`, and `--cov-max-missing-files=0`) and exclude acceptance
 and vim experiment tests through pytest marker addopts.
-
-Lint and type checks are currently advisory while existing backlogs are tracked
-under `260628-lint-type-routine-gate-cleanup`:
-
-```bash
-scripts/check.sh --advisory
-```
 
 For focused coverage during refactor work, use `scripts/targeted_coverage.py`
 to clear the repo-wide pytest coverage addopts and measure only the modules

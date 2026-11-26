@@ -185,6 +185,8 @@ This task will be complete when:
 
 ## Open Fronts
 
+- The README development instructions match the current release check set,
+  including gated Ruff and mypy checks.
 - The release gate's check evidence now resolves through
   `260628-project-checks-and-ci-posture` and `docs/checks.md`: green means the
   local routine check set passed. Hosted CI remains a possible future mirror,
