@@ -3,7 +3,7 @@ FKA:
 AKA: generic retry projection; source-preserving timeout projection; fence attribute patching
 Legacy index:
 
-keywords: runtime, projection, implementation, inception, correctness, contract, transcript, frontier, provenance, authority
+keywords: runtime, projection, implementation, historical, correctness, contract, transcript, frontier, provenance, authority
 
 Parent: `260831-transcript-source-reference-operations`
 Related: `260901-source-reference-recovery-integration`; `260803-language-exec-fenced-block-lane`; `260831-language-write-materialization-fences`
@@ -165,14 +165,24 @@ is an interchangeable recovery lingua franca.
   selector also included a later echo plan. Stepping the refusal verbatim
   dispatched neither echo. The only tool result remained the original
   Python failure.
-- Remaining closure gap: a referenced `json exec` fence containing a
-  `python_script` with a nonexistent runtime still emits synthesized YAML
-  after `/run p1` fails, with no source-form refusal. Carry its authored
-  source span through selection and verify that unsupported body-governed
-  forms produce an inert preview and explicit reason. Keep JSON timeout
-  projection deferred until it has an established editable contract.
-
   Verification on the YAML/refusal change: `scripts/check.sh` passed with
   local socket access. 4,219 routine tests passed, 9 skipped, and statement
   coverage was 100.00%. The 17 replay acceptance scenarios, Ruff, and mypy
   passed.
+- 2026-11-26: Closed the referenced `json exec` source-fidelity gap. When an
+  operation fails, selection retains the complete authored JSON fence for
+  the existing inert refusal preview. The preview explains that the fence
+  has no header timeout contract and keeps the bounded continuation inert.
+  JSON timeout projection remains deferred until there is an editable
+  contract.
+- Before the fix, live `/run p1.o2..` emitted synthesized YAML when the
+  second operation in a JSON list failed on a missing interpreter. After the
+  fix, the same command retained the complete fence including indentation
+  and emitted the inert continuation `/run p1.o3..`. Stepping the emitted
+  preview verbatim with a deliberately unreachable model endpoint recorded
+  a model call and added no tool requests or results. The only tool result
+  was the original `python_script` failure. Public dispatch regression tests
+  cover both single-operation fences and selected operations in lists,
+  including authored closing-line whitespace.
+- `scripts/check.sh` passed with 4,221 routine tests passed, nine skipped,
+  100.00% statement coverage, 17 acceptance scenarios, Ruff, and mypy.

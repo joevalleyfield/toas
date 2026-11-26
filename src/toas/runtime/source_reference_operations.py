@@ -92,10 +92,14 @@ def _candidate_operation_sources(*, content: str, candidate: dict, plan: list[di
         return source_plan.operation_sources, tuple("yaml" for _ in plan)
     position = candidate.get("position")
     fence = next((item for item in scan_markdown_fences(content) if item.opening_offset == position), None)
-    if fence is not None and len(plan) == 1:
+    if fence is not None:
         activation = classify_fence_activation(fence)
-        if activation.status == "active" and activation.language not in {"json", "yaml"}:
-            return (content[fence.opening_offset : fence.closing_line_end],), ("fence",)
+        if activation.status == "active" and (
+            activation.language == "json" or (len(plan) == 1 and activation.language != "yaml")
+        ):
+            # JSON retries preview the complete fence even for an operation selection.
+            source = content[fence.opening_offset : fence.closing_line_end]
+            return (source,) * len(plan), ("fence",) * len(plan)
     return tuple("" for _ in plan), tuple("unknown" for _ in plan)
 
 

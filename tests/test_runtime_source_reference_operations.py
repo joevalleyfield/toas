@@ -414,6 +414,44 @@ def test_referenced_yaml_retry_reports_source_without_an_isolated_operation(sour
     assert "```yaml" not in strip_inert_regions(preview)
 
 
+@pytest.mark.parametrize("compound", [False, True])
+def test_referenced_json_retry_retains_authored_fence_in_inert_preview(compound):
+    failed = '{"tool_name":"python_script","args":{"script":"print(1)","runtime":["missing-toas-python"]}}'
+    echo = '{"tool_name":"echo","args":{"text":"should stay pending"}}'
+    body = f"[\n  {echo},\n  {failed},\n  {echo}\n]" if compound else failed
+    source = f"  ```json exec\n{body}\n  ```  "
+    later_plan = "\n```yaml\n- tool_name: echo\n  args: {text: later plan}\n```"
+    selector = "p1.o2.." if compound else "p1.."
+    out = execute_operator_command(
+        "run",
+        [selector],
+        execute=lambda _working, _plan: [],
+        events=[],
+        working=[
+            {"role": "assistant", "content": source + later_plan},
+            {"role": "user", "content": f"/run {selector}"},
+        ],
+        transcript="",
+        command_cwd=".",
+        previous_command_cwd=None,
+        workspace_mode="strict",
+        workspace_roots=[str(Path(".").resolve())],
+        config=OperatorConfig(),
+    )
+
+    assert len(out) == 2
+    assert out[0]["payload"]["tool_name"] == "python_script"
+    assert out[0]["payload"]["ok"] is False
+    preview = out[-1]["content"]
+    assert "Timeout could not be safely materialized: source fence has no header timeout contract." in preview
+    assert source in preview
+    assert "```yaml" not in preview
+    assert ("/run p1.o3.." if compound else "/run p2..") in preview
+    active = strip_inert_regions(preview)
+    assert "```json" not in active
+    assert "/run" not in active
+
+
 def test_source_spans_follow_candidate_identity_for_duplicate_plans_and_cross_plan_tail():
     import toas.step as step_mod
 

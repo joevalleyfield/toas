@@ -136,8 +136,11 @@ def render_plan_recovery(
     remainder_source: str | None = None,
     remainder_reference: str | None = None,
 ) -> str:
-    retry_yaml = (retry_source if retry_source is not None else yaml.safe_dump([retry], sort_keys=False)).strip()
-    rendered_retry = retry_content.strip() if retry_content is not None else f"```yaml\n{retry_yaml}\n```"
+    if retry_content is not None:
+        rendered_retry = retry_content.rstrip("\r\n")
+    else:
+        retry_yaml = (retry_source if retry_source is not None else yaml.safe_dump([retry], sort_keys=False)).strip()
+        rendered_retry = f"```yaml\n{retry_yaml}\n```"
     sections = [rendered_retry]
     if remainder_reference is not None:
         sections.extend(["Remaining referenced assistant source (bounded):", remainder_reference])
