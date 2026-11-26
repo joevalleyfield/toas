@@ -154,8 +154,8 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261125-compound-shell-spill-budget]** Scale default `threshold_lines` and `threshold_bytes` for compound shell commands (`&&`, `||`, `;`, multiline scripts) by the number of logical subcom...
+- **[T261125-prompt-effective-shell-grants]** Show effective shell grants in rendered prompts
 - **[T261125-prompt-ref-shortcuts]** Add short aliases for common `/prompt` templates
-- **[T261125-scoped-config-set]** Allow `/config set <key> <value> [--scope <global|user|workspace|session>]` and `/config unset <key> [--scope <global|user|workspace|session>]` to per...
 - **[T261125-xml-tool-call-harvester]** Harvest XML `<tool_call>` blocks emitted literally in assistant responses (such as Qwen `<tool_call><function=read_file><path>...</path></function></t...
 <!-- WORKBOARD:NOW:END -->
 
@@ -222,8 +222,8 @@ should return only with a current timing reproduction.
 - **[T261125-use-one-policy-snapshot-per-step]** Use one policy snapshot per step
 - **[T261125-skill-advertisement-policy]** Configure advertised skills
 - **[T261125-set-up-and-select-models-without-discovery]** Set up and select models without discovery
+- **[T261125-scoped-config-set]** Allow `/config set <key> <value> [--scope <global|user|workspace|session>]` and `/config unset <key> [--scope <global|user|workspace|session>]` to per...
 - **[T261125-run-explicitly-selected-shell-operations-with-user-authority]** Run explicitly selected shell operations with user authority
-- **[T261125-persist-user-and-workspace-policy-in-config-files]** Persist user and workspace policy in config files
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

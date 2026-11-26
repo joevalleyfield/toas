@@ -49,8 +49,23 @@ Allow `/config set <key> <value> [--scope <global|user|workspace|session>]` and 
   sandbox-denied socket binds and unavailable bundled skills in the
   source checkout.
 
+## Closure verification — 2026-11-25
+
+- Verified the persistence and discoverability changes from `0d22bc6f`
+  on the current lineage. Real `toas step --control` runs showed the
+  global and workspace file paths, the session override, and the winning
+  source after each unset. The nested array-table value stayed intact.
+  A write that would lose a TOML date reported an error and left the file
+  byte-for-byte intact. The full suite also exercised the user-scope round
+  trip against a temporary home.
+- The full `scripts/check.sh` run initially isolated a stale bootstrap
+  test fixture from prompt-grant work. After prerequisite commit
+  `aeac3866`, the full check passed in a socket-capable environment with
+  bundled skills available. The suite had 4,205 passing tests, 9 skipped,
+  and 100.00% repository statement coverage. All 17 replay acceptance
+  scenarios, Ruff, and mypy passed.
+
 ## Status
 
-Open pending the repository-wide check gate. Recheck in a socket-capable
-environment with working bundled skill discovery and require 100%
-repository statement coverage before closure.
+Closed. Scoped writes, source inspection, and the repository-wide check
+gate are verified.
