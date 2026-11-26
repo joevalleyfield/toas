@@ -13,21 +13,18 @@ are verified and closed. The CLI, transcript prompt selector, and session
 continuation show the same grant list, including when it is empty. Config
 merges now retain the tools-guidance constraints used in those renders.
 
-Live `toas step` runs verified that Python fence and YAML retries preserve
-authored source and enforce the visible timeout. Refused compound retries
-keep the authored source and bounded continuation inert. Keep
-[retry materialization](open/260901-retry-materialization-adapters.md) focused
-on the reproduced `json exec` gap. Carry the authored source through selection
-and show an inert preview with an explicit reason when timeout patching is
-unsupported. Review [local intake](in/README.md) before selecting the next
-issue so incoming reports can be assessed alongside existing work.
+[Retry materialization](closed/260901-retry-materialization-adapters.md)
+is verified and closed. Python fence and YAML retries preserve authored
+source and enforce the visible timeout. A failed referenced JSON fence now
+appears in an inert preview with a reason and the bounded continuation.
+Review [local intake](in/README.md) at the start of the next pass.
 
-Recent effort also added native response harvesting, XML call harvesting,
-assistant executable fence recognition, and prompt shortcuts. The
-[tool-ingress parent](open/260803-tool-intent-ingress-separation.md) still
-tracks native schema advertisement and result round-tripping. Select further
-ingress work through a concrete provider or operator workflow. Experimental
-captures on `codex/action-channel-experiments` remain independent.
+Reconcile [XML call harvesting](open/261125-xml-tool-call-harvester.md) against
+its captured Qwen `read_file` workflow next. The parser and extraction wiring
+landed in `617b6ade`. The task still needs evidence from the captured workflow
+before closing or selecting follow-on ingress work. The
+[tool-ingress parent](open/260803-tool-intent-ingress-separation.md) tracks
+native schema advertisement and result round-tripping.
 
 ### Queue reading
 
@@ -51,9 +48,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Finish source-preserving retry recovery.** Resolve the reproduced JSON
-   fallback before broadening retry support. Use a concrete provider or
-   operator workflow to select later work on ingress and executable fences.
+1. **Verify XML call harvesting against the captured workflow.** Use the
+   observed tool output and extraction behavior to close the existing task
+   or bound its remaining gap.
 2. **Choose a concrete operator-facing slice.** State response resilience and
    executable grant matchers have closed. Revisit state-mode reliability with
    fresh prompt/proposal evidence, or evaluate rolling tool failure memory
@@ -204,10 +201,10 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` at `c59736f8` on 2026-11-26 passed.
-  The suite had 4,205 passes, nine skips, and 100.00% statement coverage.
-  All 17 acceptance scenarios, Ruff, and mypy passed. CLI, transcript prompt,
-  and session continuation renders were inspected.
+- **macOS:** Full `scripts/check.sh` passed for the runtime in `2f5d1db1`
+  on 2026-11-26. The suite had 4,221 passes, nine skips, and 100.00% statement
+  coverage. All 17 acceptance scenarios, Ruff, and mypy passed. A live
+  JSON retry and its durable tool records were inspected.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
