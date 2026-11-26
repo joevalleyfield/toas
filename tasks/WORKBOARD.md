@@ -13,10 +13,13 @@ are verified and closed. The CLI, transcript prompt selector, and session
 continuation show the same grant list, including when it is empty. Config
 merges now retain the tools-guidance constraints used in those renders.
 
-Next, reconcile [retry materialization](open/260901-retry-materialization-adapters.md)
-with its landed fence adapter and source-reference integration. Verify one
-operator workflow from failed fence through visible retry and execution, then
-record any remaining gap against the existing task. The
+Live `toas step` runs verified that Python fence and YAML retries preserve
+authored source and enforce the visible timeout. Refused compound retries
+keep the authored source and bounded continuation inert. Keep
+[retry materialization](open/260901-retry-materialization-adapters.md) focused
+on the reproduced `json exec` gap. Carry the authored source through selection
+and show an inert preview with an explicit reason when timeout patching is
+unsupported. The
 [temporary subdirectory inspection report](in/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
 remains in intake for a separate bounded investigation.
 
@@ -49,9 +52,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Reconcile landed work with its tasks and operator docs.** Start with
-   retry materialization. Use a concrete provider or operator workflow to
-   select any later work on ingress and executable fences.
+1. **Finish source-preserving retry recovery.** Resolve the reproduced JSON
+   fallback before broadening retry support. Use a concrete provider or
+   operator workflow to select later work on ingress and executable fences.
 2. **Choose a concrete operator-facing slice.** State response resilience and
    executable grant matchers have closed. Revisit state-mode reliability with
    fresh prompt/proposal evidence, or evaluate rolling tool failure memory
@@ -150,7 +153,7 @@ Neither dated vote is a literal current queue.
 - **[T260823-projection-discoverability]** Develop the discoverability and progressive-disclosure model for TOAS-owned prompt and projection surfaces as the family grows beyond `concept-graph` ... ⚠️ Stale
 - **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho... ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
-- **[T260901-retry-materialization-adapters]** Representation-Neutral Retry Materialization ⚠️ Stale
+- **[T260901-retry-materialization-adapters]** Representation-Neutral Retry Materialization
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... ⚠️ Stale
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends ⚠️ Stale
