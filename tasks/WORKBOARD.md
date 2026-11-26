@@ -5,17 +5,20 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-11-25
+### Current focus — 2026-11-26
 
-Scoped config is [verified and closed](closed/261125-scoped-config-set.md).
-Transcript commands now have verified file-backed set/unset behavior,
-effective-source inspection, and preservation of unrelated nested values.
+[Scoped config](closed/261125-scoped-config-set.md) and
+[effective shell grants in prompts](closed/261125-prompt-effective-shell-grants.md)
+are verified and closed. The CLI, transcript prompt selector, and session
+continuation show the same grant list, including when it is empty. Config
+merges now retain the tools-guidance constraints used in those renders.
 
-Finish reconciling [effective shell grants in prompts](open/261125-prompt-effective-shell-grants.md).
-The rendering change landed and bootstrap now has focused test and CLI
-evidence. Check the remaining prompt entry points against the task before
-choosing another policy slice. The [temporary subdirectory inspection report](in/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
-is an intake item for a separate bounded investigation.
+Next, reconcile [retry materialization](open/260901-retry-materialization-adapters.md)
+with its landed fence adapter and source-reference integration. Verify one
+operator workflow from failed fence through visible retry and execution, then
+record any remaining gap against the existing task. The
+[temporary subdirectory inspection report](in/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
+remains in intake for a separate bounded investigation.
 
 Recent effort also added native response harvesting, XML call harvesting,
 assistant executable fence recognition, and prompt shortcuts. The
@@ -47,8 +50,8 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 ### Practical sequence
 
 1. **Reconcile landed work with its tasks and operator docs.** Start with
-   effective grant rendering, then audit the remaining scope of ingress,
-   executable fences, and retry materialization against current artifacts.
+   retry materialization. Use a concrete provider or operator workflow to
+   select any later work on ingress and executable fences.
 2. **Choose a concrete operator-facing slice.** State response resilience and
    executable grant matchers have closed. Revisit state-mode reliability with
    fresh prompt/proposal evidence, or evaluate rolling tool failure memory
@@ -200,10 +203,10 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` at `aeac3866` on 2026-11-25 passed in a
-  socket-capable environment with bundled skills available. The suite had
-  4,205 passes, nine skips, and 100.00% statement coverage. All 17 acceptance
-  scenarios, Ruff, and mypy passed. Scoped config CLI output was inspected.
+- **macOS:** Full `scripts/check.sh` at `c59736f8` on 2026-11-26 passed.
+  The suite had 4,205 passes, nine skips, and 100.00% statement coverage.
+  All 17 acceptance scenarios, Ruff, and mypy passed. CLI, transcript prompt,
+  and session continuation renders were inspected.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
