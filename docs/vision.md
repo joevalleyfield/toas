@@ -133,8 +133,9 @@ Intent is split along two axes:
 
 ### Structural Intent
 
-- CALLABLE = the tail contains a parseable actionable YAML block
-- NOT CALLABLE = it does not
+- CALLABLE = the frontier selects valid executable intent under the applicable
+  lane rules. Examples include YAML tool plans and active executable fences.
+- NOT CALLABLE = the frontier selects no executable intent
 
 ### Turn Ownership
 
@@ -184,9 +185,9 @@ Rules:
   - `## TOAS:SYSTEM` (optional; only once at top)
   - `## TOAS:USER`
   - `## TOAS:ASSISTANT`
-- only the last YAML block is actionable
-- YAML must parse to become callable
-- everything else is working text
+- YAML tool plans must parse and normalize before they can execute
+- executable fences use lane-specific activation, validation, and authority
+  rules. Explicitly inert regions remain working text.
 - line-start marker collisions inside message content are escaped on render (`\## TOAS:...`) and unescaped at parse boundary
 - `## RESULT` is content inside a turn, not a transcript role marker or structural boundary
 

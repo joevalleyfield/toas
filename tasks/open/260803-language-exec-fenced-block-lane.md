@@ -659,3 +659,10 @@ CommonMark round-trip artifacts from web LLMs/editors, and opinions on whether
 Bounded stepping now uses the assistant plan selector when deciding whether
 an executable fence needs another step. The four-turn regression covers a
 promptless Bash fence and a YAML plan through the counted CLI step path.
+
+## Shipped surface documentation
+
+The [vision](../../docs/vision.md#frontier-and-intent) now describes executable
+fences alongside YAML tool plans. The
+[retry materialization closure](../closed/260901-retry-materialization-adapters.md)
+records live JSON and interpreter-fence evidence.
