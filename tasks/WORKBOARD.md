@@ -7,12 +7,15 @@
 
 ### Current focus — 2026-11-25
 
-Make the recently landed scoped config workflow discoverable and verify it
-through the transcript. File-backed policy and a single policy snapshot per
-step have landed. The [scoped config task](open/261125-scoped-config-set.md)
-tracks writing and clearing durable defaults. Focused tests and CLI inspection
-verified the persistence fix and operator help. Closure awaits a full check
-run with working socket binds and bundled skill discovery.
+Scoped config is [verified and closed](closed/261125-scoped-config-set.md).
+Transcript commands now have verified file-backed set/unset behavior,
+effective-source inspection, and preservation of unrelated nested values.
+
+Finish reconciling [effective shell grants in prompts](open/261125-prompt-effective-shell-grants.md).
+The rendering change landed and bootstrap now has focused test and CLI
+evidence. Check the remaining prompt entry points against the task before
+choosing another policy slice. The [temporary subdirectory inspection report](in/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
+is an intake item for a separate bounded investigation.
 
 Recent effort also added native response harvesting, XML call harvesting,
 assistant executable fence recognition, and prompt shortcuts. The
@@ -44,7 +47,7 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 ### Practical sequence
 
 1. **Reconcile landed work with its tasks and operator docs.** Start with
-   the scoped config check gate, then audit the remaining scope of ingress,
+   effective grant rendering, then audit the remaining scope of ingress,
    executable fences, and retry materialization against current artifacts.
 2. **Choose a concrete operator-facing slice.** State response resilience and
    executable grant matchers have closed. Revisit state-mode reliability with
@@ -198,9 +201,10 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` at `622742c9`: 3,595 passed, nine skipped,
-  17 deselected; 100.00% statement coverage; all 17 acceptance scenarios, Ruff,
-  and mypy passed. Actual scratch rendering and Vim result buffer inspected.
+- **macOS:** Full `scripts/check.sh` at `aeac3866` on 2026-11-25 passed in a
+  socket-capable environment with bundled skills available. The suite had
+  4,205 passes, nine skips, and 100.00% statement coverage. All 17 acceptance
+  scenarios, Ruff, and mypy passed. Scoped config CLI output was inspected.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
