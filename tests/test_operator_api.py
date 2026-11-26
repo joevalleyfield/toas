@@ -1296,14 +1296,15 @@ def test_transcript_text_refuses_fatal_history_corruption(tmp_path, monkeypatch)
 def test_prompt_text_resolves_with_configured_constraints(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "toas.toml").write_text(
-        '[prompt]\nmode = "direct"\nconstraints = ["x"]\n',
+        '[prompt]\nconstraints = ["tools-guidance-core"]\n'
+        '[shell]\nallowed_commands = ["pwd"]\n',
         encoding="utf-8",
     )
     events_path = tmp_path / ".toas/events.jsonl"
     events_path.parent.mkdir(parents=True, exist_ok=True)
     _write_events(events_path, ['{"id":"n0","parent":null,"role":"user","content":"hello","metadata":{}}'])
-    out = prompt_text(events_path=events_path, ref="dynamic/capabilities/overview_v1")
-    assert "TOAS" in out.text
+    out = prompt_text(events_path=events_path, ref="default")
+    assert out.text.count("allowed commands: pwd") == 2
 
 
 def test_prompt_list_lines_lists_assets():

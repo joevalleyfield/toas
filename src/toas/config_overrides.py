@@ -257,6 +257,9 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
             raise ValueError(f"capability_advertisement.{key}: expected a list of skill names")
         advertisement_values[key] = tuple(values)
     capability_advertisement = classes["CapabilityAdvertisementPolicy"](**advertisement_values)
+    prompt_values = dict(merged["prompt"])
+    prompt_values["constraints"] = tuple(prompt_values["constraints"])
+    prompt = classes["PromptPolicy"](**prompt_values)
     session = classes["SessionPolicy"](**merged.get("session", {}))
     tool_writes = classes["ToolWritePolicy"](**merged.get("tool_writes", {}))
     backend_startup = classes["BackendStartupPolicy"](**merged.get("backend_startup", {}))
@@ -308,6 +311,7 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         "storage": storage,
         "shell": shell,
         "capability_advertisement": capability_advertisement,
+        "prompt": prompt,
         "session": session,
         "tool_writes": tool_writes,
         "backend_startup": backend_startup,
