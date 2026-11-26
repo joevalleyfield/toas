@@ -12,12 +12,12 @@ from toas.runtime.operator_commands import execute_operator_command
 from toas.runtime.retry_materialization import RetryMaterialization
 from toas.runtime.source_reference_operations import (
     SourceSelection,
-    _retry_source,
     _selected_source_for_index,
     _tail_selector_for_failure,
     handle_source_reference_commands,
     resolve_source_selections,
 )
+from toas.shell_intent import strip_inert_regions
 
 
 def _ctx(working):
@@ -321,14 +321,97 @@ def test_tail_selector_returns_none_for_unmatched_failure_position():
     assert _tail_selector_for_failure(selections=[selection], failed_index=0) is None
 
 
-def test_retry_source_preserves_existing_timeout_and_handles_missing_args():
-    shell = {"tool_name": "shell", "args": {"argv": ["echo", "ok"]}}
-    echo = {"tool_name": "echo", "args": {"text": "ok"}}
-    assert _retry_source("# authored\n- tool_name: shell\n  args:\n    timeout_s: 2\n", shell, 9).endswith("timeout_s: 2\n")
-    assert "timeout_s: 9" in _retry_source("- tool_name: shell\n", shell, 9)
-    assert "timeout_s: 9" in _retry_source("- tool_name: shell\n  args: {}\n", shell, 9)
-    assert _retry_source("- tool_name: echo\n  args:\n    text: ok\n", echo, 9).endswith("text: ok\n")
-    assert _retry_source("", echo, 9) is None
+@pytest.mark.parametrize(
+    ("source", "projected", "refused"),
+    [
+        (
+            '- tool_name: python_script\n  args: # authored\n'
+            '    script: |\n      # timeout_s: 99\n      print(1)\n'
+            '    runtime: [toas-missing-python]',
+            '- tool_name: python_script\n  args: # authored\n'
+            '    timeout_s: 5\n    script: |\n      # timeout_s: 99\n      print(1)\n'
+            '    runtime: [toas-missing-python]',
+            False,
+        ),
+        (
+            '- tool_name: python_script\n  args: {script: "print(1)", runtime: [toas-missing-python]}',
+            '- tool_name: python_script\n  args: {timeout_s: 5, script: "print(1)", runtime: [toas-missing-python]}',
+            False,
+        ),
+        (
+            '- tool_name: python_script\n  args: {runtime: [toas-missing-python], script: "print(1)", "timeout_s": 2}',
+            None,
+            False,
+        ),
+        ('- tool_name: python_script\n  args: {}', '- tool_name: python_script\n  args: {timeout_s: 5}', False),
+        ('- tool_name: python_script', '- args:\n    timeout_s: 5\n  tool_name: python_script', False),
+        ('{tool_name: python_script}', '{args: {timeout_s: 5}, tool_name: python_script}', False),
+        ('- tool_name: python_script\n  args: null', None, True),
+        ('- tool_name: python_script\n  args: {}\n  args: {}', None, True),
+        ('- tool_name: python_script\n  args: {timeout_s: 2, timeout_s: 3}', None, True),
+        ('- extra: &shared {}\n  tool_name: python_script\n  args: *shared', None, True),
+        (
+            '- tool_name: python_script\n  arguments: {script: "print(1)", runtime: [toas-missing-python]}',
+            '- tool_name: python_script\n  arguments: {timeout_s: 5, script: "print(1)", runtime: [toas-missing-python]}',
+            False,
+        ),
+        ('- args: {<<: {script: "print(1)", timeout_s: 2}, runtime: [toas-missing-python]}\n  tool_name: python_script',
+         None, False),
+        ('- tool_name: python_script\n  <<: {args: {script: "print(1)", runtime: [toas-missing-python]}}',
+         None, True),
+    ],
+)
+def test_referenced_yaml_retry_preserves_the_authored_operation(source, projected, refused):
+    out = execute_operator_command(
+        "run",
+        ["p1"],
+        execute=lambda _working, _plan: [],
+        events=[],
+        working=[
+            {"role": "assistant", "content": f"```yaml\n{source}\n```"},
+            {"role": "user", "content": "/run p1"},
+        ],
+        transcript="",
+        command_cwd=".",
+        previous_command_cwd=None,
+        workspace_mode="strict",
+        workspace_roots=[str(Path(".").resolve())],
+        config=OperatorConfig(),
+    )
+    recovery = out[-1]["content"]
+    assert f"```yaml\n{projected or source}\n```" in recovery
+    assert ("Timeout could not be safely materialized" in recovery) is refused
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '- tool_name: echo\n  args: &shared {text: hi}\n- tool_name: python_script\n  args: *shared',
+        '[{tool_name: echo, args: {text: hi}}, {tool_name: python_script}]',
+    ],
+)
+def test_referenced_yaml_retry_reports_source_without_an_isolated_operation(source):
+    out = execute_operator_command(
+        "run",
+        ["p1.o2.."],
+        execute=lambda _working, _plan: [],
+        events=[],
+        working=[
+            {"role": "assistant", "content": f"```yaml\n{source}\n```\n```yaml\n- tool_name: echo\n  args: {{text: tail}}\n```"},
+            {"role": "user", "content": "/run p1.o2.."},
+        ],
+        transcript="",
+        command_cwd=".",
+        previous_command_cwd=None,
+        workspace_mode="strict",
+        workspace_roots=[str(Path(".").resolve())],
+        config=OperatorConfig(),
+    )
+    preview = out[-1]["content"]
+    assert "Timeout could not be safely materialized" in preview
+    assert "/run p2.." in preview
+    assert "/run" not in strip_inert_regions(preview)
+    assert "```yaml" not in strip_inert_regions(preview)
 
 
 def test_source_spans_follow_candidate_identity_for_duplicate_plans_and_cross_plan_tail():

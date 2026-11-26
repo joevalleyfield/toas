@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import yaml
+
+from ..graph import normalize_tool_plan
 from .fence_activation import classify_fence_activation
 from .markdown_fence import fence_attributes, scan_markdown_fences
 
@@ -13,6 +16,60 @@ class RetryMaterialization:
 
     content: str | None
     reason: str | None = None
+
+
+def materialize_yaml_timeout(*, content: str, call: dict, timeout_s: int) -> RetryMaterialization:
+    """Patch the operation's actual args mapping and check the executed shape."""
+    refusal = RetryMaterialization(None, "YAML args cannot be patched without changing the authored operation")
+    try:
+        operation = yaml.compose(content, Loader=yaml.SafeLoader)
+        if isinstance(operation, yaml.SequenceNode) and len(operation.value) == 1:
+            operation = operation.value[0]
+        if not isinstance(operation, yaml.MappingNode):
+            return refusal
+        args_entries = [
+            (key, value)
+            for key, value in operation.value
+            if key.value in ("args", "arguments", "params", "parameters")
+        ]
+        if not args_entries:
+            key = operation.value[0][0]
+            start = key.start_mark.index
+            if operation.flow_style:
+                insertion = f"args: {{timeout_s: {timeout_s}}}, "
+            else:
+                indent = " " * key.start_mark.column
+                insertion = f"args:\n{indent}  timeout_s: {timeout_s}\n{indent}"
+        else:
+            if len(args_entries) != 1:
+                return refusal
+            key, args = args_entries[0]
+            if not isinstance(args, yaml.MappingNode) or args.start_mark.index < key.end_mark.index:
+                return refusal
+            timeouts = [name for name, _ in args.value if name.value == "timeout_s"]
+            if len(timeouts) > 1:
+                return refusal
+            if "timeout_s" in call["args"]:
+                return RetryMaterialization(content)
+            if args.flow_style:
+                start = args.end_mark.index - 1
+                insertion = f"timeout_s: {timeout_s}"
+                if args.value:
+                    start = args.value[0][0].start_mark.index
+                    insertion += ", "
+            else:
+                first_key = args.value[0][0]
+                start = first_key.start_mark.index
+                insertion = f"timeout_s: {timeout_s}\n" + " " * first_key.start_mark.column
+
+        patched = content[:start] + insertion + content[start:]
+        plan, error = normalize_tool_plan(yaml.safe_load(patched))
+        expected = {**call, "args": {**call["args"], "timeout_s": timeout_s}}
+        if error is None and plan == [expected]:
+            return RetryMaterialization(patched)
+    except yaml.YAMLError:
+        pass
+    return refusal
 
 
 def materialize_executable_fence_timeout(*, content: str, opening_offset: int, timeout_s: int) -> RetryMaterialization:

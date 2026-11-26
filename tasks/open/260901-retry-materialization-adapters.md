@@ -148,3 +148,31 @@ is an interchangeable recovery lingua franca.
   visible with an explicit instruction to edit its timeout before stepping.
   JSON and YAML remain deliberately body-governed forms rather than receiving
   a fence-header timeout projection.
+- 2026-11-26: Verified the landed fence adapter through the local CLI. A
+  referenced Python fence failed on a missing interpreter. The retry added
+  only ` timeout_s=1` to the opening line. After changing the interpreter to
+  `python3`, a two-second script timed out after the visible one second.
+- A referenced YAML `python_script` with `args: # comment` reproduced a
+  duplicate `args` key that erased the script and runtime. Replaced the
+  textual heuristic with parser-mark insertions and normalized-plan validation.
+  The live retry retained the mapping comment, block scalar, and original
+  runtime. After changing the runtime, the projected timeout took effect.
+  Public dispatch tests cover block and flow mappings, alternate argument
+  keys, existing timeouts, duplicate keys, aliases, and ambiguous spans.
+- Refused materializations now display the authored source and bounded
+  remainder in one inert preview. In a live `/run p1.o2..` fixture, the
+  failed operation shared a flow sequence with an excluded echo, and the
+  selector also included a later echo plan. Stepping the refusal verbatim
+  dispatched neither echo. The only tool result remained the original
+  Python failure.
+- Remaining closure gap: a referenced `json exec` fence containing a
+  `python_script` with a nonexistent runtime still emits synthesized YAML
+  after `/run p1` fails, with no source-form refusal. Carry its authored
+  source span through selection and verify that unsupported body-governed
+  forms produce an inert preview and explicit reason. Keep JSON timeout
+  projection deferred until it has an established editable contract.
+
+  Verification on the YAML/refusal change: `scripts/check.sh` passed with
+  local socket access. 4,219 routine tests passed, 9 skipped, and statement
+  coverage was 100.00%. The 17 replay acceptance scenarios, Ruff, and mypy
+  passed.

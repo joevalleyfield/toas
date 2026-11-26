@@ -138,10 +138,7 @@ def render_plan_recovery(
 ) -> str:
     retry_yaml = (retry_source if retry_source is not None else yaml.safe_dump([retry], sort_keys=False)).strip()
     rendered_retry = retry_content.strip() if retry_content is not None else f"```yaml\n{retry_yaml}\n```"
-    sections = ["Retry failed operation (edit directly, then step):"]
-    if retry_note is not None:
-        sections.append(retry_note)
-    sections.append(rendered_retry)
+    sections = [rendered_retry]
     if remainder_reference is not None:
         sections.extend(["Remaining referenced assistant source (bounded):", remainder_reference])
     elif remainder:
@@ -154,7 +151,11 @@ def render_plan_recovery(
                 f"```yaml staged\n{remainder_yaml}\n```",
             ]
         )
-    return "\n\n".join(sections)
+    rendered = "\n\n".join(sections)
+    if retry_note is not None:
+        preview_fence = "`" * (max(map(len, re.findall(r"`+", rendered))) + 1)
+        return f"{retry_note}\n\n{preview_fence}text toas-output potency=inert\n{rendered}\n{preview_fence}"
+    return f"Retry failed operation (edit directly, then step):\n\n{rendered}"
 
 
 def extract_staged_plan(content: str) -> list[dict]:

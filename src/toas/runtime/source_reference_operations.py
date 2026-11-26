@@ -11,7 +11,7 @@ from .frontier_resolution import extract_plan_source
 from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences
 from .operator_command_context import OperatorCommandContext
-from .retry_materialization import materialize_executable_fence_timeout
+from .retry_materialization import materialize_executable_fence_timeout, materialize_yaml_timeout
 
 _SELECTOR_RE = re.compile(r"^p(?P<plan>-?[1-9][0-9]*)(?:\.o(?P<operation>-?[1-9][0-9]*))?(?P<tail>\.\.)?$")
 _USAGE = "usage: /run|/stage [pN|pN..|pN.oM|pN.oM..|oM|oM..]"
@@ -238,26 +238,37 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
         else None
     )
     retry_form = _selected_form_for_index(selections=selections, index=failed_index) if failed_index is not None else None
+    retry_yaml = None
     retry_content = None
-    retry_note = None
+    reason = None
     if retry_source is not None and retry_form == "fence":
         materialization = materialize_executable_fence_timeout(
             content=retry_source, opening_offset=0, timeout_s=context.config.shell.assistant_timeout_s
         )
         retry_content = materialization.content or retry_source
-        if materialization.reason is not None:
-            retry_note = f"Timeout could not be safely materialized: {materialization.reason}. Edit the source explicitly before stepping."
+        reason = materialization.reason
+    if retry_source is not None and retry_form == "yaml" and failed_index is not None:
+        call = plan[failed_index]
+        tool = REGISTRY.get(cast(str, call.get("tool_name")))
+        retry_yaml = retry_source
+        if tool is not None and "timeout_s" in tool.optional_args:
+            materialization = materialize_yaml_timeout(
+                content=retry_source, call=call, timeout_s=context.config.shell.assistant_timeout_s
+            )
+            retry_yaml = materialization.content or retry_source
+            reason = materialization.reason
+    retry_note = (
+        f"Timeout could not be safely materialized: {reason}. "
+        "Copy only the failed operation into an executable block and set its timeout explicitly before stepping."
+        if reason is not None else None
+    )
     _append_plan_recovery_consequence(
         step_mod=step_mod,
         consequences=nodes,
         plan=plan,
         results=nodes,
         frontier_content="",
-        retry_source=(
-            _retry_source(retry_source, plan[failed_index], context.config.shell.assistant_timeout_s)
-            if retry_source is not None and retry_form == "yaml" and failed_index is not None
-            else None
-        ),
+        retry_source=retry_yaml,
         retry_content=retry_content,
         retry_note=retry_note,
         remainder_reference=_tail_reference(selections=selections, results=nodes),
@@ -290,23 +301,6 @@ def _tail_selector_for_failure(*, selections: list[SourceSelection], failed_inde
             return None
         position = selection_end
     return None
-
-
-def _retry_source(source: str, call: dict, timeout_s: int) -> str | None:
-    if not source:
-        return None
-    tool_name = cast(str, call.get("tool_name"))
-    tool = REGISTRY.get(tool_name)
-    if tool is None or "timeout_s" not in tool.optional_args:
-        return source
-    if re.search(r"(?m)^\s+timeout_s\s*:", source):
-        return source
-    args_match = re.search(r"(?m)^(\s*)args:\s*(\{\})?\s*$", source)
-    if args_match is not None:
-        indent = args_match.group(1)
-        replacement = f"{indent}args:\n{indent}  timeout_s: {timeout_s}"
-        return source[: args_match.start()] + replacement + source[args_match.end() :]
-    return source.rstrip() + f"\n  args:\n    timeout_s: {timeout_s}\n"
 
 
 def _failed_index(nodes: list[dict]) -> int | None:
