@@ -7,7 +7,7 @@ Like other agent harnesses, TOAS handles model calls, tool execution, context ma
 The name originally stood for **Transcript-Oriented Agent System**.
 
 The system is built around three things:
-- `session.md` (default): the user-controlled working transcript
+- `.toas/session.md` (default): the user-controlled working transcript
   - configurable via `.toas/config.toml` (or `toas.toml` compatibility path) as `[session] transcript_path = ".toas/session1.md"`
 - `.toas/events.jsonl` (default): append-only durable state
   - compatibility fallback: root `events.jsonl` is still honored when present
