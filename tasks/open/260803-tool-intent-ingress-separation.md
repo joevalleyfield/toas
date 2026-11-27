@@ -163,6 +163,9 @@ of accepted lanes. Start by testing explicit native advertisement on the local
 model. A live provider accepting TOAS-generated correlated results remains a
 separate round-trip milestone.
 
+The bounded [native echo advertisement child](261127-native-echo-advertisement.md)
+owns the first opt-in OpenAI-compatible request and local verification.
+
 ### Alternate ingress and shared execution already exist
 
 - `src/toas/graph.py::normalize_tool_plan` owns canonical callable aliases,
