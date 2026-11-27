@@ -24,11 +24,12 @@ and closed. The captured Qwen `read_file` shape worked at the assistant
 frontier and through editable `/extract` adoption. Fenced and explicitly
 inert copies produced no tool events or candidates.
 
-Review the remaining scope of the
-[tool-ingress parent](open/260803-tool-intent-ingress-separation.md) next.
-Inbound native calls already reach the editable frontier. Identify the
-first missing transition in an observed provider-native call and result
-workflow before opening a schema advertisement or result projection slice.
+The [tool-ingress parent](open/260803-tool-intent-ingress-separation.md)
+records the native call replay. The first missing transition is outbound
+schema advertisement. The call stages and executes in separate steps, and
+the next model request carries the result as transcript text. Decide whether
+to expose native selection only after a provider accepts correlated results,
+or offer an explicitly limited advertisement probe first.
 
 ### Queue reading
 
@@ -52,9 +53,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Bound the remaining native tool round-trip gap.** Start with the
-   shipped inbound adapter and one provider trace. Use that evidence to
-   establish the next acceptance criterion in the existing ingress parent.
+1. **Resolve native profile exposure.** Use the replay and acceptance
+   criteria in the ingress parent to sequence advertisement and result
+   projection. Verify one live call and correlated result before treating
+   the native workflow as complete.
 2. **Choose a concrete operator-facing slice.** State response resilience and
    executable grant matchers have closed. Revisit state-mode reliability with
    fresh prompt/proposal evidence, or evaluate rolling tool failure memory
