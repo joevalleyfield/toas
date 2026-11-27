@@ -2,8 +2,8 @@ import pytest
 
 from toas.capability_prompts import (
     _tool_shape_hint,
-    _tool_summary,
     render_tool_definitions,
+    tool_summary,
 )
 from toas.config import CapabilityAdvertisementPolicy
 from toas.tools import (
@@ -92,8 +92,8 @@ def test_execute_skill_tool_not_found():
 
 
 def test_capability_prompts_skill_definitions():
-    assert "activate an agent skill on-demand" in _tool_summary("skill")
-    assert "activate an agent skill on-demand" in _tool_summary("activate_skill")
+    assert "activate an agent skill on-demand" in tool_summary("skill")
+    assert "activate an agent skill on-demand" in tool_summary("activate_skill")
 
     hint = _tool_shape_hint("skill")
     assert "operation: skill" in hint

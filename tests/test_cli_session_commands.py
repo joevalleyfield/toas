@@ -16,15 +16,20 @@ from toas.runtime.step_generation_runtime import GenerationRunner
 @pytest.mark.parametrize(
     ("stream", "config", "transport", "status", "advertised"),
     [
-        (False, "", "chat_messages", 200, False),
-        (False, "native_echo = true", "chat_messages", 200, True),
-        (True, "native_echo = true", "chat_messages", 200, True),
-        (False, 'native_echo = true\nhidden_tools = ["echo"]', "chat_messages", 200, False),
-        (False, "native_echo = true", "single_user_blob", 200, False),
-        (False, "native_echo = true", "chat_messages", 400, True),
+        (False, "", "chat_messages", 200, ()),
+        (False, "native_echo = true", "chat_messages", 200, ("echo",)),
+        (True, 'native_tools = ["read_file", "echo"]', "chat_messages", 200, ("read_file", "echo")),
+        (
+            False, 'native_tools = ["read_file", "echo", "read_file"]\nhidden_tools = ["echo"]',
+            "chat_messages", 200, ("read_file",),
+        ),
+        (False, 'native_tools = ["echo"]\nhidden_tools = ["echo"]', "chat_messages", 200, ()),
+        (False, 'native_echo = true\nnative_tools = []', "chat_messages", 200, ()),
+        (False, 'native_tools = ["echo"]', "single_user_blob", 200, ()),
+        (False, 'native_tools = ["echo"]', "chat_messages", 400, ("echo",)),
     ],
 )
-def test_native_echo_advertisement_on_step_wire(
+def test_native_tool_advertisement_on_step_wire(
     tmp_path, monkeypatch, capsys, stream, config, transport, status, advertised,
 ):
     import httpx
@@ -90,19 +95,31 @@ def test_native_echo_advertisement_on_step_wire(
     assert bool(requests[0].get("stream")) is stream
     fields = {key: requests[0][key] for key in ("tools", "tool_choice") if key in requests[0]}
     if advertised:
-        assert fields == {"tool_choice": "auto", "tools": [{
-            "type": "function",
-            "function": {
-                "name": "echo",
-                "description": "Return the provided text unchanged.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"text": {"type": "string"}},
-                    "required": ["text"],
-                    "additionalProperties": False,
+        assert fields["tool_choice"] == "auto"
+        assert all(tool["type"] == "function" for tool in fields["tools"])
+        functions = {tool["function"]["name"]: tool["function"] for tool in fields["tools"]}
+        assert tuple(functions) == advertised
+        assert len(fields["tools"]) == len(advertised)
+        if "echo" in functions:
+            assert functions["echo"]["parameters"] == {
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+                "additionalProperties": False,
+            }
+        if "read_file" in functions:
+            assert functions["read_file"]["parameters"] == {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start_line": {"type": "integer"},
+                    "end_line": {"type": "integer"},
+                    "max_lines": {"type": "integer"},
+                    "show_line_numbers": {"type": "boolean"},
                 },
-            },
-        }]}
+                "required": ["path"],
+                "additionalProperties": False,
+            }
     else:
         assert fields == {}
     if config:

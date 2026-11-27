@@ -423,7 +423,7 @@ hot_journal_limit_mb = 4            # decimal MB; 0 disables automatic events.js
 
 [capability_advertisement]
 profile = "core"                   # core|full|debug
-native_echo = false                 # opt-in OpenAI-compatible echo schema with profile = "full"
+# native_tools = ["read_file", "search"]  # opt-in OpenAI-compatible schemas
 hidden_tools = ["echo_block"]
 # skill_allowlist = ["capture-work-narrative", "workboard"]
 # skill_denylist = ["workboard"]
@@ -458,15 +458,20 @@ Precedence is:
 - config files (global + project layered; highest precedence is project `toas.toml` compatibility when present)
 - environment defaults/runtime defaults
 
-### Native echo advertisement
+### Native tool advertisement
 
-Set `capability_advertisement.profile = "full"` and
-`capability_advertisement.native_echo = true` to offer the `echo` schema on
-OpenAI-compatible `chat_messages` conversation requests. Keep `echo` out of
-`hidden_tools` for this probe. A native response stages an editable plan for
-a later `toas step`. Advertisement leaves the accepted response lanes and
-execution authority unchanged. The `llm_call` record captures the opt-in's
-source and the native fields sent.
+Set `capability_advertisement.native_tools` to the registry names you want to
+offer on OpenAI-compatible `chat_messages` requests. For example, use
+`native_tools = ["read_file", "search"]` in the `[capability_advertisement]`
+table, or enter `/config set capability_advertisement.native_tools read_file,search`.
+Only selected tools visible in the effective profile and outside
+`hidden_tools` are advertised. The default sends no schemas. A native
+response stages an editable plan for a later `toas step`. The `llm_call`
+record captures the configuration source and the native fields sent.
+
+An existing `native_echo = true` setting still selects `echo` when
+`native_tools` is omitted. An explicit `native_tools = []` disables schemas,
+including that legacy opt-in.
 
 ### Automatic Event-Journal Rollover
 

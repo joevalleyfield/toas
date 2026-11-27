@@ -1101,3 +1101,22 @@ def test_spill_max_line_width_and_max_preview_bytes_config():
 def test_native_echo_requires_boolean_config():
     with pytest.raises(ValueError, match=r"capability_advertisement.native_echo: expected a boolean"):
         apply_overrides(OperatorConfig(), {"capability_advertisement": {"native_echo": "false"}})
+
+
+def test_native_tool_selection_round_trips(tmp_path):
+    from toas.runtime.policy_edges import serialize_operator_config_toml
+
+    defaults = OperatorConfig()
+    assert "native_tools" not in serialize_operator_config_toml(defaults)
+    config = apply_dotted_override(defaults, "capability_advertisement.native_tools", "read_file, echo")
+    assert config.capability_advertisement.native_tools == ("read_file", "echo")
+    config = apply_dotted_override(config, "capability_advertisement.native_tools", "[]")
+    path = tmp_path / "toas.toml"
+    path.write_text(serialize_operator_config_toml(config), encoding="utf-8")
+    assert config_from_file(path).capability_advertisement.native_tools == ()
+
+
+@pytest.mark.parametrize("value", ["echo", [42]])
+def test_native_tool_selection_requires_list_of_names(value):
+    with pytest.raises(ValueError, match=r"capability_advertisement.native_tools: expected a list of tool names"):
+        apply_overrides(OperatorConfig(), {"capability_advertisement": {"native_tools": value}})

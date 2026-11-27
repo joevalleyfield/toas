@@ -251,6 +251,11 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     advertisement_values = dict(merged.get("capability_advertisement", {}))
     if not isinstance(advertisement_values["native_echo"], bool):
         raise ValueError("capability_advertisement.native_echo: expected a boolean")
+    native_tools = advertisement_values["native_tools"]
+    if native_tools is not None:
+        if not isinstance(native_tools, (list, tuple)) or not all(isinstance(name, str) for name in native_tools):
+            raise ValueError("capability_advertisement.native_tools: expected a list of tool names")
+        advertisement_values["native_tools"] = tuple(native_tools)
     for key in ("skill_allowlist", "skill_denylist"):
         values = advertisement_values[key]
         if key == "skill_allowlist" and values is None:

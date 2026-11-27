@@ -18,7 +18,7 @@ _CORE_TOOLS = (
 _DEBUG_TOOLS = ("capability_help", "echo_block", "get_structure", "code_survey", "replace_range")
 
 
-def _tool_summary(name: str) -> str:
+def tool_summary(name: str) -> str:
     if name == "echo":
         return "echo back provided text"
     if name == "read_file":
@@ -249,7 +249,7 @@ def render_capability_overview(
     policy = policy or default_backend_policy()
     visible_tools = _visible_tool_names(profile, hidden_tools)
     tool_lines = "\n".join(
-        f"- `{name}`: {_tool_summary(name)} (required args: {', '.join(REGISTRY[name].required_args) or 'none'})"
+        f"- `{name}`: {tool_summary(name)} (required args: {', '.join(REGISTRY[name].required_args) or 'none'})"
         for name in visible_tools
     )
     shape_lines = "\n".join(

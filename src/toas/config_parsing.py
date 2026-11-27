@@ -163,7 +163,11 @@ def parse_config_value(
         return commands_value
     if dotted_key == "shell.assistant_timeout_s":
         return _parse_int_positive(raw, dotted_key=dotted_key)
-    if dotted_key in {"capability_advertisement.skill_allowlist", "capability_advertisement.skill_denylist"}:
+    if dotted_key in {
+        "capability_advertisement.skill_allowlist",
+        "capability_advertisement.skill_denylist",
+        "capability_advertisement.native_tools",
+    }:
         return () if raw.strip() == "[]" else tuple(part.strip() for part in raw.split(",") if part.strip())
     if dotted_key == "capability_advertisement.hidden_tools":
         return tuple(part.strip() for part in raw.split(",") if part.strip())

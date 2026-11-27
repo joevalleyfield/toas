@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..backend_policy import BackendGenerationPolicy, generation_policy_from_config
-from ..capability_prompts import visible_tool_names
+from ..capability_prompts import tool_summary, visible_tool_names
 from ..cli_streaming import StreamPresenter
 from ..config import EndpointRateLimitPolicy, OperatorConfig
 from ..graph import active_policy_state, read_log, write_llm_call_record
@@ -131,6 +131,36 @@ def default_model_invocation_port() -> ModelInvocationPort:
     )
 
 
+_NATIVE_ARGUMENT_SCHEMAS = {
+    "str": {"type": "string"},
+    "int": {"type": "integer"},
+    "float": {"type": "number"},
+    "bool": {"type": "boolean"},
+    "list[str]": {"type": "array", "items": {"type": "string"}},
+    "dict[str, str]": {"type": "object", "additionalProperties": {"type": "string"}},
+    "dict[str, Any]": {"type": "object"},
+}
+
+
+def _native_tool_schema(name: str) -> dict:
+    tool = REGISTRY[name]
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": tool_summary(name),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    arg: _NATIVE_ARGUMENT_SCHEMAS[kind] for arg, kind in tool.arg_types.items()
+                },
+                "required": list(tool.required_args),
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 def resolve_model_invocation(
     *,
     working: list[dict],
@@ -249,34 +279,27 @@ def resolve_model_invocation(
         )
     native_tool_advertisement = None
     capability = operator_config.capability_advertisement
-    if request_messages is None and capability.native_echo:
+    selected_tools = capability.native_tools
+    source_key = "capability_advertisement.native_tools"
+    if selected_tools is None and capability.native_echo:
+        selected_tools = ("echo",)
+        source_key = "capability_advertisement.native_echo"
+    if request_messages is None and selected_tools is not None:
         request_fields: dict = {}
         if (
             selected_settings.llm_provider == "openai"
             and selected_settings.llm_transport_mode == "chat_messages"
-            and "echo" in visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools)
         ):
-            echo = REGISTRY["echo"]
-            request_fields = {
-                "tools": [{
-                    "type": "function",
-                    "function": {
-                        "name": echo.name,
-                        "description": "Return the provided text unchanged.",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {
-                                name: {"type": {"str": "string"}[kind]} for name, kind in echo.arg_types.items()
-                            },
-                            "required": list(echo.required_args),
-                            "additionalProperties": False,
-                        },
-                    },
-                }],
-                "tool_choice": "auto",
-            }
+            visible = set(visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools))
+            schemas = [
+                _native_tool_schema(name)
+                for name in dict.fromkeys(selected_tools)
+                if name in visible
+            ]
+            if schemas:
+                request_fields = {"tools": schemas, "tool_choice": "auto"}
         native_tool_advertisement = {
-            "source": settings_sources.get("capability_advertisement.native_echo", "operator_config"),
+            "source": settings_sources.get(source_key, "operator_config"),
             "request_fields": request_fields,
         }
     return ResolvedModelInvocation(

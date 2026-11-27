@@ -92,16 +92,15 @@ execution success, or which lane is active for an ordinary session.
 - `OpenAIDriver` preserves native calls in JSON and streaming responses,
   including fragmented/interleaved function calls. Call-only responses are
   accepted without fabricating text or promoting reasoning.
-- `LLMDriver.call` does not accept a provider-neutral tool-definition/schema
-  input, so TOAS cannot yet advertise its live registry natively through the
-  driver contract.
+- OpenAI-compatible conversation requests can advertise operator-selected
+  registry tools through the provider request fields. A provider-neutral
+  schema input on `LLMDriver.call` remains open.
 - The public response API carries `tool_calls` to conversation generation,
   which stages native functions through the existing editable structured lane.
   Mixed accompanying text is visible but inert; malformed batches stage no
   requests. Raw calls and original text remain in durable `llm_call` evidence.
-- Native calls are not yet advertised from the live registry or paired with
-  provider-native result-message projection. The inbound adapter deliberately
-  uses ordinary TOAS transcript/result context on subsequent calls.
+- Native result-message projection remains open. Subsequent calls use
+  ordinary TOAS transcript/result context.
 
 Inbound native calls now have a transport-to-frontier path. Complete
 provider-native schema/result round-tripping remains open parent scope.
@@ -165,10 +164,11 @@ separate round-trip milestone.
 
 The [native echo advertisement child](../closed/261127-native-echo-advertisement.md)
 verified the first opt-in OpenAI-compatible request on the local model in
-JSON and SSE. It advertised only the visible registry `echo`, recorded the
-wire fields and config source, and left inbound staging and execution as
-separate steps. Define provider-call identity for edited, omitted, and
-repeated or branched operations before projecting correlated results.
+JSON and SSE. The [native tool selection follow-on](../closed/261127-select-native-tools.md)
+generalized that probe to a configured list of visible registry tools and
+verified `read_file` on the same local endpoint. Define provider-call identity
+for edited, omitted, repeated or branched operations before projecting
+correlated results.
 
 ### Alternate ingress and shared execution already exist
 

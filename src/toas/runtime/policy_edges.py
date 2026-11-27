@@ -116,7 +116,9 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
         values = nested[section]
         lines.append(f"[{section}]")
         for key, value in values.items():
-            if (section, key) == ("llm", "targets") or (key == "skill_allowlist" and value is None):
+            if (section, key) == ("llm", "targets") or (
+                section == "capability_advertisement" and value is None
+            ):
                 continue
             lines.append(f"{key} = {_toml_literal(value)}")
         lines.append("")
