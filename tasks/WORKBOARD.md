@@ -7,11 +7,22 @@
 
 ### Current focus — 2026-11-27
 
-Next, verify explicit native advertisement on the local model through the
+Next, define provider call identity for correlated results in the
 [tool-ingress parent](open/260803-tool-intent-ingress-separation.md).
-Inspect the request and response for one visible registry tool and confirm
-that the advertisement setting leaves accepted lanes independent.
-Correlated native results are the next round-trip milestone.
+Cover edited and omitted operations and repeated or branched occurrences
+before projecting results from durable tool facts.
+
+[Native echo advertisement](closed/261127-native-echo-advertisement.md)
+is verified and closed. Live local Qwen runs in JSON and SSE received one
+visible registry schema with the opt-in enabled, staged an editable plan,
+and executed it on a separate step. Inbound staging remains independent
+of advertisement.
+
+The [offline runner](open/261126-toas-offline-runner.md) has a proposed
+permission-gate-first slice that reuses bounded stepping and awaits
+operator sign-off. [Continue on error](open/261127-continue-on-error-in-multistep-offline.md)
+owns model-recoverable failures inside a run and still needs a recovery
+predicate and feedback shape.
 
 [Compound shell spill budgets](closed/261125-compound-shell-spill-budget.md)
 are verified and closed. Live steps confirmed that direct user commands and
@@ -62,10 +73,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify configurable native advertisement.** Send a schema for one
-   visible tool to the local model and inspect the request and response.
-   Check that changing advertisement preserves the accepted lanes. Verify
-   correlated result projection as the next round-trip milestone.
+1. **Define identity for correlated native results.** Establish when a
+   shared result can carry the provider's call ID, then verify a correlated
+   result request against the local model.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
