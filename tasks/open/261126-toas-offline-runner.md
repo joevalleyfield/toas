@@ -131,6 +131,31 @@ Grounded in `src/toas/` at `234512ff`:
    `process_control.py`, `facade_*`) already keeps a run alive off the
    terminal under RPC. No standalone outbound-notification surface exists yet
    — the channel is genuinely new — but the host/keep-alive half is not.
+5. **The block predicate is already mechanical in the code: the authority
+   boundary.** `tools.py:_authorize_resolved_runtime` raises `RuntimeError`
+   on a denied grant *only* when `_EXECUTION_AUTHORITY == "assistant"`
+   (`tools.py:289-293`). The model cannot clear this itself — widening a
+   grant is an operator action (`/config set shell.allowed …`,
+   `step.py:209`). So the predicate is not a heuristic: **a block is a
+   stop-cause whose resolution lives behind operator authority, not model
+   authority.** The `_EXECUTION_AUTHORITY` check is literally that boundary.
+6. **Classification is a three-layer ladder, not one switch** — so this task
+   and 261127 do not contend for one seam, and a shared "is-it-recoverable"
+   predicate is unnecessary:
+   - **Layer 1 — transport-transient.** `step_generation_runtime.py:275`
+     already classifies LLM-call failures `transient` vs `permanent` and
+     auto-retries transient ones below the turn (`plan.attempts`,
+     `retry_delay_s`). Not model-visible, already exists.
+   - **Layer 2 — model-recoverable (261127's lane).** A `permanent`
+     generation failure or a `tool_result` error the model can see and
+     renegotiate next turn. Model-visible, stays in-loop.
+   - **Layer 3 — human-block (this task).** A stop-cause behind operator
+     authority (the denied grant) that no model turn can clear. Escalates
+     here only because Layers 1–2 cannot own it.
+   An event descends the ladder; it never belongs to two layers. The
+   earlier "one shared classification point" framing is superseded by this
+   ladder — the only new code is the Layer-3 escalation, caught where the
+   denial is raised today.
 
 ## Models / Forecasts / Risks
 
@@ -143,10 +168,14 @@ Grounded in `src/toas/` at `234512ff`:
   state-management problem." Durable replayable history makes an idle run
   cost only a stored `block` record; resume is re-entering `step` from the
   block head, not re-attaching live process state.
-- Risk (new): double-handling. A failure that 261127 would feed back to the
-  model must not also fire a block notification. The two paths need one
-  shared classification point so an event is either model-visible-recoverable
-  *or* human-block, never both.
+- Risk (new, reframed): double-handling. A failure 261127 feeds back to the
+  model must not also fire a block. Resolved by the three-layer ladder
+  (Investigation Finding 6): transport-transient (exists) → model-recoverable
+  (261127) → human-block (this task). An event escalates to Layer 3 only when
+  the layer above cannot own it, so no shared switch is needed — only a
+  Layer-3 escalation at the authority boundary where the denial is raised
+  today (`tools.py:290`). The residual risk is keeping the ladder's boundaries
+  crisp as new block kinds (ambiguity, hard-stop) are added.
 - Risk (new): a block fired into a dead channel strands the run silently
   (the under-scoping failure mode the Gap Analysis named). The first slice's
   local sink keeps the block visible even before real transport exists.
@@ -155,13 +184,16 @@ Grounded in `src/toas/` at `234512ff`:
 
 The three inception unknowns now have named designs.
 
-1. **Block predicate** — *a run blocks when the next layer of consequence
-   cannot be resolved from durable state plus a model turn alone, because it
-   requires an authority or input the model does not possess.* This is the
-   exact complement of 261127's recoverable error (which the model *can*
-   renegotiate next turn). Instances, in intended implementation order:
-   - **permission gate** — `ExecutableGrantDecision(allowed=False)` under a
-     default-deny policy (the first slice);
+1. **Block predicate** — *a block is a stop-cause whose resolution lives
+   behind operator authority, not model authority.* Mechanically grounded:
+   the model cannot clear it from durable state plus its own turn because the
+   resolution is an operator act (grant a capability, answer an ambiguity,
+   lift a stop). This is Layer 3 of the classification ladder (Investigation
+   Finding 6) and the exact complement of 261127's Layer 2. Instances, in
+   intended implementation order:
+   - **permission gate** — the denied grant that `tools.py:290` raises today
+     under `_EXECUTION_AUTHORITY == "assistant"`. The model cannot widen its
+     own grant; the operator can (`/config set shell.allowed …`). First slice.
    - **explicit decision request** — the model emits a decision/ambiguity
      record rather than a tool_request (later);
    - **hard stop** — unrecoverable fault or a safety cutoff (repeated
@@ -184,6 +216,31 @@ The three inception unknowns now have named designs.
    free-text that becomes a user message event) }. First slice writes this to
    a local sink (stdout/file); real e-mail/push/IM is layered on once the
    record+resume loop is proven.
+
+### Record schema sketch (grounded in `graph.py`)
+
+Control records in `graph.py` share `{"kind": …, "payload": {…}}`, appended
+via `append_nodes` without allocating message-event IDs (e.g.
+`write_run_record` → `{"kind": "run", "payload": {"run_id", "status",
+"workdir", "detail"}}`). The `append_state_step_records` allow-list
+(`graph.py:1020`) constrains *state-step* kinds only; top-level control
+writers append freely, so new kinds are low-friction and follow the same
+shape. Proposed pair:
+
+- `write_block_record(path, *, run_id, head_id, kind, decision, context)` →
+  `{"kind": "block", "payload": {"run_id", "head_id", "block_kind"
+  ("permission"|…), "decision": {the gated thing, e.g. denied runtime argv +
+  grant source}, "response_shape" ("allow_deny"|"pick_one"|"free_text"),
+  "context": transcript tail}}`. A companion `run` record moves to
+  `status="blocked"` so run state is self-describing.
+- `write_block_resolution_record(path, *, run_id, block_id, answer)` →
+  `{"kind": "block_resolution", "related_to": <block record>, "payload":
+  {"run_id", "answer"}}`. For `permission`, `answer=allow` applies the same
+  effect as the operator's `/config set shell.allowed …` before re-entry.
+
+Resume reads cleanly from history: the runner re-enters `step` iff the head
+run status is `blocked` *and* a matching `block_resolution` exists;
+otherwise it idles. No sidecar; survives arbitrary idle.
 
 ### First implementation slice (to leave inception)
 
@@ -227,15 +284,28 @@ permission-gate-first sequence.
   `block` record, transport-abstract. First slice = permission-gate block +
   local sink + `toas resume <head>`. The step model and durable history were
   read directly to ground these (Investigation Findings).
+- 2026-11-27 (deeper elaboration, same claim): sharpened the predicate to the
+  **authority boundary** — a block is a stop-cause behind operator authority,
+  mechanically the `_EXECUTION_AUTHORITY == "assistant"` denial at
+  `tools.py:290`. Classification is a **three-layer ladder** (transient /
+  model-recoverable / human-block), which supersedes the earlier "one shared
+  classification point" and cleanly divides this task from 261127. Drafted a
+  `block` / `block_resolution` record-schema pair against `graph.py`'s
+  existing control-record writers.
 
 ## Open Fronts
 
 - Promotion decision: owner sign-off to leave inception and open the
   first-slice follow-on (permission-gate block + resume).
-- Shared classification point so a single event is either 261127-recoverable
-  or a human block, never both (new-risk mitigation).
+- Ladder-boundary upkeep: keep the transient / model-recoverable /
+  human-block layers crisp as new block kinds (ambiguity, hard-stop) land
+  (supersedes the earlier "shared classification point" front).
 - Second-slice unknowns: non-permission block kinds; idle/expiry policy on an
   unanswered block; real transport selection.
+- Record-kind registration: confirm no global node-kind validation gate
+  rejects `block` / `block_resolution` (state-step allow-list at
+  `graph.py:1020` is scoped to state-step kinds only; top-level writers
+  append freely — low risk, worth a grep before coding).
 
 ## Next Actions
 
@@ -243,10 +313,12 @@ permission-gate-first sequence.
   leave inception and open a gap-closing follow-on for the first slice
   (`block` record schema + stop-clean + local-sink projection + `toas
   resume`), with this task as its `Parent:` (requirements-parent pattern).
-- Specify the `block` / `block_resolution` record schemas against
-  `graph.py`'s existing control-record writers before any runtime change.
-- Define the one shared classification point where an event is routed to
-  261127 (model-visible) vs. this task (human block).
+- Firm up the `block` / `block_resolution` record schemas (sketched in
+  Transformations) into writer signatures matching `write_run_record` style,
+  and grep for any node-kind validation gate before coding.
+- With 261127's owner, confirm the three-layer ladder boundary (Layer 2 vs
+  Layer 3) so the `permanent`-error path and the authority-denial path do not
+  overlap. This replaces the earlier "define one shared classification point."
 
 ## Sources
 
