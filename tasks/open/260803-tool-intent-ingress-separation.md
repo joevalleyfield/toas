@@ -106,6 +106,65 @@ execution success, or which lane is active for an ordinary session.
 Inbound native calls now have a transport-to-frontier path. Complete
 provider-native schema/result round-tripping remains open parent scope.
 
+### OpenAI-compatible request and result trace (2026-11-26)
+
+The live llama.cpp/Qwen capture in `3de59d2d` on
+`codex/action-channel-experiments` is the provider reference. Inspect
+`docs/experiments/261117-action-channels/results/base-native-auto-json.request.json`
+and its corresponding `.wire.txt` with `jj file show -r 3de59d2d <path>`.
+The request supplied one `probe_echo` definition and `tool_choice: auto`.
+The endpoint returned a call-only JSON response with `finish_reason:
+tool_calls`, one call ID, and arguments `{"text":"CHANNEL_7"}`. The live
+`switch-native-bash-auto-failure-2` request at that revision also shows two
+assistant call envelopes paired with `role: tool` messages by ID. Its result
+shows HTTP 200 and the requested Bash fence. Those tool messages held
+simulated observations. The experiment did not execute operations.
+
+Replayed the captured JSON over localhost through three real `toas step`
+invocations in a disposable workspace. The replay substituted only the callable
+name `echo` for the experiment-only `probe_echo` in the first response. A
+deterministic text reply completed the follow-up request. Inspected step stdout,
+both HTTP requests, and the append-only journal at full trace level:
+
+| Transition | Observed in TOAS |
+| --- | --- |
+| Initial user turn to model request | One HTTP request with one user message. Both `tools` and `tool_choice` were absent. This is the first missing transition relative to the native-auto capture. |
+| Captured response to editable frontier | Step 1 printed `[READY] native tool calls: 1 request(s) staged for the next step.` and an editable YAML plan. The first `llm_call` retained the original call ID. No tool request or result was recorded. |
+| Editable frontier to shared execution | Step 2 recorded exactly one related `tool_request` and `tool_result`, and printed `[OK] echo: CHANNEL_7`. Both tool records relate to the assistant message. They carry no individual provider call ID. The HTTP request count stayed at one. |
+| Explicit user follow-up to next model request | Step 3 sent user, assistant, user. The staged YAML was assistant text and the result was user text. The request lacked both the assistant `tool_calls` envelope and a correlated `role: tool` message. |
+
+The replay checks TOAS behavior with a historically observed call shape. It
+does not establish that the live endpoint emits native calls on TOAS's current
+unadvertised request or that it interprets TOAS's text result projection as a
+native continuation. The replay assertions verified both HTTP requests and the
+ordered call/request/result/call journal sequence. The focused native
+driver and generation tests passed (32 tests).
+
+#### Acceptance for the next native slice
+
+- Start with one OpenAI-compatible `chat_messages` endpoint and one harmless
+  typed registry operation. In an explicitly selected native test or session,
+  inspect the first real request and its audit evidence for the effective
+  schema and selected mode. Verify equivalent JSON and SSE request shaping.
+- Filter the advertised set by the effective capability visibility and test
+  an excluded tool. Default/text-only sessions must continue to send no native
+  schemas or tool-choice controls. Keep authority checks in shared execution.
+- Preserve one generation step and a separate executable frontier step.
+  Before enabling a native operator profile, verify a subsequent request
+  against the endpoint with the assistant call envelope and exactly one native
+  tool result matched to its call ID from shared durable facts.
+- Establish the identity rule for an edited plan, an omitted operation, and a
+  repeated or branched occurrence before projecting results natively. Test that
+  edits cannot send an unrelated result under an original provider call ID.
+
+Implementation remains in requirements. The first production dispatch depends
+on choosing how the operator selects the native lane, including whether a
+native profile is exposed only after matched results work or advertisement
+can be exercised first through an explicitly limited probe. A live provider
+acceptance of TOAS-generated result messages remains pending. Resolve the
+selection/exposure contract here before filing a user-facing advertisement
+child.
+
 ### Alternate ingress and shared execution already exist
 
 - `src/toas/graph.py::normalize_tool_plan` owns canonical callable aliases,
