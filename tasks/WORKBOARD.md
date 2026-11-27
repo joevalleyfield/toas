@@ -7,15 +7,21 @@
 
 ### Current focus — 2026-11-27
 
+Next, verify explicit native advertisement on the local model through the
+[tool-ingress parent](open/260803-tool-intent-ingress-separation.md).
+Inspect the request and response for one visible registry tool and confirm
+that the advertisement setting leaves accepted lanes independent.
+Correlated native results are the next round-trip milestone.
+
+[Compound shell spill budgets](closed/261125-compound-shell-spill-budget.md)
+are verified and closed. Live steps confirmed that direct user commands and
+registry scripts honor the scaled budget, explicit overrides, and safety caps
+in the final result.
+
 [Prompt reference shortcuts](closed/261125-prompt-ref-shortcuts.md) are
 verified and closed. All four aliases match their full references through
 the CLI and transcript selector. The fence bootstrap, state selectors, and
 top-level browse output were also checked.
-
-Verify the landed
-[compound shell spill budget](open/261125-compound-shell-spill-budget.md).
-Inspect when compound output stays inline or spills for both shell entry
-points, including explicit overrides and the safety caps.
 
 [Scoped config](closed/261125-scoped-config-set.md) and
 [effective shell grants in prompts](closed/261125-prompt-effective-shell-grants.md)
@@ -33,13 +39,6 @@ Review [local intake](in/README.md) at the start of the next pass.
 and closed. The captured Qwen `read_file` shape worked at the assistant
 frontier and through editable `/extract` adoption. Fenced and explicitly
 inert copies produced no tool events or candidates.
-
-The [tool-ingress parent](open/260803-tool-intent-ingress-separation.md)
-records the native call replay. The first missing transition is outbound
-schema advertisement. The call stages and executes in separate steps, and
-the next model request carries the result as transcript text. The operator
-asked for independent settings for what TOAS advertises and which response
-lanes it accepts. Start with explicit native advertisement on the local model.
 
 ### Queue reading
 
@@ -67,10 +66,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    visible tool to the local model and inspect the request and response.
    Check that changing advertisement preserves the accepted lanes. Verify
    correlated result projection as the next round-trip milestone.
-2. **Verify compound shell spill behavior.** Check the operator-visible
-   result of the landed scaling before considering broader spill tuning.
-   Revisit state-mode reliability when a fresh prompt or repeat-failure
-   transcript identifies a concrete gap.
+2. **Use fresh transcripts to select reliability follow-ons.** Revisit
+   state mode when a prompt or repeat-failure transcript identifies a
+   concrete gap. Use observed output to motivate further spill tuning.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
