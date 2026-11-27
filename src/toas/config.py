@@ -171,6 +171,7 @@ class CapabilityAdvertisementPolicy:
     hidden_tools: tuple[str, ...] = ()
     skill_allowlist: tuple[str, ...] | None = None
     skill_denylist: tuple[str, ...] = ()
+    native_echo: bool = False
 
 
 DEFAULT_CAPABILITY_ADVERTISEMENT = CapabilityAdvertisementPolicy()

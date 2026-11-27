@@ -163,8 +163,12 @@ of accepted lanes. Start by testing explicit native advertisement on the local
 model. A live provider accepting TOAS-generated correlated results remains a
 separate round-trip milestone.
 
-The bounded [native echo advertisement child](261127-native-echo-advertisement.md)
-owns the first opt-in OpenAI-compatible request and local verification.
+The [native echo advertisement child](../closed/261127-native-echo-advertisement.md)
+verified the first opt-in OpenAI-compatible request on the local model in
+JSON and SSE. It advertised only the visible registry `echo`, recorded the
+wire fields and config source, and left inbound staging and execution as
+separate steps. Define provider-call identity for edited, omitted, and
+repeated or branched operations before projecting correlated results.
 
 ### Alternate ingress and shared execution already exist
 

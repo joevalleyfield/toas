@@ -276,6 +276,7 @@ class GenerationRunner:
                 self.invocation_port.write_audit(
                     str(self.events_path),
                     request_messages=plan.messages,
+                    native_tool_advertisement=getattr(plan, "native_tool_advertisement", None),
                     requested_model=self.invocation_port.model_name(plan.selected_settings),
                     error=error_with_context,
                     error_class=error_class,
@@ -397,6 +398,9 @@ class GenerationRunner:
                 else None
             ),
         }
+        native_tool_advertisement = getattr(plan, "native_tool_advertisement", None)
+        if native_tool_advertisement is not None:
+            model_call["native_tool_advertisement"] = native_tool_advertisement
         if native_calls:
             model_call["response_tool_calls"] = native_calls
         return GenerationOutcome(
@@ -431,6 +435,10 @@ class GenerationRunner:
         generation = getattr(plan, "generation", self.policy)
         endpoint_id = getattr(plan, "endpoint_id", None)
         rate_limit = getattr(plan, "rate_limit", None) or EndpointRateLimitPolicy()
+        extra_body = getattr(generation, "extra_body", {})
+        advertisement = getattr(plan, "native_tool_advertisement", None)
+        if advertisement and advertisement["request_fields"]:
+            extra_body = {**(extra_body or {}), **advertisement["request_fields"]}
         throttler_key = endpoint_id or plan.selected_settings.llm_base_url or "default"
         EndpointThrottler.get(throttler_key).acquire(rate_limit)
 
@@ -494,7 +502,7 @@ class GenerationRunner:
             return _call_generate(
                 messages=plan.messages,
                 settings=plan.selected_settings,
-                extra_body=getattr(generation, "extra_body", {}),
+                extra_body=extra_body,
                 on_delta=self.on_llm_answer_delta,
                 on_reasoning_delta=self.on_llm_reasoning_delta,
                 on_prompt_progress=self.on_llm_prompt_progress,
@@ -509,7 +517,7 @@ class GenerationRunner:
         node = _call_generate(
             messages=plan.messages,
             settings=plan.selected_settings,
-            extra_body=getattr(generation, "extra_body", {}),
+            extra_body=extra_body,
             on_delta=(self.on_llm_answer_delta or presenter.on_delta),
             on_reasoning_delta=(self.on_llm_reasoning_delta or (presenter.on_reasoning_delta if stream_thinking else None)),
             on_prompt_progress=(self.on_llm_prompt_progress or (presenter.on_prompt_progress if stream_prompt_progress else None)),

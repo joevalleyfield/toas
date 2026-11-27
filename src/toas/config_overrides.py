@@ -249,6 +249,8 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     shell = classes["ShellPolicy"](**shell_values)
 
     advertisement_values = dict(merged.get("capability_advertisement", {}))
+    if not isinstance(advertisement_values["native_echo"], bool):
+        raise ValueError("capability_advertisement.native_echo: expected a boolean")
     for key in ("skill_allowlist", "skill_denylist"):
         values = advertisement_values[key]
         if key == "skill_allowlist" and values is None:

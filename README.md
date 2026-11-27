@@ -423,6 +423,7 @@ hot_journal_limit_mb = 4            # decimal MB; 0 disables automatic events.js
 
 [capability_advertisement]
 profile = "core"                   # core|full|debug
+native_echo = false                 # opt-in OpenAI-compatible echo schema with profile = "full"
 hidden_tools = ["echo_block"]
 # skill_allowlist = ["capture-work-narrative", "workboard"]
 # skill_denylist = ["workboard"]
@@ -456,6 +457,16 @@ Precedence is:
 - session override (`/config set`)
 - config files (global + project layered; highest precedence is project `toas.toml` compatibility when present)
 - environment defaults/runtime defaults
+
+### Native echo advertisement
+
+Set `capability_advertisement.profile = "full"` and
+`capability_advertisement.native_echo = true` to offer the `echo` schema on
+OpenAI-compatible `chat_messages` conversation requests. Keep `echo` out of
+`hidden_tools` for this probe. A native response stages an editable plan for
+a later `toas step`. Advertisement leaves the accepted response lanes and
+execution authority unchanged. The `llm_call` record captures the opt-in's
+source and the native fields sent.
 
 ### Automatic Event-Journal Rollover
 

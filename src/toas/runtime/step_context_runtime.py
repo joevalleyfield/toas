@@ -320,6 +320,7 @@ def resolve_runtime_generation_context(
     )
     config_sources.update({f"shell.grant.{grant}": source for grant, source in grant_sources.items()})
     settings, settings_sources = deps.settings_for_runtime(operator_config, session_overrides=session_overrides)
+    settings_sources["capability_advertisement.native_echo"] = config_sources.get("capability_advertisement.native_echo", "default")
     policy = deps.generation_policy_from_config(operator_config)
     stream_state = cast(dict[str, object], {"enabled": False, "emitted": False, "ends_with_newline": True})
     generation_runner = GenerationRunner(

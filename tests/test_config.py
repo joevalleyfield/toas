@@ -1096,3 +1096,8 @@ def test_spill_max_line_width_and_max_preview_bytes_config():
     updated2 = apply_dotted_override(updated, "spill.max_preview_bytes", "12000")
     assert updated2.spill.max_preview_bytes == 12000
 
+
+
+def test_native_echo_requires_boolean_config():
+    with pytest.raises(ValueError, match=r"capability_advertisement.native_echo: expected a boolean"):
+        apply_overrides(OperatorConfig(), {"capability_advertisement": {"native_echo": "false"}})

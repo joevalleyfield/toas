@@ -1055,6 +1055,7 @@ def write_llm_call_record(
     response_model: str | None = None,
     response_content: str | None = None,
     response_tool_calls: list[dict] | None = None,
+    native_tool_advertisement: dict | None = None,
     reasoning_content: str | None = None,
     content_origin: str | None = None,
     error: str | None = None,
@@ -1076,6 +1077,8 @@ def write_llm_call_record(
     }
     if trace_mode == "full":
         payload["messages"] = request_messages
+    if native_tool_advertisement is not None:
+        payload["native_tool_advertisement"] = native_tool_advertisement
     if response_model is not None:
         payload["response_model"] = response_model
     if response_content is not None:

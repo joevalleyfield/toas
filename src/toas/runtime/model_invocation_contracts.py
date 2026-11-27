@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..backend_policy import BackendGenerationPolicy, generation_policy_from_config
+from ..capability_prompts import visible_tool_names
 from ..cli_streaming import StreamPresenter
 from ..config import EndpointRateLimitPolicy, OperatorConfig
 from ..graph import active_policy_state, read_log, write_llm_call_record
@@ -19,6 +20,7 @@ from ..llm import (
 )
 from ..secrets import resolve_secret
 from ..step import resolve_selected_endpoint, resolve_selected_model
+from ..tools import REGISTRY
 from .context_assembly import build_context_packet, shape_messages_for_packet
 from .model_targets import (
     infer_endpoint_default_model,
@@ -86,6 +88,7 @@ class ResolvedModelInvocation:
     history: tuple[dict, ...] = ()
     endpoint_id: str | None = None
     rate_limit: EndpointRateLimitPolicy = field(default_factory=EndpointRateLimitPolicy)
+    native_tool_advertisement: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -244,6 +247,38 @@ def resolve_model_invocation(
             llm_provider=selected_settings.llm_provider,
             llm_ca_file=selected_settings.llm_ca_file,
         )
+    native_tool_advertisement = None
+    capability = operator_config.capability_advertisement
+    if request_messages is None and capability.native_echo:
+        request_fields: dict = {}
+        if (
+            selected_settings.llm_provider == "openai"
+            and selected_settings.llm_transport_mode == "chat_messages"
+            and "echo" in visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools)
+        ):
+            echo = REGISTRY["echo"]
+            request_fields = {
+                "tools": [{
+                    "type": "function",
+                    "function": {
+                        "name": echo.name,
+                        "description": "Return the provided text unchanged.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {
+                                name: {"type": {"str": "string"}[kind]} for name, kind in echo.arg_types.items()
+                            },
+                            "required": list(echo.required_args),
+                            "additionalProperties": False,
+                        },
+                    },
+                }],
+                "tool_choice": "auto",
+            }
+        native_tool_advertisement = {
+            "source": settings_sources.get("capability_advertisement.native_echo", "operator_config"),
+            "request_fields": request_fields,
+        }
     return ResolvedModelInvocation(
         messages=messages,
         selected_settings=selected_settings,
@@ -257,4 +292,5 @@ def resolve_model_invocation(
         history=tuple(working),
         endpoint_id=resolved_endpoint_id,
         rate_limit=rate_limit,
+        native_tool_advertisement=native_tool_advertisement,
     )

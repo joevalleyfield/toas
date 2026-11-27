@@ -13,6 +13,110 @@ from toas.llm import PermanentGenerationError, Settings, TransientGenerationErro
 from toas.runtime.step_generation_runtime import GenerationRunner
 
 
+@pytest.mark.parametrize(
+    ("stream", "config", "transport", "status", "advertised"),
+    [
+        (False, "", "chat_messages", 200, False),
+        (False, "native_echo = true", "chat_messages", 200, True),
+        (True, "native_echo = true", "chat_messages", 200, True),
+        (False, 'native_echo = true\nhidden_tools = ["echo"]', "chat_messages", 200, False),
+        (False, "native_echo = true", "single_user_blob", 200, False),
+        (False, "native_echo = true", "chat_messages", 400, True),
+    ],
+)
+def test_native_echo_advertisement_on_step_wire(
+    tmp_path, monkeypatch, capsys, stream, config, transport, status, advertised,
+):
+    import httpx
+    from openai import OpenAI
+
+    from toas import cli, llm
+    from toas.graph import read_log
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    (state / "config.toml").write_text(
+        f'[generation]\ntransport_mode = "{transport}"\n'
+        f'[runtime]\nstreaming_mode = "{"enabled" if stream else "disabled"}"\n'
+        f'[capability_advertisement]\nprofile = "full"\n{config}\n',
+        encoding="utf-8",
+    )
+    session = state / "session.md"
+    session.write_text("## TOAS:USER\n\nUse native echo to return test.\n", encoding="utf-8")
+    requests = []
+    native_call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "echo", "arguments": '{"text":"test"}'},
+    }
+
+    def reply(request):
+        requests.append(json.loads(request.content))
+        if status == 400:
+            return httpx.Response(status, json={"error": {"message": "schema rejected"}})
+        if stream:
+            chunk = {
+                "model": "local",
+                "choices": [{
+                    "delta": {"tool_calls": [dict(native_call, index=0)]},
+                    "finish_reason": "tool_calls",
+                    "index": 0,
+                }],
+            }
+            return httpx.Response(status, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
+        return httpx.Response(status, json={
+            "model": "local",
+            "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {"role": "assistant", "content": None, "tool_calls": [native_call]},
+            }],
+        })
+
+    client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
+    monkeypatch.setattr(llm, "get_client", lambda _settings: client)
+    if status == 400:
+        with pytest.raises(SystemExit, match="schema rejected"):
+            cli.run_step()
+    else:
+        cli.run_step()
+        assert "[READY] native tool calls: 1" in capsys.readouterr().out
+
+    journal = read_log(str(state / "events.jsonl"))
+    call = next(node["payload"] for node in journal if node.get("kind") == "llm_call")
+    assert not any(node.get("kind") == "tool_request" for node in journal)
+    assert len(requests) == 1
+    assert bool(requests[0].get("stream")) is stream
+    fields = {key: requests[0][key] for key in ("tools", "tool_choice") if key in requests[0]}
+    if advertised:
+        assert fields == {"tool_choice": "auto", "tools": [{
+            "type": "function",
+            "function": {
+                "name": "echo",
+                "description": "Return the provided text unchanged.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}},
+                    "required": ["text"],
+                    "additionalProperties": False,
+                },
+            },
+        }]}
+    else:
+        assert fields == {}
+    if config:
+        assert call["native_tool_advertisement"] == {
+            "source": str(state / "config.toml"), "request_fields": fields,
+        }
+    else:
+        assert "native_tool_advertisement" not in call
+    if status == 400:
+        assert "schema rejected" in call["error"]
+    else:
+        assert call["response"]["tool_calls"] == [native_call]
+
+
 @pytest.fixture
 def native_generation(tmp_path, monkeypatch):
     response = {"content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"native"}'}}]}

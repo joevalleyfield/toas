@@ -8,7 +8,7 @@ Parent: `260803-tool-intent-ingress-separation`
 
 # Opt-in native echo advertisement
 
-Status: Active. Claimed by the Engineer for the 2026-11-27 cycle.
+Status: Closed. Implemented and verified on 2026-11-27.
 
 The captured llama.cpp workflow in `3de59d2d` shows a successful native
 request with one harmless tool. The TOAS replay in `51f4e50d` verified
@@ -40,3 +40,22 @@ accepted lanes in `5e3cd807`.
   captured request, staged frontier and durable facts, and execute the
   reviewed frontier in a separate `toas step`.
 - Run `scripts/check.sh`.
+
+## Verification evidence — 2026-11-27
+
+- Ran two real `toas step` sessions in temporary workspaces against local
+  llama.cpp with Qwen3.8-27B-Q8_0, once with a JSON response and once with SSE.
+  A loopback recorder captured each HTTP 200 exchange. Both requests carried
+  the same single `echo` definition with required string `text`,
+  `additionalProperties: false`, and `tool_choice: auto`.
+- Both responses requested `echo` with `{"text":"CHANNEL_7"}` and a provider
+  ID. The first step returned an editable YAML plan and the journal preserved
+  the native call, request fields, and config source. The first step wrote
+  zero tool facts. Appending the visible plan and stepping again produced
+  `[OK] echo: CHANNEL_7`, one request and one result, with no additional
+  inference.
+- Deterministic CLI wire tests covered JSON/SSE parity, default-off behavior,
+  an explicitly hidden echo, single-user transport, and provider rejection.
+  The unsolicited native reply still staged when schemas were withheld.
+- `scripts/check.sh` passed with 4,233 tests, 9 skipped, 100.00% statement
+  coverage, 17 acceptance scenarios, Ruff, and mypy.
