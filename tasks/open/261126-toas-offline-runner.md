@@ -47,7 +47,7 @@ about.
 A TOAS run can start in a non-interactive, non-editor mode. While it runs
 unattended, when it reaches a block it needs a human on (a real decision,
 a permission gate, or a hard stop — not a self-correctable error, which the
-261127 task handles), it sends the user a message (e-mail or equivalent)
+continue-on-error task handles), it sends the user a message (e-mail or equivalent)
 describing the block and the decision needed, then idles. When the user
 responds, the run resumes from the block and continues.
 
@@ -95,7 +95,7 @@ Assumptions:
   (e-mail vs. push vs. IM) is a later decision, not part of inception. The
   first slice uses a local sink (stdout/file) so the record+resume loop is
   provable without wiring real transport.
-- The 261127 continue-on-error behavior composes with this: self-correctable
+- The continue-on-error behavior composes with this: self-correctable
   errors stay inside the loop (a failure payload fed back to the model next
   turn); only true blocks reach the user. The two are complementary halves
   of the same unattended-run story and must not double-handle the same event.
@@ -148,13 +148,13 @@ Grounded in `src/toas/` at `234512ff`:
    stop-cause whose resolution lives behind operator authority, not model
    authority.** The `_EXECUTION_AUTHORITY` check is literally that boundary.
 6. **Classification is a three-layer ladder, not one switch** — so this task
-   and 261127 do not contend for one seam, and a shared "is-it-recoverable"
+   and continue-on-error do not contend for one seam, and a shared "is-it-recoverable"
    predicate is unnecessary:
    - **Layer 1 — transport-transient.** `step_generation_runtime.py:275`
      already classifies LLM-call failures `transient` vs `permanent` and
      auto-retries transient ones below the turn (`plan.attempts`,
      `retry_delay_s`). Not model-visible, already exists.
-   - **Layer 2 — model-recoverable (261127's lane).** A `permanent`
+   - **Layer 2 — model-recoverable (continue-on-error's lane).** A `permanent`
      generation failure or a `tool_result` error the model can see and
      renegotiate next turn. Model-visible, stays in-loop.
    - **Layer 3 — human-block (this task).** A stop-cause behind operator
@@ -190,7 +190,7 @@ Grounded in `src/toas/` at `234512ff`:
    from `tools.py:290` → `not completed`/`error`), indistinguishable from a
    Layer-2 model-recoverable failure. The runner's genuine new seam is to
    **split that `error` stop into a new `stop_reason="blocked"` (Layer 3,
-   authority boundary) vs. `error`/continue (Layer 2, 261127)** — and a thin
+   authority boundary) vs. `error`/continue (Layer 2, continue-on-error)** — and a thin
    outer wrapper that, on `blocked`, notifies and idles, then re-invokes
    `step_bounded` from the new head on resolution. Much narrower than a new
    driver.
@@ -202,7 +202,7 @@ Grounded in `src/toas/` at `234512ff`:
   pinging too often but equally the run acquiescing *silently* on any of
   S1-S6. Mitigation: escalate only the sharpest already-typed instance (the
   permission gate); treat S1-S6 as non-blocks to suppress, not blocks to
-  notify. 261127 owns "recoverable error stays in-loop," so the boundary is
+  notify. continue-on-error owns "recoverable error stays in-loop," so the boundary is
   "does the model get to see and renegotiate it?" If yes, not a block.
 - Risk (new): the deep acquiescence sources (S1 deferential quiescence, S4
   deference prompts) need *judgment* — distinguishing "done" from "stopped to
@@ -213,10 +213,10 @@ Grounded in `src/toas/` at `234512ff`:
   state-management problem." Durable replayable history makes an idle run
   cost only a stored `block` record; resume is re-entering `step` from the
   block head, not re-attaching live process state.
-- Risk (new, reframed): double-handling. A failure 261127 feeds back to the
+- Risk (new, reframed): double-handling. A failure continue-on-error feeds back to the
   model must not also fire a block. Resolved by the three-layer ladder
   (Investigation Finding 6): transport-transient (exists) → model-recoverable
-  (261127) → human-block (this task). An event escalates to Layer 3 only when
+  (continue-on-error) → human-block (this task). An event escalates to Layer 3 only when
   the layer above cannot own it, so no shared switch is needed — only a
   Layer-3 escalation at the authority boundary where the denial is raised
   today (`tools.py:290`). The residual risk is keeping the ladder's boundaries
@@ -234,7 +234,7 @@ The three inception unknowns now have named designs.
    the model cannot clear it from durable state plus its own turn because the
    resolution is an operator act (grant a capability, answer an ambiguity,
    lift a stop). This is Layer 3 of the classification ladder (Investigation
-   Finding 6) and the exact complement of 261127's Layer 2. Instances, in
+   Finding 6) and the exact complement of continue-on-error's Layer 2. Instances, in
    intended implementation order:
    - **permission gate** — the denied grant that `tools.py:290` raises today
      under `_EXECUTION_AUTHORITY == "assistant"`. The model cannot widen its
@@ -242,10 +242,10 @@ The three inception unknowns now have named designs.
    - **explicit decision request** — the model emits a decision/ambiguity
      record rather than a tool_request (later);
    - **hard stop** — unrecoverable fault or a safety cutoff (repeated
-     identical failure, budget/cap exhaustion). Note: 261127 explicitly
+     identical failure, budget/cap exhaustion). Note: continue-on-error explicitly
      deferred loop detection and retry cutoff; the hard-stop predicate is
      where that deferred safety floor lands, so this is a real seam, not a
-     duplicate of 261127.
+     duplicate of continue-on-error.
 
 2. **Resume mechanism** — replay from history. A `block` control record at
    the head pauses the runner (it declines to re-enter `step`); a
@@ -279,8 +279,7 @@ The three inception unknowns now have named designs.
       (e.g. `runtime/offline_runner.py`) calls `step_bounded(max_turns=…)`;
       on `stop_reason="blocked"` it writes the `block` record, projects the
       decision packet to the channel, and idles; on `quiescent`/`turn_limit`
-      it finishes; on `error` it defers to the 261127 continue-on-error
-      policy. On a `block_resolution` it re-invokes `step_bounded` from the
+      it finishes; on `error` it defers to the continue-on-error policy. On a `block_resolution` it re-invokes `step_bounded` from the
       new head. Resume is a plain re-invocation — the transcript/head come
       from durable history, so a fresh process works; no re-attach.
 
@@ -343,7 +342,7 @@ loop; no new loop.
   fine — transcript and head come from durable history).
 - Explicitly out of this slice: real transport, non-permission block kinds,
   idle/expiry policy, a resident/daemon-hosted runner, and the `error`-vs-
-  continue (261127) loop policy. Those are named follow-ons once the stop is
+  continue (continue-on-error) loop policy. Those are named follow-ons once the stop is
   proven.
 
 This slice names a block predicate, a channel + payload, and a concrete
@@ -368,7 +367,7 @@ hovering, a bother or a failure otherwise:
 | --- | --- | --- | --- | --- |
 | S1 | **Deferential quiescence** — `quiescent = not has_callable` (`cli_session_commands.py:366`): the loop stops whenever the model emits prose instead of a tool call. | Operator reads the prose and types the next intent. | Conflates three cases: task-complete, model-asking-a-question, and model-stopping-out-of-caution — all look identical. | Classify the quiescence: complete → stop; cautious-defer → re-prompt "no operator present, proceed / state assumptions"; genuine question needing authority/info only the human holds → **block**. This is the hard one. |
 | S2 | **Default `max_turns = 1`** (`cli_session_commands.py:203`, `else (extracted_count or 1)`). | A hovering operator drives the loop by hand with a count. | Bare run does one turn and acquiesces. | Offline profile defaults to an open bound (run until quiescent-complete or block), not 1. |
-| S3 | **Error-stop halts the whole bounded loop** on a brittle `[ERROR]`/`error:` string scan or any non-completed step (`cli_session_commands.py:350-384`; `step_bounded` error branch). | Operator sees the error and retries or fixes. | One stringy error ends the entire run. | Route to 261127 (feed the error back to the model) rather than stop; replace the string-scan detector. |
+| S3 | **Error-stop halts the whole bounded loop** on a brittle `[ERROR]`/`error:` string scan or any non-completed step (`cli_session_commands.py:350-384`; `step_bounded` error branch). | Operator sees the error and retries or fixes. | One stringy error ends the entire run. | Route to continue-on-error (feed the error back to the model) rather than stop; replace the string-scan detector. |
 | S4 | **Prompt-induced deference** — start/role prompts instruct the model to withhold motion: `blank-page_v1` ("clarify what you need from me… one concrete step at a time"), `spec-first_v1` / `requirements-interrogator_v1` ("Do not propose solutions yet… until fully specified"), `conversation-synthesis-execution_v1` ("answer directly when execution would be premature"). | Right posture when a human is co-driving. | The model stops to ask / defers by design → S1 quiescent stop. | An offline-mode prompt posture that neutralizes deference: "unattended; make the most reasonable assumption and record it; do not stop to ask; escalate only true authority blocks." |
 | S5 | **Generation give-up is `SystemExit`** (`step_generation_runtime.py:301`) on permanent error or exhausted `plan.attempts`. | Operator re-runs the command. | Tears the process down with no `block` record and no notification — the silent dead-end the Risks section named. | Convert give-up into a durable failure/block record the runner can see and notify on, instead of killing the process. |
 | S6 | **Presence-tuned timeouts** — e.g. `assistant_timeout_s = 5` (`config.py:151`). | Snappy feedback for a watching operator. | Premature against TOAS's own reason for being — a deliberately slow / "obnoxious" local model (CLAUDE.md Purpose). | Offline profile raises presence-tuned timeouts; slowness is expected, not a failure. |
@@ -377,7 +376,7 @@ Principle: **the runner supplies the forward motion, retries, and
 last-resort judgment the absent operator used to provide, so that only true
 authority/information blocks surface.** S1 and S4 are the deep ones
 (judgment and posture); S2, S3, S5, S6 are a configuration/plumbing profile
-("offline mode") plus the 261127 hand-off. None of these is the permission
+("offline mode") plus the continue-on-error hand-off. None of these is the permission
 gate — they are the far larger set of *non-blocks* the runner must stop
 treating as stops. This also resolves the long-standing over/under-scoping
 risk: the danger was never only pinging too often; it was equally the run
@@ -415,7 +414,7 @@ permission-gate-first sequence.
   mechanically the `_EXECUTION_AUTHORITY == "assistant"` denial at
   `tools.py:290`. Classification is a **three-layer ladder** (transient /
   model-recoverable / human-block), which supersedes the earlier "one shared
-  classification point" and cleanly divides this task from 261127. Drafted a
+  classification point" and cleanly divides this task from continue-on-error. Drafted a
   `block` / `block_resolution` record-schema pair against `graph.py`'s
   existing control-record writers.
 - 2026-11-27 (runner-driver elaboration, same claim): the detached
@@ -440,6 +439,12 @@ permission-gate-first sequence.
   difficulty is S1/S4 (judging done vs. asked vs. cautious), not the
   permission gate. The permission-gate first slice stays the right *first*
   step, but the acquiescence profile is now a named sibling workstream.
+- 2026-11-27 (twin promoted): the continue-on-error sibling
+  (`261127-continue-on-error-in-multistep-offline`) existed only as a local
+  intake note; it is now a promoted open task owning Layer 2 (error fed back
+  to the model) and S3 of the acquiescence catalogue. References here now use
+  its full slug handle, not the bare date-stamp, since same-day stamps are not
+  unique.
 
 ## Open Fronts
 
@@ -451,7 +456,7 @@ permission-gate-first sequence.
 - Second-slice unknowns: non-permission block kinds; idle/expiry policy on an
   unanswered block; real transport selection.
 - **Acquiescence-suppression workstream** (sibling to the block slices): the
-  "offline mode" profile (S2/S3/S5/S6 — open default bound, 261127 hand-off,
+  "offline mode" profile (S2/S3/S5/S6 — open default bound, continue-on-error hand-off,
   give-up-as-record, raised timeouts) and the harder judgment/posture work
   (S1/S4 — quiescence classification + a non-deferential offline prompt). S1
   is the design crux of the whole task.
@@ -460,8 +465,8 @@ permission-gate-first sequence.
   `graph.py:1020` is scoped to state-step kinds only; top-level writers
   append freely — low risk, worth a grep before coding).
 - `error`-stop policy inside `step_bounded`: on a Layer-2 `stop_reason=
-  "error"`, does the runner re-invoke (let the model see the error, 261127)
-  or stop? This is the 261126/261127 contract made operational and should be
+  "error"`, does the runner re-invoke (let the model see the error, continue-on-error)
+  or stop? This is the offline-runner / continue-on-error contract made operational and should be
   settled jointly. (Natural-stop detection is no longer open — `step_bounded`
   already returns `stop_reason="quiescent"`.)
 
@@ -478,11 +483,11 @@ permission-gate-first sequence.
 - Firm up the `block` / `block_resolution` record schemas (sketched in
   Transformations) into writer signatures matching `write_run_record` style,
   and grep for any node-kind validation gate before coding.
-- With 261127's owner, confirm the three-layer ladder boundary (Layer 2 vs
+- With continue-on-error's owner, confirm the three-layer ladder boundary (Layer 2 vs
   Layer 3) so the `permanent`-error path and the authority-denial path do not
   overlap. This replaces the earlier "define one shared classification point."
 - Open a sibling task (or follow-on) for the **offline-mode acquiescence
-  profile**: start with the mechanical sources (S2 default bound, S3→261127
+  profile**: start with the mechanical sources (S2 default bound, S3→continue-on-error
   routing, S5 give-up-as-record, S6 timeout profile), then take on the S1
   quiescence classifier and S4 offline prompt posture as a focused design
   slice — S1 is where the task's real difficulty lives.
