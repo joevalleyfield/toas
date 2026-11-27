@@ -145,25 +145,23 @@ driver and generation tests passed (32 tests).
 - Start with one OpenAI-compatible `chat_messages` endpoint and one harmless
   typed registry operation. In an explicitly selected native test or session,
   inspect the first real request and its audit evidence for the effective
-  schema and selected mode. Verify equivalent JSON and SSE request shaping.
+  schema and advertisement selection. Verify equivalent JSON and SSE request
+  shaping.
 - Filter the advertised set by the effective capability visibility and test
   an excluded tool. Default/text-only sessions must continue to send no native
   schemas or tool-choice controls. Keep authority checks in shared execution.
-- Preserve one generation step and a separate executable frontier step.
-  Before enabling a native operator profile, verify a subsequent request
-  against the endpoint with the assistant call envelope and exactly one native
-  tool result matched to its call ID from shared durable facts.
+- Preserve one generation step and a separate executable frontier step. To
+  verify the full native workflow, inspect a subsequent request accepted by
+  the endpoint with the assistant call envelope and exactly one native tool
+  result matched to its call ID from shared durable facts.
 - Establish the identity rule for an edited plan, an omitted operation, and a
   repeated or branched occurrence before projecting results natively. Test that
   edits cannot send an unrelated result under an original provider call ID.
 
-Implementation remains in requirements. The first production dispatch depends
-on choosing how the operator selects the native lane, including whether a
-native profile is exposed only after matched results work or advertisement
-can be exercised first through an explicitly limited probe. A live provider
-acceptance of TOAS-generated result messages remains pending. Resolve the
-selection/exposure contract here before filing a user-facing advertisement
-child.
+Operator direction, 2026-11-27: make advertisement configurable independently
+of accepted lanes. Start by testing explicit native advertisement on the local
+model. A live provider accepting TOAS-generated correlated results remains a
+separate round-trip milestone.
 
 ### Alternate ingress and shared execution already exist
 
@@ -284,20 +282,35 @@ Whether a narrowly configured convenience surface eventually collapses these
 steps is a separate orchestration policy. Native calling itself does not own
 looping.
 
-## Lane Selection And Fallback
+## Tool Lane Configuration And Fallback
 
-Resolve tool-ingress mode explicitly from backend capability, transport,
-configuration, and prompt profile. Candidate modes include:
+Resolve two independent settings for model-facing tool use:
 
-- `native`: advertise provider-native tools and accept native calls;
-- `text`: use one selected TOAS callable prompt/recognizer family;
-- `hybrid-observe`: advertise or accept both only for controlled compatibility
-  measurement, with deterministic single-winner arbitration;
-- `none`: conversation/synthesis only.
+- **Acceptance** controls which model output lanes may stage assistant tool
+  intent. Multiple lanes can be enabled at once, with deterministic
+  single-winner arbitration for mixed responses. Disabling a lane prevents
+  staging through that lane. Direct operator commands retain their own
+  authority and selection rules.
+- **Advertisement** selects the surface on which TOAS offers tools to the
+  model, such as provider-native schemas, textual instructions for a selected
+  lane, or no advertisement. The existing capability profile and visibility
+  settings determine which tools can be advertised on that surface.
+
+| Advertisement | Accepted lanes | Expected behavior |
+| --- | --- | --- |
+| None | Native | An unsolicited native response can stage a call. |
+| Native schemas | None | Send schemas for observation. Model output cannot stage a tool call. |
+| Native schemas | Native and YAML | Teach native calling. Either enabled lane can stage, subject to mixed-response arbitration. |
+| YAML guidance | YAML | Teach and accept YAML. Native output cannot stage through the native lane. |
+
+These cases define independent behavior. Keep current acceptance defaults and
+leave native advertisement opt-in for the first slice. The implementation
+brief owns exact keys and the inventory of model-origin lanes.
 
 Requirements:
 
-- record the selected mode and provenance in model-call evidence;
+- record the effective advertisement and acceptance settings and their
+  provenance in model-call evidence;
 - do not infer native availability merely from provider name;
 - do not silently fall back after a response in a way that duplicates an
   already emitted call;
@@ -310,8 +323,7 @@ Requirements:
 
 ## Prompt Recomposition Boundary
 
-Seed/prompt composition should select an ingress profile, not declare one
-universal tool syntax:
+Seed/prompt composition should follow the selected advertisement surface:
 
 - native profile: role/stance plus provider-native schema advertisement; omit
   `no-provider-tools` and text-call few-shots unless needed as fallback;
@@ -387,16 +399,16 @@ the shared seam, changing authority by syntax, or creating a hidden loop.
   shared durable result facts.
 - [ ] Native calling preserves visible TOAS step boundaries and does not create
   an implicit internal agent loop.
-- [ ] Ingress mode/profile selection is explicit, provenance-bearing, and
-  avoids duplicate execution during mixed output or fallback.
+- [ ] Advertisement and acceptance are independently configurable and carry
+  provenance. Mixed output or fallback cannot execute an operation twice.
 - [ ] Prompt composition can select native, text, or no-tool profiles while
   sharing the stable role/conversation/synthesis stance.
 - [ ] Boundary/guardrail scenarios prove that native and alternate lanes enter
   the shared normalization, authority, execution, and durable-result seams
   without putting production parsers, authority, or execution inside a
   harness module.
-- [ ] Model-call audit evidence records effective tool schemas, ingress mode,
-  raw/normalized response shape, and relevant provider identity.
+- [ ] Model-call audit evidence records effective tool schemas, advertisement,
+  accepted lanes, raw/normalized response shape, and relevant provider identity.
 - [ ] Existing blocked-native-channel operation remains fully supported.
 
 ## Non-Goals

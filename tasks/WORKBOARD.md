@@ -12,7 +12,7 @@ verified and closed. All four aliases match their full references through
 the CLI and transcript selector. The fence bootstrap, state selectors, and
 top-level browse output were also checked.
 
-While native profile exposure awaits a decision, verify the landed
+Verify the landed
 [compound shell spill budget](open/261125-compound-shell-spill-budget.md).
 Inspect when compound output stays inline or spills for both shell entry
 points, including explicit overrides and the safety caps.
@@ -37,9 +37,9 @@ inert copies produced no tool events or candidates.
 The [tool-ingress parent](open/260803-tool-intent-ingress-separation.md)
 records the native call replay. The first missing transition is outbound
 schema advertisement. The call stages and executes in separate steps, and
-the next model request carries the result as transcript text. Decide whether
-to expose native selection only after a provider accepts correlated results,
-or offer an explicitly limited advertisement probe first.
+the next model request carries the result as transcript text. The operator
+asked for independent settings for what TOAS advertises and which response
+lanes it accepts. Start with explicit native advertisement on the local model.
 
 ### Queue reading
 
@@ -63,10 +63,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Resolve native profile exposure.** Use the replay and acceptance
-   criteria in the ingress parent to sequence advertisement and result
-   projection. Verify one live call and correlated result before treating
-   the native workflow as complete.
+1. **Verify configurable native advertisement.** Send a schema for one
+   visible tool to the local model and inspect the request and response.
+   Check that changing advertisement preserves the accepted lanes. Verify
+   correlated result projection as the next round-trip milestone.
 2. **Verify compound shell spill behavior.** Check the operator-visible
    result of the landed scaling before considering broader spill tuning.
    Revisit state-mode reliability when a fresh prompt or repeat-failure
