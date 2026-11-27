@@ -17,9 +17,10 @@ genuine decision points.
 Status: INCEPTION — claimed 2026-11-27 for requirements elaboration. Block
 predicate, outbound payload, resume mechanism, and the runner-driver
 architecture now have a concrete, code-grounded shape (see Investigation
-Findings and Transformations); a first implementation slice is scoped around
-a new `runtime/offline_runner.py` loop over the existing detached async-step
-primitive, with no daemon/worker changes on the happy path. Ready to leave
+Findings and Transformations); a first implementation slice is scoped as a
+new `stop_reason="blocked"` in the existing `operator_api.step_bounded`
+multi-step loop plus a thin block/resume wrapper — no new loop (the `4\s` /
+`step_bounded` multi-step capability already exists). Ready to leave
 inception pending owner sign-off on the permission-gate-first sequence.
 
 Claimed for requirements elaboration on 2026-11-27: investigate the
@@ -158,23 +159,36 @@ Grounded in `src/toas/` at `234512ff`:
    earlier "one shared classification point" framing is superseded by this
    ladder — the only new code is the Layer-3 escalation, caught where the
    denial is raised today.
-7. **The detached single-step primitive already exists; only the driver
-   loop is missing.** `runtime/async_step_runtime_worker.py` already runs a
-   step *off the terminal* as a subprocess and finalizes it to a durable
-   run-status lifecycle `running → succeeded | failed | cancelled`
-   (`wait_for_process`, `finalize_terminal_state`), with a watch/stream/cancel
-   API (`async_activity_store_api`) and cooperative cancel wired into the LLM
-   stream (`_RunCancelledBrokenPipe`). The daemon
-   (`server_lifecycle.serve_one`) is a one-request-at-a-time RPC *transport*
-   adapter — it serves incoming `step`/`status` calls; it does **not** drive
-   steps. So "a runner that does not require a live editor" is ~80% present:
-   what is missing is a loop that re-enters `start_async_step` after each
-   `succeeded` run until the frontier stops or blocks. Terminal status today
-   is exit-code-driven (`code == 0 → succeeded`, else `failed`;
-   `async_step_runtime_worker.py:255-260`), so a `blocked` outcome is cleanest
-   as a *history read* by the driver (the step writes the `block` record
-   before exiting; the driver inspects the frontier after each run) rather
-   than a new exit code — leaving the proven worker untouched.
+7. **The multi-step driver loop ALSO already exists — as
+   `operator_api.step_bounded`.** (Correcting an earlier draft of this
+   finding that said the loop was missing.) `vim`'s `<leader>s` maps a count:
+   `4\s` → `ToasStep(4)` → `max_turns=4` (`vim/plugin/toas.vim:740`) →
+   `run_operator_step_bounded` vs `step_once` for count≤1 (`cli.py:241`).
+   `step_bounded` (`operator_api.py:258`) is documented as "run up to
+   max_turns operator steps sequentially until quiescence, turn limit, or
+   error": it loops `step_once`, threads the transcript forward, honors an
+   `is_cancelled` callback, and returns a `StepOutcome` with a `stop_reason`
+   taxonomy — `quiescent` (nothing left to resolve), `turn_limit`, `error`,
+   `interrupted`. So the sequential loop, the natural-stop signal
+   (`quiescent`), and cooperative cancel are all already here. The earlier
+   plan to write a new loop over `start_async_step` was redundant with this.
+8. **The detached wrapper is the async-step worker.**
+   `runtime/async_step_runtime_worker.py` runs a step *off the terminal* as a
+   subprocess with a durable run-status lifecycle (`running → succeeded |
+   failed | cancelled`, `finalize_terminal_state`) plus watch/stream/cancel
+   (`async_activity_store_api`). The daemon (`server_lifecycle.serve_one`) is
+   a one-request-at-a-time RPC *transport* adapter; it does not drive steps.
+   Detached execution + the multi-step loop both exist; the offline runner is
+   the composition plus a block/resume boundary on top.
+9. **The real gap is a stop_reason, not a loop.** Today a permission denial
+   surfaces inside `step_bounded` as `stop_reason="error"` (the `RuntimeError`
+   from `tools.py:290` → `not completed`/`error`), indistinguishable from a
+   Layer-2 model-recoverable failure. The runner's genuine new seam is to
+   **split that `error` stop into a new `stop_reason="blocked"` (Layer 3,
+   authority boundary) vs. `error`/continue (Layer 2, 261127)** — and a thin
+   outer wrapper that, on `blocked`, notifies and idles, then re-invokes
+   `step_bounded` from the new head on resolution. Much narrower than a new
+   driver.
 
 ## Models / Forecasts / Risks
 
@@ -236,50 +250,44 @@ The three inception unknowns now have named designs.
    a local sink (stdout/file); real e-mail/push/IM is layered on once the
    record+resume loop is proven.
 
-4. **Runner driver** — a new, thin multi-step loop over the existing
-   detached single-step primitive. It is neither daemon code (transport) nor
-   worker code (single step); per the ownership map it is a runtime/operator
-   concern, e.g. `runtime/offline_runner.py`, driving
-   `async_step_runtime_worker` by repeated `start_async_step`:
+4. **Runner driver** — NOT a new loop. The sequential loop is
+   `operator_api.step_bounded` (Investigation Finding 7); the detached wrapper
+   is the async-step worker (Finding 8). The offline runner is three narrow
+   additions on top of them, in order:
 
-   ```
-   head = starting_head
-   while True:
-       run = start_async_step(head)        # existing detached primitive
-       await terminal(run)                 # existing run-status lifecycle
-       frontier = read_head(events.jsonl)  # durable history, not run state
-       if frontier is a `block` record:    # Layer 3 — human needed
-           project_block(frontier); return # stop; idle lives in history
-       if run.status == "failed":          # Layer 2 — hand to 261127 policy
-           continue_or_stop_per_policy(); ...
-       if frontier is a natural stop:       # no new intent to resolve
-           return
-       head = frontier                      # advance; loop
-   ```
+   a. **A `blocked` stop_reason in `step_bounded`.** Today the loop's
+      `stop_reason` is one of `quiescent | turn_limit | error | interrupted`
+      (`operator_api.py:373-402`). Add `blocked`: when a `step_once` stops at
+      the authority boundary (the `tools.py:290` denial under assistant
+      authority), the loop returns `stop_reason="blocked"` plus the block
+      detail instead of folding it into `error`. This is the one semantic
+      change, and it lands exactly where Layer-2/Layer-3 already diverge.
+
+   b. **A block/resume wrapper around `step_bounded`.** A thin runtime piece
+      (e.g. `runtime/offline_runner.py`) calls `step_bounded(max_turns=…)`;
+      on `stop_reason="blocked"` it writes the `block` record, projects the
+      decision packet to the channel, and idles; on `quiescent`/`turn_limit`
+      it finishes; on `error` it defers to the 261127 continue-on-error
+      policy. On a `block_resolution` it re-invokes `step_bounded` from the
+      new head. Resume is a plain re-invocation — the transcript/head come
+      from durable history, so a fresh process works; no re-attach.
+
+   c. **Detached hosting (optional for the first slice).** `step_bounded`
+      already runs under the async-step worker for the `4\s` async path, so
+      "unattended, off the terminal" is reused, not built. The daemon stays a
+      transport adapter; it only needs to route a `resume` RPC. A resident
+      runner is an optimization, not a requirement.
 
    Design decisions this settles:
-   - **`blocked` is terminal for the async *run*, non-terminal for the
-     logical *offline run*.** The worker process exits; the `run` record
-     carries `status=blocked`; resume spawns a *fresh* `start_async_step`
-     from the block head. This preserves the durability win (an idle costs
-     only a stored record, no resident process per idle run) and avoids
-     teaching the worker a new suspended state.
-   - **No change to the proven worker.** The driver determines "blocked" by
-     reading the frontier after a run finalizes, not by a new worker status
-     or exit code. The one worker-adjacent follow-on (optional) is a reserved
-     exit code purely as an optimization, not a correctness requirement.
-   - **Daemon role stays transport.** The daemon only needs to route a new
-     `resume` RPC (and may host the driver as a long-lived process if a
-     resident runner is wanted); the loop semantics live in runtime.
-   - **Resume is driver re-entry, not re-attach.** Because the loop reads the
-     head from history, resume can be a brand-new driver process; it does not
-     reconnect to the original. A resident driver is an optimization, not a
-     requirement.
-
-   Open design question for the slice: natural-stop detection ("the frontier
-   has no unresolved intent") — reuse the frontier/intent resolution the
-   interactive step already computes (`runtime/frontier_resolution.py`,
-   `intent_arbitration_edges.py`) rather than inventing a stop signal.
+   - **Natural-stop is already defined:** `stop_reason="quiescent"` is the
+     "nothing left to resolve" signal. No need to reinvent it from
+     `frontier_resolution.py` — the earlier open question is closed.
+   - **`is_cancelled` is the precedent for external control.** The loop
+     already accepts a cooperative callback each turn; a block/resume check
+     slots in the same way rather than needing new plumbing.
+   - **Block state lives in history, not the loop.** The `block` record and
+     `run status=blocked` make an idle cost only a stored record; the loop
+     process may exit between block and resume.
 
 ### Record schema sketch (grounded in `graph.py`)
 
@@ -308,22 +316,23 @@ otherwise it idles. No sidecar; survives arbitrary idle.
 
 ### First implementation slice (to leave inception)
 
-Narrowest end-to-end: **permission-gate block, local sink, replay resume,
-driven by a thin loop over the existing async-step primitive.**
-- A new `runtime/offline_runner.py` loops `start_async_step` from the head,
-  reading the frontier after each run (driver design §4). No daemon or worker
-  changes for the happy path.
-- In a non-interactive run, hitting a default-denied executable
-  (`tools.py:290`, `_EXECUTION_AUTHORITY == "assistant"`) writes a `block`
-  record (kind=permission, denied argv, head); the driver sees it on the
-  frontier read and stops re-entering instead of looping on a `failed` run.
-- The block is projected to a local sink as the decision packet above.
-- `toas resume <head>` (or an appended `block_resolution` record) supplying
-  allow/deny re-enters the driver loop from the block head (a fresh process is
-  fine — state is read from history).
+Narrowest end-to-end: **permission-gate block as a new `step_bounded`
+stop_reason, local sink, replay resume.** Builds on the existing multi-step
+loop; no new loop.
+- Split the authority-boundary denial (`tools.py:290`,
+  `_EXECUTION_AUTHORITY == "assistant"`) out of `step_bounded`'s `error` stop
+  into a new `stop_reason="blocked"` carrying the block detail (driver §4a).
+- A thin `runtime/offline_runner.py` calls `step_bounded`; on `blocked` it
+  writes the `block` record (kind=permission, denied argv, head) and projects
+  the decision packet to a local sink; on `quiescent`/`turn_limit` it
+  finishes (§4b).
+- `toas resume <head>` (or an appended `block_resolution`) supplying
+  allow/deny re-invokes `step_bounded` from the block head (a fresh process is
+  fine — transcript and head come from durable history).
 - Explicitly out of this slice: real transport, non-permission block kinds,
-  idle/expiry policy, a resident driver, and the optional reserved-exit-code
-  optimization. Those are named follow-ons once the loop is proven.
+  idle/expiry policy, a resident/daemon-hosted runner, and the `error`-vs-
+  continue (261127) loop policy. Those are named follow-ons once the stop is
+  proven.
 
 This slice names a block predicate, a channel + payload, and a concrete
 resume mechanism — the three inception exit criteria below.
@@ -365,13 +374,16 @@ permission-gate-first sequence.
   existing control-record writers.
 - 2026-11-27 (runner-driver elaboration, same claim): the detached
   single-step primitive already exists (`async_step_runtime_worker`,
-  run-status lifecycle, watch/cancel); the daemon is transport only. The
-  **runner is a thin new driver loop** (`runtime/offline_runner.py`) over
-  that primitive, not daemon or worker code. `blocked` is terminal for the
-  async run but non-terminal for the offline run — resume spawns a fresh
-  `start_async_step` from the block head, so no resident process and no new
-  worker status are required. The driver reads the frontier from history to
-  detect a block, leaving the proven worker untouched.
+  run-status lifecycle, watch/cancel); the daemon is transport only.
+- 2026-11-27 (correction, prompted by the `4\s` / `12\s` vim multi-step
+  observation): the **sequential multi-step loop already exists** as
+  `operator_api.step_bounded` (`max_turns`, `stop_reason ∈ {quiescent,
+  turn_limit, error, interrupted}`), reached via `<leader>s` with a count.
+  The prior "write a new driver loop over `start_async_step`" plan was
+  redundant and is retracted. The runner's real seam is **a new
+  `stop_reason="blocked"` in `step_bounded`** at the authority boundary, plus
+  a thin block/resume wrapper. This also closes the natural-stop open
+  question (`quiescent` is the signal) and shrinks the first slice.
 
 ## Open Fronts
 
@@ -386,13 +398,11 @@ permission-gate-first sequence.
   rejects `block` / `block_resolution` (state-step allow-list at
   `graph.py:1020` is scoped to state-step kinds only; top-level writers
   append freely — low risk, worth a grep before coding).
-- Natural-stop detection for the driver loop: whether to reuse the existing
-  frontier/intent resolution (`frontier_resolution.py`,
-  `intent_arbitration_edges.py`) as the "no unresolved intent → stop" signal,
-  or define a runner-specific stop. Prefer reuse.
-- `failed`-run policy inside the loop: on a Layer-2 `failed` async run, does
-  the driver re-enter (let the model see the error, 261127) or stop? This is
-  the 261126/261127 contract made operational and should be settled jointly.
+- `error`-stop policy inside `step_bounded`: on a Layer-2 `stop_reason=
+  "error"`, does the runner re-invoke (let the model see the error, 261127)
+  or stop? This is the 261126/261127 contract made operational and should be
+  settled jointly. (Natural-stop detection is no longer open — `step_bounded`
+  already returns `stop_reason="quiescent"`.)
 
 ## Next Actions
 
@@ -400,9 +410,10 @@ permission-gate-first sequence.
   leave inception and open a gap-closing follow-on for the first slice
   (`block` record schema + stop-clean + local-sink projection + `toas
   resume`), with this task as its `Parent:` (requirements-parent pattern).
-- Scope the first-slice follow-on around `runtime/offline_runner.py`: the
-  driver loop over `start_async_step`, the frontier-read block detection, and
-  `toas resume <head>`. Daemon/worker stay unchanged on the happy path.
+- Scope the first-slice follow-on around the new `step_bounded`
+  `stop_reason="blocked"` plus a thin `runtime/offline_runner.py` block/resume
+  wrapper and `toas resume <head>`. No new loop; `step_bounded` and the
+  async-step worker are reused as-is.
 - Firm up the `block` / `block_resolution` record schemas (sketched in
   Transformations) into writer signatures matching `write_run_record` style,
   and grep for any node-kind validation gate before coding.
