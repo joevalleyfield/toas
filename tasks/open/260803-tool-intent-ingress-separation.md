@@ -344,6 +344,52 @@ Seed/prompt composition should follow the selected advertisement surface:
 This may require the default template to separate stable stance layers from
 lane-specific protocol/constraint layers more clearly than it does today.
 
+### Advertisement settings and shared seed
+
+Operator direction, 2026-11-27: make the prompt structure consistent across
+advertisement lanes and streamline the settings that choose a lane. Keep
+response acceptance independent.
+
+Current evidence: `toas prompt default` in three disposable workspaces
+rendered a tool catalog, text-callable protocol, and examples for
+`prompt.ingress = "text-callable"`. The `native` and `none` renders were
+byte-identical, and both still instructed the model to use local operations.
+Separately, the OpenAI-compatible request builder reads `native_tools`
+without consulting `prompt.ingress`. A caller can therefore teach the text
+protocol while offering native schemas, or suppress textual tool guidance
+while still offering them in conversation-only mode.
+
+Proposed first slice: one explicit advertisement setting chooses
+`text-callable`, `native`, or `none` for both prompt rendering and the
+conversation request. `capability_advertisement.lane` is a candidate key.
+Keep the profile, hidden tools, and native registry-name selection as
+capability filters. With the new setting absent, honor shipped
+`prompt.ingress`, `native_tools`, and `native_echo` combinations during
+migration, including configurations with text guidance and native schemas.
+
+Compose one ordered seed from shared role and conversation/synthesis
+blocks, the selected lane's protocol and examples, then the output profile.
+Keep operational instructions with the lane that offers the capability.
+
+| Explicit selection | Seed | Conversation request |
+| --- | --- | --- |
+| Text-callable | Teach the selected text template's syntax, including the existing fence variant. | No native schemas or tool choice. |
+| Native | Teach the native action channel without text-call examples or generic provider-tool prohibitions. | Offer the visible configured schemas on a compatible transport. |
+| None | Shared stance and conversation/synthesis guidance without tool instructions. | No native schemas or tool choice. |
+
+Open choice: define what an explicit native selection reports when the
+resolved transport is incompatible or no selected tools are visible. Favor
+an operator-visible explanation and explicit reselection over an implicit
+text-callable fallback. Changing settings should govern future renders and
+requests. Existing transcript prompt text stays editable and may require an
+explicit refresh if the operator changes lanes mid-session.
+
+Verify the rendered default and fence seeds, CLI and slash prompt parity,
+bootstrap and continuation, and captured request/audit fields for each lane.
+Check a legacy configuration, an unsupported native target, and an unsolicited
+response to distinguish advertisement from acceptance. Correlated native
+results are a separate follow-on.
+
 ## Harness Boundary
 
 Create conformance scenarios that can be applied across ingress adapters while
