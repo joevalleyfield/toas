@@ -56,6 +56,11 @@ responds, the run resumes from the block and continues.
 - A runner mode that does not require a live editor/terminal session.
 - A definition of "block" distinct from "recoverable error": what actually
   stops the run and requires the human.
+- Its complement: suppression of **interactive-only stops** — the points
+  that stop the run because an operator is assumed present (deferential
+  quiescence, default single-turn, error-halt, deference prompts, SystemExit
+  give-up, short timeouts). See the Premature Acquiescence catalogue; this is
+  the larger half of the work.
 - An outbound channel for the block message (e-mail or message) and the
   minimal payload (what to show the user so they can decide quickly).
 - A resume mechanism: how the user's response is captured and fed back into
@@ -192,11 +197,18 @@ Grounded in `src/toas/` at `234512ff`:
 
 ## Models / Forecasts / Risks
 
-- Risk (still live): over- or under-scoping "block." Mitigation: start with
-  the single sharpest, already-typed instance — a default-denied permission
-  gate — and only widen the predicate when a concrete second class appears.
-  261127 owns the "recoverable error stays in-loop" half, so the boundary is
-  "does the model get to see and renegotiate it?" If yes, it is not a block.
+- Risk (still live, now bounded): over- or under-scoping "block." The
+  Premature Acquiescence catalogue reframes this: the failure is not only
+  pinging too often but equally the run acquiescing *silently* on any of
+  S1-S6. Mitigation: escalate only the sharpest already-typed instance (the
+  permission gate); treat S1-S6 as non-blocks to suppress, not blocks to
+  notify. 261127 owns "recoverable error stays in-loop," so the boundary is
+  "does the model get to see and renegotiate it?" If yes, not a block.
+- Risk (new): the deep acquiescence sources (S1 deferential quiescence, S4
+  deference prompts) need *judgment* — distinguishing "done" from "stopped to
+  ask" from "stopped out of caution." Getting this wrong either loops
+  forever on a finished task or stalls on a cautious pause. This, not the
+  permission gate, is the task's real difficulty.
 - Risk (retired by Investigation Finding 2): "resume is the hard part /
   state-management problem." Durable replayable history makes an idle run
   cost only a stored `block` record; resume is re-entering `step` from the
@@ -337,6 +349,40 @@ loop; no new loop.
 This slice names a block predicate, a channel + payload, and a concrete
 resume mechanism — the three inception exit criteria below.
 
+## Premature Acquiescence (interactive-only stops)
+
+The block predicate above answers "what *should* reach the human." Its
+necessary complement is "what stops the run interactively but must **not**
+silently stop it unattended." Interactive TOAS is tuned for a present
+operator who supplies three things for free: **forward motion** (re-pressing
+`\s`, answering a question), **cheap retries** (re-running after a blip), and
+**judgment** (reading prose and deciding next). Remove the operator and each
+of these turns into premature acquiescence — the run stalls, dies, or pings
+the user on something it should have handled. The runner is defined as much
+by what it *suppresses* here as by what it escalates.
+
+Sources found in the code (`234512ff`), each sensible with an operator
+hovering, a bother or a failure otherwise:
+
+| # | Source (code) | Interactive rationale | Unattended failure | Runner disposition |
+| --- | --- | --- | --- | --- |
+| S1 | **Deferential quiescence** — `quiescent = not has_callable` (`cli_session_commands.py:366`): the loop stops whenever the model emits prose instead of a tool call. | Operator reads the prose and types the next intent. | Conflates three cases: task-complete, model-asking-a-question, and model-stopping-out-of-caution — all look identical. | Classify the quiescence: complete → stop; cautious-defer → re-prompt "no operator present, proceed / state assumptions"; genuine question needing authority/info only the human holds → **block**. This is the hard one. |
+| S2 | **Default `max_turns = 1`** (`cli_session_commands.py:203`, `else (extracted_count or 1)`). | A hovering operator drives the loop by hand with a count. | Bare run does one turn and acquiesces. | Offline profile defaults to an open bound (run until quiescent-complete or block), not 1. |
+| S3 | **Error-stop halts the whole bounded loop** on a brittle `[ERROR]`/`error:` string scan or any non-completed step (`cli_session_commands.py:350-384`; `step_bounded` error branch). | Operator sees the error and retries or fixes. | One stringy error ends the entire run. | Route to 261127 (feed the error back to the model) rather than stop; replace the string-scan detector. |
+| S4 | **Prompt-induced deference** — start/role prompts instruct the model to withhold motion: `blank-page_v1` ("clarify what you need from me… one concrete step at a time"), `spec-first_v1` / `requirements-interrogator_v1` ("Do not propose solutions yet… until fully specified"), `conversation-synthesis-execution_v1` ("answer directly when execution would be premature"). | Right posture when a human is co-driving. | The model stops to ask / defers by design → S1 quiescent stop. | An offline-mode prompt posture that neutralizes deference: "unattended; make the most reasonable assumption and record it; do not stop to ask; escalate only true authority blocks." |
+| S5 | **Generation give-up is `SystemExit`** (`step_generation_runtime.py:301`) on permanent error or exhausted `plan.attempts`. | Operator re-runs the command. | Tears the process down with no `block` record and no notification — the silent dead-end the Risks section named. | Convert give-up into a durable failure/block record the runner can see and notify on, instead of killing the process. |
+| S6 | **Presence-tuned timeouts** — e.g. `assistant_timeout_s = 5` (`config.py:151`). | Snappy feedback for a watching operator. | Premature against TOAS's own reason for being — a deliberately slow / "obnoxious" local model (CLAUDE.md Purpose). | Offline profile raises presence-tuned timeouts; slowness is expected, not a failure. |
+
+Principle: **the runner supplies the forward motion, retries, and
+last-resort judgment the absent operator used to provide, so that only true
+authority/information blocks surface.** S1 and S4 are the deep ones
+(judgment and posture); S2, S3, S5, S6 are a configuration/plumbing profile
+("offline mode") plus the 261127 hand-off. None of these is the permission
+gate — they are the far larger set of *non-blocks* the runner must stop
+treating as stops. This also resolves the long-standing over/under-scoping
+risk: the danger was never only pinging too often; it was equally the run
+acquiescing silently on any of S1-S6.
+
 ## Evidence
 
 Inception exit criteria (not completion criteria), with status:
@@ -384,6 +430,16 @@ permission-gate-first sequence.
   `stop_reason="blocked"` in `step_bounded`** at the authority boundary, plus
   a thin block/resume wrapper. This also closes the natural-stop open
   question (`quiescent` is the signal) and shrinks the first slice.
+- 2026-11-27 (premature-acquiescence pass, prompted by the operator's
+  observation that many stops only make sense with a human hovering): added a
+  catalogue of six interactive-only stop sources (S1 deferential quiescence,
+  S2 default single-turn, S3 error-halt, S4 deference prompts, S5 SystemExit
+  give-up, S6 short timeouts), each with a code anchor and a runner
+  disposition. Reframes the task: the runner is defined as much by the
+  non-blocks it must **suppress** as by the blocks it escalates, and the real
+  difficulty is S1/S4 (judging done vs. asked vs. cautious), not the
+  permission gate. The permission-gate first slice stays the right *first*
+  step, but the acquiescence profile is now a named sibling workstream.
 
 ## Open Fronts
 
@@ -394,6 +450,11 @@ permission-gate-first sequence.
   (supersedes the earlier "shared classification point" front).
 - Second-slice unknowns: non-permission block kinds; idle/expiry policy on an
   unanswered block; real transport selection.
+- **Acquiescence-suppression workstream** (sibling to the block slices): the
+  "offline mode" profile (S2/S3/S5/S6 — open default bound, 261127 hand-off,
+  give-up-as-record, raised timeouts) and the harder judgment/posture work
+  (S1/S4 — quiescence classification + a non-deferential offline prompt). S1
+  is the design crux of the whole task.
 - Record-kind registration: confirm no global node-kind validation gate
   rejects `block` / `block_resolution` (state-step allow-list at
   `graph.py:1020` is scoped to state-step kinds only; top-level writers
@@ -420,6 +481,11 @@ permission-gate-first sequence.
 - With 261127's owner, confirm the three-layer ladder boundary (Layer 2 vs
   Layer 3) so the `permanent`-error path and the authority-denial path do not
   overlap. This replaces the earlier "define one shared classification point."
+- Open a sibling task (or follow-on) for the **offline-mode acquiescence
+  profile**: start with the mechanical sources (S2 default bound, S3→261127
+  routing, S5 give-up-as-record, S6 timeout profile), then take on the S1
+  quiescence classifier and S4 offline prompt posture as a focused design
+  slice — S1 is where the task's real difficulty lives.
 
 ## Sources
 
