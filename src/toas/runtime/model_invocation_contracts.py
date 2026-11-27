@@ -279,21 +279,23 @@ def resolve_model_invocation(
         )
     native_tool_advertisement = None
     capability = operator_config.capability_advertisement
+    lane = capability.lane
     selected_tools = capability.native_tools
     source_key = "capability_advertisement.native_tools"
-    if selected_tools is None and capability.native_echo:
+    if lane is None and selected_tools is None and capability.native_echo:
         selected_tools = ("echo",)
         source_key = "capability_advertisement.native_echo"
-    if request_messages is None and selected_tools is not None:
+    if request_messages is None and (lane is not None or selected_tools is not None):
         request_fields: dict = {}
-        if (
+        compatible = (
             selected_settings.llm_provider == "openai"
             and selected_settings.llm_transport_mode == "chat_messages"
-        ):
+        )
+        if compatible and lane in (None, "native"):
             visible = set(visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools))
             schemas = [
                 _native_tool_schema(name)
-                for name in dict.fromkeys(selected_tools)
+                for name in dict.fromkeys(selected_tools or ())
                 if name in visible
             ]
             if schemas:
@@ -302,6 +304,20 @@ def resolve_model_invocation(
             "source": settings_sources.get(source_key, "operator_config"),
             "request_fields": request_fields,
         }
+        if lane is not None:
+            native_tool_advertisement["lane"] = lane
+            native_tool_advertisement["lane_source"] = settings_sources.get(
+                "capability_advertisement.lane", "operator_config",
+            )
+        if lane == "native" and not request_fields:
+            reason = (
+                "the effective native_tools selection has no visible registry tools"
+                if compatible else "the selected target does not use OpenAI-compatible chat_messages"
+            )
+            native_tool_advertisement["error"] = (
+                f"native advertisement unavailable: {reason}. Configure an eligible target and visible tools "
+                "or set capability_advertisement.lane to text-callable or none."
+            )
     return ResolvedModelInvocation(
         messages=messages,
         selected_settings=selected_settings,

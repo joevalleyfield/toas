@@ -437,8 +437,11 @@ class GenerationRunner:
         rate_limit = getattr(plan, "rate_limit", None) or EndpointRateLimitPolicy()
         extra_body = getattr(generation, "extra_body", {})
         advertisement = getattr(plan, "native_tool_advertisement", None)
-        if advertisement and advertisement["request_fields"]:
-            extra_body = {**(extra_body or {}), **advertisement["request_fields"]}
+        if advertisement:
+            if error := advertisement.get("error"):
+                raise PermanentGenerationError(error)
+            if advertisement["request_fields"]:
+                extra_body = {**(extra_body or {}), **advertisement["request_fields"]}
         throttler_key = endpoint_id or plan.selected_settings.llm_base_url or "default"
         EndpointThrottler.get(throttler_key).acquire(rate_limit)
 

@@ -458,20 +458,38 @@ Precedence is:
 - config files (global + project layered; highest precedence is project `toas.toml` compatibility when present)
 - environment defaults/runtime defaults
 
-### Native tool advertisement
+### Tool advertisement lane
 
-Set `capability_advertisement.native_tools` to the registry names you want to
-offer on OpenAI-compatible `chat_messages` requests. For example, use
-`native_tools = ["read_file", "search"]` in the `[capability_advertisement]`
-table, or enter `/config set capability_advertisement.native_tools read_file,search`.
-Only selected tools visible in the effective profile and outside
-`hidden_tools` are advertised. The default sends no schemas. A native
-response stages an editable plan for a later `toas step`. The `llm_call`
-record captures the configuration source and the native fields sent.
+In `[capability_advertisement]`, set `lane` to choose what the default and
+code-fences seeds teach and what the conversation request advertises.
 
-An existing `native_echo = true` setting still selects `echo` when
-`native_tools` is omitted. An explicit `native_tools = []` disables schemas,
-including that legacy opt-in.
+| Lane | Seed and request |
+| --- | --- |
+| `text-callable` | Teach the seed's text or fence protocol. Send no native schemas. |
+| `native` | Teach native calls. Send schemas for the visible names in `native_tools`. |
+| `none` | Use conversation and synthesis guidance. Send no native schemas. |
+
+For example, configure an OpenAI-compatible `chat_messages` target and use:
+
+```toml
+[capability_advertisement]
+lane = "native"
+native_tools = ["read_file", "search"]
+```
+
+Only names visible in the effective profile and outside `hidden_tools` are
+advertised. If the target is incompatible or the selection has no visible
+tools, the step reports why before sending a request. The `llm_call` record
+captures the lane, its source, and the native fields sent.
+
+To switch for the current session, use `/config set capability_advertisement.lane none`.
+The setting affects future prompt renders and requests. Replace old seed
+text explicitly if it still teaches a previous lane. TOAS continues to
+recognize inbound calls independently of what it advertises.
+
+When `lane` is omitted, `prompt.ingress` continues to select seed guidance
+and `native_tools` controls the schemas sent. In that configuration, the
+legacy `native_echo = true` selects `echo` only when `native_tools` is omitted.
 
 ### Automatic Event-Journal Rollover
 

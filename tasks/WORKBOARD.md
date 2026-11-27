@@ -12,11 +12,13 @@ Next, define provider call identity for correlated results in the
 Cover edited and omitted operations and repeated or branched occurrences
 before projecting results from durable tool facts.
 
-[Native tool selection](closed/261127-select-native-tools.md) is verified.
-Operators can select visible registry tools by name. Live local Qwen runs
-in JSON and SSE advertised `read_file` and staged an editable plan, which
-executed on a separate step. Inbound staging remains independent of
-advertisement.
+[One advertisement lane](closed/261127-share-advertisement-lane.md) now
+governs seed rendering and conversation requests. Live local Qwen in JSON
+and SSE received the native seed and advertised `read_file`, then staged
+an editable plan for a separate step. The
+[native tool selection](closed/261127-select-native-tools.md) continues to
+filter names by effective visibility, and inbound staging remains
+independent of advertisement.
 
 The [offline runner](open/261126-toas-offline-runner.md) has a proposed
 permission-gate-first slice that reuses bounded stepping and awaits
@@ -130,7 +132,6 @@ Neither dated vote is a literal current queue.
   - 261010-rolling-tool-failure-memory Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends (related `261009-batch-tool-non-fatal-execution-mode`)
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
-  - 261127-share-advertisement-lane Use one explicit capability advertisement selector for text-callable, native, and conversation-only operation. Reuse the role and conversation guidanc...
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
   - 261109-payload-bound-execution-safety-hooks Payload-Bound Execution Safety Hooks and Grant Policy Convergence (related `260830-exec-grant-policy-matchers`, `261102-executable-policy-module-and-validators`, `260530-shell-lane-spawn-semantics`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
@@ -185,7 +186,6 @@ Neither dated vote is a literal current queue.
 - **[T261126-opencode-go-subscription]** One-line intent: update TOAS so it can use an OpenCode Go subscription as a good citizen, which also opens a config interface for spoofing user agents...
 - **[T261126-toas-offline-runner]** One-line intent: TOAS needs an offline runner that runs without a human at the keyboard, messages the user when it blocks, and resumes when a response...
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
-- **[T261127-share-advertisement-lane]** Use one explicit capability advertisement selector for text-callable, native, and conversation-only operation. Reuse the role and conversation guidanc...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -249,11 +249,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261127-share-advertisement-lane]** Use one explicit capability advertisement selector for text-callable, native, and conversation-only operation. Reuse the role and conversation guidanc...
 - **[T261127-select-native-tools]** The first live probe used echo. The operator flagged that its choice was hard-coded into product configuration. Accept an explicit list of registry to...
 - **[T261127-native-echo-advertisement]** Status: Closed. Implemented and verified on 2026-11-27.
 - **[T261126-pm-local-intake]** Verify PM discovery of local task intake
 - **[T261125-xml-tool-call-harvester]** Harvest XML `<tool_call>` blocks emitted literally in assistant responses (such as Qwen `<tool_call><function=read_file><path>...</path></function></t...
-- **[T261125-use-one-policy-snapshot-per-step]** Use one policy snapshot per step
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

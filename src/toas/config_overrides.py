@@ -1,5 +1,6 @@
 from dataclasses import asdict
 
+from .config_parsing import ADVERTISEMENT_LANES
 from .shell_grants import normalize_shell_grants
 
 
@@ -251,6 +252,9 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     advertisement_values = dict(merged.get("capability_advertisement", {}))
     if not isinstance(advertisement_values["native_echo"], bool):
         raise ValueError("capability_advertisement.native_echo: expected a boolean")
+    lane = advertisement_values["lane"]
+    if lane is not None and lane not in ADVERTISEMENT_LANES:
+        raise ValueError("capability_advertisement.lane: expected text-callable, native, or none")
     native_tools = advertisement_values["native_tools"]
     if native_tools is not None:
         if not isinstance(native_tools, (list, tuple)) or not all(isinstance(name, str) for name in native_tools):

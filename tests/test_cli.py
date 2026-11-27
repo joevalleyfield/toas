@@ -1094,6 +1094,30 @@ def test_run_prompt_prints_named_prompt_asset(monkeypatch, tmp_path, capsys):
     assert "action" in out
 
 
+@pytest.mark.parametrize("ref", ["default", "code-fences"])
+@pytest.mark.parametrize("lane", ["text-callable", "native", "none"])
+def test_run_prompt_selects_advertisement_lane(monkeypatch, tmp_path, capsys, ref, lane):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / "toas.toml").write_text(
+        '[prompt]\ningress = "none"\nconstraints = ["no-provider-tools", "tools-guidance-core", "no-chatty"]\n'
+        f'[capability_advertisement]\nlane = "{lane}"\n',
+        encoding="utf-8",
+    )
+
+    cli.run_prompt(ref)
+    out = capsys.readouterr().out
+    assert "TOAS ROLE & WORKING STANCE" in out
+    assert "TOAS INTENTION TAIL" in out
+    assert ("TOAS TOOL DEFINITIONS" in out) is (lane == "text-callable")
+    assert ("TOAS NATIVE ACTION LANE" in out) is (lane == "native")
+    assert "TOAS CONVERSATION & SYNTHESIS" in out
+    assert ("TOAS FEW-SHOT EXAMPLES" in out) is (lane == "text-callable")
+    assert "Use deterministic local operations" not in out
+    assert ("Do not emit provider-native tool" in out) is (lane == "text-callable")
+    assert "Avoid chatty preambles" in out
+
+
 def test_run_prompts_lists_session_start_assets(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
 

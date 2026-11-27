@@ -2795,14 +2795,16 @@ def test_config_set_feedback_reports_only_effective_changes(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("key", "prior", "revert"),
+    ("key", "prior", "value", "revert"),
     [
-        ("skill_allowlist", None, "unset capability_advertisement.skill_allowlist"),
-        ("skill_allowlist", "[]", "set capability_advertisement.skill_allowlist []"),
-        ("skill_denylist", "first,second", "set capability_advertisement.skill_denylist first,second"),
+        ("skill_allowlist", None, "workboard", "unset capability_advertisement.skill_allowlist"),
+        ("skill_allowlist", "[]", "workboard", "set capability_advertisement.skill_allowlist []"),
+        ("skill_denylist", "first,second", "workboard", "set capability_advertisement.skill_denylist first,second"),
+        ("lane", None, "native", "unset capability_advertisement.lane"),
+        ("lane", "text-callable", "none", "set capability_advertisement.lane text-callable"),
     ],
 )
-def test_config_set_skill_advertisement_revert_command(key, prior, revert):
+def test_config_set_advertisement_revert_command(key, prior, value, revert):
     import toas.step as step_mod
 
     dotted_key = f"capability_advertisement.{key}"
@@ -2810,7 +2812,7 @@ def test_config_set_skill_advertisement_revert_command(key, prior, revert):
     if prior is not None:
         config = step_mod.apply_dotted_override(config, dotted_key, prior)
     result = handle_config_help_commands(
-        "config", ["set", dotted_key, "workboard"], step_mod=step_mod, context=_ctx(config=config)
+        "config", ["set", dotted_key, value], step_mod=step_mod, context=_ctx(config=config)
     )
     assert f"Revert in-session with: /config {revert}" in result[0]["content"]
 

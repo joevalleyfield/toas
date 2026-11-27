@@ -3,6 +3,8 @@ from dataclasses import asdict, fields
 
 from .shell_grants import normalize_shell_grants
 
+ADVERTISEMENT_LANES = ("text-callable", "native", "none")
+
 _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "generation.thinking_mode": ("disabled", "enabled"),
     "generation.transport_mode": ("chat_messages", "single_user_blob"),
@@ -17,6 +19,7 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "runtime.thinking_stream_mode": ("enabled", "disabled"),
     "runtime.prompt_progress_mode": ("enabled", "disabled"),
     "health_timing.profile": ("default", "interactive", "patient"),
+    "capability_advertisement.lane": ADVERTISEMENT_LANES,
     "capability_advertisement.profile": ("core", "full", "debug"),
     "prompt.mode": ("direct", "mimic"),
     "prompt.ingress": ("text-callable", "native", "none"),

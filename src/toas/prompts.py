@@ -267,6 +267,7 @@ class PromptComposer:
         target = _resolve_compose_target(normalized)
 
         layers: list[str] = []
+        suppress_tool_constraints = False
         if target is None or _is_dynamic_ref(normalized):
             asset = load_prompt_asset(
                 normalized,
@@ -279,6 +280,13 @@ class PromptComposer:
                 shell_allowed_commands=self.shell_allowed_commands,
             )
             layers.append(asset.content)
+            template = asset.metadata.get("template")
+            suppress_tool_constraints = (
+                self.skill_advertisement.lane in {"native", "none"}
+                and isinstance(template, dict)
+                and template.get("version") == 2
+                and template.get("document") == "toas-user"
+            )
         else:
             if active_mode == "mimic":
                 for mimic_ref in (
@@ -319,6 +327,11 @@ class PromptComposer:
 
         for constraint_name in constraints or []:
             constraint_ref = _resolve_constraint_ref(constraint_name)
+            if suppress_tool_constraints and (
+                constraint_ref == "shared/constraints/no-provider-tools"
+                or constraint_ref.startswith("shared/constraints/tools-guidance-")
+            ):
+                continue
             constraint_asset = load_prompt_asset(
                 constraint_ref,
                 policy=self.policy,
@@ -469,6 +482,7 @@ def _v2_condition_matches(
     condition: object,
     *,
     ingress: str,
+    advertisement_lane: str,
     output_profile: str,
     visible_tools: tuple[str, ...],
 ) -> bool:
@@ -477,14 +491,17 @@ def _v2_condition_matches(
     if not isinstance(condition, dict) or not condition:
         raise RuntimeError("invalid template v2 condition: expected typed conditions")
     for key, expected in condition.items():
-        if not isinstance(expected, str) or not expected:
-            raise RuntimeError("invalid template v2 condition: expected a non-empty string value")
+        values = expected if isinstance(expected, list) else [expected]
+        if not values or not all(isinstance(value, str) and value for value in values):
+            raise RuntimeError("invalid template v2 condition: expected non-empty string values")
         if key == "ingress":
-            matches = ingress == expected
+            matches = ingress in values
+        elif key == "advertisement_lane":
+            matches = advertisement_lane in values
         elif key == "output_profile":
-            matches = output_profile == expected
+            matches = output_profile in values
         elif key == "tool_visible":
-            matches = expected in visible_tools
+            matches = any(value in visible_tools for value in values)
         else:
             raise RuntimeError(f"invalid template v2 condition: {key}")
         if not matches:
@@ -555,6 +572,9 @@ def _render_template_v2(
     if not isinstance(defaults, dict):
         raise RuntimeError("invalid template v2 defaults: expected a mapping")
     ingress = prompt_ingress if prompt_ingress is not None else defaults.get("ingress", "text-callable")
+    advertisement_lane = skill_advertisement.lane
+    if advertisement_lane is not None:
+        ingress = advertisement_lane
     output_profile = (
         prompt_output_profile
         if prompt_output_profile is not None
@@ -579,6 +599,7 @@ def _render_template_v2(
         if not _v2_condition_matches(
             block.get("when"),
             ingress=ingress,
+            advertisement_lane=advertisement_lane or "legacy",
             output_profile=output_profile,
             visible_tools=visible,
         ):

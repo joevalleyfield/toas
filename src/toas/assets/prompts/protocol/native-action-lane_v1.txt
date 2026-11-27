@@ -1,0 +1,11 @@
+---
+name: Native Action Lane
+description: Offer provider-native calls as the execution channel.
+category: protocol
+---
+### TOAS NATIVE ACTION LANE
+
+When a tool is useful, call a function offered with this request using its
+schema. TOAS stages calls for review and a later step resolves them. A native
+call-only turn can contain just the call. The intention tail applies to prose
+responses.

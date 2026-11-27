@@ -1120,3 +1120,10 @@ def test_native_tool_selection_round_trips(tmp_path):
 def test_native_tool_selection_requires_list_of_names(value):
     with pytest.raises(ValueError, match=r"capability_advertisement.native_tools: expected a list of tool names"):
         apply_overrides(OperatorConfig(), {"capability_advertisement": {"native_tools": value}})
+
+
+def test_advertisement_lane_choices():
+    config = apply_dotted_override(OperatorConfig(), "capability_advertisement.lane", "native")
+    assert config.capability_advertisement.lane == "native"
+    with pytest.raises(ValueError, match=r"capability_advertisement.lane"):
+        apply_overrides(OperatorConfig(), {"capability_advertisement": {"lane": "invalid"}})

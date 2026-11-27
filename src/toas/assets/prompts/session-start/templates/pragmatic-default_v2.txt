@@ -11,6 +11,12 @@ template:
   blocks:
     - id: role-and-working-stance
       asset: section/role-and-working-stance_v1
+      when:
+        advertisement_lane: legacy
+    - id: shared-role-and-response-modes
+      asset: section/role-conversation-synthesis_v1
+      when:
+        advertisement_lane: [text-callable, native, none]
     - id: tool-definitions
       renderer: capability/tool-definitions_v1
       separator_before: true
@@ -27,6 +33,13 @@ template:
     - id: operational-modes
       asset: protocol/conversation-synthesis-execution_v1
       separator_before: true
+      when:
+        advertisement_lane: legacy
+    - id: native-action-lane
+      asset: protocol/native-action-lane_v1
+      separator_before: true
+      when:
+        advertisement_lane: native
     - id: multi-operation-plans
       asset: protocol/multi-operation-plan_v1
       when:

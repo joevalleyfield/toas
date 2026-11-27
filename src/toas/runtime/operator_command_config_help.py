@@ -726,6 +726,8 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
         ]
     previous = before[dotted_key]
     revert = f"/config set {dotted_key} {previous}"
+    if dotted_key == "capability_advertisement.lane" and previous is None:
+        revert = f"/config unset {dotted_key}"
     if dotted_key in {
         "capability_advertisement.skill_allowlist",
         "capability_advertisement.skill_denylist",

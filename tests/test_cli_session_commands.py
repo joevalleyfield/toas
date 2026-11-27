@@ -27,6 +27,11 @@ from toas.runtime.step_generation_runtime import GenerationRunner
         (False, 'native_echo = true\nnative_tools = []', "chat_messages", 200, ()),
         (False, 'native_tools = ["echo"]', "single_user_blob", 200, ()),
         (False, 'native_tools = ["echo"]', "chat_messages", 400, ("echo",)),
+        (False, 'lane = "text-callable"\nnative_tools = ["echo"]', "chat_messages", 200, ()),
+        (False, 'lane = "none"\nnative_tools = ["echo"]', "chat_messages", 200, ()),
+        (True, 'lane = "native"\nnative_tools = ["echo"]', "chat_messages", 200, ("echo",)),
+        (False, 'lane = "native"\nnative_echo = true\nnative_tools = []', "chat_messages", 0, ()),
+        (False, 'lane = "native"\nnative_tools = ["echo"]', "single_user_blob", 0, ()),
     ],
 )
 def test_native_tool_advertisement_on_step_wire(
@@ -81,8 +86,9 @@ def test_native_tool_advertisement_on_step_wire(
 
     client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
     monkeypatch.setattr(llm, "get_client", lambda _settings: client)
-    if status == 400:
-        with pytest.raises(SystemExit, match="schema rejected"):
+    if status != 200:
+        error = "schema rejected" if status == 400 else "native advertisement unavailable"
+        with pytest.raises(SystemExit, match=error):
             cli.run_step()
     else:
         cli.run_step()
@@ -91,9 +97,10 @@ def test_native_tool_advertisement_on_step_wire(
     journal = read_log(str(state / "events.jsonl"))
     call = next(node["payload"] for node in journal if node.get("kind") == "llm_call")
     assert not any(node.get("kind") == "tool_request" for node in journal)
-    assert len(requests) == 1
-    assert bool(requests[0].get("stream")) is stream
-    fields = {key: requests[0][key] for key in ("tools", "tool_choice") if key in requests[0]}
+    assert len(requests) == (0 if status == 0 else 1)
+    request = requests[0] if requests else {}
+    assert bool(request.get("stream")) is stream
+    fields = {key: request[key] for key in ("tools", "tool_choice") if key in request}
     if advertised:
         assert fields["tool_choice"] == "auto"
         assert all(tool["type"] == "function" for tool in fields["tools"])
@@ -123,15 +130,25 @@ def test_native_tool_advertisement_on_step_wire(
     else:
         assert fields == {}
     if config:
-        assert call["native_tool_advertisement"] == {
-            "source": str(state / "config.toml"), "request_fields": fields,
-        }
+        audit = call["native_tool_advertisement"]
+        assert audit["source"] == str(state / "config.toml")
+        assert audit["request_fields"] == fields
+        if config.startswith("lane = "):
+            assert audit["lane"] == config.split('"')[1]
+            assert audit["lane_source"] == str(state / "config.toml")
+        else:
+            assert "lane" not in audit
     else:
         assert "native_tool_advertisement" not in call
-    if status == 400:
+    if status == 0:
+        detail = "no visible registry tools" if transport == "chat_messages" else "OpenAI-compatible chat_messages"
+        assert detail in audit["error"] and detail in call["error"]
+        assert call["error_class"] == "permanent"
+    elif status == 400:
         assert "schema rejected" in call["error"]
     else:
         assert call["response"]["tool_calls"] == [native_call]
+
 
 
 @pytest.fixture
