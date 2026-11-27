@@ -433,6 +433,7 @@ def execute_shell_call(
     base_cwd: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
 ) -> dict:
+    spill_script = None
     if context == "assistant":
         started = time.time()
         _append_shell_diag(
@@ -496,6 +497,8 @@ def execute_shell_call(
 
         if not isinstance(command, str) or not command.strip():
             command = None
+        plan_script = args.get("script")
+        spill_script = command or (plan_script if isinstance(plan_script, str) else None)
 
         result = run_user_shell(
             argv,
@@ -511,7 +514,7 @@ def execute_shell_call(
         result,
         args,
         tool_name="shell",
-        script=command if context == "user" else None,
+        script=spill_script,
     )
     return result
 
@@ -531,7 +534,7 @@ def apply_shell_spill_options(
     )
     if thresh is not None:
         result["threshold_lines"] = thresh
-    elif script:
+    elif script and args.get("spill") is None:
         span_count = compound_shell_command_count(script)
         if span_count > 1:
             policy = get_active_spill_policy()

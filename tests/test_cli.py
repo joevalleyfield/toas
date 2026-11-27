@@ -2431,6 +2431,54 @@ def test_run_step_prints_user_bridge_before_result_for_user_callable_tail(monkey
     assert "## TOAS:USER\n\n### RESULT\n\nran echo\n\n" == capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("role", "tool_name", "options", "threshold", "spills"),
+    [
+        ("USER", None, "", 80, False),
+        ("USER", "shell_script", "", 80, False),
+        ("ASSISTANT", "shell_script", "", 80, False),
+        ("USER", "shell", "spill: tail", None, True),
+        ("ASSISTANT", "shell_script", "threshold_lines: 40", 40, True),
+    ],
+)
+def test_step_respects_compound_shell_spill_budget(role, tool_name, options, threshold, spills, monkeypatch, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    command = "head -30 first.txt && head -30 second.txt"
+    for source in ("first", "second"):
+        Path(f"{source}.txt").write_text("".join(f"{source}-{n:02d}\n" for n in range(30)), encoding="utf-8")
+    if options == "threshold_lines: 40":
+        Path(".toas/config.toml").write_text("[spill]\nthreshold_lines = 70\n", encoding="utf-8")
+    content = f"$ {command}"
+    if tool_name:
+        field = "script" if tool_name == "shell_script" else "command"
+        content = f"```yaml\n- tool_name: {tool_name}\n  args:\n    {field}: {command}\n"
+        if options:
+            content += f"    {options}\n"
+        content += "```"
+    preamble = "## TOAS:USER\n\nRead both fixtures.\n\n" if role == "ASSISTANT" else ""
+    Path(".toas/session.md").write_text(f"{preamble}## TOAS:{role}\n\n{content}\n", encoding="utf-8")
+
+    cli.run_step()
+
+    output = capsys.readouterr().out
+    rendered = output.split("### RESULT", 1)[1]
+    events = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    [result] = [event["payload"] for event in events if event.get("kind") == "tool_result"]
+    assert result["ok"]
+    assert result.get("threshold_lines") == threshold
+    assert result.get("threshold_bytes") == (8000 if threshold == 80 else None)
+    assert ("spilled to" in rendered) is spills
+    assert "kind=stdout" in rendered
+    assert "kind=file" not in rendered
+    files = list(Path(".toas/scratch").glob("ib_*.txt"))
+    if spills:
+        [scratch] = files
+        assert scratch.read_text(encoding="utf-8").rstrip("\n") == result["stdout"]
+    else:
+        assert not files
+        assert result["stdout"] in rendered
+
+
 def test_run_step_writes_shell_tool_request_and_result_records_for_dollar_tail(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     Path(".toas/session.md").write_text(

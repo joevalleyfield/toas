@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
+from ..shell_grants import compound_shell_command_count
 from .spill_ops import extract_spill_preview
 
 _SINGLE_TURN_EPHEMERAL: ContextVar[bool] = ContextVar("toas_single_turn_ephemeral", default=False)
@@ -201,11 +202,12 @@ def render_read_file_success(
     is_scratch = Path(path).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
     ingestion_read = is_bounded or is_scratch
     threshold_lines = result.get("threshold_lines")
-    if threshold_lines is None:
-        threshold_lines = DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES if ingestion_read else DEFAULT_SPILL_THRESHOLD_LINES
     threshold_bytes = result.get("threshold_bytes")
-    if threshold_bytes is None:
-        threshold_bytes = DEFAULT_BOUNDED_SPILL_THRESHOLD_BYTES if ingestion_read else DEFAULT_SPILL_THRESHOLD_BYTES
+    if ingestion_read:
+        if threshold_lines is None:
+            threshold_lines = DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES
+        if threshold_bytes is None:
+            threshold_bytes = DEFAULT_BOUNDED_SPILL_THRESHOLD_BYTES
     spill_mode = result.get("spill_mode") or result.get("mode")
     head_lines = result.get("head_lines", 10)
     tail_lines = result.get("tail_lines", 20)
@@ -382,8 +384,8 @@ def render_fenced_output(  # noqa: PLR0913
     block_id: str | None = None,
     allow_spill: bool | None = None,
     scratch_dir: Path | None = None,
-    threshold_lines: int = DEFAULT_SPILL_THRESHOLD_LINES,
-    threshold_bytes: int = DEFAULT_SPILL_THRESHOLD_BYTES,
+    threshold_lines: int | None = None,
+    threshold_bytes: int | None = None,
     preview_lines: int | None = None,
     single_turn_ephemeral: bool | None = None,
     ephemeral: bool | None = None,
@@ -415,8 +417,8 @@ def render_fenced_output(  # noqa: PLR0913
         if effective_max_preview_bytes is None:
             effective_max_preview_bytes = profile.max_preview_bytes
     else:
-        base_thresh_lines = policy.threshold_lines if threshold_lines == DEFAULT_SPILL_THRESHOLD_LINES else threshold_lines
-        base_thresh_bytes = policy.threshold_bytes if threshold_bytes == DEFAULT_SPILL_THRESHOLD_BYTES else threshold_bytes
+        base_thresh_lines = policy.threshold_lines if threshold_lines is None else threshold_lines
+        base_thresh_bytes = policy.threshold_bytes if threshold_bytes is None else threshold_bytes
         if effective_max_line_width is None:
             effective_max_line_width = policy.max_line_width
         if effective_max_preview_bytes is None:
@@ -530,16 +532,11 @@ def render_import_block(  # noqa: PLR0913
     content = content.replace("\r\n", "\n").replace("\r", "\n")
     effective_source = source or "workspace"
     is_bounded = line_start is not None or line_end is not None or (isinstance(path, str) and _LINE_RANGE_SUFFIX.search(path) is not None)
-    effective_threshold_lines = (
-        threshold_lines
-        if threshold_lines is not None
-        else (DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES if is_bounded else DEFAULT_SPILL_THRESHOLD_LINES)
-    )
-    effective_threshold_bytes = (
-        threshold_bytes
-        if threshold_bytes is not None
-        else (DEFAULT_BOUNDED_SPILL_THRESHOLD_BYTES if is_bounded else DEFAULT_SPILL_THRESHOLD_BYTES)
-    )
+    if is_bounded:
+        if threshold_lines is None:
+            threshold_lines = DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES
+        if threshold_bytes is None:
+            threshold_bytes = DEFAULT_BOUNDED_SPILL_THRESHOLD_BYTES
     return render_fenced_output(
         content=content,
         kind=kind,
@@ -559,8 +556,8 @@ def render_import_block(  # noqa: PLR0913
         ),
         allow_spill=allow_spill,
         scratch_dir=scratch_dir,
-        threshold_lines=effective_threshold_lines,
-        threshold_bytes=effective_threshold_bytes,
+        threshold_lines=threshold_lines,
+        threshold_bytes=threshold_bytes,
         preview_lines=preview_lines,
         single_turn_ephemeral=single_turn_ephemeral,
         ephemeral=ephemeral,
@@ -643,6 +640,8 @@ def _infer_shell_file_output_path(argv: object) -> str | None:
 
 def _shell_command_parts(argv: list[str]) -> list[str]:
     if len(argv) >= 3 and argv[0] in {"sh", "bash", "zsh"} and argv[1] in {"-lc", "-ic", "-c"}:
+        if compound_shell_command_count(argv[2]) > 1:
+            return []
         try:
             return shlex.split(argv[2])
         except ValueError:
