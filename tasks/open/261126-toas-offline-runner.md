@@ -15,10 +15,12 @@ a response arrives — so work can make progress unattended and only surface
 genuine decision points.
 
 Status: INCEPTION — claimed 2026-11-27 for requirements elaboration. Block
-predicate, outbound payload, and resume mechanism now have a concrete,
-code-grounded shape (see Investigation Findings and Transformations); a
-first implementation slice is scoped. Ready to leave inception pending
-owner sign-off on the permission-gate-first sequence.
+predicate, outbound payload, resume mechanism, and the runner-driver
+architecture now have a concrete, code-grounded shape (see Investigation
+Findings and Transformations); a first implementation slice is scoped around
+a new `runtime/offline_runner.py` loop over the existing detached async-step
+primitive, with no daemon/worker changes on the happy path. Ready to leave
+inception pending owner sign-off on the permission-gate-first sequence.
 
 Claimed for requirements elaboration on 2026-11-27: investigate the
 session/step model and notification surface, then convert the three
@@ -156,6 +158,23 @@ Grounded in `src/toas/` at `234512ff`:
    earlier "one shared classification point" framing is superseded by this
    ladder — the only new code is the Layer-3 escalation, caught where the
    denial is raised today.
+7. **The detached single-step primitive already exists; only the driver
+   loop is missing.** `runtime/async_step_runtime_worker.py` already runs a
+   step *off the terminal* as a subprocess and finalizes it to a durable
+   run-status lifecycle `running → succeeded | failed | cancelled`
+   (`wait_for_process`, `finalize_terminal_state`), with a watch/stream/cancel
+   API (`async_activity_store_api`) and cooperative cancel wired into the LLM
+   stream (`_RunCancelledBrokenPipe`). The daemon
+   (`server_lifecycle.serve_one`) is a one-request-at-a-time RPC *transport*
+   adapter — it serves incoming `step`/`status` calls; it does **not** drive
+   steps. So "a runner that does not require a live editor" is ~80% present:
+   what is missing is a loop that re-enters `start_async_step` after each
+   `succeeded` run until the frontier stops or blocks. Terminal status today
+   is exit-code-driven (`code == 0 → succeeded`, else `failed`;
+   `async_step_runtime_worker.py:255-260`), so a `blocked` outcome is cleanest
+   as a *history read* by the driver (the step writes the `block` record
+   before exiting; the driver inspects the frontier after each run) rather
+   than a new exit code — leaving the proven worker untouched.
 
 ## Models / Forecasts / Risks
 
@@ -217,6 +236,51 @@ The three inception unknowns now have named designs.
    a local sink (stdout/file); real e-mail/push/IM is layered on once the
    record+resume loop is proven.
 
+4. **Runner driver** — a new, thin multi-step loop over the existing
+   detached single-step primitive. It is neither daemon code (transport) nor
+   worker code (single step); per the ownership map it is a runtime/operator
+   concern, e.g. `runtime/offline_runner.py`, driving
+   `async_step_runtime_worker` by repeated `start_async_step`:
+
+   ```
+   head = starting_head
+   while True:
+       run = start_async_step(head)        # existing detached primitive
+       await terminal(run)                 # existing run-status lifecycle
+       frontier = read_head(events.jsonl)  # durable history, not run state
+       if frontier is a `block` record:    # Layer 3 — human needed
+           project_block(frontier); return # stop; idle lives in history
+       if run.status == "failed":          # Layer 2 — hand to 261127 policy
+           continue_or_stop_per_policy(); ...
+       if frontier is a natural stop:       # no new intent to resolve
+           return
+       head = frontier                      # advance; loop
+   ```
+
+   Design decisions this settles:
+   - **`blocked` is terminal for the async *run*, non-terminal for the
+     logical *offline run*.** The worker process exits; the `run` record
+     carries `status=blocked`; resume spawns a *fresh* `start_async_step`
+     from the block head. This preserves the durability win (an idle costs
+     only a stored record, no resident process per idle run) and avoids
+     teaching the worker a new suspended state.
+   - **No change to the proven worker.** The driver determines "blocked" by
+     reading the frontier after a run finalizes, not by a new worker status
+     or exit code. The one worker-adjacent follow-on (optional) is a reserved
+     exit code purely as an optimization, not a correctness requirement.
+   - **Daemon role stays transport.** The daemon only needs to route a new
+     `resume` RPC (and may host the driver as a long-lived process if a
+     resident runner is wanted); the loop semantics live in runtime.
+   - **Resume is driver re-entry, not re-attach.** Because the loop reads the
+     head from history, resume can be a brand-new driver process; it does not
+     reconnect to the original. A resident driver is an optimization, not a
+     requirement.
+
+   Open design question for the slice: natural-stop detection ("the frontier
+   has no unresolved intent") — reuse the frontier/intent resolution the
+   interactive step already computes (`runtime/frontier_resolution.py`,
+   `intent_arbitration_edges.py`) rather than inventing a stop signal.
+
 ### Record schema sketch (grounded in `graph.py`)
 
 Control records in `graph.py` share `{"kind": …, "payload": {…}}`, appended
@@ -244,15 +308,22 @@ otherwise it idles. No sidecar; survives arbitrary idle.
 
 ### First implementation slice (to leave inception)
 
-Narrowest end-to-end: **permission-gate block, local sink, replay resume.**
-- In a non-interactive run, hitting a default-denied executable writes a
-  `block` record (kind=permission, denied argv, head) and stops the run
-  cleanly instead of failing it.
+Narrowest end-to-end: **permission-gate block, local sink, replay resume,
+driven by a thin loop over the existing async-step primitive.**
+- A new `runtime/offline_runner.py` loops `start_async_step` from the head,
+  reading the frontier after each run (driver design §4). No daemon or worker
+  changes for the happy path.
+- In a non-interactive run, hitting a default-denied executable
+  (`tools.py:290`, `_EXECUTION_AUTHORITY == "assistant"`) writes a `block`
+  record (kind=permission, denied argv, head); the driver sees it on the
+  frontier read and stops re-entering instead of looping on a `failed` run.
 - The block is projected to a local sink as the decision packet above.
 - `toas resume <head>` (or an appended `block_resolution` record) supplying
-  allow/deny re-enters `step` from the block head.
+  allow/deny re-enters the driver loop from the block head (a fresh process is
+  fine — state is read from history).
 - Explicitly out of this slice: real transport, non-permission block kinds,
-  idle/expiry policy. Those are named follow-ons once the loop is proven.
+  idle/expiry policy, a resident driver, and the optional reserved-exit-code
+  optimization. Those are named follow-ons once the loop is proven.
 
 This slice names a block predicate, a channel + payload, and a concrete
 resume mechanism — the three inception exit criteria below.
@@ -292,6 +363,15 @@ permission-gate-first sequence.
   classification point" and cleanly divides this task from 261127. Drafted a
   `block` / `block_resolution` record-schema pair against `graph.py`'s
   existing control-record writers.
+- 2026-11-27 (runner-driver elaboration, same claim): the detached
+  single-step primitive already exists (`async_step_runtime_worker`,
+  run-status lifecycle, watch/cancel); the daemon is transport only. The
+  **runner is a thin new driver loop** (`runtime/offline_runner.py`) over
+  that primitive, not daemon or worker code. `blocked` is terminal for the
+  async run but non-terminal for the offline run — resume spawns a fresh
+  `start_async_step` from the block head, so no resident process and no new
+  worker status are required. The driver reads the frontier from history to
+  detect a block, leaving the proven worker untouched.
 
 ## Open Fronts
 
@@ -306,6 +386,13 @@ permission-gate-first sequence.
   rejects `block` / `block_resolution` (state-step allow-list at
   `graph.py:1020` is scoped to state-step kinds only; top-level writers
   append freely — low risk, worth a grep before coding).
+- Natural-stop detection for the driver loop: whether to reuse the existing
+  frontier/intent resolution (`frontier_resolution.py`,
+  `intent_arbitration_edges.py`) as the "no unresolved intent → stop" signal,
+  or define a runner-specific stop. Prefer reuse.
+- `failed`-run policy inside the loop: on a Layer-2 `failed` async run, does
+  the driver re-enter (let the model see the error, 261127) or stop? This is
+  the 261126/261127 contract made operational and should be settled jointly.
 
 ## Next Actions
 
@@ -313,6 +400,9 @@ permission-gate-first sequence.
   leave inception and open a gap-closing follow-on for the first slice
   (`block` record schema + stop-clean + local-sink projection + `toas
   resume`), with this task as its `Parent:` (requirements-parent pattern).
+- Scope the first-slice follow-on around `runtime/offline_runner.py`: the
+  driver loop over `start_async_step`, the frontier-read block detection, and
+  `toas resume <head>`. Daemon/worker stay unchanged on the happy path.
 - Firm up the `block` / `block_resolution` record schemas (sketched in
   Transformations) into writer signatures matching `write_run_record` style,
   and grep for any node-kind validation gate before coding.
