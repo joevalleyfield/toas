@@ -5,7 +5,17 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-11-26
+### Current focus — 2026-11-27
+
+[Prompt reference shortcuts](closed/261125-prompt-ref-shortcuts.md) are
+verified and closed. All four aliases match their full references through
+the CLI and transcript selector. The fence bootstrap, state selectors, and
+top-level browse output were also checked.
+
+While native profile exposure awaits a decision, verify the landed
+[compound shell spill budget](open/261125-compound-shell-spill-budget.md).
+Inspect when compound output stays inline or spills for both shell entry
+points, including explicit overrides and the safety caps.
 
 [Scoped config](closed/261125-scoped-config-set.md) and
 [effective shell grants in prompts](closed/261125-prompt-effective-shell-grants.md)
@@ -57,10 +67,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    criteria in the ingress parent to sequence advertisement and result
    projection. Verify one live call and correlated result before treating
    the native workflow as complete.
-2. **Choose a concrete operator-facing slice.** State response resilience and
-   executable grant matchers have closed. Revisit state-mode reliability with
-   fresh prompt/proposal evidence, or evaluate rolling tool failure memory
-   against a current repeat-failure transcript.
+2. **Verify compound shell spill behavior.** Check the operator-visible
+   result of the landed scaling before considering broader spill tuning.
+   Revisit state-mode reliability when a fresh prompt or repeat-failure
+   transcript identifies a concrete gap.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
