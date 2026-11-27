@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-11-26
+> **Last Sync:** 2026-11-27
 
 ## 0. Manual Triage
 
@@ -164,7 +164,6 @@ Neither dated vote is a literal current queue.
 - **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261125-compound-shell-spill-budget]** Scale default `threshold_lines` and `threshold_bytes` for compound shell commands (`&&`, `||`, `;`, multiline scripts) by the number of logical subcom...
-- **[T261125-prompt-ref-shortcuts]** Add short aliases for common `/prompt` templates
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
