@@ -7,10 +7,11 @@
 
 ### Current focus — 2026-11-28
 
-Next, connect [command decision pause and resume](open/261128-pause-for-command-decision.md)
-to bounded stepping. The local inbox already exchanges decisions. The missing
-operator workflow is for a structured grant denial to pause at the specific
-operation and resume from its durable record in a fresh process.
+Next, write a durable [command decision block](open/261128-pause-for-command-decision.md#next-slice)
+before publishing to the local inbox. Opt-in bounded stepping already stops at
+a typed grant denial and journals the operation position and execution ID.
+Verify fresh-process allow and deny for one direct shell operation, preserving
+completed operations and treating an interrupted launch as indeterminate.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -43,8 +44,9 @@ independent of advertisement.
 The [offline runner](open/261126-toas-offline-runner.md) starts with an
 [approved command pause and resume](open/261128-pause-for-command-decision.md)
 using bounded stepping. A local inbox can deliver requests and replies in
-CI. The runner still needs to record the pause and resume the specific
-operation. [Continue on error](open/261127-continue-on-error-in-multistep-offline.md)
+CI. The direct-shell proof comes before compound scripts, which require
+approval bound to an individual grant check.
+[Continue on error](open/261127-continue-on-error-in-multistep-offline.md)
 owns model-recoverable failures inside a run and still needs a recovery
 predicate and feedback shape.
 
@@ -97,9 +99,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify durable command pause and resume.** Use the existing inbox and
-   bounded stepping. Inspect allow and deny across a process restart, with
-   approval tied to the blocked operation.
+1. **Verify durable command decisions.** Use the existing inbox and typed
+   bounded stop. Inspect allow and deny across a process restart, with
+   approval tied to the recorded direct shell operation.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
