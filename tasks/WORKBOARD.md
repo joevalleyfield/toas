@@ -7,6 +7,13 @@
 
 ### Current focus — 2026-11-28
 
+This cycle advances [session prompt seeding discoverability](open/261128-discoverable-session-prompt-seeding.md).
+A scratch-session operator could find prompt assets but could not tell from
+CLI help how to apply them. The [guessed tool names report](open/261128-native-tool-name-discoverability.md)
+is parked until a failing request captures the effective advertisement lane
+and visible names.
+
+
 Next, connect [command decision pause and resume](open/261128-pause-for-command-decision.md)
 to bounded stepping. The local inbox already exchanges decisions. The missing
 operator workflow is for a structured grant denial to pause at the specific
@@ -200,6 +207,7 @@ Neither dated vote is a literal current queue.
 - **[T261126-opencode-go-subscription]** One-line intent: update TOAS so it can use an OpenCode Go subscription as a good citizen, which also opens a config interface for spoofing user agents...
 - **[T261126-toas-offline-runner]** One-line intent: TOAS needs an offline runner that runs without a human at the keyboard, messages the user when it blocks, and resumes when a response...
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
+- **[T261128-discoverable-session-prompt-seeding]** Make session prompt seeding discoverable
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 <!-- WORKBOARD:NOW:END -->
