@@ -207,7 +207,6 @@ Neither dated vote is a literal current queue.
 - **[T261126-opencode-go-subscription]** One-line intent: update TOAS so it can use an OpenCode Go subscription as a good citizen, which also opens a config interface for spoofing user agents...
 - **[T261126-toas-offline-runner]** One-line intent: TOAS needs an offline runner that runs without a human at the keyboard, messages the user when it blocks, and resumes when a response...
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
-- **[T261128-discoverable-session-prompt-seeding]** Make session prompt seeding discoverable
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 <!-- WORKBOARD:NOW:END -->
@@ -276,8 +275,8 @@ should return only with a current timing reproduction.
 - **[T261128-native-verbatim-retry]** Make native-derived retries executable verbatim
 - **[T261128-native-tool-result-correlation]** Correlate native tool results
 - **[T261128-journal-assistant-recovery-attempt]** Journal attempts before assistant recovery
+- **[T261128-discoverable-session-prompt-seeding]** Make session prompt seeding discoverable
 - **[T261127-share-advertisement-lane]** Use one explicit capability advertisement selector for text-callable, native, and conversation-only operation. Reuse the role and conversation guidanc...
-- **[T261127-select-native-tools]** The first live probe used echo. The operator flagged that its choice was hard-coded into product configuration. Accept an explicit list of registry to...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

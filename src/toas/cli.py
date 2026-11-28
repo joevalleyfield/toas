@@ -116,6 +116,8 @@ USAGE = """Usage:
   toas debug cancel-latency <jsonl_path>
   toas help
 
+Starting a session? See `toas step --help` for system prompts and bootstrap templates.
+
 Environment:
   TOAS_RPC_MODE=auto|on|off
 

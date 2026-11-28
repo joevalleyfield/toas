@@ -3578,6 +3578,7 @@ def test_run_help_includes_all_sections(monkeypatch, tmp_path, capsys):
     cli.run_help()
     out = capsys.readouterr().out
     assert "toas [step]" in out        # CLI commands
+    assert "See `toas step --help` for system prompts and bootstrap templates." in out
     assert "/extract" in out           # slash commands
     assert "shell" in out              # tools
     assert "generation.thinking_mode" in out  # config keys

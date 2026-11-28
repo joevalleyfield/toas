@@ -516,6 +516,9 @@ def test_dispatch_step_help_forms_raise_structured_help():
     assert "--session <path>" in STEP_HELP
     assert "--stdin" in STEP_HELP
     assert "--control <slash_command>" in STEP_HELP
+    assert "Seeding a Conversation:" in STEP_HELP
+    assert "## TOAS:SYSTEM" in STEP_HELP
+    assert "bootstrap_prompt_ref" in STEP_HELP
     assert "Inspection & Previews:" in STEP_HELP
     assert "--preview-request" in STEP_HELP
     assert "--preview-response" in STEP_HELP
