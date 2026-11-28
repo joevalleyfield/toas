@@ -13,6 +13,7 @@ from .graph import (
     read_log,
     write_llm_call_record,  # noqa: F401
 )
+from .runtime.executable_grants import ExecutableGrantDenial, executable_grant_pause
 from .runtime.model_invocation_contracts import GenerationCompletion
 from .runtime.session_file_edges import (
     write_text_with_newline_style as _write_text_with_newline_style,
@@ -172,6 +173,7 @@ def run_step(
     session_path: str | None = None,
     session_text: str | None = None,
     max_turns: int | None = None,
+    pause_on_grant_denial: bool = False,
     stream_stdout_enabled: bool | None = None,
     stream_thinking_enabled: bool | None = None,
     stream_prompt_progress_enabled: bool | None = None,
@@ -206,6 +208,7 @@ def run_step(
 
         return step_bounded(
             max_turns=effective_max_turns,
+            pause_on_grant_denial=pause_on_grant_denial,
             generate=generate_override,
             preview=preview,
             preview_request_pretty=preview_request_pretty,
@@ -237,6 +240,8 @@ def run_step(
         if turn.get("role") in {"state", "state-diff"}
     ]
     if state_turn_indices:
+        if pause_on_grant_denial:
+            raise ValueError("pausing on an executable grant denial requires a conventional transcript")
         return _run_state_step(
             deps=deps,
             events_path=events_path,
@@ -321,7 +326,7 @@ def run_step(
         build_kwargs["stream_stdout_enabled"] = stream_stdout_enabled
     step_kwargs = _build_step_kwargs(**build_kwargs)
 
-    with collect_result_spill_telemetry():
+    with collect_result_spill_telemetry(), executable_grant_pause(pause_on_grant_denial):
         append_set, stdout_set = deps.step_fn(normalized_transcript, runtime_ctx["log"], **step_kwargs)
     rendered = _persist_step_outputs(
         deps=deps,
@@ -346,11 +351,18 @@ def run_step(
     has_executable = False
     quiescent = True
     error_summary = None
+    grant_denial: ExecutableGrantDenial | None = None
 
     for node in [*stdout_set, *append_set]:
         content = node.get("content", "")
         if isinstance(content, str) and ("[ERROR]" in content or content.startswith("error:")):
             error_summary = content
+            break
+    for node in append_set:
+        payload = node.get("payload")
+        if isinstance(payload, dict) and "grant_denial" in payload:
+            grant_denial = payload["grant_denial"]
+            error_summary = payload["error"]
             break
 
     if append_set:
@@ -381,11 +393,14 @@ def run_step(
         completed=error_summary is None,
         quiescent=quiescent,
         has_executable_content=has_executable,
-        stop_reason="error" if error_summary is not None else ("quiescent" if quiescent else None),
+        stop_reason="blocked" if grant_denial is not None else (
+            "error" if error_summary is not None else ("quiescent" if quiescent else None)
+        ),
         turns_executed=1,
         error=error_summary,
         rendered_text=rendered,
         transcript=updated_transcript,
+        grant_denial=grant_denial,
     )
 
 

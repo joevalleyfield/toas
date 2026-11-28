@@ -1043,14 +1043,15 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
         assistant_candidates = [candidate for candidate in assistant_candidates if candidate["kind"] != "unsupported_exec"]
         if not assistant_candidates:
             return False
-        for candidate in assistant_candidates:
-            _handle_plan_frontier(
+        for plan_index, candidate in enumerate(assistant_candidates):
+            if _handle_plan_frontier(
                 step_mod=step_mod,
                 frontier=frontier,
                 consequences=consequences,
                 working=working,
                 plan=candidate["value"],
                 action_plan=_action_plan_from_candidate(candidate=candidate, frontier=frontier),
+                plan_index=plan_index,
                 execute=execute,
                 command_cwd=command_cwd,
                 workspace_mode=workspace_mode,
@@ -1058,7 +1059,8 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
                 env_modifiers=env_modifiers,
                 stream_stdout_enabled=stream_stdout_enabled,
                 config=config,
-            )
+            ):
+                break
         return False
     if plan is not None:
         _handle_plan_frontier(
@@ -1115,7 +1117,8 @@ def _handle_plan_frontier(  # noqa: PLR0913
     stream_stdout_enabled: bool,
     config,
     action_plan: ActionPlan | None = None,
-) -> None:
+    plan_index: int = 0,
+) -> bool:
     if action_plan is not None:
         plan = action_plan.as_normalized_plan()
     results = _execute_plan_frontier_results(
@@ -1131,6 +1134,11 @@ def _handle_plan_frontier(  # noqa: PLR0913
         stream_stdout_enabled=stream_stdout_enabled,
     )
     _append_plan_frontier_results(consequences=consequences, results=results)
+    for node in results:
+        payload = node.get("payload")
+        if isinstance(payload, dict) and "grant_denial" in payload:
+            payload["grant_denial"]["plan_index"] = plan_index
+            return True
     assistant_shell_authorization = (
         frontier["role"] == "assistant"
         and len(plan) == 1
@@ -1148,7 +1156,7 @@ def _handle_plan_frontier(  # noqa: PLR0913
             allow_failure_recovery=frontier["role"] != "user",
         )
     if recovery_staged:
-        return
+        return False
     repair_frontier = _build_plan_repair_frontier(results=results, plan_size=len(plan))
     if repair_frontier is not None:
         consequences.append(repair_frontier)
@@ -1160,6 +1168,7 @@ def _handle_plan_frontier(  # noqa: PLR0913
         config=config,
     ):
         consequences.append(_build_assistant_auto_staged_plan(step_mod=step_mod, plan=plan, config=config))
+    return False
 
 
 def _execute_plan_frontier_results(  # noqa: PLR0913

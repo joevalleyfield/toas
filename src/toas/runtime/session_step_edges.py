@@ -269,7 +269,9 @@ def stitch_frontier_records(
         )
         metadata = {"toolset": toolset} if toolset is not None else {}
         execution_id = None
-        if frontier.get("metadata", {}).get("native_tool_round_trip"):
+        if frontier.get("metadata", {}).get("native_tool_round_trip") or any(
+            "grant_denial" in (node.get("payload") or {}) for node in result_nodes
+        ):
             execution_id = uuid4().hex
             metadata["execution_id"] = execution_id
         write_tool_request_record(

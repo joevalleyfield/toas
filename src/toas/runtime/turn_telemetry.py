@@ -9,10 +9,10 @@ _TIMESTAMP_TOKEN_RE = re.compile(r"^\d{1,2}:\d{2}(?::\d{2})?$")
 _DURATION_TOKEN_RE = re.compile(r"^(?:\d+h(?:[0-9]+m)?|\d+m(?:[0-9]+s)?|\d+(?:\.\d+)?s|\d+ms)$")
 _TOKEN_MULTIPLIER_RE = re.compile(r"^\d+(?:\.\d+)?[kKM]$")
 _TOKEN_SCALAR_RE = re.compile(r"^\d+tok$", re.IGNORECASE)
-_STATUS_TOKENS = {"OK", "ERROR", "FAIL", "CANCELLED"}
+_STATUS_TOKENS = {"OK", "ERROR", "FAIL", "CANCELLED", "BLOCKED"}
 _PROSE_REFERENCE_RE = re.compile(r"(?<!\\)\[\[([a-zA-Z0-9_-]+)(?:\|[^\]]+)?\]\]")
 _RESULT_HEADER_RE = re.compile(r"^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?$")
-_RESULT_STATUS_RE = re.compile(r"^\[(OK|ERROR|FAIL|CANCELLED)\](?:\s+.*)?$")
+_RESULT_STATUS_RE = re.compile(r"^\[(OK|ERROR|FAIL|CANCELLED|BLOCKED)\](?:\s+.*)?$")
 _RESULT_SPILLED_RE = re.compile(r"^Output exceeded threshold(?:\s+.*)?$")
 _RESULT_SECTION_LABEL_RE = re.compile(r"^(?:stdout|stderr|preview|partial matches):\s*$")
 _RESULT_FOOTER_RE = re.compile(r"^\[(?:\d+\s+lines\s+remaining\.|Output\s+truncated|Exit\s+code:).*\]$")
@@ -892,7 +892,7 @@ def decorate_result_node(
         or bool(payload.get("error"))
         or str(node.get("content", "")).startswith("[ERROR]")
     )
-    status = "ERROR" if is_error else "OK"
+    status = "BLOCKED" if "grant_denial" in payload else ("ERROR" if is_error else "OK")
     tool_name = payload.get("tool_name") or node.get("origin_kind")
     if tool_name == "user_shell":
         tool_name = "shell"

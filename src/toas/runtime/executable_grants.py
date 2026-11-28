@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import TypedDict
 
 Matcher = Callable[[Sequence[str]], bool | None]
 
@@ -15,6 +18,51 @@ class ExecutableGrantDecision:
     source: str
     prefix: str | None = None
     matcher_index: int | None = None
+
+
+class ExecutableGrantDenial(TypedDict):
+    tool_name: str
+    argv: list[str]
+    plan_index: int
+    operation_index: int
+    source: str
+    prefix: str | None
+    matcher_index: int | None
+
+
+class ExecutableGrantDenied(RuntimeError):
+    def __init__(self, tool_name: str, argv: Sequence[str], decision: ExecutableGrantDecision):
+        super().__init__(f"tool {tool_name} disallows runtime: {' '.join(argv)} (grant policy {decision.source})")
+        self.tool_name = tool_name
+        self.argv = tuple(argv)
+        self.decision = decision
+
+    def details(self, operation_index: int) -> ExecutableGrantDenial:
+        return {
+            "tool_name": self.tool_name,
+            "argv": list(self.argv),
+            "plan_index": 0,
+            "operation_index": operation_index,
+            "source": self.decision.source,
+            "prefix": self.decision.prefix,
+            "matcher_index": self.decision.matcher_index,
+        }
+
+
+_PAUSE_ON_DENIAL: ContextVar[bool] = ContextVar("toas_pause_on_executable_grant_denial", default=False)
+
+
+@contextmanager
+def executable_grant_pause(enabled: bool):
+    token = _PAUSE_ON_DENIAL.set(enabled)
+    try:
+        yield
+    finally:
+        _PAUSE_ON_DENIAL.reset(token)
+
+
+def pauses_on_executable_grant_denial() -> bool:
+    return _PAUSE_ON_DENIAL.get()
 
 
 @dataclass(frozen=True)

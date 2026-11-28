@@ -43,6 +43,7 @@ from .projection_selection import (
 from .prompts import list_prompt_assets, load_prompt_ref
 from .runtime.context_assembly import build_context_packet, shape_messages_for_packet
 from .runtime.diff_ancestry_view_edges import build_ancestry_lines, build_diff_lines
+from .runtime.executable_grants import ExecutableGrantDenial
 from .runtime.history_view_edges import build_heads_row_input
 from .runtime.model_invocation_contracts import GenerationCompletion
 from .runtime.policy import PolicyResolver
@@ -73,6 +74,7 @@ class StepOutcome:
     error: str | None = None
     rendered_text: str | None = None
     transcript: str | None = None
+    grant_denial: ExecutableGrantDenial | None = None
 
 
 def step_state_once(
@@ -180,6 +182,7 @@ def step_once(
     session_path: str | None = None,
     session_text: str | None = None,
     max_turns: int | None = None,
+    pause_on_grant_denial: bool = False,
     stream_stdout_enabled: bool | None = None,
     stream_thinking_enabled: bool | None = None,
     stream_prompt_progress_enabled: bool | None = None,
@@ -220,6 +223,8 @@ def step_once(
         kwargs["session_text"] = session_text
     if max_turns is not None:
         kwargs["max_turns"] = max_turns
+    if pause_on_grant_denial:
+        kwargs["pause_on_grant_denial"] = True
     if stream_stdout_enabled is not None:
         kwargs["stream_stdout_enabled"] = stream_stdout_enabled
     if stream_thinking_enabled is not None:
@@ -258,6 +263,7 @@ def step_once(
 def step_bounded(
     *,
     max_turns: int | None = None,
+    pause_on_grant_denial: bool = False,
     is_cancelled: Callable[[], bool] | None = None,
     generate: Callable[[list[dict]], dict] | None = None,
     preview: bool = False,
@@ -283,7 +289,7 @@ def step_bounded(
     infer_from: str | None = None,
     run_step_fn: Callable[..., Any] | None = None,
 ) -> StepOutcome:
-    """Run up to max_turns operator steps sequentially until quiescence, turn limit, or error."""
+    """Advance up to max_turns steps, optionally pausing at an executable grant denial."""
     if max_turns is not None and max_turns <= 0:
         max_turns = 1
 
@@ -301,6 +307,7 @@ def step_bounded(
             session_path=session_path,
             session_text=session_text,
             max_turns=max_turns,
+            pause_on_grant_denial=pause_on_grant_denial,
             stream_stdout_enabled=stream_stdout_enabled,
             stream_thinking_enabled=stream_thinking_enabled,
             stream_prompt_progress_enabled=stream_prompt_progress_enabled,
@@ -347,6 +354,7 @@ def step_bounded(
             session_path=session_path,
             session_text=current_session_text,
             max_turns=1,
+            pause_on_grant_denial=pause_on_grant_denial,
             stream_stdout_enabled=stream_stdout_enabled,
             stream_thinking_enabled=stream_thinking_enabled,
             stream_prompt_progress_enabled=stream_prompt_progress_enabled,
@@ -375,11 +383,12 @@ def step_bounded(
                 completed=False,
                 quiescent=outcome.quiescent,
                 has_executable_content=outcome.has_executable_content,
-                stop_reason="error",
+                stop_reason="blocked" if outcome.grant_denial is not None else "error",
                 turns_executed=turns_executed,
                 error=outcome.error,
                 rendered_text="".join(rendered_parts),
                 transcript=current_session_text,
+                grant_denial=outcome.grant_denial,
             )
 
         if outcome.quiescent:

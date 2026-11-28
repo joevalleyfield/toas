@@ -1024,6 +1024,8 @@ def _scratch_block_id(path: object) -> str | None:
 
 def _shape_result_content_body(result: dict) -> str:
     tool_name = result["tool_name"]
+    if "grant_denial" in result:
+        return render_shell_result(result, status="BLOCKED", tool_name=tool_name)
     direct_renderer = RESULT_RENDERERS.get(tool_name)
     if direct_renderer is not None:
         return direct_renderer(result)

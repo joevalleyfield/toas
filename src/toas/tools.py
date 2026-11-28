@@ -8,7 +8,7 @@ from typing import Any, cast
 from .config import config_from_discovered_paths
 from .procedures import load_procedure
 from .runtime.environment_policy import active_environment_policy
-from .runtime.executable_grants import ExecutableGrantPolicy
+from .runtime.executable_grants import ExecutableGrantDenied, ExecutableGrantPolicy
 from .shell_grants import (
     normalize_shell_grants,
     shell_script_segment_commands,
@@ -288,10 +288,7 @@ def _authorize_resolved_runtime(runtime: list[str], *, tool_name: str) -> None:
         return
     decision = _EXECUTABLE_GRANT_POLICY.evaluate(runtime)
     if not decision.allowed:
-        raise RuntimeError(
-            f"tool {tool_name} disallows runtime: {' '.join(runtime)} "
-            f"(grant policy {decision.source})"
-        )
+        raise ExecutableGrantDenied(tool_name, runtime, decision)
 
 
 def _effective_shell_allowed() -> set[str]:

@@ -77,6 +77,160 @@ def test_step_once_forwards_generate_and_preview_response():
     assert seen["preview_response"] is True
 
 
+@pytest.mark.parametrize("max_turns", [None, 1, 2])
+def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_turns):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(prefix_matchers={'echo': (lambda argv: False,)})\n"
+    )
+    transcript = (
+        "## TOAS:ASSISTANT\n\n"
+        "```yaml\n"
+        "- tool_name: echo\n  args: {text: prefix-ran}\n"
+        "- tool_name: shell\n  continue_on_error: true\n  args: {argv: [echo, 'denied argument']}\n"
+        "- tool_name: echo\n  args: {text: suffix-ran}\n"
+        "```\n"
+    )
+
+    def unexpected_generation(_messages):
+        pytest.fail("the blocked step must not call the model")
+
+    outcome = step_bounded(
+        max_turns=max_turns,
+        session_text=transcript,
+        pause_on_grant_denial=True,
+        generate=unexpected_generation,
+    )
+    expected_denial = {
+        "plan_index": 0,
+        "operation_index": 1,
+        "tool_name": "shell",
+        "argv": ["echo", "denied argument"],
+        "source": "matcher",
+        "prefix": "echo",
+        "matcher_index": 0,
+    }
+    assert outcome.stop_reason == "blocked"
+    assert not outcome.completed
+    assert not outcome.quiescent
+    assert outcome.turns_executed == 1
+    assert outcome.grant_denial == expected_denial
+    assert "prefix-ran" in outcome.rendered_text
+    assert "suffix-ran" not in outcome.rendered_text
+    assert "Retry failed operation" not in outcome.rendered_text
+    assert "[BLOCKED] shell:" in outcome.rendered_text
+    assert "disallows runtime: echo denied argument" in outcome.error
+    journal = workspace / "events.jsonl"
+    records = [json.loads(line) for line in journal.read_text().splitlines()]
+    request, prefix, denied = [
+        record for record in records if record.get("kind") in ("tool_request", "tool_result")
+    ]
+    assert prefix["payload"]["ok"]
+    assert denied["payload"]["outcome"] == "blocked"
+    assert denied["payload"]["grant_denial"] == expected_denial
+    assert request["payload"][1]["args"]["argv"] == expected_denial["argv"]
+    assert len(request["payload"]) == 3
+    assert request["metadata"]["execution_id"] == denied["metadata"]["execution_id"]
+    assert prefix["metadata"]["execution_id"] == denied["metadata"]["execution_id"]
+    assert denied["metadata"]["operation_index"] == 1
+    assert not any(record.get("kind") == "llm_call" for record in records)
+
+    # Interactive handling still honors its continue-on-error operation flag.
+    interactive = step_bounded(max_turns=1, session_text=transcript)
+    assert interactive.stop_reason != "blocked"
+    assert interactive.grant_denial is None
+    assert "suffix-ran" in interactive.rendered_text
+
+
+def test_grant_denial_at_final_turn_wins_over_turn_limit(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "policy.py").write_text("default = False\nprefix_matchers = {}\n")
+    requests = []
+
+    def generate(messages):
+        requests.append(messages)
+        return {
+            "role": "assistant",
+            "content": "```yaml\n- tool_name: shell\n  args: {argv: [echo, harmless]}\n```",
+        }
+
+    outcome = step_bounded(
+        max_turns=2,
+        session_text="## TOAS:USER\n\nTry a harmless command.\n",
+        pause_on_grant_denial=True,
+        generate=generate,
+    )
+    assert outcome.stop_reason == "blocked"
+    assert outcome.turns_executed == 2
+    assert outcome.grant_denial["argv"] == ["echo", "harmless"]
+    assert len(requests) == 1
+
+
+def test_grant_denial_stops_later_executable_fences_without_launching_compound_script(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "policy.py").write_text(
+        "default = True\nprefix_matchers = {'pwd': (lambda argv: False,)}\n"
+    )
+    outcome = step_bounded(
+        max_turns=2,
+        session_text=(
+            "## TOAS:ASSISTANT\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"prefix"}}\n```\n\n'
+            "```bash exec\necho harmless > marker.txt\npwd\n```\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"suffix"}}\n```\n'
+        ),
+        pause_on_grant_denial=True,
+    )
+    assert outcome.stop_reason == "blocked"
+    assert outcome.grant_denial["plan_index"] == 1
+    assert outcome.grant_denial["operation_index"] == 0
+    assert outcome.grant_denial["argv"] == ["pwd"]
+    assert not (tmp_path / "marker.txt").exists()
+    assert "[OK] echo: prefix" in outcome.rendered_text
+    assert "[BLOCKED] shell_script:" in outcome.rendered_text
+    assert "suffix" not in outcome.rendered_text
+    records = [json.loads(line) for line in (workspace / "events.jsonl").read_text().splitlines()]
+    request, prefix, denied = [
+        record for record in records if record.get("kind") in ("tool_request", "tool_result")
+    ]
+    assert request["payload"]["plans"][1]["requests"][0]["args"]["script"] == "echo harmless > marker.txt\npwd"
+    assert request["metadata"]["execution_id"] == denied["metadata"]["execution_id"]
+    assert prefix["payload"]["ok"]
+    assert denied["payload"]["grant_denial"] == outcome.grant_denial
+
+
+def test_bounded_step_does_not_pause_on_ordinary_tool_error(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    outcome = step_bounded(
+        max_turns=1,
+        session_text=(
+            "## TOAS:ASSISTANT\n\n"
+            "```yaml\n- tool_name: read_file\n  args: {path: absent.txt}\n```\n"
+        ),
+        pause_on_grant_denial=True,
+    )
+    assert outcome.stop_reason != "blocked"
+    assert outcome.grant_denial is None
+    assert "absent.txt" in outcome.rendered_text
+
+
+def test_bounded_step_rejects_pause_mode_on_state_transcript(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="requires a conventional transcript"):
+        step_bounded(
+            session_text="## TOAS:STATE [[alpha]]\n\nstate:\n  goal: a\n",
+            pause_on_grant_denial=True,
+        )
+
+
 def test_step_once_threads_semantic_callbacks_to_explicit_step_dep():
     seen = {}
 

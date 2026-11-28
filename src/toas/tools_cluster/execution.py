@@ -5,6 +5,7 @@ from pathlib import Path
 from time import monotonic
 
 from ..runtime.environment_policy import active_environment_overrides, active_stream_stdout
+from ..runtime.executable_grants import ExecutableGrantDenied, pauses_on_executable_grant_denial
 from ..runtime.tool_stream_context import (
     emit_tool_done,
     emit_tool_start,
@@ -290,7 +291,14 @@ def execute_plan_calls(
                     break
                 continue
             except RuntimeError as exc:
-                failure_kind, outcome = _classify_runtime_failure(str(exc))
+                grant_denial = (
+                    exc.details(operation_index=idx - 1)
+                    if isinstance(exc, ExecutableGrantDenied) and pauses_on_executable_grant_denial()
+                    else None
+                )
+                failure_kind, outcome = (
+                    ("authorization", "blocked") if grant_denial else _classify_runtime_failure(str(exc))
+                )
                 error_result = _raised_failure_result(
                     call=call,
                     exc=exc,
@@ -307,10 +315,12 @@ def execute_plan_calls(
                     val = getattr(exc, attr, None)
                     if val is not None:
                         error_result[attr] = val
+                if grant_denial:
+                    error_result["grant_denial"] = grant_denial
                 results.append(timed(_apply_intention(error_result, raw_call)))
                 if not is_tool_done_emitted():
                     emit_tool_done(operation=tool_name, ok=False, status=outcome, index=idx, total=total)
-                if not call_continue_on_error:
+                if grant_denial or not call_continue_on_error:
                     break
                 continue
             except Exception as exc:
