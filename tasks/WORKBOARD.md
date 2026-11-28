@@ -7,17 +7,18 @@
 
 ### Current focus — 2026-11-28
 
-This cycle advances [session prompt seeding discoverability](open/261128-discoverable-session-prompt-seeding.md).
-A scratch-session operator could find prompt assets but could not tell from
-CLI help how to apply them. The [guessed tool names report](open/261128-native-tool-name-discoverability.md)
-is parked until a failing request captures the effective advertisement lane
-and visible names.
-
-
 Next, connect [command decision pause and resume](open/261128-pause-for-command-decision.md)
 to bounded stepping. The local inbox already exchanges decisions. The missing
 operator workflow is for a structured grant denial to pause at the specific
 operation and resume from its durable record in a fresh process.
+
+[Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
+is verified and closed. Top-level help points to step help, which shows how
+to add a system prompt or bootstrap an empty transcript. Both routes were
+checked in fresh scratch sessions. The
+[guessed tool names report](open/261128-native-tool-name-discoverability.md)
+is parked until a failing request captures the effective advertisement lane
+and visible names.
 
 [Native tool-result correlation](closed/261128-native-tool-result-correlation.md)
 is verified and closed for a complete, unchanged batch with one unambiguous
@@ -250,10 +251,10 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed for the runtime in `2f5d1db1`
-  on 2026-11-26. The suite had 4,221 passes, nine skips, and 100.00% statement
-  coverage. All 17 acceptance scenarios, Ruff, and mypy passed. A live
-  JSON retry and its durable tool records were inspected.
+- **macOS:** Full `scripts/check.sh` passed at `35a539bd` on 2026-11-28
+  with 4,278 passes, nine skips, 100.00% statement coverage, and all 17
+  acceptance scenarios. Ruff and mypy passed. Both prompt-seeding routes
+  were inspected with the actual CLI in fresh scratch sessions.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host

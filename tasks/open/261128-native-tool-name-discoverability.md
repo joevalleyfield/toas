@@ -13,22 +13,6 @@ Related: `260803-tool-intent-ingress-separation`; `261127-share-advertisement-la
 
 Identify why the model guessed external harness tool names before changing advertisement or error feedback.
 
-## Context & Motivation
-
-Describe context, motivation, and references here.
-
-## In Scope
-
-- [ ] Core deliverables
-
-## Out of Scope
-
-- Out of scope items
-
-## Acceptance Criteria
-
-1. Verified implementation and test coverage.
-
 ## Intake disposition
 
 Deferred. During the November 28 transcript-tree integration, a fresh
