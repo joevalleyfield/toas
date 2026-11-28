@@ -482,6 +482,12 @@ advertised. If the target is incompatible or the selection has no visible
 tools, the step reports why before sending a request. The `llm_call` record
 captures the lane, its source, and the native fields sent.
 
+When a native call is staged, append the assistant turn and step again to
+execute it. Append the emitted result blocks unchanged. Put any follow-up
+question in a new `## TOAS:USER` block. The next generation can then send the
+results with their original call IDs. Edited, incomplete, or repeated batches
+reach the model as ordinary text.
+
 To switch for the current session, use `/config set capability_advertisement.lane none`.
 The setting affects future prompt renders and requests. Replace old seed
 text explicitly if it still teaches a previous lane. TOAS continues to

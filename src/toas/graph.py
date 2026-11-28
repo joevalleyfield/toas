@@ -1002,7 +1002,8 @@ def write_tool_request_record(
 
 
 def write_tool_result_record(
-    path: str, *, message_id: str, payload: dict, spill_telemetry: list[dict] | None = None
+    path: str, *, message_id: str, payload: dict, spill_telemetry: list[dict] | None = None,
+    metadata: dict | None = None,
 ) -> dict:
     record = {
         "kind": "tool_result",
@@ -1011,6 +1012,8 @@ def write_tool_result_record(
     }
     if spill_telemetry is not None:
         record["spill_telemetry"] = spill_telemetry
+    if metadata:
+        record["metadata"] = metadata
     append_nodes(path, [record])
     return record
 

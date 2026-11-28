@@ -3,6 +3,7 @@ from __future__ import annotations
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 
 from ..backend_policy import BackendGenerationPolicy, generation_policy_from_config
@@ -28,6 +29,7 @@ from .model_targets import (
     resolve_model_target,
     resolve_target_invocation,
 )
+from .native_tool_results import project_native_tool_results
 
 
 def _direct_target_selection(working: list[dict], *, config: OperatorConfig | None = None) -> str | None:
@@ -177,16 +179,6 @@ def resolve_model_invocation(
     request_messages: list[dict] | None = None,
 ) -> ResolvedModelInvocation:
     events = read_log(str(events_path))
-    if request_messages is None:
-        packet = build_context_packet(
-            working=working,
-            project_messages_fn=project_messages,
-            events=events,
-            config=operator_config,
-        )
-        messages = shape_messages_for_packet(packet)
-    else:
-        messages = request_messages
     active_target_id = _branch_visible_target_selection(working=working, events=events, config=operator_config)
     active_target = resolve_model_target(operator_config, active_target_id) if active_target_id else None
     target_invocation = (
@@ -278,6 +270,7 @@ def resolve_model_invocation(
             llm_ca_file=selected_settings.llm_ca_file,
         )
     native_tool_advertisement = None
+    schemas: list[dict] = []
     capability = operator_config.capability_advertisement
     lane = capability.lane
     selected_tools = capability.native_tools
@@ -318,6 +311,21 @@ def resolve_model_invocation(
                 f"native advertisement unavailable: {reason}. Configure an eligible target and visible tools "
                 "or set capability_advertisement.lane to text-callable or none."
             )
+    messages = request_messages
+    if messages is None:
+        projection = project_messages
+        if schemas:
+            projection = partial(
+                project_native_tool_results, events=events, project_text=project_messages,
+                advertised_names={schema["function"]["name"] for schema in schemas},
+            )
+        packet = build_context_packet(
+            working=working,
+            project_messages_fn=projection,
+            events=events,
+            config=operator_config,
+        )
+        messages = shape_messages_for_packet(packet)
     return ResolvedModelInvocation(
         messages=messages,
         selected_settings=selected_settings,

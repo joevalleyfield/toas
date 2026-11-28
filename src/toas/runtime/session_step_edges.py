@@ -4,6 +4,7 @@ import hashlib
 import re
 from itertools import groupby
 from pathlib import Path
+from uuid import uuid4
 
 from ..config import OperatorConfig
 from ..graph import (
@@ -27,6 +28,7 @@ from ..graph import (
     write_workspace_scope_record,
 )
 from .intent_arbitration_edges import select_user_intent_candidates
+from .native_tool_results import rendered_result_digest
 from .operator_command_parse import split_operator_command
 from .policy_edges import extract_node_policy_updates
 
@@ -265,16 +267,28 @@ def stitch_frontier_records(
             fallback_plan=plan,
             operator_config=operator_config,
         )
-        metadata = {"toolset": toolset} if toolset is not None else None
+        metadata = {"toolset": toolset} if toolset is not None else {}
+        execution_id = None
+        if frontier.get("metadata", {}).get("native_tool_round_trip"):
+            execution_id = uuid4().hex
+            metadata["execution_id"] = execution_id
         write_tool_request_record(
-            str(events_path), message_id=frontier["id"], plan=persisted_plan, metadata=metadata
+            str(events_path), message_id=frontier["id"], plan=persisted_plan, metadata=metadata or None
         )
-        for node in result_nodes:
+        for operation_index, node in enumerate(result_nodes):
+            occurrence = {}
+            if execution_id is not None:
+                occurrence = {
+                    "execution_id": execution_id,
+                    "operation_index": operation_index,
+                    "transcript_digest": rendered_result_digest(node),
+                }
             write_tool_result_record(
                 str(events_path),
                 message_id=frontier["id"],
                 payload=node.get("payload", {"content": node["content"]}),
                 spill_telemetry=node.get("_spill_telemetry"),
+                **({"metadata": occurrence} if occurrence else {}),
             )
         return synthetic_stdout_prefix
     if frontier["role"] != "user" or operator is None or not result_nodes:

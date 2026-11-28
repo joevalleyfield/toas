@@ -164,10 +164,14 @@ assistant capability policy. Native calls own operation intent in a mixed
 response, whose accompanying text remains visible in an inert block. Malformed
 native batches stage no requests, and incomplete native streams fail generation.
 Original text and native calls remain in `llm_call.response`, including minimal
-trace mode. This inbound adapter does not advertise registry schemas or send
-provider-native result messages; subsequent model input uses ordinary TOAS
-transcript/result projection. Literal XML in response text is not a native API
-call and is not parsed by this adapter.
+trace mode. With native schemas active on an OpenAI-compatible chat target,
+append the emitted result blocks unchanged to return one complete execution
+batch to the model. TOAS sends the original assistant call envelope and one
+tool message for each call ID on the next generation step. Changed plans or
+result blocks, repeated attempts, partial batches, and older journals without
+execution evidence stay in the ordinary text projection. Full model-call trace
+shows the actual request messages. Literal XML in response text has its own
+harvester.
 
 ## Tooling And Execution Capabilities
 

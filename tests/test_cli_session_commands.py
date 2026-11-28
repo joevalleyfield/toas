@@ -150,6 +150,156 @@ def test_native_tool_advertisement_on_step_wire(
         assert call["response"]["tool_calls"] == [native_call]
 
 
+@pytest.mark.parametrize("mode", [
+    "json", "sse", "identical_calls", "edited_plan", "copied_plan", "omitted", "edited_result", "short_result",
+    "reordered_results", "repeated", "duplicate_ids", "partial", "lane_switch",
+    "not_advertised", "legacy", "wrong_occurrence", "wrong_operation", "wrong_types", "malformed",
+    "invalid_result_marker", "wrong_tool",
+])
+def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsys, mode):
+    import httpx
+    from openai import OpenAI
+
+    from toas import cli, llm
+    from toas.graph import read_log
+    from toas.transcript import parse_transcript, render_transcript
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setenv("TOAS_LLM_TRACE", "full")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    (tmp_path / "sample.txt").write_text("sample result", encoding="utf-8")
+    stream = mode == "sse"
+    config = state / "config.toml"
+    config.write_text(
+        f'[runtime]\nstreaming_mode = "{"enabled" if stream else "disabled"}"\n'
+        '[capability_advertisement]\nprofile = "full"\nlane = "native"\nnative_tools = ["echo", "read_file"]\n',
+        encoding="utf-8",
+    )
+    user_turn = "## TOAS:USER\n\nUse the native tools.\n\n"
+    session = state / "session.md"
+    session.write_text(user_turn, encoding="utf-8")
+    events = state / "events.jsonl"
+    requests = []
+    calls = [
+        {"id": "first", "type": "function", "function": {"name": "echo", "arguments": '{"text":"native result"}'}},
+        {"id": "second", "type": "function", "function": {
+            "name": "read_file",
+            "arguments": json.dumps({"path": "missing.txt" if mode == "partial" else "sample.txt", "start_line": 1}),
+        }},
+    ]
+    if mode == "duplicate_ids":
+        calls[1]["id"] = "first"
+    if mode == "identical_calls":
+        calls[1]["function"] = calls[0]["function"]
+    if mode == "partial":
+        calls.append({"id": "third", **{key: calls[0][key] for key in ("type", "function")}})
+    if mode == "malformed":
+        calls[1]["function"]["arguments"] = "{malformed}"
+    if mode == "invalid_result_marker":
+        calls[0]["function"]["arguments"] = json.dumps({"text": "native result\n## TOAS:UNKNOWN\nend"})
+
+    def reply(request):
+        requests.append(json.loads(request.content))
+        initial = len(requests) == 1
+        if stream:
+            delta = {"tool_calls": [dict(call, index=i) for i, call in enumerate(calls)]} if initial else {"content": "Done."}
+            chunk = {"model": "local", "choices": [{
+                "delta": delta, "finish_reason": "tool_calls" if initial else "stop", "index": 0,
+            }]}
+            return httpx.Response(200, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
+        message = {"role": "assistant", "content": None, "tool_calls": calls} if initial else {
+            "role": "assistant", "content": "Done.",
+        }
+        return httpx.Response(200, json={"model": "local", "choices": [{
+            "finish_reason": "tool_calls" if initial else "stop", "message": message,
+        }]})
+
+    client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
+    monkeypatch.setattr(llm, "get_client", lambda _settings: client)
+    cli.run_step()
+    staged = capsys.readouterr().out
+    if mode == "malformed":
+        assert "[ERROR] native tool calls:" in staged
+    else:
+        assert f"[READY] native tool calls: {len(calls)}" in staged
+    journal_prefix = read_log(str(events))
+    assert not any(event.get("kind") in {"tool_request", "tool_result"} for event in journal_prefix)
+    if mode == "edited_plan":
+        staged = staged.replace('"native result"', '"edited plan"')
+    if mode == "copied_plan":
+        user_turn = user_turn.replace("Use the native tools.", "Review this copied native plan.")
+    session.write_text(user_turn + staged, encoding="utf-8")
+    output = ""
+    if mode not in {"omitted", "malformed"}:
+        cli.run_step()
+        output = capsys.readouterr().out
+        assert "[OK] echo" in output
+    if mode == "repeated":
+        (tmp_path / "sample.txt").write_text("newer result", encoding="utf-8")
+        cli.run_step()
+        assert "newer result" in capsys.readouterr().out
+    assert len(requests) == 1
+    records = read_log(str(events))
+    assert records[:len(journal_prefix)] == journal_prefix
+    recorded_results = [record for record in records if record.get("kind") == "tool_result"]
+    if mode == "invalid_result_marker":
+        assert recorded_results[0]["metadata"]["transcript_digest"] is None
+        output = output.replace("## TOAS:UNKNOWN", "## UNKNOWN")
+    if mode in {"json", "sse", "identical_calls"}:
+        request, = [record for record in records if record.get("kind") == "tool_request"]
+        execution_id = request["metadata"]["execution_id"]
+        assert [result["metadata"]["execution_id"] for result in recorded_results] == [execution_id] * 2
+        assert [result["metadata"]["operation_index"] for result in recorded_results] == [0, 1]
+    if mode in {"legacy", "wrong_occurrence", "wrong_operation", "wrong_types", "wrong_tool"}:
+        if mode == "wrong_types":
+            request, = [record for record in records if record.get("kind") == "tool_request"]
+            request["payload"][1]["args"]["start_line"] = True
+        elif mode == "legacy":
+            for event in [*recorded_results, *[r for r in records if r.get("kind") == "tool_request"]]:
+                event.pop("metadata")
+        elif mode == "wrong_occurrence":
+            recorded_results[1]["metadata"]["execution_id"] = "other"
+        elif mode == "wrong_tool":
+            recorded_results[1]["payload"].pop("tool_name")
+        else:
+            recorded_results[1]["metadata"]["operation_index"] = 0
+        # Import into a fresh session journal to exercise legacy/inconsistent facts.
+        for path in state.glob("events.jsonl*"):
+            path.unlink()
+        events.write_text("".join(json.dumps(event) + "\n" for event in records), encoding="utf-8")
+    if mode == "edited_result":
+        output = output.replace("native result", "authored result")
+    if mode in {"short_result", "reordered_results", "partial"}:
+        blocks = parse_transcript(output)
+        selected = blocks[:1] if mode == "short_result" else list(reversed(blocks[:2])) if mode == "reordered_results" else blocks[:2]
+        output = render_transcript(selected)
+    if mode == "lane_switch":
+        config.write_text(config.read_text().replace('lane = "native"', 'lane = "text-callable"'), encoding="utf-8")
+    if mode == "not_advertised":
+        config.write_text(config.read_text().replace('["echo", "read_file"]', '["echo"]'), encoding="utf-8")
+    session.write_text(user_turn + staged + output + "\n## TOAS:USER\n\nSummarize.\n", encoding="utf-8")
+    cli.run_step()
+    assert "Done." in capsys.readouterr().out
+    assert len(requests) == 2
+    messages = requests[-1]["messages"]
+    audit = [event for event in read_log(str(events)) if event.get("kind") == "llm_call"][-1]
+    assert audit["payload"]["messages"] == messages
+    if mode in {"json", "sse", "identical_calls"}:
+        assert [message["role"] for message in messages] == ["user", "assistant", "tool", "tool", "user"]
+        assert messages[1] == {"role": "assistant", "content": None, "tool_calls": calls}
+        assert messages[2] == {"role": "tool", "tool_call_id": "first", "content": "[OK] echo: native result"}
+        assert messages[3]["tool_call_id"] == "second"
+        assert ("native result" if mode == "identical_calls" else "sample result") in messages[3]["content"]
+    else:
+        assert [message["role"] for message in messages] == ["user", "assistant", "user"]
+        assert "tool_calls" not in messages[1]
+        if mode == "repeated":
+            assert "sample result" in messages[-1]["content"]
+            assert "newer result" not in messages[-1]["content"]
+
+
 
 @pytest.fixture
 def native_generation(tmp_path, monkeypatch):

@@ -215,6 +215,14 @@ the inert remainder for a separate step.
   cannot be resolved from existing evidence, an explicit occurrence selector
   is a product choice. It does not gate the complete single-attempt slice.
 
+The [native result correlation slice](../closed/261128-native-tool-result-correlation.md)
+verified the complete single-attempt path on local Qwen in JSON and SSE.
+When the original assistant turn remains on the working lineage and the
+currently advertised names cover its batch, the next model request can pair
+each call ID with its unchanged adopted result. Repeat-attempt selection,
+other provider result envelopes, and broader cross-lane conformance remain
+open.
+
 ### Alternate ingress and shared execution already exist
 
 - `src/toas/graph.py::normalize_tool_plan` owns canonical callable aliases,
