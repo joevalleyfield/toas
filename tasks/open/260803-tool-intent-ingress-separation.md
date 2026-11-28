@@ -184,6 +184,8 @@ the durable journal, and the next request.
 | Repeated execution | Stepping twice without adding the first RESULT runs the same read twice. After the fixture changed, both contents were durable under the same assistant ID and visible result handle. Pasting only the first result into the transcript sent that first content on the next text-projected request. Journal recency would select the wrong result. |
 | Failure with remainder | Success and failure printed before the remainder was staged. The [journaling fix](../closed/261128-journal-assistant-recovery-attempt.md) retains both attempts on the original assistant message and leaves the unexecuted item without a result. Replaying the visible retry after supplying the missing file exposed an independent syntax gap. The extracted JSON object ends with a trailing comma and the next step generated a response instead of retrying the read. |
 
+The [verbatim retry child](261128-native-verbatim-retry.md) owns the syntax gap.
+
 #### First correlation slice
 
 - Keep provider provenance scoped to the original durable generated assistant
