@@ -25,9 +25,11 @@ an editable plan for a separate step. The
 filter names by effective visibility, and inbound staging remains
 independent of advertisement.
 
-The [offline runner](open/261126-toas-offline-runner.md) has a proposed
-permission-gate-first slice that reuses bounded stepping and awaits
-operator sign-off. [Continue on error](open/261127-continue-on-error-in-multistep-offline.md)
+The [offline runner](open/261126-toas-offline-runner.md) starts with an
+[approved command pause and resume](open/261128-pause-for-command-decision.md)
+using bounded stepping. A local inbox can deliver requests and replies in
+CI. The runner still needs to record the pause and resume the specific
+operation. [Continue on error](open/261127-continue-on-error-in-multistep-offline.md)
 owns model-recoverable failures inside a run and still needs a recovery
 predicate and feedback shape.
 

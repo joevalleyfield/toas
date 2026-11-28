@@ -315,8 +315,9 @@ shape. Proposed pair:
   `status="blocked"` so run state is self-describing.
 - `write_block_resolution_record(path, *, run_id, block_id, answer)` →
   `{"kind": "block_resolution", "related_to": <block record>, "payload":
-  {"run_id", "answer"}}`. For `permission`, `answer=allow` applies the same
-  effect as the operator's `/config set shell.allowed …` before re-entry.
+  {"run_id", "answer"}}`. For `permission`, bind `answer=allow` to the
+  exact blocked operation for a single attempt. Keep the workspace checks
+  and leave configured grants unchanged.
 
 Resume reads cleanly from history: the runner re-enters `step` iff the head
 run status is `blocked` *and* a matching `block_resolution` exists;
@@ -390,8 +391,8 @@ Inception exit criteria (not completion criteria), with status:
 - [x] A concrete resume mechanism with a first implementation slice scoped —
   Transformations §2 (replay-from-head) and the first-slice box.
 
-All three met; task is ready to leave inception on owner sign-off of the
-permission-gate-first sequence.
+All three criteria are met. The operator approved starting with a blocked
+command and requested a local messaging implementation for CI.
 
 ## Decisions
 
