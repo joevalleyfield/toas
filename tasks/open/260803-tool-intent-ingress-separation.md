@@ -170,6 +170,46 @@ verified `read_file` on the same local endpoint. Define provider-call identity
 for edited, omitted, repeated or branched operations before projecting
 correlated results.
 
+### Native call occurrence and result selection (2026-11-27)
+
+Replayed the captured Qwen JSON response through actual `toas step`
+commands with local `echo` and `read_file` fixtures. Inspected stdout,
+the durable journal, and the next request.
+
+| Case | Observed |
+| --- | --- |
+| Unchanged plan | The model-call payload identifies the generated assistant message. The request and result share that message ID. No execution or operation occurrence ID is recorded. |
+| Edited arguments or omitted plan | The edited assistant message is a sibling of the generated message. A surviving call runs on the sibling, and a completely omitted plan emits no tool facts. The sibling has no model call. |
+| Identical calls | A batch with distinct provider IDs and identical arguments executes in order and prints two operation positions. Removing one call yields a sibling with one result. The surviving call's provider ID cannot be inferred from its name and arguments. |
+| Repeated execution | Stepping twice without adding the first RESULT runs the same read twice. After the fixture changed, both contents were durable under the same assistant ID and visible result handle. Pasting only the first result into the transcript sent that first content on the next text-projected request. Journal recency would select the wrong result. |
+| Failure with remainder | Success and failure printed before the remainder was staged. The [journaling fix](../closed/261128-journal-assistant-recovery-attempt.md) retains both attempts on the original assistant message and leaves the unexecuted item without a result. Replaying the visible retry after supplying the missing file exposed an independent syntax gap. The extracted JSON object ends with a trailing comma and the next step generated a response instead of retrying the read. |
+
+#### First correlation slice
+
+- Keep provider provenance scoped to the original durable generated assistant
+  message and its ordered provider call position. Within a complete unchanged
+  batch, identical requests with distinct nonempty IDs retain their separate
+  positions. Treat duplicate or missing provider IDs as ineligible for native
+  projection.
+- Record the execution occurrence and each attempted operation position in
+  the shared execution path. Require an exact ordered match against the
+  generated batch, including argument types. A provider ID identifies a
+  proposal. It does not select an execution attempt or confer authorization.
+- An edited, reordered, or shortened staged plan on a sibling can execute
+  normally and stay textual. An untouched source copied as a new message or
+  a retry introduced by recovery likewise carries no original provider ID.
+- First wire verification should use one complete outcome batch whose
+  occurrence is unambiguously present on the active transcript and lineage.
+  Verify the original assistant call envelope and exactly one durable result
+  per provider ID in JSON and SSE with the local endpoint. Keep text
+  projection for legacy journals without occurrence evidence, incomplete
+  batches, and any unresolved repetition or branch ambiguity.
+- When support for repeated executions is needed, prefer selecting the
+  occurrence actually adopted into the active transcript. First or latest
+  journal result defaults can disagree with that transcript. If adoption
+  cannot be resolved from existing evidence, an explicit occurrence selector
+  is a product choice. It does not gate the complete single-attempt slice.
+
 ### Alternate ingress and shared execution already exist
 
 - `src/toas/graph.py::normalize_tool_plan` owns canonical callable aliases,
