@@ -195,6 +195,61 @@ def test_native_generation_stages_once_then_uses_ordinary_assistant_execution(na
     assert results[0]["origin_role"] == "assistant"
 
 
+@pytest.mark.parametrize("edited", [False, True], ids=["persisted-frontier", "edited-frontier"])
+def test_native_partial_failure_journals_attempt_on_executed_frontier(
+    native_generation, tmp_path, monkeypatch, capsys, edited,
+):
+    from toas import cli
+    from toas.graph import read_log
+
+    _, response = native_generation
+    response["tool_calls"].extend([
+        {"id": "missing", "type": "function", "function": {"name": "read_file", "arguments": '{"path":"missing.txt"}'}},
+        {"id": "remainder", "type": "function", "function": {"name": "echo", "arguments": '{"text":"later"}'}},
+    ])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    user_turn = "## TOAS:USER\n\nRun the native plan.\n\n"
+    session = state / "session.md"
+    session.write_text(user_turn, encoding="utf-8")
+    events = str(state / "events.jsonl")
+
+    cli.run_step()
+    staged = capsys.readouterr().out
+    assert "[READY] native tool calls: 3" in staged
+    before = read_log(events)
+    model_call = next(node["payload"] for node in before if node.get("kind") == "llm_call")
+    assert not any(node.get("kind") in {"tool_request", "tool_result"} for node in before)
+
+    text = "edited" if edited else "native"
+    if edited:
+        staged = staged.replace('"text": "native"', '"text": "edited"')
+    session.write_text(user_turn + staged, encoding="utf-8")
+    cli.run_step()
+    output = capsys.readouterr().out
+    assert f"[OK] echo: {text}" in output
+    assert "[ERROR] read_file:" in output
+    assert "Retry failed operation" in output
+    assert "Remaining forward plan (staged; not yet executable)" in output
+    assert "[OK] echo: later" not in output
+    after = read_log(events)
+    assert after[:len(before)] == before
+    attempt = [node for node in after[len(before):] if node.get("kind") in {"tool_request", "tool_result"}]
+    assert [node["kind"] for node in attempt] == ["tool_request", "tool_result", "tool_result"]
+    executed = next(node for node in reversed(after) if node.get("role") == "assistant")
+    assert (executed["id"] != model_call["message_id"]) is edited
+    assert {node["related_to"] for node in attempt} == {executed["id"]}
+    assert [call["tool_name"] for call in attempt[0]["payload"]] == ["echo", "read_file", "echo"]
+    assert [(node["payload"]["tool_name"], node["payload"]["ok"]) for node in attempt[1:]] == [
+        ("echo", True),
+        ("read_file", False),
+    ]
+    assert attempt[1]["payload"]["text"] == text
+    assert sum(node.get("kind") == "llm_call" for node in after) == 1
+
+
 @pytest.mark.parametrize("bad_call", [
     {"type": "custom"},
     {"type": "function"},

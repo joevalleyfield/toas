@@ -99,7 +99,10 @@ def persist_step_outputs_runtime(
         materialized = deps.persist_messages_and_llm_calls(events_path, persisted_message_nodes)
         frontier: dict | None = None
         ordered_execution = any("_executed_intent" in node for node in result_nodes)
-        if ordered_execution:
+        staged_recovery = any(node.get("recovery_transition") == "frontier" for node in persisted_message_nodes)
+        if result_nodes and (ordered_execution or staged_recovery):
+            # Recovery is a consequence of this execution, not its source.
+            # The executable frontier may already be in the bound lineage.
             first_result = next(index for index, node in enumerate(append_set) if node.get("role") == "result")
             _, initial_messages, _ = deps.split_append_nodes(append_set[:first_result])
             if initial_messages:

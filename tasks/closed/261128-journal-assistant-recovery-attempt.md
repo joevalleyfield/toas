@@ -33,3 +33,22 @@ tool facts. The original plan was already materialized before this step.
 
 Provider identity metadata, retry syntax, and outbound native result
 selection remain in separate scopes.
+
+## Completion evidence
+
+The result writer now resolves the executable frontier before a staged
+recovery. It uses a newly materialized source when the operator edits the
+plan and the bound lineage when the original assistant message already
+exists.
+
+- The public CLI regression failed before the fix because the journal
+  appended zero tool facts. It now verifies both the existing assistant
+  message and an edited sibling, including unchanged prior records.
+- In a disposable workspace, two real `toas step` calls replayed a captured
+  OpenAI-compatible response over localhost. The separate execution step
+  printed the success, read error, retry, and inert remainder. The journal
+  appended one request for the source plan and two results related to the
+  generated assistant message. The remainder did not execute.
+- Focused CLI and runtime checks passed 94 tests. `scripts/check.sh` passed
+  4,254 tests, 9 skips, 100.00% coverage, 17 acceptance scenarios, Ruff,
+  and mypy.
