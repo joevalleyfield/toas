@@ -7,10 +7,15 @@
 
 ### Current focus — 2026-11-27
 
-Next, define provider call identity for correlated results in the
-[tool-ingress parent](open/260803-tool-intent-ingress-separation.md).
-Cover edited and omitted operations and repeated or branched occurrences
-before projecting results from durable tool facts.
+Next, fix the [native-derived retry syntax](open/260803-tool-intent-ingress-separation.md#native-call-occurrence-and-result-selection-2026-11-27).
+A verbatim retry with a trailing comma invoked the model after the missing
+file was supplied. The [recovery journaling fix](closed/261128-journal-assistant-recovery-attempt.md)
+already records the attempted results against the assistant turn that ran.
+
+Then implement and verify [native result correlation](open/260803-tool-intent-ingress-separation.md#first-correlation-slice)
+for a complete, unchanged batch with one unambiguous execution occurrence.
+The replay showed that the latest journal result can differ from the result
+the operator adopted. Keep ambiguous attempts and legacy journals textual.
 
 [One advertisement lane](closed/261127-share-advertisement-lane.md) now
 governs seed rendering and conversation requests. Live local Qwen in JSON
@@ -75,9 +80,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Define identity for correlated native results.** Establish when a
-   shared result can carry the provider's call ID, then verify a correlated
-   result request against the local model.
+1. **Restore verbatim retry and verify native result correlation.** First
+   check that re-stepping a generated retry executes the repaired operation.
+   Then verify a correlated result from an unambiguous batch against the
+   local model.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
