@@ -3,7 +3,7 @@ FKA:
 AKA: offline runner; non-interactive runner; block-and-message runner; background TOAS run
 Legacy index:
 
-keywords: runtime, transport, tooling, config, inception, research, policy, ipc
+keywords: runtime, transport, tooling, config, active, research, policy, ipc
 
 Related: `261127-continue-on-error-in-multistep-offline` (adjacent: error propagation within a run; this is block-and-resume across the user boundary); `261010-rolling-tool-failure-memory`
 
@@ -14,14 +14,11 @@ human at the keyboard, messages the user when it blocks, and resumes when
 a response arrives — so work can make progress unattended and only surface
 genuine decision points.
 
-Status: INCEPTION — claimed 2026-11-27 for requirements elaboration. Block
-predicate, outbound payload, resume mechanism, and the runner-driver
-architecture now have a concrete, code-grounded shape (see Investigation
-Findings and Transformations); a first implementation slice is scoped as a
-new `stop_reason="blocked"` in the existing `operator_api.step_bounded`
-multi-step loop plus a thin block/resume wrapper — no new loop (the `4\s` /
-`step_bounded` multi-step capability already exists). Ready to leave
-inception pending owner sign-off on the permission-gate-first sequence.
+Status: active. The operator approved starting with a command that needs
+permission. [Pause for a command decision](261128-pause-for-command-decision.md)
+owns the first implementation. It reuses the bounded multi-step loop and
+ships a local version of the agent-boundaries request-and-reply capability
+for CI.
 
 Claimed for requirements elaboration on 2026-11-27: investigate the
 session/step model and notification surface, then convert the three
@@ -448,8 +445,6 @@ permission-gate-first sequence.
 
 ## Open Fronts
 
-- Promotion decision: owner sign-off to leave inception and open the
-  first-slice follow-on (permission-gate block + resume).
 - Ladder-boundary upkeep: keep the transient / model-recoverable /
   human-block layers crisp as new block kinds (ambiguity, hard-stop) land
   (supersedes the earlier "shared classification point" front).
@@ -472,10 +467,6 @@ permission-gate-first sequence.
 
 ## Next Actions
 
-- Get owner sign-off on the permission-gate-first sequence; if accepted,
-  leave inception and open a gap-closing follow-on for the first slice
-  (`block` record schema + stop-clean + local-sink projection + `toas
-  resume`), with this task as its `Parent:` (requirements-parent pattern).
 - Scope the first-slice follow-on around the new `step_bounded`
   `stop_reason="blocked"` plus a thin `runtime/offline_runner.py` block/resume
   wrapper and `toas resume <head>`. No new loop; `step_bounded` and the
