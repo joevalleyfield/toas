@@ -7,11 +7,17 @@
 
 ### Current focus — 2026-11-28
 
-Next, implement and verify [native result correlation](open/260803-tool-intent-ingress-separation.md#first-correlation-slice)
-for a complete, unchanged batch with one unambiguous execution occurrence.
-The replay showed that the latest journal result can differ from the result
-the operator adopted. Keep ambiguous attempts and legacy journals textual.
-Verify the correlated exchange against the local model in JSON and SSE.
+Next, connect [command decision pause and resume](open/261128-pause-for-command-decision.md)
+to bounded stepping. The local inbox already exchanges decisions. The missing
+operator workflow is for a structured grant denial to pause at the specific
+operation and resume from its durable record in a fresh process.
+
+[Native tool-result correlation](closed/261128-native-tool-result-correlation.md)
+is verified and closed for a complete, unchanged batch with one unambiguous
+execution. Local Qwen accepted the original call ID and adopted result in
+JSON and SSE. Repeated attempts, edits, partial batches, and legacy journals
+stay textual. The [ingress parent](open/260803-tool-intent-ingress-separation.md#first-correlation-slice)
+tracks remaining provider and occurrence-selection work.
 
 [Native-derived retries](closed/261128-native-verbatim-retry.md) are verified
 and closed. After the missing file was supplied, stepping the emitted retry
@@ -83,9 +89,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify native result correlation.** Start with an unambiguous execution
-   occurrence and inspect the correlated result exchange with the local model
-   in JSON and SSE.
+1. **Verify durable command pause and resume.** Use the existing inbox and
+   bounded stepping. Inspect allow and deny across a process restart, with
+   approval tied to the blocked operation.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
