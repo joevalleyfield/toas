@@ -249,6 +249,25 @@ def test_native_partial_failure_journals_attempt_on_executed_frontier(
     assert attempt[1]["payload"]["text"] == text
     assert sum(node.get("kind") == "llm_call" for node in after) == 1
 
+    (tmp_path / "missing.txt").write_text("the missing file is ready\n", encoding="utf-8")
+    retry_transcript = user_turn + staged + output
+    session.write_text(retry_transcript, encoding="utf-8")
+    cli.run_step()
+    retried = capsys.readouterr().out
+    assert "the missing file is ready" in retried
+    assert "[OK] echo:" not in retried
+    assert "later" in retried
+    retried_log = read_log(events)
+    assert retried_log[:len(after)] == after
+    assert sum(node.get("kind") == "llm_call" for node in retried_log) == 1
+    retry_results = [node["payload"] for node in retried_log[len(after):] if node.get("kind") == "tool_result"]
+    assert [(result["tool_name"], result["ok"]) for result in retry_results] == [("read_file", True)]
+
+    session.write_text(retry_transcript + retried, encoding="utf-8")
+    cli.run_step()
+    assert "[OK] echo: later" in capsys.readouterr().out
+    assert sum(node.get("kind") == "llm_call" for node in read_log(events)) == 1
+
 
 @pytest.mark.parametrize("bad_call", [
     {"type": "custom"},

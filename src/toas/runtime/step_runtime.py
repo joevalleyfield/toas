@@ -1230,7 +1230,7 @@ def _append_plan_recovery_consequence(
             return False
         if _is_completed_shell_result(results[failed_index]):
             return False
-        source = extract_plan_source(frontier_content, plan=plan)
+        source = extract_plan_source(frontier_content, plan=plan, isolate_flow=True)
         if source is not None:
             failed_source = source.operation_sources[failed_index]
             remainder_source = "".join(source.operation_sources[failed_index + 1 :])
@@ -1239,7 +1239,7 @@ def _append_plan_recovery_consequence(
             remainder_source = None
         remainder = staged_remainder if len(plan) == 1 and staged_remainder else plan[failed_index + 1 :]
         if len(plan) == 1 and staged_remainder:
-            staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True)
+            staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True, isolate_flow=True)
             remainder_source = (
                 "".join(staged_source.operation_sources) if staged_source is not None else remainder_source
             )
@@ -1278,7 +1278,7 @@ def _append_plan_recovery_consequence(
         )
         return True
     if staged_remainder:
-        staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True)
+        staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True, isolate_flow=True)
         consequences.append(
             {
                 "role": "user",

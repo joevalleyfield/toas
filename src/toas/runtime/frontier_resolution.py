@@ -30,29 +30,38 @@ class PlanSource:
     operation_sources: tuple[str, ...]
 
 
-def _source_operation_spans(body: str, parsed: object, plan: list[dict]) -> tuple[str, ...] | None:
+def _source_operation_spans(
+    body: str, parsed: object, plan: list[dict], *, isolate_flow: bool = False
+) -> tuple[str, ...] | None:
+    end_pos = len(body)
     if isinstance(parsed, dict) and "pending_tools" in parsed and isinstance(parsed["pending_tools"], list):
         node = yaml.compose(body)
         if isinstance(node, yaml.MappingNode):
             for k, v in node.value:
                 if isinstance(k, yaml.ScalarNode) and k.value == "pending_tools" and isinstance(v, yaml.SequenceNode):
-                    starts = []
-                    for item in v.value:
-                        start = item.start_mark.index
-                        starts.append(body.rfind("\n", 0, start) + 1)
+                    node = v
                     end_pos = v.end_mark.index
-                    ends = starts[1:] + [end_pos]
-                    return tuple(body[s:e] for s, e in zip(starts, ends, strict=True))
-    if isinstance(parsed, list):
+                    break
+    elif isinstance(parsed, list):
         node = yaml.compose(body)
-        if not isinstance(node, yaml.SequenceNode) or len(node.value) != len(plan):
-            return None
-        starts = []
-        for item in node.value:
-            start = item.start_mark.index
-            starts.append(body.rfind("\n", 0, start) + 1)
-        return tuple(body[start:end] for start, end in zip(starts, starts[1:] + [len(body)], strict=True))
-    return (body,)
+    else:
+        return (body,)
+    if not isinstance(node, yaml.SequenceNode) or len(node.value) != len(plan):
+        return None
+    if isolate_flow and node.flow_style:
+        # The parser's item marks exclude delimiters from the enclosing flow list.
+        # Put each item in a block sequence so adjacent recovery spans can be joined.
+        sources = tuple(
+            "- " + body[item.start_mark.index:item.end_mark.index].replace("\n", "\n  ") + "\n"
+            for item in node.value
+        )
+        # An item can depend on YAML context outside its marks (e.g. an anchor).
+        # The caller can render the normalized plan in that case.
+        combined = normalize_tool_plan(yaml.safe_load("".join(sources)))[0]
+        individual = [normalize_tool_plan(yaml.safe_load(source))[0] for source in sources]
+        return sources if combined == plan and individual == [[call] for call in plan] else None
+    starts = [body.rfind("\n", 0, item.start_mark.index) + 1 for item in node.value]
+    return tuple(body[start:end] for start, end in zip(starts, starts[1:] + [end_pos], strict=True))
 
 
 def yaml_sources_with_offsets(content: str, pattern: re.Pattern[str]) -> list[tuple[re.Match[str], int]]:
@@ -77,6 +86,7 @@ def extract_plan_source(
     plan: list[dict],
     staged: bool = False,
     source_position: int | None = None,
+    isolate_flow: bool = False,
 ) -> PlanSource | None:
     """Find *plan* in a YAML fence and retain parser-validated authored spans."""
     for match, offset in yaml_sources_with_offsets(content, _YAML_PLAN_RE):
@@ -91,7 +101,7 @@ def extract_plan_source(
             normalized, error = normalize_tool_plan(parsed)
             if error is not None or normalized != plan:
                 continue
-            spans = _source_operation_spans(body, parsed, normalized)
+            spans = _source_operation_spans(body, parsed, normalized, isolate_flow=isolate_flow)
         except yaml.YAMLError:
             continue
         if spans is not None:
@@ -102,7 +112,7 @@ def extract_plan_source(
             parsed = yaml.safe_load(source_view)
             normalized, error = normalize_tool_plan(parsed)
             if error is None and normalized == plan:
-                spans = _source_operation_spans(source_view, parsed, normalized)
+                spans = _source_operation_spans(source_view, parsed, normalized, isolate_flow=isolate_flow)
                 if spans is not None:
                     return PlanSource(plan=normalized, operation_sources=spans)
         except yaml.YAMLError:
