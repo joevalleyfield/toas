@@ -34,10 +34,19 @@ run loses its model endpoint. A fresh CLI retry recorded another model
 failure without replaying the completed command. Counted offline steps
 continue to emit their completed results on stdout.
 
-For the next offline slice, use a fresh transcript that exposes a
-lifecycle or stop-rule gap. An allow reply currently hands control back
-to the operator. Any automated allow behavior requires a separate
-decision about exact, visible command intent under ordinary policy.
+The [offline timeout probe](open/261126-toas-offline-runner.md#offline-timeout-probe)
+verified the shared five-second assistant shell default and the workspace
+and per-operation overrides in both entry points. Both accepted a
+5.6-second model response. A shell timeout recorded a failed result and
+exposed an editable retry, with exit status 0 and no model request. Keep
+the current timeout default pending evidence from an operator workload.
+For the next offline slice, check what an unattended caller can observe
+when a run stops at that retry, and identify the smallest status or
+continuation change if a concrete caller needs one.
+
+An allow reply currently hands control back to the operator. Any
+automated allow behavior requires a separate decision about exact,
+visible command intent under ordinary policy.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
