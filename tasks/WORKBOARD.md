@@ -234,6 +234,7 @@ Neither dated vote is a literal current queue.
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
+- **[T261129-repo-owned-pm-engineering-cycle]** Repo-owned PM-engineering cycle
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
