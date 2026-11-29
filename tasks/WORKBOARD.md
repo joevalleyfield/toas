@@ -28,6 +28,17 @@ takeover in one transcript. The
 [journal-side resolver is retired](open/261128-pause-for-command-decision.md#journal-resolver-retirement);
 historical entries remain readable.
 
+[Terminal generation failure](open/261126-toas-offline-runner.md#terminal-generation-failure)
+now leaves completed results in the working transcript when a decision
+run loses its model endpoint. A fresh CLI retry recorded another model
+failure without replaying the completed command. Counted offline steps
+continue to emit their completed results on stdout.
+
+For the next offline slice, use a fresh transcript that exposes a
+lifecycle or stop-rule gap. An allow reply currently hands control back
+to the operator. Any automated allow behavior requires a separate
+decision about exact, visible command intent under ordinary policy.
+
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
 to add a system prompt or bootstrap an empty transcript. Both routes were
