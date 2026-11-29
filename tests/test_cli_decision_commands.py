@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import toas.cli as cli
+from toas.graph import append_nodes, read_logical_history
 from toas.operator_api import step_bounded
 
 _PLAN = """## TOAS:ASSISTANT
@@ -46,7 +47,8 @@ def decision_cli(monkeypatch, tmp_path, capsys):
     return run, workspace, transcript
 
 
-def test_local_cli_adopts_deny_once_before_an_ordinary_step(decision_cli):
+@pytest.mark.parametrize("historical_denial", [False, True])
+def test_local_cli_adopts_deny_once_before_an_ordinary_step(decision_cli, historical_denial):
     run, workspace, transcript = decision_cli
     output = run("start", "2")
     decision_id = output.split(":", 1)[0]
@@ -55,6 +57,18 @@ def test_local_cli_adopts_deny_once_before_an_ordinary_step(decision_cli):
     assert b"BLOCKED" in adopted_pause
     assert b"\n" not in adopted_pause.replace(b"\r\n", b"")
     journal = workspace / "events.jsonl"
+    if historical_denial:
+        source = next(
+            record for record in read_logical_history(str(journal))
+            if record.get("kind") == "tool_result" and "grant_denial" in record.get("payload", {})
+        )
+        denial = {
+            "kind": "command_decision",
+            "related_to": source["related_to"],
+            "payload": {"execution_id": decision_id, "operation_index": 1, "choice": "deny"},
+        }
+        append_nodes(str(journal), [denial])
+        assert denial in read_logical_history(str(journal))
     before = journal.read_bytes()
     marker_time = Path("prefix-marker").stat().st_mtime_ns
 

@@ -134,16 +134,14 @@ coverage, 17 acceptance scenarios, Ruff, and mypy.
 
 ### Durable denial resolution
 
-Historical implementation in `c14bf004`. The next slice uses the
-transcript handoff described below.
+Historical implementation in `c14bf004`, retired after the transcript
+handoff was verified.
 
-`resolve_command_decision` reads the blocked occurrence from the journal and
-returns `pending` while it awaits a reply. An operator deny records one
-`command_decision` fact with the source message, execution ID, and operation
-position. The journal lock makes concurrent resolution and retries idempotent.
-Once recorded, the denial remains readable without the inbox. It settles only
-that execution. An allow returns `allow_pending` until TOAS can validate and
-dispatch the exact launch context.
+`resolve_command_decision` read the blocked occurrence from the journal.
+It returned `pending` while awaiting a reply. On deny it recorded one
+`command_decision` fact with the source message, execution ID, and
+operation position. The journal lock made concurrent resolution and
+retries idempotent. An allow reply returned `allow_pending`.
 
 In a scratch session, bounded stepping printed an OK prefix result and a
 BLOCKED shell result. Separate processes published and replied, then eight
@@ -151,8 +149,8 @@ competing resolver processes all returned `denied` with exactly one append
 to the journal. A retry without the inbox returned `denied`. The completed
 prefix marker kept its original modification time, the blocked and suffix
 markers stayed absent, and actual `toas history` and `toas transcript`
-output matched byte for byte before and after resolution. Public API tests
-also cover an unanswered request, an unconsumed allow, an invalid choice,
+output matched byte for byte before and after resolution. The former API tests
+also covered an unanswered request, an unconsumed allow, an invalid choice,
 an ambiguous block, and a decision ID absent from the supplied journal.
 `scripts/check.sh` passed 4,286 tests with 9 skips and 100.00% statement
 coverage, plus 17 acceptance scenarios, Ruff, and mypy.
@@ -273,10 +271,23 @@ The denied marker stayed absent.
 `scripts/check.sh` passed with 4,307 tests, 9 skips, 100% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
 
+### Journal resolver retirement
+
+Removed the API that applied deny by writing a separate journal fact.
+The blocked tool result still records the occurrence and provides the
+context for publishing or retrying inbox delivery. The waiter applies
+a reply by appending it to the working transcript.
+
+The public handoff test also runs against a journal containing a
+historical `command_decision` entry. A scratch CLI probe confirmed that
+history and transcript projections matched before and after the entry
+was present. A separate waiter adopted the visible deny once, and an
+ordinary `/pwd` step preserved the prior entry and the completed prefix.
+`scripts/check.sh` passed with 4,308 tests, 9 skips, 100% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.
+
 ### Next slice
 
-The journal-side resolver has test callers in this repository. Review
-its retirement as an independent follow-up and preserve existing
-journal records. Consider allow separately with exact visible intent
-and ordinary policy checks. Earlier probes established that a
-working-directory symlink and PATH can change what would launch.
+Consider allow separately with exact visible intent and ordinary
+policy checks. Earlier probes established that a working-directory
+symlink and PATH can change what would launch.

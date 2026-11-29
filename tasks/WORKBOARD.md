@@ -24,7 +24,9 @@ needs, blockers, and evidence references. The
 adopts a later deny and exits for operator takeover. A
 [combined offline run](open/261128-pause-for-command-decision.md#combined-offline-handoff)
 verified model recovery, a permission pause, and ordinary operator
-takeover in one transcript.
+takeover in one transcript. The
+[journal-side resolver is retired](open/261128-pause-for-command-decision.md#journal-resolver-retirement);
+historical entries remain readable.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -108,9 +110,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Retire the journal-side decision resolver.** The transcript
-   handoff and independent waiter are verified. Preserve prior journal
-   entries and keep the existing inbox and ordinary step paths usable.
+1. **Exercise coordinator references across independent workspaces.**
+   Use the source-linked view from the routing trial to identify any
+   project or transcript references that need a portable form.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
