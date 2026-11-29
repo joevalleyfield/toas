@@ -19,6 +19,7 @@ Claimed 2026-11-28 for bounded-step denial evidence and journal-backed
 publication of a pending direct-shell decision.
 Claimed the effective working-directory evidence for direct-shell decisions
 on 2026-11-29.
+Claimed durable direct-shell denial resolution on 2026-11-29.
 
 Use the request-and-reply shape of the agent-boundaries messaging skill.
 Ship a standalone local transport that CI can use without credentials,
@@ -127,9 +128,31 @@ API tests also covered republishing a legacy denial without this field.
 `scripts/check.sh` passed with 4,286 tests, 9 skips, 100.00% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
 
+### Durable denial resolution
+
+`resolve_command_decision` reads the blocked occurrence from the journal and
+returns `pending` while it awaits a reply. An operator deny records one
+`command_decision` fact with the source message, execution ID, and operation
+position. The journal lock makes concurrent resolution and retries idempotent.
+Once recorded, the denial remains readable without the inbox. It settles only
+that execution. An allow returns `allow_pending` until TOAS can validate and
+dispatch the exact launch context.
+
+In a scratch session, bounded stepping printed an OK prefix result and a
+BLOCKED shell result. Separate processes published and replied, then eight
+competing resolver processes all returned `denied` with exactly one append
+to the journal. A retry without the inbox returned `denied`. The completed
+prefix marker kept its original modification time, the blocked and suffix
+markers stayed absent, and actual `toas history` and `toas transcript`
+output matched byte for byte before and after resolution. Public API tests
+also cover an unanswered request, an unconsumed allow, an invalid choice,
+an ambiguous block, and a decision ID absent from the supplied journal.
+`scripts/check.sh` passed 4,286 tests with 9 skips and 100.00% statement
+coverage, plus 17 acceptance scenarios, Ruff, and mypy.
+
 ### Next slice
 
-Implement explicit fresh-process resolution for one direct shell operation
+Implement explicit fresh-process allow resolution for one direct shell operation
 without re-entering the ordinary step loop. Ordinary stepping executes the
 plan before taking the journal lock and starts at the prefix. Use the same
 assistant context assembly for resolution, then claim dispatch durably
@@ -144,7 +167,6 @@ workspace scope, and grant decision. In a separate scratch probe, two fresh
 processes stepped the same allowed `echo` from the same directory. Changing
 only `PATH` selected different fixture executables, confirmed by distinct
 stdout. Validate the effective launch target as well as the denied argv.
-A deny must produce no tool launch.
 An allow should attempt only that operation once and leave completed
 operations untouched. If a process dies after dispatch and before an
 outcome is durable, leave the attempt indeterminate instead of silently

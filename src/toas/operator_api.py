@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .backend_policy import generation_policy_from_config
 from .cli_usage import GRAPH_USAGE
@@ -13,6 +13,8 @@ from .decision_messages import DecisionMessage, DecisionTransport
 from .graph import (
     active_config_overrides,
     active_surface_id,
+    append_nodes,
+    journal_write_lock,
     list_heads,
     message_lineage,
     project_llm_input,
@@ -106,6 +108,44 @@ def publish_command_decision(
         transport.publish(message)
         return message
     raise ValueError(f"no recorded command decision: {decision_id}")
+
+
+def resolve_command_decision(
+    *, events_path: str | Path, decision_id: str, transport: DecisionTransport,
+) -> Literal["pending", "denied", "allow_pending"]:
+    """Record an operator denial for one execution or report an unconsumed reply."""
+    path = str(Path(events_path).resolve())
+    with journal_write_lock(path):
+        events = read_logical_history(path)
+        blocks = [
+            record for record in events
+            if record.get("kind") == "tool_result"
+            and record.get("metadata", {}).get("execution_id") == decision_id
+            and record.get("metadata", {}).get("command_decision") is not None
+        ]
+        if not blocks:
+            raise ValueError(f"no recorded command decision: {decision_id}")
+        if len(blocks) != 1:
+            raise ValueError(f"ambiguous recorded command decision: {decision_id}")
+        block = blocks[0]
+        payload = {
+            "execution_id": decision_id,
+            "operation_index": block["metadata"]["operation_index"],
+            "choice": "deny",
+        }
+        resolution = {"kind": "command_decision", "related_to": block["related_to"], "payload": payload}
+        if resolution in events:
+            return "denied"
+
+        choice = transport.poll(decision_id)
+        if choice is None:
+            return "pending"
+        if choice == "allow":
+            return "allow_pending"
+        if choice != "deny":
+            raise ValueError(f"unknown choice for decision {decision_id}: {choice!r}")
+        append_nodes(path, [resolution])
+        return "denied"
 
 
 def step_state_once(

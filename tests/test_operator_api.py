@@ -16,6 +16,7 @@ from toas.operator_api import (
     prompt_list_lines,
     prompt_text,
     publish_command_decision,
+    resolve_command_decision,
     select_surface,
     session_path_text,
     step_bounded,
@@ -79,8 +80,8 @@ def test_step_once_forwards_generate_and_preview_response():
     assert seen["preview_response"] is True
 
 
-@pytest.mark.parametrize("max_turns", [None, 1, 2])
-def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_turns):
+@pytest.mark.parametrize(("max_turns", "choice"), [(None, "allow"), (1, "deny"), (2, "deny")])
+def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_turns, choice):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     workspace = tmp_path / ".toas"
@@ -162,8 +163,37 @@ def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_tu
     assert message.source.endswith(f"#{denied['related_to']}/{decision_id}")
     assert "denied argument" in message.what_happened
     assert inbox.poll(decision_id) is None
-    inbox.reply(decision_id, "allow")
+    assert resolve_command_decision(events_path=journal, decision_id=decision_id, transport=inbox) == "pending"
+    ambiguous = tmp_path / "ambiguous.jsonl"
+    ambiguous.write_bytes(before_publish + json.dumps(denied).encode() + b"\n")
+    with pytest.raises(ValueError, match="ambiguous recorded command decision"):
+        resolve_command_decision(events_path=ambiguous, decision_id=decision_id, transport=inbox)
+    with monkeypatch.context() as transport_patch:
+        transport_patch.setattr(inbox, "poll", lambda _decision_id: "unexpected")
+        with pytest.raises(ValueError, match="unknown choice for decision"):
+            resolve_command_decision(events_path=journal, decision_id=decision_id, transport=inbox)
+    inbox.reply(decision_id, choice)
+    if choice == "allow":
+        assert resolve_command_decision(events_path=journal, decision_id=decision_id, transport=inbox) == "allow_pending"
     assert journal.read_bytes() == before_publish
+    if choice == "deny":
+        projection = transcript_text(events_path=journal)
+        assert resolve_command_decision(events_path=journal, decision_id=decision_id, transport=inbox) == "denied"
+        recorded = journal.read_bytes()
+        assert recorded.startswith(before_publish)
+        assert [json.loads(line) for line in recorded[len(before_publish):].splitlines()] == [{
+            "kind": "command_decision",
+            "related_to": denied["related_to"],
+            "payload": {"execution_id": decision_id, "operation_index": 1, "choice": "deny"},
+        }]
+        # The journal remains authoritative after the inbox disappears.
+        assert resolve_command_decision(
+            events_path=journal, decision_id=decision_id, transport=LocalDecisionInbox(tmp_path / "missing-inbox"),
+        ) == "denied"
+        assert journal.read_bytes() == recorded
+        assert transcript_text(events_path=journal) == projection
+        with pytest.raises(ValueError, match="no recorded command decision"):
+            resolve_command_decision(events_path=tmp_path / "other.jsonl", decision_id=decision_id, transport=inbox)
 
     # Interactive handling still honors its continue-on-error operation flag.
     interactive = step_bounded(max_turns=1, session_text=transcript)
