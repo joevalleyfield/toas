@@ -8,16 +8,16 @@
 ### Current focus — 2026-11-29
 
 Bounded stepping journals a pending [command decision](open/261128-pause-for-command-decision.md#durable-block-and-inbox-publication)
-before delivery. New direct-shell requests show the canonical working
-directory at denial. A fresh-process probe retargeted a symlink before
-publication and confirmed that the request still names the original
-directory. Inbox replies are recorded. Ordinary stepping replays the
-completed prefix.
+before delivery. The request identifies the operation and its recorded working
+directory. [Denial resolution](open/261128-pause-for-command-decision.md#durable-denial-resolution)
+retires that execution in the journal. Eight fresh resolver processes
+returned the same denial with one journal append, and the completed prefix
+and unexecuted suffix stayed intact.
 
-Next, [bind the reply to the active execution context](open/261128-pause-for-command-decision.md#next-slice)
-and claim the exact operation durably before launching it. Prove that
-fresh-process allow and deny preserve completed work and that an
-interrupted launch remains indeterminate.
+Next, [validate the active launch context for allow](open/261128-pause-for-command-decision.md#next-slice),
+including the executable selected by PATH, and claim dispatch durably before
+launching the exact operation. Allow replies remain pending. Prove that an
+interrupted dispatch remains indeterminate and that completed work is preserved.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -49,9 +49,9 @@ independent of advertisement.
 
 The [offline runner](open/261126-toas-offline-runner.md) starts with an
 [approved command pause and resume](open/261128-pause-for-command-decision.md)
-using bounded stepping. The journal-backed local inbox has been verified
-across processes. Direct-shell reply resolution comes before compound
-scripts, which require approval bound to an individual grant check.
+using bounded stepping. Direct-shell deny is verified across processes.
+Direct-shell allow remains the prerequisite for compound scripts, which
+require approval bound to an individual grant check.
 [Continue on error](open/261127-continue-on-error-in-multistep-offline.md)
 owns model-recoverable failures inside a run and still needs a recovery
 predicate and feedback shape.
@@ -105,11 +105,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Resolve durable command decisions.** Reconstruct the active assistant
-   execution context and check it against the recorded occurrence, including
-   the working directory at denial. Then verify that a fresh process can
-   deny without launching or allow that operation at most once, even after
-   interruption.
+1. **Resolve durable command approvals.** Reconstruct the active assistant
+   execution context and check it against the recorded occurrence and launch
+   target. Then verify that a fresh process can allow that operation at most
+   once, even after interruption.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
