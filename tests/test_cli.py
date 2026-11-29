@@ -7,6 +7,7 @@ import pytest
 
 import toas.runtime.step_generation_runtime as sgr
 from toas import cli, llm
+from toas.operator_api import StepOutcome
 from toas.runtime.result_nodes import make_result_node
 
 
@@ -1420,7 +1421,8 @@ def test_run_step_uses_real_generation_callback_with_projected_llm_input(monkeyp
     assert capsys.readouterr().out == "## TOAS:ASSISTANT\n\nanswer\n\n"
 
 
-def test_run_step_records_llm_failure_and_exits(monkeypatch, tmp_path):
+@pytest.mark.parametrize("offline", [False, True])
+def test_run_step_records_llm_failure_and_exits(monkeypatch, tmp_path, offline):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")
     Path(".toas/session.md").write_text("## TOAS:USER\n\nhello\n", encoding="utf-8")
@@ -1431,9 +1433,14 @@ def test_run_step_records_llm_failure_and_exits(monkeypatch, tmp_path):
         raise RuntimeError("backend unavailable")
 
     monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
+    if offline:
+        monkeypatch.setattr(sys, "argv", ["toas", "step", "2", "--offline"])
 
     with pytest.raises(SystemExit, match="llm generation failed after 1 attempt\\(s\\): backend unavailable \\(endpoint="):
-        cli.run_step()
+        if offline:
+            cli.main()
+        else:
+            cli.run_step()
 
     assert Path(".toas/events.jsonl").read_text(encoding="utf-8") == (
         '{"kind": "llm_call", "payload": {"requested_model": "local-model", "trace_mode": "minimal", "input_count": 1, "error": "backend unavailable (endpoint=http://localhost:8080/v1, endpoint_source=env_or_default, model=local-model, model_source=env_or_default, api_key_source=env:TOAS_LLM_API_KEY, transport_source=default)", "error_class": "transient", "attempt": 1, "max_attempts": 1}}\n'
@@ -4387,7 +4394,12 @@ def test_run_step_with_max_turns_calls_bounded(monkeypatch):
 
 def test_offline_step_dispatches_to_local_bounded_runner(monkeypatch):
     calls = []
-    monkeypatch.setattr(cli, "run_operator_step_bounded", lambda **kwargs: calls.append(kwargs))
+
+    def run_bounded(**kwargs):
+        calls.append(kwargs)
+        return StepOutcome()
+
+    monkeypatch.setattr(cli, "run_operator_step_bounded", run_bounded)
     monkeypatch.setattr(sys, "argv", ["toas", "step", "3", "--offline"])
     cli.main()
     assert calls[0]["max_turns"] == 3

@@ -29,6 +29,7 @@ from .model_invocation_contracts import (
     GenerationOutcome,
     ModelInvocationPort,
     ResolvedModelInvocation,
+    TerminalGenerationFailure,
     resolve_model_invocation,
 )
 from .native_tool_ingress import project_native_tool_calls
@@ -299,7 +300,9 @@ class GenerationRunner:
 
         assert last_error is not None
         suffix = f" ({last_error_context})" if last_error_context else ""
-        raise SystemExit(f"llm generation failed after {plan.attempts} attempt(s): {last_error}{suffix}")
+        raise TerminalGenerationFailure(
+            f"llm generation failed after {plan.attempts} attempt(s): {last_error}{suffix}"
+        )
 
     def build_artifacts(self, plan, result) -> dict:
         outcome = self.build_outcome(plan, result)

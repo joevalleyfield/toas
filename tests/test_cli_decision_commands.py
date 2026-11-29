@@ -8,6 +8,7 @@ import pytest
 import toas.cli as cli
 from toas.graph import append_nodes, read_logical_history
 from toas.operator_api import step_bounded
+from toas.runtime import step_generation_runtime
 
 _PLAN = """## TOAS:ASSISTANT
 
@@ -45,6 +46,41 @@ def decision_cli(monkeypatch, tmp_path, capsys):
         return capsys.readouterr().out
 
     return run, workspace, transcript
+
+
+def test_decision_start_adopts_completed_result_before_model_failure(decision_cli, monkeypatch):
+    run, workspace, transcript = decision_cli
+    transcript.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: shell\n  args: {argv: [touch, prefix-marker]}\n"
+        "```\n"
+    )
+
+    def fail_generation(messages, **kwargs):
+        assert "[OK] shell" in messages[-1]["content"]
+        raise RuntimeError("fixture model unavailable")
+
+    monkeypatch.setattr(step_generation_runtime, "generate_assistant_message", fail_generation)
+
+    with pytest.raises(SystemExit, match="llm generation failed.*fixture model unavailable"):
+        run("start", "2")
+
+    saved = transcript.read_text()
+    assert saved.count("[OK] shell") == 1
+    assert "toas-command-decision" not in saved
+    assert not Path("inbox").exists()
+    marker = Path("prefix-marker")
+    marker_time = marker.stat().st_mtime_ns
+
+    with pytest.raises(SystemExit, match="llm generation failed.*fixture model unavailable"):
+        run("start", "1")
+
+    assert marker.stat().st_mtime_ns == marker_time
+    assert transcript.read_text() == saved
+    records = read_logical_history(str(workspace / "events.jsonl"))
+    assert [record["kind"] for record in records if "kind" in record] == [
+        "tool_request", "tool_result", "llm_call", "llm_call",
+    ]
 
 
 @pytest.mark.parametrize("historical_denial", [False, True])

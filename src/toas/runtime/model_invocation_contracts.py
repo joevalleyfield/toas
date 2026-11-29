@@ -93,6 +93,10 @@ class ResolvedModelInvocation:
     native_tool_advertisement: dict | None = None
 
 
+class TerminalGenerationFailure(SystemExit):
+    """A failed model invocation with its diagnostic already in the journal."""
+
+
 @dataclass(frozen=True)
 class GenerationOutcome:
     node: dict

@@ -377,7 +377,7 @@ hovering, a bother or a failure otherwise:
 | S2 | **Default `max_turns = 1`** (`cli_session_commands.py:203`, `else (extracted_count or 1)`). | A hovering operator drives the loop by hand with a count. | Bare run does one turn and acquiesces. | Offline profile defaults to an open bound (run until quiescent-complete or block), not 1. |
 | S3 | **Error-stop halts the whole bounded loop** on a brittle `[ERROR]`/`error:` string scan or any non-completed step (`cli_session_commands.py:350-384`; `step_bounded` error branch). | Operator sees the error and retries or fixes. | One stringy error ends the entire run. | Route to continue-on-error (feed the error back to the model) rather than stop; replace the string-scan detector. |
 | S4 | **Prompt-induced deference** — start/role prompts instruct the model to withhold motion: `blank-page_v1` ("clarify what you need from me… one concrete step at a time"), `spec-first_v1` / `requirements-interrogator_v1` ("Do not propose solutions yet… until fully specified"), `conversation-synthesis-execution_v1` ("answer directly when execution would be premature"). | Right posture when a human is co-driving. | The model stops to ask / defers by design → S1 quiescent stop. | An offline-mode prompt posture that neutralizes deference: "unattended; make the most reasonable assumption and record it; do not stop to ask; escalate only true authority blocks." |
-| S5 | **Generation give-up is `SystemExit`** (`step_generation_runtime.py:301`) on permanent error or exhausted `plan.attempts`. | Operator re-runs the command. | Tears the process down with no `block` record and no notification — the silent dead-end the Risks section named. | Convert give-up into a durable failure/block record the runner can see and notify on, instead of killing the process. |
+| S5 | **Generation give-up** after a permanent error or exhausted attempts. | The CLI reports the error and the journal records failed `llm_call` attempts. | The bounded decision runner adopts completed results before reporting the model error. | Verified in [terminal generation failure](#terminal-generation-failure). |
 | S6 | **Presence-tuned timeouts** — e.g. `assistant_timeout_s = 5` (`config.py:151`). | Snappy feedback for a watching operator. | Premature against TOAS's own reason for being — a deliberately slow / "obnoxious" local model (CLAUDE.md Purpose). | Offline profile raises presence-tuned timeouts; slowness is expected, not a failure. |
 
 Principle: **the runner supplies the forward motion, retries, and
@@ -464,6 +464,33 @@ command and requested a local messaging implementation for CI.
   Keep the local inbox bundled for offline simulation, mocks, and CI.
 - Select idle and expiry policy and additional block kinds when a
   concrete workflow needs them.
+
+## Terminal generation failure
+
+Claimed the S5 slice on 2026-11-29. A scratch run executed a harmless
+shell operation before the loopback model endpoint refused the next
+request. Both offline entry points exited nonzero and recorded the
+failed `llm_call`. Counted step emitted the completed result to
+stdout, but `decision start` left the original executable frontier
+in the transcript despite having completed the operation.
+
+Preserve the projected results from completed steps when the next
+model request fails terminally. Counted step should
+continue to emit those results and fail with an actionable diagnostic.
+`decision start` should adopt the same results before it returns the
+failure, with no permission request. Keep the existing journal
+failure record and interactive failure behavior.
+
+Implemented and verified on 2026-11-29. The bounded offline API returns a
+`generation_error` outcome with the previous projection and the model
+diagnostic. Counted step prints the completed shell result to stdout,
+and `decision start` saves it to the transcript. Both exit with status 1
+and the diagnostic on stderr. A fresh `decision start` retried generation
+without rerunning the shell operation or changing the saved transcript.
+The journal showed one tool request, one tool result, and a failed
+`llm_call` for each failed generation. The inbox stayed empty.
+`scripts/check.sh` passed with 4,310 tests, 9 skips, 100% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.
 
 ## Next Actions
 

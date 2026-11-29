@@ -47,7 +47,7 @@ from .runtime.context_assembly import build_context_packet, shape_messages_for_p
 from .runtime.diff_ancestry_view_edges import build_ancestry_lines, build_diff_lines
 from .runtime.executable_grants import ExecutableGrantDenial
 from .runtime.history_view_edges import build_heads_row_input
-from .runtime.model_invocation_contracts import GenerationCompletion
+from .runtime.model_invocation_contracts import GenerationCompletion, TerminalGenerationFailure
 from .runtime.policy import PolicyResolver
 from .runtime.presentation_edges import (
     format_heads_row,
@@ -289,7 +289,12 @@ def step_once(
     if infer_from is not None:
         kwargs["infer_from"] = infer_from
 
-    result = run_step_fn(**kwargs)
+    try:
+        result = run_step_fn(**kwargs)
+    except TerminalGenerationFailure as exc:
+        if not offline:
+            raise
+        return StepOutcome(completed=False, quiescent=False, stop_reason="generation_error", error=str(exc))
     if isinstance(result, StepOutcome):
         return result
     return StepOutcome(completed=True)
@@ -383,6 +388,7 @@ def step_bounded(
         current_stdin = stdin_mode if turns_executed == 0 else False
 
         outcome = step_once(
+            offline=offline,
             generate=generate,
             preview=preview,
             preview_request_pretty=preview_request_pretty,
@@ -422,7 +428,11 @@ def step_bounded(
                 completed=False,
                 quiescent=outcome.quiescent,
                 has_executable_content=outcome.has_executable_content,
-                stop_reason="blocked" if outcome.grant_denial is not None else "error",
+                stop_reason=(
+                    "blocked" if outcome.grant_denial is not None
+                    else outcome.stop_reason if outcome.stop_reason == "generation_error"
+                    else "error"
+                ),
                 turns_executed=turns_executed,
                 error=outcome.error,
                 rendered_text="".join(rendered_parts),

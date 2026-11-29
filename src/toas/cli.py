@@ -282,7 +282,10 @@ def run_step(
         kwargs["infer_from"] = infer_from
 
     if offline:
-        return _run_step(offline=True, **kwargs)  # type: ignore[arg-type]
+        outcome = _run_step(offline=True, **kwargs)  # type: ignore[arg-type]
+        if outcome.stop_reason == "generation_error":
+            raise SystemExit(outcome.error)
+        return outcome
 
     has_options = bool(
         max_turns is not None

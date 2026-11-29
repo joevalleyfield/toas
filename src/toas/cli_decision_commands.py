@@ -69,6 +69,8 @@ def run_cli_decision(argv: list[str]) -> None:
             if args.count < 1:
                 raise ValueError("step count must be a positive integer")
             outcome = start_command_decision(session=session, max_turns=args.count)
+            if outcome.stop_reason == "generation_error":
+                raise SystemExit(outcome.error)
             if outcome.command_decision_id is None:
                 print(outcome.stop_reason)
                 return

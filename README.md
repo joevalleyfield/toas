@@ -301,6 +301,9 @@ grant denial. It adopts the bounded run's output into the working transcript
 before publishing the request. Use the same state directory and transcript
 for each command.
 
+If model generation fails, `decision start` saves completed results in the
+working transcript before exiting with the model error.
+
 ```sh
 toas decision --state-dir .toas/decisions start 8
 decision_id=ID_FROM_START
