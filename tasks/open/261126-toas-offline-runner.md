@@ -378,7 +378,7 @@ hovering, a bother or a failure otherwise:
 | S3 | **Error-stop halts the whole bounded loop** on a brittle `[ERROR]`/`error:` string scan or any non-completed step (`cli_session_commands.py:350-384`; `step_bounded` error branch). | Operator sees the error and retries or fixes. | One stringy error ends the entire run. | Route to continue-on-error (feed the error back to the model) rather than stop; replace the string-scan detector. |
 | S4 | **Prompt-induced deference** — start/role prompts instruct the model to withhold motion: `blank-page_v1` ("clarify what you need from me… one concrete step at a time"), `spec-first_v1` / `requirements-interrogator_v1` ("Do not propose solutions yet… until fully specified"), `conversation-synthesis-execution_v1` ("answer directly when execution would be premature"). | Right posture when a human is co-driving. | The model stops to ask / defers by design → S1 quiescent stop. | An offline-mode prompt posture that neutralizes deference: "unattended; make the most reasonable assumption and record it; do not stop to ask; escalate only true authority blocks." |
 | S5 | **Generation give-up** after a permanent error or exhausted attempts. | The CLI reports the error and the journal records failed `llm_call` attempts. | The bounded decision runner adopts completed results before reporting the model error. | Verified in [terminal generation failure](#terminal-generation-failure). |
-| S6 | **Presence-tuned timeouts** — e.g. `assistant_timeout_s = 5` (`config.py:151`). | Snappy feedback for a watching operator. | Premature against TOAS's own reason for being — a deliberately slow / "obnoxious" local model (CLAUDE.md Purpose). | Offline profile raises presence-tuned timeouts; slowness is expected, not a failure. |
+| S6 | **Assistant shell timeout** — `shell.assistant_timeout_s` defaults to 5 seconds in both modes. Model requests have their own transport timeout. | Short shell commands return promptly or yield a retry. | Offline shell work can use a workspace timeout or an explicit per-operation override. | See [offline timeout probe](#offline-timeout-probe). A different offline default needs evidence from an operator workload. |
 
 Principle: **the runner supplies the forward motion, retries, and
 last-resort judgment the absent operator used to provide, so that only true
@@ -491,6 +491,33 @@ The journal showed one tool request, one tool result, and a failed
 `llm_call` for each failed generation. The inbox stayed empty.
 `scripts/check.sh` passed with 4,310 tests, 9 skips, 100% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
+
+## Offline timeout probe
+
+On 2026-11-29, exercised eight fresh scratch transcripts with
+`TOAS_RPC_MODE=off` and streaming disabled. A loopback JSON completion
+fixture held each response for 5.6 seconds. Both `toas step 2 --offline`
+and `toas decision --state-dir inbox start 1` accepted the response and
+recorded a successful `llm_call`. Counted step printed the assistant
+turn. Decision start saved it in the transcript and reported quiescence.
+The fixture used TOAS's unchanged OpenAI client transport defaults. The
+installed SDK (2.30.0) uses a 5-second connect timeout and a 600-second
+read timeout.
+
+Each entry point also ran a direct assistant `shell` operation using
+an explicitly allowed scratch `sleep`. A 5.6-second operation hit
+the inherited 5-second limit. A 1.6-second operation hit a workspace
+`[shell]` setting of `assistant_timeout_s = 1` in `.toas/config.toml`
+and completed when the authored YAML arguments included `timeout_s: 3`.
+Each run wrote one `tool_request`
+and its corresponding `tool_result`. Each timeout exposed an editable
+retry, exited zero, and produced no model request or inbox entry.
+Counted step emitted the failure and retry on stdout. Decision start
+saved them in the transcript and printed `error`.
+
+The S6 probe supports using the existing workspace or per-operation
+setting for a known long shell command. Keep the default pending an
+observed workload where it prevents useful unattended operation.
 
 ## Next Actions
 
