@@ -319,11 +319,16 @@ shape. Proposed pair:
   exact blocked operation for a single attempt. Keep the workspace checks
   and leave configured grants unchanged.
 
-Resume reads cleanly from history: the runner re-enters `step` iff the head
-run status is `blocked` *and* a matching `block_resolution` exists;
-otherwise it idles. No sidecar; survives arbitrary idle.
+The [command decision implementation](261128-pause-for-command-decision.md)
+records the pending block on the denial result. Its fresh-process probe
+showed that ordinary stepping restarts the plan and replays its completed
+prefix. A dedicated resolver must consume the reply against the blocked
+occurrence and durably record dispatch before launch. The runner can use
+the resulting outcome to decide whether to move to its next step.
 
-### First implementation slice (to leave inception)
+### Initial implementation proposal
+
+The command decision task supersedes the replay resume proposed below.
 
 Narrowest end-to-end: **permission-gate block as a new `step_bounded`
 stop_reason, local sink, replay resume.** Builds on the existing multi-step
@@ -468,13 +473,11 @@ command and requested a local messaging implementation for CI.
 
 ## Next Actions
 
-- Scope the first-slice follow-on around the new `step_bounded`
-  `stop_reason="blocked"` plus a thin `runtime/offline_runner.py` block/resume
-  wrapper and `toas resume <head>`. No new loop; `step_bounded` and the
-  async-step worker are reused as-is.
-- Firm up the `block` / `block_resolution` record schemas (sketched in
-  Transformations) into writer signatures matching `write_run_record` style,
-  and grep for any node-kind validation gate before coding.
+- Finish [direct-shell reply resolution](261128-pause-for-command-decision.md#next-slice).
+  Bind the recorded operation to its effective context and prove allow and
+  deny in fresh processes, with a durable claim before dispatch.
+- Use the verified resolution contract to scope the offline runner wrapper
+  and its operator entry point.
 - With continue-on-error's owner, confirm the three-layer ladder boundary (Layer 2 vs
   Layer 3) so the `permanent`-error path and the authority-denial path do not
   overlap. This replaces the earlier "define one shared classification point."

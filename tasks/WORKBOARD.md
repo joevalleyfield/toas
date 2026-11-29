@@ -1,21 +1,23 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-11-28
+> **Last Sync:** 2026-11-29
 
 ## 0. Manual Triage
 
-### Current focus — 2026-11-28
+### Current focus — 2026-11-29
 
-Bounded stepping now journals a pending [command decision](open/261128-pause-for-command-decision.md#durable-block-and-inbox-publication)
-for a direct shell operation before delivery. A fresh process can retry
-delivery by ID. Inbox replies are recorded, and stepping the original
-transcript again replays the completed prefix.
+Bounded stepping journals a pending [command decision](open/261128-pause-for-command-decision.md#durable-block-and-inbox-publication)
+before delivery. New direct-shell requests show the canonical working
+directory at denial. A fresh-process probe retargeted a symlink before
+publication and confirmed that the request still names the original
+directory. Inbox replies are recorded. Ordinary stepping replays the
+completed prefix.
 
-Next, [resolve the exact blocked operation](open/261128-pause-for-command-decision.md#next-slice)
-using the active assistant execution context. Claim dispatch durably before
-launch, verify fresh-process allow and deny without replaying completed work,
-and treat an interrupted launch as indeterminate.
+Next, [bind the reply to the active execution context](open/261128-pause-for-command-decision.md#next-slice)
+and claim the exact operation durably before launching it. Prove that
+fresh-process allow and deny preserve completed work and that an
+interrupted launch remains indeterminate.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -103,9 +105,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Resolve durable command decisions.** Use the recorded block and local
-   inbox to verify that a fresh process can deny without launching or allow
-   the exact direct shell operation at most once, even after interruption.
+1. **Resolve durable command decisions.** Reconstruct the active assistant
+   execution context and check it against the recorded occurrence, including
+   the working directory at denial. Then verify that a fresh process can
+   deny without launching or allow that operation at most once, even after
+   interruption.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
