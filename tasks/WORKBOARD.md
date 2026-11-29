@@ -15,10 +15,11 @@ authored a fresh suffix operation. The original prefix ran once.
 The [command-decision handoff probe](open/261128-pause-for-command-decision.md#transcript-handoff-probe)
 confirmed that adopting a denial prevents prefix replay and that a
 local inbox reply can enter the next model request through the
-transcript. Next, define when the bounded driver waits and when it
-steps after adopting the reply. The handoff needs real operator
-delivery through the [extracted messaging project](open/261128-pause-for-command-decision.md#messaging-project-boundary)
-and a bundled local inbox for simulation.
+transcript. The [explicit handoff commands](open/261128-pause-for-command-decision.md#explicit-handoff-commands)
+adopt a denial before publishing and append a deny before the next
+ordinary step. The bundled inbox and executable transport are verified
+with local fixtures. Next, exercise real operator delivery through the
+[extracted messaging project](open/261128-pause-for-command-decision.md#messaging-project-boundary).
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -102,9 +103,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Define the offline permission handoff.** Use the transcript probe
-   to specify when the driver waits and how an adopted reply leads to
-   ordinary stepping.
+1. **Verify live operator delivery.** Exercise a real deny through the
+   extracted messaging project and verify its adoption through the
+   same transcript handoff as the bundled local inbox.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.

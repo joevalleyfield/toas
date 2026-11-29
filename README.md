@@ -294,6 +294,30 @@ Example split workflow:
   - `/replay --skip <queue_id>`
   - `/replay --cancel <queue_id>`
 
+### Offline permission handoff
+
+Use `toas decision` when an offline run should stop at an assistant shell
+grant denial. It adopts the bounded run's output into the working transcript
+before publishing the request. Use the same state directory and transcript
+for each command.
+
+```sh
+toas decision --state-dir .toas/decisions start 8
+decision_id=ID_FROM_START
+toas decision --state-dir .toas/decisions reply "$decision_id" deny
+toas decision --state-dir .toas/decisions adopt "$decision_id"
+toas step
+```
+
+The bundled inbox is the default. For live delivery, pass
+`--live-executable /path/to/agent-messaging` to `start`, `publish`, and
+`adopt`, and reply in the messaging channel. `publish <id>` retries delivery
+after a failure using the same decision ID. `adopt <id>` reports pending
+while awaiting a reply and appends a deny exactly once. The next ordinary
+step is explicit. For an allow reply, take over in the transcript and
+choose the next operation yourself. If you use `--session`, pass the same
+path to these commands and to the next step.
+
 ## Runtime Defaults
 
 The local model client defaults to:

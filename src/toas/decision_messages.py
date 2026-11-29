@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -24,6 +25,43 @@ class DecisionTransport(Protocol):
     def publish(self, message: DecisionMessage) -> None: ...
 
     def poll(self, message_id: str) -> str | None: ...
+
+
+class ExecutableDecisionTransport:
+    """Use the optional standalone messaging executable for delivery."""
+
+    def __init__(self, directory: Path, *, executable: str = "agent-messaging"):
+        self.directory = directory
+        self.executable = executable
+
+    def publish(self, message: DecisionMessage) -> None:
+        self._run(["publish", "--state-dir", str(self.directory)], stdin=json.dumps(asdict(message)))
+
+    def poll(self, message_id: str) -> str | None:
+        output = self._run(["poll", "--state-dir", str(self.directory), "--id", message_id])
+        try:
+            answer = json.loads(output)
+        except ValueError as exc:
+            raise RuntimeError("messaging poll returned invalid JSON") from exc
+        if not isinstance(answer, dict) or "choice" not in answer:
+            raise RuntimeError("messaging poll returned no choice field")
+        choice = answer["choice"]
+        if choice is not None and not isinstance(choice, str):
+            raise RuntimeError("messaging poll returned an invalid choice")
+        return choice
+
+    def _run(self, args: list[str], *, stdin: str = "") -> str:
+        try:
+            result = subprocess.run(
+                [self.executable, *args], input=stdin, capture_output=True,
+                text=True, encoding="utf-8", timeout=30, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError(f"messaging {args[0]} failed: {exc}") from exc
+        if result.returncode != 0:
+            detail = result.stderr.strip() or f"exit {result.returncode}"
+            raise RuntimeError(f"messaging {args[0]} failed: {detail}")
+        return result.stdout
 
 
 class LocalDecisionInbox:

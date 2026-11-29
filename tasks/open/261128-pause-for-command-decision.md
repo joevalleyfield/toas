@@ -21,6 +21,7 @@ publication of a pending direct-shell decision.
 Claimed the effective working-directory evidence for direct-shell decisions
 on 2026-11-29.
 Claimed durable direct-shell denial resolution on 2026-11-29.
+Claimed the executable transport and transcript handoff on 2026-11-29.
 
 Use the request-and-reply shape of the agent-boundaries messaging skill.
 Ship a standalone local transport that CI can use without credentials,
@@ -195,16 +196,48 @@ stable correlation across publication retries and fresh processes.
 A configured live delivery failure must be visible to the runner so
 it can distinguish waiting for an answer from a failed notification.
 
+### Explicit handoff commands
+
+`toas decision --state-dir DIR start N` takes bounded offline steps,
+adopts their emitted results, and stops at a supported permission denial.
+It adds a stable decision marker beside the denial before publishing.
+`publish ID` retries that delivery, `reply ID deny` answers the bundled
+inbox, and `adopt ID` polls and appends one visible deny turn. A pending
+poll leaves the transcript untouched. An allow reply calls for operator
+takeover in this tranche. Normal `toas step` is the next explicit action.
+
+Pass `--live-executable PATH` to use the standalone machine CLI.
+TOAS sends the decision as JSON for `publish` and reads JSON from `poll`.
+A failed publication reports the reason, preserves the adopted denial,
+and prints the decision ID for a retry. The handoff checks the current
+transcript before writing, and repeating an adopted deny is idempotent.
+
+Fresh-process scratch tests exercised both the bundled inbox and an
+executable stub. The stub failed its first publication and accepted the
+same ID on retry. Each path adopted one deny, left the event journal
+byte-identical until ordinary step, and passed the blocked result and
+reply to a localhost model. The completed prefix ran once and the
+blocked command and suffix stayed unexecuted. Tests also cover stale
+frontiers, concurrent transcript edits, and malformed transport replies.
+
+A cross-project scratch run used the installed standalone executable
+with simulated Telegram and relay HTTP. It sent one encrypted request,
+kept the same ID and avoided duplicate notification on republish, then
+polled and decrypted the deny. Separate TOAS processes adopted it once.
+The journal stayed byte-identical until ordinary `/pwd` stepping.
+The completed prefix, blocked command, and suffix behaved as above.
+Two concurrent adoption processes per transport produced one append
+and one already-adopted result. The full `scripts/check.sh` passed
+with 4,304 tests, 9 skips, 100% statement coverage, 17 acceptance
+scenarios, Ruff, and mypy.
+
 ### Next slice
 
-Define when the bounded driver waits after adopting a denial and what
-it does after appending the reply. Use the verified handoff as the
-acceptance case, including a human taking over with an ordinary step.
-Decide whether a deny needs deterministic application through a
-transcript action or whether visible model feedback is enough for the
-first workflow. In parallel, extract the live messaging stack and
-verify one real deny round trip into a TOAS transcript using the same
-handoff tested with the local inbox.
+Exercise one real deny through the extracted notification and reply
+channel. Use the transcript handoff as the acceptance case, including
+human takeover with ordinary step. The explicit commands return at the
+pause. Decide how a detached driver should wake on a delivered reply and
+whether it should step after adopting a deny or stop for the operator.
 
 The journal-side resolver has test callers in this repository. Review
 its retirement as an independent follow-up and preserve existing

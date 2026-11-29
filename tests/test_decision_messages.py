@@ -49,3 +49,37 @@ def test_local_decision_rejects_unrecognized_ids_and_choices(tmp_path):
     (tmp_path / "one.reply.json").write_text('{"choice": "arbitrary value"}')
     with pytest.raises(ValueError, match="unknown choice"):
         inbox.poll("one")
+
+
+@pytest.mark.parametrize(
+    ("stdout", "message"),
+    [("not json", "invalid JSON"), ("[]", "no choice field"), ('{"choice":1}', "invalid choice")],
+)
+def test_executable_decision_reports_invalid_poll(tmp_path, monkeypatch, stdout, message):
+    import subprocess
+
+    from toas.decision_messages import ExecutableDecisionTransport
+
+    def completed(argv, **_kwargs):
+        return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+    monkeypatch.setattr(subprocess, "run", completed)
+    with pytest.raises(RuntimeError, match=message):
+        ExecutableDecisionTransport(tmp_path).poll("one")
+
+
+def test_executable_decision_reports_missing_command_and_exit_code(tmp_path, monkeypatch):
+    import subprocess
+
+    from toas.decision_messages import ExecutableDecisionTransport
+
+    transport = ExecutableDecisionTransport(tmp_path, executable=str(tmp_path / "absent"))
+    with pytest.raises(RuntimeError, match="messaging poll failed"):
+        transport.poll("one")
+
+    def failed(argv, **_kwargs):
+        return subprocess.CompletedProcess(argv, 3, "", "")
+
+    monkeypatch.setattr(subprocess, "run", failed)
+    with pytest.raises(RuntimeError, match="exit 3"):
+        transport.poll("one")
