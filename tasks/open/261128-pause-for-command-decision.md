@@ -242,12 +242,38 @@ passed the same handoff in its own workspace while the live track
 waited. The [routing trial](260428-cross-repo-intent-routing.md#two-project-permission-handoff-trial)
 records the coordinator-visible transitions.
 
-### Next slice
+### Independent reply waiter
 
-The explicit commands return at the pause. Define how a detached
-driver should wake on a delivered reply and whether an adopted deny
-should lead to ordinary step or stop for operator takeover. The
-verified phone round trip provides a concrete acceptance case.
+`toas decision --state-dir DIR wait ID` can run in a process separate
+from the operator. It polls the selected transport and adopts a deny
+using the existing current-transcript check. Polls leave a pending
+transcript intact. A finite timeout exits with status 2. After
+adoption, the waiter exits and leaves ordinary step to the operator.
+An allow reply and a transcript that has moved on still require
+operator takeover.
+
+A scratch CLI probe launched the waiter in its own OS session with
+closed stdin. The transcript and journal held their original bytes
+while it waited. A separate process supplied a deny, the waiter
+appended it once, and a restarted waiter returned already adopted.
+Ordinary `/pwd` then ran without model inference, a second prefix
+execution, or execution of the blocked command or suffix. The same
+sequence worked through the packaged Agent Messaging executable with
+simulated Telegram and relay HTTP and an encrypted reply.
+
+### Combined offline handoff
+
+In one scratch run, local Qwen3.8-27B-Q8_0 saw a failed read, listed
+the directory, found the correct filename, and read the fixture.
+The next proposed command hit the grant policy and `toas decision
+start` saved the denial and published to the local inbox. A separate
+waiter adopted the later deny. The journal remained byte-identical
+until explicit `/pwd`, which added no tool execution or model call.
+The denied marker stayed absent.
+`scripts/check.sh` passed with 4,307 tests, 9 skips, 100% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.
+
+### Next slice
 
 The journal-side resolver has test callers in this repository. Review
 its retirement as an independent follow-up and preserve existing

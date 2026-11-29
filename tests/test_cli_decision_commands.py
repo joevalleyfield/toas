@@ -166,3 +166,71 @@ def test_start_reports_quiescence_without_publishing(decision_cli):
     transcript.write_text("## TOAS:ASSISTANT\n\nDone.\n")
     assert run("start", "1").strip() == "quiescent"
     assert not Path("inbox").exists()
+
+
+def test_wait_adopts_a_later_reply_and_returns_control(decision_cli, monkeypatch):
+    run, workspace, transcript = decision_cli
+    decision_id = run("start", "2").split(":", 1)[0]
+    before = transcript.read_bytes()
+    journal = (workspace / "events.jsonl").read_bytes()
+    delays = []
+
+    def receive_reply(delay):
+        delays.append(delay)
+        assert transcript.read_bytes() == before
+        assert run("reply", decision_id, "deny").strip().endswith("replied deny")
+
+    monkeypatch.setattr("toas.runtime.command_decision_handoff.sleep", receive_reply)
+    assert run("wait", decision_id).strip().endswith(": adopted")
+    assert delays == [2.0]
+    assert run("wait", decision_id).strip().endswith(": already adopted")
+    assert delays == [2.0]
+    assert transcript.read_text().count(f"Operator decision for request {decision_id}: deny.") == 1
+    assert (workspace / "events.jsonl").read_bytes() == journal
+    assert not Path("denied-marker").exists() and not Path("suffix-marker").exists()
+
+
+def test_wait_times_out_and_preserves_the_pending_pause(decision_cli, monkeypatch, capsys):
+    run, workspace, transcript = decision_cli
+    decision_id = run("start", "2").split(":", 1)[0]
+    before = transcript.read_bytes()
+    journal = (workspace / "events.jsonl").read_bytes()
+    now = 0.0
+    delays = []
+
+    def advance(delay):
+        nonlocal now
+        delays.append(delay)
+        now += delay
+
+    monkeypatch.setattr("toas.runtime.command_decision_handoff.monotonic", lambda: now)
+    monkeypatch.setattr("toas.runtime.command_decision_handoff.sleep", advance)
+    with pytest.raises(SystemExit) as exc:
+        run("wait", decision_id, "--poll-interval", "2", "--timeout", "3")
+    assert exc.value.code == 2
+    assert capsys.readouterr().out.strip().endswith(": timed out")
+    assert delays == [2.0, 1.0]
+    assert transcript.read_bytes() == before
+    assert (workspace / "events.jsonl").read_bytes() == journal
+    for option, value in [("--poll-interval", "nan"), ("--timeout", "0")]:
+        with pytest.raises(SystemExit, match="finite positive number"):
+            run("wait", decision_id, option, value)
+    assert run("adopt", decision_id).strip().endswith(": pending")
+
+
+def test_wait_stops_if_operator_takes_over(decision_cli, monkeypatch):
+    run, workspace, transcript = decision_cli
+    decision_id = run("start", "2").split(":", 1)[0]
+    journal = (workspace / "events.jsonl").read_bytes()
+
+    def take_over(_delay):
+        assert run("reply", decision_id, "deny").strip().endswith("replied deny")
+        with transcript.open("a") as stream:
+            stream.write("\n## TOAS:USER\n\nOperator took over.\n")
+
+    monkeypatch.setattr("toas.runtime.command_decision_handoff.sleep", take_over)
+    with pytest.raises(SystemExit, match="transcript is not awaiting"):
+        run("wait", decision_id)
+    assert transcript.read_text().endswith("Operator took over.\n")
+    assert "Operator decision for request" not in transcript.read_text()
+    assert (workspace / "events.jsonl").read_bytes() == journal

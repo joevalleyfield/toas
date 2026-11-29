@@ -1,7 +1,9 @@
 """Adopt an offline pause and its reply into the working transcript."""
 
 import re
+from math import isfinite
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Literal
 
 from ..decision_messages import DecisionMessage, DecisionTransport
@@ -95,3 +97,31 @@ def adopt_decision_reply(
             raise ValueError(f"cannot adopt {choice!r} for {decision_id}; take over in the transcript")
         _append(session, before, render_transcript([{"role": "user", "content": body}], spaced=True))
     return "adopted"
+
+
+def wait_for_decision_reply(
+    *,
+    session: Path,
+    decision_id: str,
+    transport: DecisionTransport,
+    poll_interval: float,
+    timeout: float | None,
+) -> Literal["adopted", "already adopted", "timed out"]:
+    """Wait for a reply on an existing pause and adopt it for operator takeover."""
+    if not isfinite(poll_interval) or poll_interval <= 0:
+        raise ValueError("poll interval must be a finite positive number")
+    if timeout is not None and (not isfinite(timeout) or timeout <= 0):
+        raise ValueError("timeout must be a finite positive number")
+    deadline = monotonic() + timeout if timeout is not None else None
+    while True:
+        outcome = adopt_decision_reply(session=session, decision_id=decision_id, transport=transport)
+        if outcome != "pending":
+            return outcome
+        if deadline is None:
+            sleep(poll_interval)
+        else:
+            remaining = deadline - monotonic()
+            if remaining > 0:
+                sleep(min(poll_interval, remaining))
+            if monotonic() >= deadline:
+                return "timed out"

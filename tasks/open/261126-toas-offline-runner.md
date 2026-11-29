@@ -470,10 +470,10 @@ command and requested a local messaging implementation for CI.
 - Use the verified [stopped-plan result feedback](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
   as the offline continuation baseline. Let observed failures determine
   which additional cases to handle.
-- Define the driver waiting and reply transitions from the
-  [transcript handoff probe](261128-pause-for-command-decision.md#transcript-handoff-probe).
-  Adoption prevents prefix replay, and ordinary step can invoke the
-  model as soon as it sees the adopted result.
+- Use the verified [combined offline handoff](261128-pause-for-command-decision.md#combined-offline-handoff)
+  as the baseline. It recovered from a command error, paused at a grant
+  denial, then adopted a reply from a separate process. Scope any
+  additional supervision from observed restart or lifecycle pressure.
 - Use the observed outcomes to choose one bounded change to the loop or
   transcript affordances. Defer inference-based interpretation of prose.
 

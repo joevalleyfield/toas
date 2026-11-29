@@ -311,12 +311,20 @@ toas step
 
 The bundled inbox is the default. For live delivery, pass
 `--live-executable /path/to/agent-messaging` to `start`, `publish`, and
-`adopt`, and reply in the messaging channel. `publish <id>` retries delivery
+`adopt` or `wait`, and reply in the messaging channel. `publish <id>` retries delivery
 after a failure using the same decision ID. `adopt <id>` reports pending
 while awaiting a reply and appends a deny exactly once. The next ordinary
 step is explicit. For an allow reply, take over in the transcript and
 choose the next operation yourself. If you use `--session`, pass the same
 path to these commands and to the next step.
+
+To have a separate process wait and adopt the reply, run
+`toas decision --state-dir .toas/decisions wait "$decision_id"`. It polls
+every two seconds by default. Use `--poll-interval SECONDS` to change the
+cadence or `--timeout SECONDS` to stop waiting with exit status 2.
+An in-flight poll can finish before the timeout is reported. The waiter
+prints its outcome and exits after adoption. Run ordinary `toas step`
+when you are ready to advance the transcript.
 
 ## Runtime Defaults
 

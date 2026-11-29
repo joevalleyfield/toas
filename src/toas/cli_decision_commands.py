@@ -11,6 +11,7 @@ from .runtime.command_decision_handoff import (
     adopt_decision_reply,
     publish_transcript_decision,
     start_command_decision,
+    wait_for_decision_reply,
 )
 from .runtime.request_ops import resolve_events_path, resolve_session_path
 
@@ -26,6 +27,10 @@ def run_cli_decision(argv: list[str]) -> None:
     )
     actions.add_parser("publish", help="retry delivery for the adopted pause").add_argument("id")
     actions.add_parser("adopt", help="poll and append a deny reply to the working transcript").add_argument("id")
+    wait = actions.add_parser("wait", help="wait for and adopt a deny reply, then return control")
+    wait.add_argument("id")
+    wait.add_argument("--poll-interval", type=float, default=2.0, metavar="SECONDS")
+    wait.add_argument("--timeout", type=float, metavar="SECONDS")
     reply = actions.add_parser("reply", help="answer a bundled local inbox request")
     reply.add_argument("id")
     reply.add_argument("choice", choices=("allow", "deny"))
@@ -47,6 +52,16 @@ def run_cli_decision(argv: list[str]) -> None:
         )
         if args.action == "adopt":
             print(f"{args.id}: {adopt_decision_reply(session=session, decision_id=args.id, transport=transport)}")
+            return
+
+        if args.action == "wait":
+            wait_status = wait_for_decision_reply(
+                session=session, decision_id=args.id, transport=transport,
+                poll_interval=args.poll_interval, timeout=args.timeout,
+            )
+            print(f"{args.id}: {wait_status}")
+            if wait_status == "timed out":
+                raise SystemExit(2)
             return
 
         decision_id: str
