@@ -76,10 +76,10 @@ def _handle_step(argv: list[str], deps: DispatchDeps) -> None:
             step_async_kwargs["max_turns"] = max_turns
         deps.run_step_async(**step_async_kwargs)
     else:
-        stdin_mode, preview_request, preview_request_pretty, preview_response, control, session_path, surface_id, infer_from, max_turns = parse_step_options(argv)
+        stdin_mode, preview_request, preview_request_pretty, preview_response, control, session_path, surface_id, infer_from, max_turns, offline = parse_step_options(argv)
         if session_path is not None and surface_id is not None:
             raise SystemExit("step accepts only one of --session or --surface")
-        if not stdin_mode and not preview_request and not preview_response and control is None and session_path is None and infer_from is None and max_turns is None:
+        if not offline and not stdin_mode and not preview_request and not preview_response and control is None and session_path is None and infer_from is None and max_turns is None:
             if surface_id is None:
                 deps.run_step()
             else:
@@ -93,6 +93,8 @@ def _handle_step(argv: list[str], deps: DispatchDeps) -> None:
             }
             if max_turns is not None:
                 step_kwargs["max_turns"] = max_turns
+            if offline:
+                step_kwargs["offline"] = True
             if infer_from is not None:
                 step_kwargs["infer_from"] = infer_from
             if preview_request:

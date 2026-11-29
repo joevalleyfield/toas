@@ -4385,6 +4385,15 @@ def test_run_step_with_max_turns_calls_bounded(monkeypatch):
     assert calls[0]["max_turns"] == 3
 
 
+def test_offline_step_dispatches_to_local_bounded_runner(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "run_operator_step_bounded", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(sys, "argv", ["toas", "step", "3", "--offline"])
+    cli.main()
+    assert calls[0]["max_turns"] == 3
+    assert calls[0]["offline"] is True
+
+
 def test_run_step_with_max_turns_forwards_to_rpc(monkeypatch):
     seen = []
     monkeypatch.setattr(cli, "_rpc_stdout", lambda op, payload=None: seen.append((op, payload)) or True)

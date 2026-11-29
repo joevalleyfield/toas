@@ -53,6 +53,13 @@ trailing `MAJOR.MINOR.PATCH` components carry TOAS's SemVer-style meaning.
   Accept transcript edits, append new durable state, and print only newly produced consequences.
   If the frontier message ends with a line of the form `$ some_shell_command`, TOAS executes that command as an explicit user shell action and prints its result as a `RESULT` block.
   Session target can be selected per call with `--session <transcript_path>`.
+- `toas step N --offline`
+  Run up to `N` steps locally. When a single assistant shell command exits nonzero,
+  the next step sends the failure to the model if budget remains. A response
+  with no callable action ends the run. Stdout carries the transcript additions
+  for adoption, as with plain `step`. Set `runtime.command_error_recovery`
+  to `"enabled"` to opt plain counted steps in, or `"disabled"` to turn recovery off.
+  The default `"offline"` enables it for `--offline`.
 - `toas step --async`
   Start one step asynchronously and return a `run_id`.
 - `toas watch <run_id> [--offset <n>] [--follow]`

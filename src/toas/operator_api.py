@@ -244,6 +244,7 @@ class SurfaceCommandOutcome:
 
 def step_once(
     *,
+    offline: bool = False,
     generate: Callable[[list[dict]], dict] | None = None,
     preview: bool = False,
     preview_request_pretty: bool = False,
@@ -254,6 +255,7 @@ def step_once(
     session_text: str | None = None,
     max_turns: int | None = None,
     pause_on_grant_denial: bool = False,
+    command_error_feedback: str | None = None,
     stream_stdout_enabled: bool | None = None,
     stream_thinking_enabled: bool | None = None,
     stream_prompt_progress_enabled: bool | None = None,
@@ -296,6 +298,10 @@ def step_once(
         kwargs["max_turns"] = max_turns
     if pause_on_grant_denial:
         kwargs["pause_on_grant_denial"] = True
+    if offline:
+        kwargs["offline"] = True
+    if command_error_feedback is not None:
+        kwargs["command_error_feedback"] = command_error_feedback
     if stream_stdout_enabled is not None:
         kwargs["stream_stdout_enabled"] = stream_stdout_enabled
     if stream_thinking_enabled is not None:
@@ -333,6 +339,7 @@ def step_once(
 
 def step_bounded(
     *,
+    offline: bool = False,
     max_turns: int | None = None,
     pause_on_grant_denial: bool = False,
     is_cancelled: Callable[[], bool] | None = None,
@@ -369,6 +376,7 @@ def step_bounded(
 
     if (max_turns is None or max_turns == 1) and is_cancelled is None:
         return step_once(
+            offline=offline,
             generate=generate,
             preview=preview,
             preview_request_pretty=preview_request_pretty,
@@ -400,6 +408,7 @@ def step_bounded(
     rendered_parts: list[str] = []
 
     effective_limit = max_turns if max_turns is not None else 1
+    feedback_mode = "offline" if offline else "plain"
     while turns_executed < effective_limit:
         if is_cancelled is not None and is_cancelled():
             return StepOutcome(
@@ -426,6 +435,7 @@ def step_bounded(
             session_text=current_session_text,
             max_turns=1,
             pause_on_grant_denial=pause_on_grant_denial,
+            command_error_feedback=feedback_mode if turns_executed + 1 < effective_limit else None,
             stream_stdout_enabled=stream_stdout_enabled,
             stream_thinking_enabled=stream_thinking_enabled,
             stream_prompt_progress_enabled=stream_prompt_progress_enabled,

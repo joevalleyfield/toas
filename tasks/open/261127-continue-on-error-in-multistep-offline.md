@@ -19,7 +19,28 @@ Grounded against the code during the offline-runner elaboration (same date);
 the seams below are concrete, but the task stays inception until the
 "recoverable" predicate and the feedback shape have a first slice.
 
-## Current Reality
+## Single-command slice
+
+Claimed 2026-11-29. Refine the existing bounded loop first. For a single
+assistant shell command that runs and exits nonzero, adopt the ordinary
+result into the working transcript. With budget remaining, run the next
+normal step so the model receives the command and failure and can choose
+what to do. A plain assistant response stays quiescent. The offline flag
+enables this policy by default, and `runtime.command_error_recovery`
+supports explicit enable and disable. Leave permission replies, generation
+failures, and mid-plan resumption for separate work.
+
+The CLI comparison used a missing-file `ls` in two scratch sessions.
+Both runs printed a result with exit status and stderr and journaled
+one tool attempt. Only the offline run called the model endpoint. Its
+request contained the original assistant command followed by the adopted
+failure. The fixture returned plain prose and the run ended. Tests also
+exercise explicit config overrides, the one-step budget, and a failure
+at the start of a larger plan. The full `scripts/check.sh` passed with
+4,293 tests, 9 skips, 100% statement coverage, plus 17 acceptance scenarios,
+Ruff, and mypy.
+
+## Original Behavior
 
 In the bounded multi-step loop (`operator_api.step_bounded`), an error ends
 the whole run: the loop returns `stop_reason="error"` and stops
@@ -126,12 +147,11 @@ Inception exit criteria (not completion criteria):
 
 ## Next Actions
 
-- Define the recoverable predicate (likely starting from `error_class`
-  `permanent` + tool errors), and the feedback shape, then scope a first
-  slice: one class fed back through `step_bounded`, loop continues, with a
-  test.
-- Settle the loop policy jointly with the offline-runner task so a Layer-2
-  error and a Layer-3 authority block never both fire on one event.
+- Observe how a local model handles ordinary shell failures in bounded
+  offline runs before expanding the classes of failures handled.
+- Use observed mid-plan behavior to decide whether models need a dedicated
+  continuation affordance. Permission replies and generation transport
+  failures remain separate cases.
 
 ## Sources
 

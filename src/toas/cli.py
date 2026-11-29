@@ -202,6 +202,7 @@ def _make_async_deps():
 def _run_step(
     *,
     max_turns: int | None = None,
+    offline: bool = False,
     stdin_mode: bool = False,
     preview: bool = False,
     preview_request: bool = False,
@@ -239,6 +240,8 @@ def _run_step(
         kwargs["preview_request_pretty"] = True
     if preview_response:
         kwargs["preview_response"] = True
+    if offline:
+        kwargs["offline"] = True
     if max_turns is not None and max_turns > 1:
         return run_operator_step_bounded(**kwargs)
     return run_operator_step_once(**kwargs)
@@ -247,6 +250,7 @@ def _run_step(
 def run_step(
     *,
     max_turns: int | None = None,
+    offline: bool = False,
     stdin_mode: bool = False,
     preview: bool = False,
     preview_request: bool = False,
@@ -276,6 +280,9 @@ def run_step(
         kwargs["surface_id"] = surface_id
     if infer_from is not None:
         kwargs["infer_from"] = infer_from
+
+    if offline:
+        return _run_step(offline=True, **kwargs)  # type: ignore[arg-type]
 
     has_options = bool(
         max_turns is not None

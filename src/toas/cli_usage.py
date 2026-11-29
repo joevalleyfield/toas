@@ -43,7 +43,7 @@ GRAPH_USAGE = (
 
 STEP_USAGE = (
     "usage: toas step [N] [-n <N>|--count <N>|--max-turns <N>] [--preview-request] [--preview-request-pretty] "
-    "[--preview-response] [--stdin] "
+    "[--preview-response] [--stdin] [--offline] "
     "[--infer-from <state-label>] [--control <slash_command>] "
     "[--session <transcript_path>] [--surface <surface_id>]\n"
     "Run 'toas step --help' for details and examples."
@@ -63,7 +63,9 @@ STEP_HELP = (
     "Stepping Budget:\n"
     "  [N]                       Advance up to N turns until quiescence (default: 1).\n"
     "  -n, --count, --max-turns <N>\n"
-    "                            Advance up to N turns until quiescence.\n\n"
+    "                            Advance up to N turns until quiescence.\n"
+    "  --offline                 Run locally. By default, feed command errors back\n"
+    "                            to the model when the step budget allows.\n\n"
     "Input & Ingress:\n"
     "  --session <path>          Path to transcript file (default: session.md).\n"
     "  --stdin                   Read appended transcript content from standard input.\n"

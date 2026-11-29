@@ -104,6 +104,7 @@ class LLMPolicy:
 class RuntimePolicy:
     context_budget_mode: str = "balanced"
     streaming_mode: str = "enabled"
+    command_error_recovery: str = "offline"
     async_runs: str = "enabled"
     async_backend_mode: str = "local"
     cancellation_mode: str = "enabled"

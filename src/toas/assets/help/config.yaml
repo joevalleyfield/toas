@@ -177,6 +177,7 @@ key_descriptions:
   runtime.streaming_mode: "Enables or disables stdout answer streaming."
   runtime.thinking_stream_mode: "Enables or disables live streaming of model thinking deltas."
   runtime.prompt_progress_mode: "Enables or disables live streaming of prompt construction progress."
+  runtime.command_error_recovery: "Returns a failed assistant shell command to the model on the next bounded step. Defaults to offline."
   runtime.async_runs: "Enables or disables asynchronous execution for step runs."
   runtime.async_backend_mode: "Selects the asynchronous runtime backend."
   runtime.cancellation_mode: "Controls step run cancellation behavior."

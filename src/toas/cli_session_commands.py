@@ -174,6 +174,8 @@ def run_step(
     session_text: str | None = None,
     max_turns: int | None = None,
     pause_on_grant_denial: bool = False,
+    command_error_feedback: str | None = None,
+    offline: bool = False,
     stream_stdout_enabled: bool | None = None,
     stream_thinking_enabled: bool | None = None,
     stream_prompt_progress_enabled: bool | None = None,
@@ -208,6 +210,7 @@ def run_step(
 
         return step_bounded(
             max_turns=effective_max_turns,
+            offline=offline,
             pause_on_grant_denial=pause_on_grant_denial,
             generate=generate_override,
             preview=preview,
@@ -354,7 +357,8 @@ def run_step(
     grant_denial: ExecutableGrantDenial | None = None
     command_decision_id: str | None = None
 
-    for node in [*stdout_set, *append_set]:
+    appended_results = [node for node in append_set if node.get("role") == "result"]
+    for node in [*stdout_set, *appended_results]:
         content = node.get("content", "")
         if isinstance(content, str) and ("[ERROR]" in content or content.startswith("error:")):
             error_summary = content
@@ -382,6 +386,13 @@ def run_step(
             quiescent = False
             has_executable = False
 
+    if (
+        command_error_feedback is not None
+        and operator_config.runtime.command_error_recovery in {"enabled", command_error_feedback}
+        and _can_feed_back_command_error(appended_results, stdout_set)
+    ):
+        error_summary = None
+
     prefix = ""
     if normalized_transcript and not normalized_transcript.endswith(("\n", "\r")):
         prefix += "\n"
@@ -404,6 +415,16 @@ def run_step(
         transcript=updated_transcript,
         grant_denial=grant_denial,
         command_decision_id=command_decision_id,
+    )
+
+
+def _can_feed_back_command_error(results: list[dict], stdout_set: list[dict]) -> bool:
+    return (
+        len(results) == 1
+        and bool(stdout_set)
+        and stdout_set[-1] is results[0]
+        and results[0].get("origin_role") == "assistant"
+        and results[0].get("_single_command_failure") is True
     )
 
 

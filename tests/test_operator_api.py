@@ -80,6 +80,49 @@ def test_step_once_forwards_generate_and_preview_response():
     assert seen["preview_response"] is True
 
 
+@pytest.mark.parametrize(
+    ("mode", "offline", "count", "multi_operation", "recover"),
+    [
+        (None, False, 2, False, False),
+        (None, True, 2, False, True),
+        ("enabled", False, 2, False, True),
+        ("disabled", True, 2, False, False),
+        (None, True, 1, False, False),
+        (None, True, 2, True, False),
+    ],
+)
+def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, count, multi_operation, recover):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    config = '[shell]\nallowed = ["ls"]\n'
+    if mode is not None:
+        config += f'[runtime]\ncommand_error_recovery = "{mode}"\n'
+    (workspace / "config.toml").write_text(config)
+    operations = "- tool_name: shell\n  args: {argv: [ls, absent-feedback-fixture]}\n"
+    if multi_operation:
+        operations += "- tool_name: echo\n  args: {text: later-operation}\n"
+    transcript = f"## TOAS:ASSISTANT\n\n```yaml\n{operations}```\n"
+    requests = []
+
+    def generate(messages):
+        requests.append(messages)
+        return {"role": "assistant", "content": "I will take a different approach."}
+
+    outcome = step_bounded(max_turns=count, offline=offline, session_text=transcript, generate=generate)
+    assert outcome.stop_reason == ("quiescent" if recover else "error")
+    assert outcome.turns_executed == (2 if recover else 1)
+    assert "[ERROR] shell: exit=" in outcome.transcript
+    assert "absent-feedback-fixture" in outcome.transcript
+    assert len(requests) == int(recover)
+    if recover:
+        assert "[ERROR] shell: exit=" in requests[0][-1]["content"]
+        assert "absent-feedback-fixture" in requests[0][-1]["content"]
+    records = [json.loads(line) for line in (workspace / "events.jsonl").read_text().splitlines()]
+    assert sum(record.get("kind") == "tool_result" for record in records) == 1
+
+
 @pytest.mark.parametrize(("max_turns", "choice"), [(None, "allow"), (1, "deny"), (2, "deny")])
 def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_turns, choice):
     monkeypatch.chdir(tmp_path)

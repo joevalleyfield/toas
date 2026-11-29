@@ -21,8 +21,9 @@ SURFACE_SELECT_USAGE = "usage: toas surface select <surface_id>"
 SURFACE_REBIND_USAGE = "usage: toas surface rebind <surface_id> --from-head <head_id> --to-head <head_id> --reason <text>"
 
 
-def parse_step_options(argv: list[str]) -> tuple[bool, bool, bool, bool, str | None, str | None, str | None, str | None, int | None]:
+def parse_step_options(argv: list[str]) -> tuple[bool, bool, bool, bool, str | None, str | None, str | None, str | None, int | None, bool]:
     stdin_mode = False
+    offline = False
     preview_request = False
     preview_request_pretty = False
     preview_response = False
@@ -44,6 +45,10 @@ def parse_step_options(argv: list[str]) -> tuple[bool, bool, bool, bool, str | N
                 raise SystemExit("step count must be a positive integer")
             max_turns = int(val)
             i += 2
+            continue
+        if arg == "--offline":
+            offline = True
+            i += 1
             continue
         if arg == "--stdin":
             stdin_mode = True
@@ -95,7 +100,7 @@ def parse_step_options(argv: list[str]) -> tuple[bool, bool, bool, bool, str | N
             i += 1
             continue
         raise SystemExit(f"unknown option: {arg}")
-    return stdin_mode, preview_request, preview_request_pretty, preview_response, control, session_path, surface_id, infer_from, max_turns
+    return stdin_mode, preview_request, preview_request_pretty, preview_response, control, session_path, surface_id, infer_from, max_turns, offline
 
 
 def parse_step_async_options(argv: list[str]) -> tuple[str | None, str | None, int | None]:

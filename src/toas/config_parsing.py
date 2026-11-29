@@ -13,6 +13,7 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "llm.api_key_source": ("env", "keyring"),
     "runtime.context_budget_mode": ("balanced", "strict"),
     "runtime.streaming_mode": ("enabled", "disabled"),
+    "runtime.command_error_recovery": ("offline", "enabled", "disabled"),
     "runtime.async_runs": ("enabled", "disabled"),
     "runtime.async_backend_mode": ("local", "rpc"),
     "runtime.cancellation_mode": ("enabled", "disabled"),
