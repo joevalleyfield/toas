@@ -12,14 +12,14 @@ is verified with local Qwen. One bounded offline run sent the completed
 prefix and failed command to the model. Qwen corrected the read and
 authored a fresh suffix operation. The original prefix ran once.
 
-The [command-decision handoff probe](open/261128-pause-for-command-decision.md#transcript-handoff-probe)
-confirmed that adopting a denial prevents prefix replay and that a
-local inbox reply can enter the next model request through the
-transcript. The [explicit handoff commands](open/261128-pause-for-command-decision.md#explicit-handoff-commands)
-adopt a denial before publishing and append a deny before the next
-ordinary step. The bundled inbox and executable transport are verified
-with local fixtures. Next, exercise real operator delivery through the
-[extracted messaging project](open/261128-pause-for-command-decision.md#messaging-project-boundary).
+The [live command-decision round trip](open/261128-pause-for-command-decision.md#real-telegram-round-trip)
+is verified. The phone reply entered its originating transcript once,
+and ordinary step preserved the completed prefix. The local simulation
+finished independently while the live track waited. In the
+[two-project routing trial](open/260428-cross-repo-intent-routing.md#two-project-permission-handoff-trial),
+the coordinator saw that difference and later saw both tracks reach
+review. Its compact view could surface the declared evidence reference
+and action needed from the operator.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -103,9 +103,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify live operator delivery.** Exercise a real deny through the
-   extracted messaging project and verify its adoption through the
-   same transcript handoff as the bundled local inbox.
+1. **Make coordinator evidence and required action visible.** Start
+   with the two-project handoff trial's read-only view. Separately,
+   define how the detached driver wakes after a delivered reply.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
@@ -176,7 +176,7 @@ Neither dated vote is a literal current queue.
 *Generated inventory. Read Manual Triage for readiness and sequencing.*
 
 <!-- WORKBOARD:NOW:START -->
-- **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants. ⚠️ Stale
+- **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants.
 - **[T260509-alternative-operator-frontends]** Evaluate and stage a medium-horizon path for operator frontends beyond Vim, including VS Code, Antigravity, and/or Web surfaces. ⚠️ Stale
 - **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con... ⚠️ Stale
 - **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise. ⚠️ Stale
@@ -188,7 +188,7 @@ Neither dated vote is a literal current queue.
 - **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination ⚠️ Stale
 - **[T260614-legacy-and-fidelity-adapter-precedence]** Legacy And Fidelity-Adapter Precedence ⚠️ Stale
 - **[T260626-events-jsonl-multiplicity-and-merge-provenance]** Events.jsonl Multiplicity And Merge Provenance ⚠️ Stale
-- **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures ⚠️ Stale
+- **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
 - **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
 - **[T260627-release-helper-tooling]** Release Helper Tooling ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane

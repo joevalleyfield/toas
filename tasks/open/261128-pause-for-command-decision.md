@@ -189,12 +189,10 @@ rule and transcript adoption. Exercise both the live transport and the
 bundled local inbox against the same request/reply expectations. Keep
 the local inbox usable without network access or credentials.
 
-TOAS already publishes with a caller-owned decision ID. The current
-live sender generates a message ID on each invocation, and the poller
-records its answer in the message artifact. The integration needs
-stable correlation across publication retries and fresh processes.
-A configured live delivery failure must be visible to the runner so
-it can distinguish waiting for an answer from a failed notification.
+TOAS publishes with a caller-owned decision ID. The extracted machine
+CLI preserves that ID across publication and polling, and reports a
+live delivery failure separately from an unanswered request. The
+original human-facing sender still generates its own message IDs.
 
 ### Explicit handoff commands
 
@@ -231,13 +229,25 @@ and one already-adopted result. The full `scripts/check.sh` passed
 with 4,304 tests, 9 skips, 100% statement coverage, 17 acceptance
 scenarios, Ruff, and mypy.
 
+### Real Telegram round trip
+
+One authorized scratch request went through the extracted executable,
+the existing Telegram deployment, and the relay. The operator tapped
+Deny. A fresh TOAS process decrypted and adopted the reply. A repeat
+reported it already adopted. The journal stayed byte-identical until
+ordinary `/pwd`, which materialized the visible reply. The prefix file
+kept its original modification time, the blocked operation and suffix
+stayed unexecuted, and no model call occurred. The bundled local inbox
+passed the same handoff in its own workspace while the live track
+waited. The [routing trial](260428-cross-repo-intent-routing.md#two-project-permission-handoff-trial)
+records the coordinator-visible transitions.
+
 ### Next slice
 
-Exercise one real deny through the extracted notification and reply
-channel. Use the transcript handoff as the acceptance case, including
-human takeover with ordinary step. The explicit commands return at the
-pause. Decide how a detached driver should wake on a delivered reply and
-whether it should step after adopting a deny or stop for the operator.
+The explicit commands return at the pause. Define how a detached
+driver should wake on a delivered reply and whether an adopted deny
+should lead to ordinary step or stop for operator takeover. The
+verified phone round trip provides a concrete acceptance case.
 
 The journal-side resolver has test callers in this repository. Review
 its retirement as an independent follow-up and preserve existing

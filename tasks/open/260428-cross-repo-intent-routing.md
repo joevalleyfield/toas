@@ -5,7 +5,7 @@ Legacy index: 464
 
 keywords: surface, exploration, parked, research, projection, cross-repo
 
-Related: `260428-session-identity-orchestration`
+Related: `260428-session-identity-orchestration`; `260626-transcript-parallelism-design-pressures`; `261128-pause-for-command-decision`
 
 # Cross-Repo Intent Routing and Projection Scope
 
@@ -25,3 +25,40 @@ Cross-repo mission workflows were identified as a follow-on at `456` closure.
 
 - cross-repo intent model is documented with concrete invariants
 - implementation tasks are split/estimated (or bounded prototype lands)
+
+## Two-project permission handoff trial
+
+On 2026-11-29, one objective was routed to two scratch project inboxes.
+The Agent Messaging track used the extracted executable at `31610abc`
+and the existing Telegram deployment. The TOAS track used the
+credential-free inbox and the handoff at `1475e5a7`. Each received an
+explicit delegation and kept its own working transcript and journal.
+A third transcript recorded the coordinator's declarations.
+
+The local track reached review while the live track was waiting for
+the operator. The operator tapped Deny, a fresh TOAS process appended
+the reply to the live transcript once, and ordinary `/pwd` confirmed
+takeover. Each track had one completed prefix and one denied attempt.
+Neither suffix ran. Neither inbox changed the execution history before
+ordinary step. The local and live evidence stayed in their originating
+workspaces.
+
+The coordinator's actual `/coordination show` rendered these transitions:
+
+| Subject | While the operator reply was pending | After ordinary takeover |
+| --- | --- | --- |
+| `toas-local` | Reached review barrier | Reached review barrier |
+| `agent-messaging-live` | Blocked awaiting phone reply | Reached review barrier |
+
+The second live declaration superseded the blocked declaration and both
+subjects appeared in the verified review cohort. The prototype used
+explicit per-workspace paths, an objective reference, and stable subject
+names. The coordinator declared what had been observed. Each declaration
+carried a workspace-relative evidence reference, which resolved on disk.
+The compact view displayed status and summary but omitted the evidence
+reference and the structured `needs` field.
+
+Next, try a read-only coordinator view that exposes the current
+required action and drill-down reference for a blocked subject. Use
+this example to determine which project and transcript references must
+remain meaningful when the workspaces are moved or opened independently.

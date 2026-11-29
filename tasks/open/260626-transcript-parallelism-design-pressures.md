@@ -202,3 +202,14 @@ or scheduler semantics are proposed.
 That research now resolves to the narrow implementation child
 `260716-coordination-state-records-projection`. Queue/claim and
 merge-provenance work remain conditional follow-ons rather than prerequisites.
+
+### Two-project review trial
+
+The [permission handoff trial](260428-cross-repo-intent-routing.md#two-project-permission-handoff-trial)
+used separate worker transcripts plus a coordinating transcript. Explicit
+declarations showed one worker awaiting a phone reply while the other
+reached review. The coordinator grouped both into a verified cohort
+after the live reply arrived. The declarations carried evidence links
+and a structured need; the compact projection surfaced the status and
+summary. Drill-down and required-action visibility are the next
+operator-facing seam exposed by this run.
