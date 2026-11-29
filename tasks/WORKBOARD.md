@@ -7,17 +7,19 @@
 
 ### Current focus — 2026-11-29
 
-Bounded stepping journals a pending [command decision](open/261128-pause-for-command-decision.md#durable-block-and-inbox-publication)
-before delivery. The request identifies the operation and its recorded working
-directory. [Denial resolution](open/261128-pause-for-command-decision.md#durable-denial-resolution)
-retires that execution in the journal. Eight fresh resolver processes
-returned the same denial with one journal append, and the completed prefix
-and unexecuted suffix stayed intact.
+[Offline command-error feedback](open/261127-continue-on-error-in-multistep-offline.md#real-model-verification)
+is verified with local Qwen. A single failed command recovered in the
+same offline run. A plan that stopped partway recovered after the
+operator adopted its two results and stepped again. The model wrote
+the remaining operation in a fresh plan, and the completed prefix ran
+once. Next, feed those same results back within the bounded offline
+run while preserving the plan's halt behavior.
 
-Next, [validate the active launch context for allow](open/261128-pause-for-command-decision.md#next-slice),
-including the executable selected by PATH, and claim dispatch durably before
-launching the exact operation. Allow replies remain pending. Prove that an
-interrupted dispatch remains indeterminate and that completed work is preserved.
+The [command-decision handoff probe](open/261128-pause-for-command-decision.md#transcript-handoff-probe)
+confirmed that adopting a denial prevents prefix replay and that a
+local inbox reply can enter the next model request through the
+transcript. The driver still needs an explicit rule for when to wait
+and when to step after the reply.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -47,14 +49,10 @@ an editable plan for a separate step. The
 filter names by effective visibility, and inbound staging remains
 independent of advertisement.
 
-The [offline runner](open/261126-toas-offline-runner.md) starts with an
-[approved command pause and resume](open/261128-pause-for-command-decision.md)
-using bounded stepping. Direct-shell deny is verified across processes.
-Direct-shell allow remains the prerequisite for compound scripts, which
-require approval bound to an individual grant check.
-[Continue on error](open/261127-continue-on-error-in-multistep-offline.md)
-owns model-recoverable failures inside a run and still needs a recovery
-predicate and feedback shape.
+The [offline runner](open/261126-toas-offline-runner.md) refines bounded
+stepping with deterministic transitions. Assistant prose with no callable
+action remains quiescent. The local inbox carries replies into the
+transcript when a step requires operator input.
 
 [Compound shell spill budgets](closed/261125-compound-shell-spill-budget.md)
 are verified and closed. Live steps confirmed that direct user commands and
@@ -105,10 +103,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Resolve durable command approvals.** Reconstruct the active assistant
-   execution context and check it against the recorded occurrence and launch
-   target. Then verify that a fresh process can allow that operation at most
-   once, even after interruption.
+1. **Feed back stopped-plan results in offline mode.** Preserve plan halt
+   semantics and keep the next model turn within the existing step
+   budget. In parallel, define the permission handoff's waiting and
+   reply transitions using the transcript probe.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.

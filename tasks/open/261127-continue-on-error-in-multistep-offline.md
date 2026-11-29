@@ -14,10 +14,9 @@ should be passed straight back to the model on the next turn so the model
 negotiates its own corrective action, instead of halting the run or staging a
 retry for an operator to approve.
 
-Status: INCEPTION — promoted from local intake (`tasks/in/`) on 2026-11-27.
-Grounded against the code during the offline-runner elaboration (same date);
-the seams below are concrete, but the task stays inception until the
-"recoverable" predicate and the feedback shape have a first slice.
+Status: OPEN; extend verified offline shell-error feedback to the result of a stopped plan.
+Promoted from local intake (`tasks/in/`) on 2026-11-27. The bounded
+single-command slice landed in `bd908e1d`.
 
 ## Single-command slice
 
@@ -39,6 +38,28 @@ exercise explicit config overrides, the one-step budget, and a failure
 at the start of a larger plan. The full `scripts/check.sh` passed with
 4,293 tests, 9 skips, 100% statement coverage, plus 17 acceptance scenarios,
 Ruff, and mypy.
+
+## Real-model verification
+
+Used local llama.cpp Qwen3.8-27B-Q8_0 in separate scratch sessions.
+
+- A single `cat recovery-target.txt` failed. In the same offline run the
+  model listed the directory, read `recovery_target.txt`, and reported
+  the exact fixture contents in its final prose. The journal had three
+  tool results and three model calls.
+- A three-operation plan created the prefix marker, failed at the read,
+  and stopped before creating the suffix marker. The offline run
+  recorded two results and made zero model calls. After adopting the
+  emitted output verbatim, plain counted step sent the prefix success
+  and the read error to the model. It listed the directory, read the
+  correct file, and authored a fresh plan that created the suffix. The
+  prefix modification time and journal both confirmed that it did not
+  rerun. Four further model calls ended with the correct fixture
+  contents in prose.
+
+The existing result projection carried enough context in these cases.
+The next slice can feed back the stopped plan's results without first
+adding an operation-indexed resume affordance.
 
 ## Original Behavior
 
@@ -99,7 +120,7 @@ identical failure, budget/cap exhaustion) is the offline-runner task's
 Facts:
 - The source explicitly wants error-fed-back-to-model, not operator-staged
   retry, and explicitly defers loop detection / retry cutoff.
-- The three stop points above are real and code-anchored (Current Reality).
+- The three stop points above are real and code-anchored (Original Behavior).
 
 Assumptions:
 - This composes with the offline-runner task: self-correctable errors stay in
@@ -140,18 +161,18 @@ Inception exit criteria (not completion criteria):
 
 ## Open Fronts
 
-- Recoverable-error predicate and the structured signal replacing the string
-  scan.
-- Feedback-node shape.
-- `SystemExit` give-up → loop-visible outcome.
+- When a stopped plan leaves multiple result blocks, check that the
+  ordinary next model turn sees both the completed work and the failure.
+- Wider command failure classes and model transport failures are
+  follow-ons. Start with completed shell processes that exit nonzero.
 
 ## Next Actions
 
-- Observe how a local model handles ordinary shell failures in bounded
-  offline runs before expanding the classes of failures handled.
-- Use observed mid-plan behavior to decide whether models need a dedicated
-  continuation affordance. Permission replies and generation transport
-  failures remain separate cases.
+- Use the observed stopped-plan case to scope a bounded feedback change.
+  Preserve the plan's existing halt behavior, then give the model its
+  ordinary next turn with the adopted results when the run has budget.
+- Exercise that case before designing a dedicated continuation command.
+  Permission replies and generation transport failures remain separate.
 
 ## Sources
 

@@ -11,7 +11,8 @@ Parent: `261126-toas-offline-runner`
 
 ## Intent
 
-Pause unattended TOAS on executable-grant denial, solicit a decision through a local transport, and resume from durable history.
+Pause unattended TOAS on executable-grant denial, solicit a decision through a local transport, and apply it through the working
+transcript and ordinary step.
 
 ## Implementation
 
@@ -30,16 +31,16 @@ operator context and choices, and links back to its source.
 - [x] Distinguish a structured executable-grant denial from tool failure
   and stop at that denial in bounded conventional-transcript stepping.
 - [x] Persist one unambiguous direct-shell block before publishing it.
-- [ ] Bind the answer to that occurrence and resume from durable history
-  in a fresh process.
+- [x] Bring a deny reply into the working transcript after adopting the
+  denial, then verify the next ordinary step in a fresh process.
 - [ ] Verify allowed and denied paths with harmless fixture commands.
   Approval must apply only to the exact blocked operation. Preserve other
   grant and workspace checks and avoid rerunning completed operations.
 
-The runner owns execution and durable run state. The messaging transport
-delivers requests and returns answers. Delivery can be retried after the
-block is recorded. The external agent-boundaries relay is optional future
-integration.
+The runner adopts the outcome and brings the reply into the transcript.
+The messaging transport delivers requests and returns answers. Delivery
+can be retried after the block is recorded. External delivery is optional
+future integration.
 
 ## Progress
 
@@ -130,6 +131,9 @@ coverage, 17 acceptance scenarios, Ruff, and mypy.
 
 ### Durable denial resolution
 
+Historical implementation in `c14bf004`. The next slice uses the
+transcript handoff described below.
+
 `resolve_command_decision` reads the blocked occurrence from the journal and
 returns `pending` while it awaits a reply. An operator deny records one
 `command_decision` fact with the source message, execution ID, and operation
@@ -150,30 +154,41 @@ an ambiguous block, and a decision ID absent from the supplied journal.
 `scripts/check.sh` passed 4,286 tests with 9 skips and 100.00% statement
 coverage, plus 17 acceptance scenarios, Ruff, and mypy.
 
+### Transcript handoff probe
+
+Four scratch sessions compared unchanged and adopted frontiers. The
+bounded API emitted an OK prefix result and a BLOCKED shell result.
+Fresh processes published and answered through the local inbox. Inbox
+I/O left both the journal and the transcript byte-identical.
+
+- Stepping the unchanged assistant frontier replayed the prefix and
+  recorded another tool attempt.
+- Adopting the printed results and taking ordinary step sent the plan
+  and results to a deterministic localhost model stub. The prefix held
+  its original modification time, and there were no new tool launches.
+- Adding a `TOAS:USER` turn containing `Operator decision for request
+  <id>: deny. Stop the current plan.` carried the exact reply into the
+  next model request. The prefix stayed intact and the blocked and suffix
+  markers remained absent. No journal decision fact was needed.
+- With an explicit `/pwd` at the frontier after the reply, ordinary step
+  ran the operator command without a model call or plan replay.
+
+The runner needs a rule to wait after adopting a permission denial,
+because stepping the adopted results alone can call the model. A prose
+reply is visible model input. Deterministic stopping requires a runner
+transition or an explicit transcript action.
+
 ### Next slice
 
-Implement explicit fresh-process allow resolution for one direct shell operation
-without re-entering the ordinary step loop. Ordinary stepping executes the
-plan before taking the journal lock and starts at the prefix. Use the same
-assistant context assembly for resolution, then claim dispatch durably
-under the journal lock before executing one selected operation. Bind
-the resolution to the recorded source, plan and operation positions, and
-normalized operation. Revalidate the active execution context and preserve
-all other grant and workspace checks. Compare the newly resolved directory
-against the directory recorded at denial before dispatch. Reject allow on
-legacy records without that evidence, leaving their history intact. The rest of
-the context still needs binding, including the effective environment,
-workspace scope, and grant decision. In a separate scratch probe, two fresh
-processes stepped the same allowed `echo` from the same directory. Changing
-only `PATH` selected different fixture executables, confirmed by distinct
-stdout. Validate the effective launch target as well as the denied argv.
-An allow should attempt only that operation once and leave completed
-operations untouched. If a process dies after dispatch and before an
-outcome is durable, leave the attempt indeterminate instead of silently
-launching it again.
+Define when the bounded driver waits after adopting a denial and what
+it does after appending the reply. Use the verified handoff as the
+acceptance case, including a human taking over with an ordinary step.
+Decide whether a deny needs deterministic application through a
+transcript action or whether visible model feedback is enough for the
+first workflow.
 
-For a compound script, the gate can inspect several segments and the
-launcher before a single subprocess starts. The denied matcher argv
-identifies one check and can be only a command name. The recorded plan
-contains the full script. Prove per-check binding before accepting
-approvals for compound scripts.
+The journal-side resolver has test callers in this repository. Review
+its retirement as an independent follow-up and preserve existing
+journal records. Consider allow separately with exact visible intent
+and ordinary policy checks. Earlier probes established that a
+working-directory symlink and PATH can change what would launch.

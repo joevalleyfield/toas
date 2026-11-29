@@ -14,11 +14,17 @@ human at the keyboard, messages the user when it blocks, and resumes when
 a response arrives — so work can make progress unattended and only surface
 genuine decision points.
 
-Status: active. The operator approved starting with a command that needs
-permission. [Pause for a command decision](261128-pause-for-command-decision.md)
-owns the first implementation. It reuses the bounded multi-step loop and
-ships a local version of the agent-boundaries request-and-reply capability
-for CI.
+Status: active. Refine the existing bounded `n`-step loop into a
+rule-driven offline mode. The first [command-error feedback slice](261127-continue-on-error-in-multistep-offline.md#single-command-slice)
+is available through `toas step N --offline`. The
+[command-decision task](261128-pause-for-command-decision.md) owns the
+separate operator handoff when a rule requires input.
+
+The runner adopts step consequences into the working transcript before
+advancing or waiting. A delivered reply enters the transcript before the
+next ordinary step interprets it. The journal records the consequences
+of stepping. Initially, assistant prose with no callable action remains
+quiescent.
 
 Claimed for requirements elaboration on 2026-11-27: investigate the
 session/step model and notification surface, then convert the three
@@ -320,15 +326,14 @@ shape. Proposed pair:
   and leave configured grants unchanged.
 
 The [command decision implementation](261128-pause-for-command-decision.md)
-records the pending block on the denial result. Its fresh-process probe
-showed that ordinary stepping restarts the plan and replays its completed
-prefix. A dedicated resolver must consume the reply against the blocked
-occurrence and durably record dispatch before launch. The runner can use
-the resulting outcome to decide whether to move to its next step.
+records denial evidence before publication. Its replay probe stepped the
+unchanged assistant frontier. The next comparison adopts the denial and
+the reply into the working transcript before calling ordinary step.
 
-### Initial implementation proposal
+### Historical proposal
 
-The command decision task supersedes the replay resume proposed below.
+The proposal below preserves the original design exploration. The current
+transcript handoff and sequencing are described in Next Actions.
 
 Narrowest end-to-end: **permission-gate block as a new `step_bounded`
 stop_reason, local sink, replay resume.** Builds on the existing multi-step
@@ -451,41 +456,25 @@ command and requested a local messaging implementation for CI.
 
 ## Open Fronts
 
-- Ladder-boundary upkeep: keep the transient / model-recoverable /
-  human-block layers crisp as new block kinds (ambiguity, hard-stop) land
-  (supersedes the earlier "shared classification point" front).
-- Second-slice unknowns: non-permission block kinds; idle/expiry policy on an
-  unanswered block; real transport selection.
-- **Acquiescence-suppression workstream** (sibling to the block slices): the
-  "offline mode" profile (S2/S3/S5/S6 — open default bound, continue-on-error hand-off,
-  give-up-as-record, raised timeouts) and the harder judgment/posture work
-  (S1/S4 — quiescence classification + a non-deferential offline prompt). S1
-  is the design crux of the whole task.
-- Record-kind registration: confirm no global node-kind validation gate
-  rejects `block` / `block_resolution` (state-step allow-list at
-  `graph.py:1020` is scoped to state-step kinds only; top-level writers
-  append freely — low risk, worth a grep before coding).
-- `error`-stop policy inside `step_bounded`: on a Layer-2 `stop_reason=
-  "error"`, does the runner re-invoke (let the model see the error, continue-on-error)
-  or stop? This is the offline-runner / continue-on-error contract made operational and should be
-  settled jointly. (Natural-stop detection is no longer open — `step_bounded`
-  already returns `stop_reason="quiescent"`.)
+- Which command failures a model can recover from given the current result
+  projection and step budget.
+- Which deterministic stop rules the runner needs and the smallest visible
+  transcript form for an operator reply.
+- Idle and expiry policy, additional kinds of block, and external delivery.
+  Select these after a concrete local workflow needs them.
 
 ## Next Actions
 
-- Finish [direct-shell reply resolution](261128-pause-for-command-decision.md#next-slice).
-  Bind the recorded operation to its effective context and prove allow and
-  deny in fresh processes, with a durable claim before dispatch.
-- Use the verified resolution contract to scope the offline runner wrapper
-  and its operator entry point.
-- With continue-on-error's owner, confirm the three-layer ladder boundary (Layer 2 vs
-  Layer 3) so the `permanent`-error path and the authority-denial path do not
-  overlap. This replaces the earlier "define one shared classification point."
-- Open a sibling task (or follow-on) for the **offline-mode acquiescence
-  profile**: start with the mechanical sources (S2 default bound, S3→continue-on-error
-  routing, S5 give-up-as-record, S6 timeout profile), then take on the S1
-  quiescence classifier and S4 offline prompt posture as a focused design
-  slice — S1 is where the task's real difficulty lives.
+- Extend [command-error feedback](261127-continue-on-error-in-multistep-offline.md)
+  to a stopped plan. The live model recovered with ordinary result blocks
+  after a separate adoption and step. Check that bounded offline stepping
+  can carry those results into the next model turn directly.
+- Define the driver waiting and reply transitions from the
+  [transcript handoff probe](261128-pause-for-command-decision.md#transcript-handoff-probe).
+  Adoption prevents prefix replay, and ordinary step can invoke the
+  model as soon as it sees the adopted result.
+- Use the observed outcomes to choose one bounded change to the loop or
+  transcript affordances. Defer inference-based interpretation of prose.
 
 ## Sources
 
