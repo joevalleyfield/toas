@@ -234,7 +234,6 @@ Neither dated vote is a literal current queue.
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
-- **[T261129-repo-owned-pm-engineering-cycle]** Repo-owned PM-engineering cycle
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -298,11 +297,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261129-repo-owned-pm-engineering-cycle]** Repo-owned PM-engineering cycle
 - **[T261128-native-verbatim-retry]** Make native-derived retries executable verbatim
 - **[T261128-native-tool-result-correlation]** Correlate native tool results
 - **[T261128-journal-assistant-recovery-attempt]** Journal attempts before assistant recovery
 - **[T261128-discoverable-session-prompt-seeding]** Make session prompt seeding discoverable
-- **[T261127-share-advertisement-lane]** Use one explicit capability advertisement selector for text-callable, native, and conversation-only operation. Reuse the role and conversation guidanc...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

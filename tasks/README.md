@@ -204,5 +204,7 @@ Live example:
 
 ## Notes
 
+- Use the [PM-engineering cycle runbook](../docs/pm-engineering-cycle.md)
+  for a scheduled or manual cycle.
 - Keep `tasks/WORKBOARD.md` as the operational board.
 - Use this file as the canonical vocabulary reference for task-file `keywords:`.
