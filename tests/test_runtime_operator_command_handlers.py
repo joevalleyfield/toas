@@ -1738,14 +1738,17 @@ def test_prompt_workspace_coordination_declare_and_show():
 
     out = handle_prompt_workspace_commands(
         "coordination",
-        ["declare", "repair", "verify", "docs", "reached_barrier", "green", "--evidence", "n7", "--cohort", "clean"],
+        ["declare", "repair", "verify", "docs", "reached_barrier", "green", "--evidence", "report.md", "--evidence", "session.md#verify", "--cohort", "clean"],
         step_mod=step_mod,
         context=_ctx(),
     )
     update = out[0]["coordination_state_update"]
     assert update["status"] == "reached_barrier"
     shown = handle_prompt_workspace_commands("coordination", ["show"], step_mod=step_mod, context=_ctx(events=[{"kind": "coordination_state", "payload": update}]))
-    assert "repair/verify docs [reached_barrier] cohort=clean: green" in shown[0]["content"]
+    assert (
+        "repair/verify docs [reached_barrier] cohort=clean: green\n  evidence: report.md\n  evidence: session.md#verify"
+        in shown[0]["content"]
+    )
 
 
 def test_prompt_workspace_coordination_rejects_missing_status_evidence():
@@ -1764,7 +1767,8 @@ def test_prompt_workspace_coordination_flags_filters_and_supersedes():
     assert second["supersedes"] == "cs-1"
     off_track = handle_prompt_workspace_commands("coordination", ["declare", "repair", "verify", "api", "off_track", "broken", "--exception", "mismatch"], step_mod=step_mod, context=_ctx())[0]["coordination_state_update"]
     shown = handle_prompt_workspace_commands("coordination", ["show", "repair"], step_mod=step_mod, context=_ctx(events=[{"kind": "coordination_state", "payload": second}, {"kind": "coordination_state", "payload": off_track}]))
-    assert "exception" in shown[0]["content"]
+    assert "repair/verify docs [blocked] exception: waiting\n  needs: fixture\n  blocked by: owner" in shown[0]["content"]
+    assert "repair/verify api [off_track] exception: broken" in shown[0]["content"]
     assert "coordination: (none)" in handle_prompt_workspace_commands("coordination", ["show", "other"], step_mod=step_mod, context=_ctx(events=[{"kind": "coordination_state", "payload": second}]))[0]["content"]
     for args in (["show", "p", "extra"], ["declare"], ["declare", " ", "s", "x", "in_progress", "ok"], ["declare", "p", "s", "x", "in_progress", "ok", "--wat", "x"], ["declare", "p", "s", "x", "in_progress", "ok", "--cohort", ""]):
         with pytest.raises(ValueError, match="usage: /coordination"):

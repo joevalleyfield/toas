@@ -58,7 +58,16 @@ carried a workspace-relative evidence reference, which resolved on disk.
 The compact view displayed status and summary but omitted the evidence
 reference and the structured `needs` field.
 
-Next, try a read-only coordinator view that exposes the current
-required action and drill-down reference for a blocked subject. Use
-this example to determine which project and transcript references must
-remain meaningful when the workspaces are moved or opened independently.
+The read-only coordinator view now prints declared needs, blockers, and
+evidence under each current subject. A fresh CLI projection over a
+copy of the trial journal exposed the pending phone reply and showed
+separate evidence for the live and local subjects. Every displayed
+reference resolved relative to the coordinator workspace. The
+completed view showed both outcome references and no stale blocked
+details. Querying the views added no coordination declarations.
+`scripts/check.sh` passed with 4,304 tests, 9 skips, 100% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.
+
+Next, use the displayed references in a run where the project
+workspaces open independently. That will show which references need
+a portable project or transcript identifier.

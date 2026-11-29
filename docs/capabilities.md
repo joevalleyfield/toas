@@ -117,7 +117,8 @@ Session command surfaces include:
 - `/intent` (`list`, `current`, `set`, `status`, `note`)
 - `/coordination declare <procedure> <step> <surface> <status> <summary>` and
   `/coordination show [procedure]` for explicit, append-only coordinator-state
-  assertions and read-only cohort/exception inspection
+  assertions and read-only cohort/exception inspection. Each current row
+  shows its declared needs, blockers, and evidence references when present.
 - `/extract [--verbose] [index]`
 - `/replay [--dry-run] [--index <n>] [--force]`
 - `/replay --resume|--approve|--skip|--cancel <queue_id>` for queued multi-op continuation

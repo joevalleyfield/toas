@@ -16,6 +16,12 @@ _COORDINATION_FLAG_APPLIERS = {
     "--exception": lambda upd, val: upd.__setitem__("exception_reason", val),
 }
 
+_COORDINATION_DETAILS = (
+    ("needs", "needs"),
+    ("blocked_by", "blocked by"),
+    ("evidence_refs", "evidence"),
+)
+
 
 def handle_coordination_command(
     args: list[str],
@@ -38,6 +44,12 @@ def handle_coordination_command(
             payload = row["payload"]
             suffix = f" cohort={payload['cohort_key']}" if payload.get("cohort_key") else " exception" if payload["status"] in {"blocked", "off_track"} else ""
             lines.append(f"- {payload['procedure_id']}/{payload['step_id']} {payload['subject_surface_id']} [{payload['status']}]{suffix}: {payload['summary']}")
+            for field, label in _COORDINATION_DETAILS:
+                details = payload.get(field)
+                if isinstance(details, list):
+                    lines.extend(
+                        f"  {label}: {detail}" for detail in details if isinstance(detail, str) and detail.strip()
+                    )
         return "\n".join(lines)
     if args[0] != "declare" or len(args) < 6:
         raise ValueError(usage)

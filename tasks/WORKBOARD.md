@@ -18,8 +18,8 @@ and ordinary step preserved the completed prefix. The local simulation
 finished independently while the live track waited. In the
 [two-project routing trial](open/260428-cross-repo-intent-routing.md#two-project-permission-handoff-trial),
 the coordinator saw that difference and later saw both tracks reach
-review. Its compact view could surface the declared evidence reference
-and action needed from the operator.
+review. The read-only view now shows each current subject's declared
+needs, blockers, and evidence references.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -103,9 +103,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Make coordinator evidence and required action visible.** Start
-   with the two-project handoff trial's read-only view. Separately,
-   define how the detached driver wakes after a delivered reply.
+1. **Define how the detached driver wakes.** Use the verified phone
+   handoff to specify when the driver adopts a reply and how it hands
+   the transcript back to ordinary stepping.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.

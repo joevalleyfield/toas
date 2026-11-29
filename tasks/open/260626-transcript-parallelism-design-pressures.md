@@ -209,7 +209,9 @@ The [permission handoff trial](260428-cross-repo-intent-routing.md#two-project-p
 used separate worker transcripts plus a coordinating transcript. Explicit
 declarations showed one worker awaiting a phone reply while the other
 reached review. The coordinator grouped both into a verified cohort
-after the live reply arrived. The declarations carried evidence links
-and a structured need; the compact projection surfaced the status and
-summary. Drill-down and required-action visibility are the next
-operator-facing seam exposed by this run.
+after the live reply arrived. The compact projection now shows a
+subject's declared needs, blockers, and evidence references beneath
+its status. Actual CLI output showed the live track's required action
+alongside the completed local track's evidence, then grouped the two
+outcomes at review. References remain the values the operator supplied
+in the declaration.
