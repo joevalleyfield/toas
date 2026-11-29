@@ -7,11 +7,15 @@
 
 ### Current focus — 2026-11-28
 
-Next, write a durable [command decision block](open/261128-pause-for-command-decision.md#next-slice)
-before publishing to the local inbox. Opt-in bounded stepping already stops at
-a typed grant denial and journals the operation position and execution ID.
-Verify fresh-process allow and deny for one direct shell operation, preserving
-completed operations and treating an interrupted launch as indeterminate.
+Bounded stepping now journals a pending [command decision](open/261128-pause-for-command-decision.md#durable-block-and-inbox-publication)
+for a direct shell operation before delivery. A fresh process can retry
+delivery by ID. Inbox replies are recorded, and stepping the original
+transcript again replays the completed prefix.
+
+Next, [resolve the exact blocked operation](open/261128-pause-for-command-decision.md#next-slice)
+using the active assistant execution context. Claim dispatch durably before
+launch, verify fresh-process allow and deny without replaying completed work,
+and treat an interrupted launch as indeterminate.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -43,9 +47,9 @@ independent of advertisement.
 
 The [offline runner](open/261126-toas-offline-runner.md) starts with an
 [approved command pause and resume](open/261128-pause-for-command-decision.md)
-using bounded stepping. A local inbox can deliver requests and replies in
-CI. The direct-shell proof comes before compound scripts, which require
-approval bound to an individual grant check.
+using bounded stepping. The journal-backed local inbox has been verified
+across processes. Direct-shell reply resolution comes before compound
+scripts, which require approval bound to an individual grant check.
 [Continue on error](open/261127-continue-on-error-in-multistep-offline.md)
 owns model-recoverable failures inside a run and still needs a recovery
 predicate and feedback shape.
@@ -99,9 +103,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify durable command decisions.** Use the existing inbox and typed
-   bounded stop. Inspect allow and deny across a process restart, with
-   approval tied to the recorded direct shell operation.
+1. **Resolve durable command decisions.** Use the recorded block and local
+   inbox to verify that a fresh process can deny without launching or allow
+   the exact direct shell operation at most once, even after interruption.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.
