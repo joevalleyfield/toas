@@ -352,6 +352,7 @@ def run_step(
     quiescent = True
     error_summary = None
     grant_denial: ExecutableGrantDenial | None = None
+    command_decision_id: str | None = None
 
     for node in [*stdout_set, *append_set]:
         content = node.get("content", "")
@@ -362,6 +363,7 @@ def run_step(
         payload = node.get("payload")
         if isinstance(payload, dict) and "grant_denial" in payload:
             grant_denial = payload["grant_denial"]
+            command_decision_id = node.get("_command_decision_id")
             error_summary = payload["error"]
             break
 
@@ -401,6 +403,7 @@ def run_step(
         rendered_text=rendered,
         transcript=updated_transcript,
         grant_denial=grant_denial,
+        command_decision_id=command_decision_id,
     )
 
 

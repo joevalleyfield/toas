@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 from .backend_policy import generation_policy_from_config
 from .cli_usage import GRAPH_USAGE
 from .config import apply_overrides, config_from_discovered_paths
+from .decision_messages import DecisionMessage, DecisionTransport
 from .graph import (
     active_config_overrides,
     active_surface_id,
@@ -75,6 +77,33 @@ class StepOutcome:
     rendered_text: str | None = None
     transcript: str | None = None
     grant_denial: ExecutableGrantDenial | None = None
+    command_decision_id: str | None = None
+
+
+def publish_command_decision(
+    *, events_path: str | Path, decision_id: str, transport: DecisionTransport,
+) -> DecisionMessage:
+    """Publish or retry delivery of a recorded direct-shell block."""
+    for record in read_logical_history(str(events_path)):
+        if record.get("kind") != "tool_result":
+            continue
+        metadata = record.get("metadata", {})
+        operation = metadata.get("command_decision")
+        if metadata.get("execution_id") != decision_id or operation is None:
+            continue
+        # The receipt is advisory. Resolving and dispatching a command must
+        # separately validate the occurrence and the active execution context.
+        message = DecisionMessage(
+            id=decision_id,
+            subject="Executable grant decision",
+            what_happened=f"Assistant shell operation blocked by executable grant policy:\n{json.dumps(operation)}",
+            question="Should TOAS attempt this operation once?",
+            choices=("allow", "deny"),
+            source=f"{Path(events_path).resolve()}#{record['related_to']}/{decision_id}",
+        )
+        transport.publish(message)
+        return message
+    raise ValueError(f"no recorded command decision: {decision_id}")
 
 
 def step_state_once(
@@ -389,6 +418,7 @@ def step_bounded(
                 rendered_text="".join(rendered_parts),
                 transcript=current_session_text,
                 grant_denial=outcome.grant_denial,
+                command_decision_id=outcome.command_decision_id,
             )
 
         if outcome.quiescent:

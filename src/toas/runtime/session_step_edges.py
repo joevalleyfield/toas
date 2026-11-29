@@ -285,10 +285,25 @@ def stitch_frontier_records(
                     "operation_index": operation_index,
                     "transcript_digest": rendered_result_digest(node),
                 }
+            # Keep the block on the denial record so a process cannot leave a
+            # persisted denial without its decision identity.
+            payload = node.get("payload", {"content": node["content"]})
+            denial = payload.get("grant_denial")
+            if (
+                denial is not None
+                and denial["tool_name"] == "shell"
+                and denial["plan_index"] == 0
+                and isinstance(persisted_plan, list)
+                and 0 <= denial["operation_index"] < len(persisted_plan)
+            ):
+                operation = persisted_plan[denial["operation_index"]]
+                if operation.get("tool_name") == "shell" and operation.get("args", {}).get("argv") == denial["argv"]:
+                    occurrence["command_decision"] = operation
+                    node["_command_decision_id"] = execution_id
             write_tool_result_record(
                 str(events_path),
                 message_id=frontier["id"],
-                payload=node.get("payload", {"content": node["content"]}),
+                payload=payload,
                 spill_telemetry=node.get("_spill_telemetry"),
                 **({"metadata": occurrence} if occurrence else {}),
             )

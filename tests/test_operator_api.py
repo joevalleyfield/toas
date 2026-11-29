@@ -4,6 +4,7 @@ import json
 import pytest
 
 import toas.operator_api as operator_api_mod
+from toas.decision_messages import LocalDecisionInbox
 from toas.operator_api import (
     StepOutcome,
     ancestry_lines,
@@ -14,6 +15,7 @@ from toas.operator_api import (
     llm_input_messages,
     prompt_list_lines,
     prompt_text,
+    publish_command_decision,
     select_surface,
     session_path_text,
     step_bounded,
@@ -139,6 +141,30 @@ def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_tu
     assert denied["metadata"]["operation_index"] == 1
     assert not any(record.get("kind") == "llm_call" for record in records)
 
+    decision_id = outcome.command_decision_id
+    assert decision_id == denied["metadata"]["execution_id"]
+    assert denied["metadata"]["command_decision"] == request["payload"][1]
+    before_publish = journal.read_bytes()
+    inbox = LocalDecisionInbox(workspace / "inbox")
+
+    # A failed delivery can be retried using only the journal and identity.
+    unavailable_inbox_path = workspace / "unavailable"
+    unavailable_inbox_path.touch()
+    with pytest.raises(OSError):
+        publish_command_decision(
+            events_path=journal, decision_id=decision_id,
+            transport=LocalDecisionInbox(unavailable_inbox_path),
+        )
+    message = publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox)
+    assert publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox) == message
+    assert message == inbox.read(decision_id)
+    assert message.choices == ("allow", "deny")
+    assert message.source.endswith(f"#{denied['related_to']}/{decision_id}")
+    assert "denied argument" in message.what_happened
+    assert inbox.poll(decision_id) is None
+    inbox.reply(decision_id, "allow")
+    assert journal.read_bytes() == before_publish
+
     # Interactive handling still honors its continue-on-error operation flag.
     interactive = step_bounded(max_turns=1, session_text=transcript)
     assert interactive.stop_reason != "blocked"
@@ -205,6 +231,15 @@ def test_grant_denial_stops_later_executable_fences_without_launching_compound_s
     assert request["metadata"]["execution_id"] == denied["metadata"]["execution_id"]
     assert prefix["payload"]["ok"]
     assert denied["payload"]["grant_denial"] == outcome.grant_denial
+    assert outcome.command_decision_id is None
+    inbox = LocalDecisionInbox(workspace / "inbox")
+    with pytest.raises(ValueError, match="no recorded command decision"):
+        publish_command_decision(
+            events_path=workspace / "events.jsonl",
+            decision_id=denied["metadata"]["execution_id"],
+            transport=inbox,
+        )
+    assert not inbox.directory.exists()
 
 
 def test_bounded_step_does_not_pause_on_ordinary_tool_error(tmp_path, monkeypatch):

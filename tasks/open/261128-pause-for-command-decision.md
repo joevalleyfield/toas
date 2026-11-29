@@ -15,7 +15,8 @@ Pause unattended TOAS on executable-grant denial, solicit a decision through a l
 
 ## Implementation
 
-Claimed 2026-11-28 for the bounded-step stop predicate and denial evidence.
+Claimed 2026-11-28 for bounded-step denial evidence and journal-backed
+publication of a pending direct-shell decision.
 
 Use the request-and-reply shape of the agent-boundaries messaging skill.
 Ship a standalone local transport that CI can use without credentials,
@@ -25,8 +26,9 @@ operator context and choices, and links back to its source.
 - [x] Provide and verify local request publication and reply retrieval.
 - [x] Distinguish a structured executable-grant denial from tool failure
   and stop at that denial in bounded conventional-transcript stepping.
-- [ ] Persist the blocked occurrence and bind the answer to it. Resume
-  from durable history in a fresh process.
+- [x] Persist one unambiguous direct-shell block before publishing it.
+- [ ] Bind the answer to that occurrence and resume from durable history
+  in a fresh process.
 - [ ] Verify allowed and denied paths with harmless fixture commands.
   Approval must apply only to the exact blocked operation. Preserve other
   grant and workspace checks and avoid rerunning completed operations.
@@ -80,11 +82,36 @@ its normal error and retry projection and continued to the third fence.
 `scripts/check.sh` passed with 4,285 tests, 9 skips, 100.00% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
 
+### Durable block and inbox publication
+
+A bounded step that stops at a direct shell operation in a single recognized
+plan returns `command_decision_id` when the journaled operation exactly
+matches the denied argv. The denial result carries the pending block in
+the same journal entry. The source message, execution ID, plan and
+operation positions, and selected operation identify the occurrence.
+`publish_command_decision` reads that entry from logical history and
+publishes an inbox request using its execution ID. A delivery failure can
+be retried with the same ID without stepping the transcript again.
+Compound scripts still report their denial and have no inbox decision ID.
+
+In two fresh scratch workspaces, separate processes stepped an assistant
+plan, published and republished the decision by ID, and recorded an allow
+or deny reply. The journal contained the request, completed prefix,
+and denial before delivery. Both publications produced identical inbox
+content and replies left the journal byte-for-byte unchanged. Inspection
+confirmed the blocked result and absent suffix. Re-entering bounded
+stepping with the original transcript executed the prefix again and
+recorded a new denial with a new execution ID for both reply choices.
+`scripts/check.sh` passed with 4,285 tests, 9 skips, 100.00% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.
+
 ### Next slice
 
-Write a durable block from the selected assistant source and denied
-execution ID before publishing an inbox request. First prove fresh-process
-resolution for one direct shell operation in an unambiguous batch. Bind
+Implement explicit fresh-process resolution for one direct shell operation
+without re-entering the ordinary step loop. Ordinary stepping executes the
+plan before taking the journal lock and starts at the prefix. Use the same
+assistant context assembly for resolution, then claim dispatch durably
+under the journal lock before executing one selected operation. Bind
 the resolution to the recorded source, plan and operation positions, and
 normalized operation. Revalidate the active execution context and preserve
 all other grant and workspace checks. A deny must produce no tool launch.
