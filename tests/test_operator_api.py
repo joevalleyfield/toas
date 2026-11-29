@@ -172,6 +172,60 @@ def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_tu
     assert "suffix-ran" in interactive.rendered_text
 
 
+def test_command_decision_publishes_the_working_directory_at_denial(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False)\n"
+    )
+    original = tmp_path / "original"
+    replacement = tmp_path / "replacement"
+    original.mkdir()
+    replacement.mkdir()
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(original, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip("creating directory symlinks requires Windows developer mode or privileges")
+    outcome = step_bounded(
+        session_text=(
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: shell\n  args: {argv: [echo, probe], cwd: alias}\n```\n"
+        ),
+        pause_on_grant_denial=True,
+    )
+    decision_id = outcome.command_decision_id
+    assert decision_id is not None
+    alias.unlink()
+    alias.symlink_to(replacement, target_is_directory=True)
+
+    journal = workspace / "events.jsonl"
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
+    denial = events[-1]
+    assert denial["payload"]["grant_denial_cwd"] == str(original.resolve())
+    assert denial["metadata"]["command_decision"]["args"]["cwd"] == "alias"
+    inbox = LocalDecisionInbox(workspace / "inbox")
+    message = publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox)
+    assert json.dumps(str(original.resolve())) in message.what_happened
+    assert json.dumps(str(replacement.resolve())) not in message.what_happened
+    assert publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox) == message
+
+    del denial["payload"]["grant_denial_cwd"]
+    legacy = workspace / "legacy.jsonl"
+    _write_events(legacy, [json.dumps(event) for event in events])
+    legacy_inbox = LocalDecisionInbox(workspace / "legacy-inbox")
+    legacy_message = publish_command_decision(events_path=legacy, decision_id=decision_id, transport=legacy_inbox)
+    assert legacy_message.what_happened == (
+        "Assistant shell operation blocked by executable grant policy:\n"
+        + json.dumps(denial["metadata"]["command_decision"])
+    )
+    assert publish_command_decision(events_path=legacy, decision_id=decision_id, transport=legacy_inbox) == legacy_message
+
+
 def test_grant_denial_at_final_turn_wins_over_turn_limit(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     workspace = tmp_path / ".toas"

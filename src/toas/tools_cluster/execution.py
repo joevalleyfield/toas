@@ -317,6 +317,9 @@ def execute_plan_calls(
                         error_result[attr] = val
                 if grant_denial:
                     error_result["grant_denial"] = grant_denial
+                    if call.get("tool_name") == "shell" and default_shell_cwd is not None:
+                        # The adapter resolved the path before the policy check.
+                        error_result["grant_denial_cwd"] = call["args"]["cwd"]
                 results.append(timed(_apply_intention(error_result, raw_call)))
                 if not is_tool_done_emitted():
                     emit_tool_done(operation=tool_name, ok=False, status=outcome, index=idx, total=total)

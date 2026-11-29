@@ -93,10 +93,12 @@ def publish_command_decision(
             continue
         # The receipt is advisory. Resolving and dispatching a command must
         # separately validate the occurrence and the active execution context.
+        cwd = record.get("payload", {}).get("grant_denial_cwd")
+        context = f"\nWorking directory at denial: {json.dumps(cwd)}" if cwd is not None else ""
         message = DecisionMessage(
             id=decision_id,
             subject="Executable grant decision",
-            what_happened=f"Assistant shell operation blocked by executable grant policy:\n{json.dumps(operation)}",
+            what_happened=f"Assistant shell operation blocked by executable grant policy:\n{json.dumps(operation)}{context}",
             question="Should TOAS attempt this operation once?",
             choices=("allow", "deny"),
             source=f"{Path(events_path).resolve()}#{record['related_to']}/{decision_id}",

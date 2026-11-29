@@ -17,6 +17,8 @@ Pause unattended TOAS on executable-grant denial, solicit a decision through a l
 
 Claimed 2026-11-28 for bounded-step denial evidence and journal-backed
 publication of a pending direct-shell decision.
+Claimed the effective working-directory evidence for direct-shell decisions
+on 2026-11-29.
 
 Use the request-and-reply shape of the agent-boundaries messaging skill.
 Ship a standalone local transport that CI can use without credentials,
@@ -105,6 +107,26 @@ recorded a new denial with a new execution ID for both reply choices.
 `scripts/check.sh` passed with 4,285 tests, 9 skips, 100.00% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
 
+### Working directory at denial
+
+An authored relative directory can name a different location when the reply
+arrives. With the current directory argument set to a symlink, retargeting it
+produced two blocks with equal authored operations and different effective
+directories. The direct shell adapter now carries the resolved working
+directory into the denial result before it can be lost. Newly published
+requests show this recorded path alongside the authored operation. Older
+records keep their original request text and remain publishable.
+
+Verified with two processes in a scratch workspace. The first stepped a
+blocked `echo`. After the symlink changed, the second published and
+republished the request. The inspected step output showed a single blocked
+operation and the inbox JSON showed the original resolved directory. The
+journal retained the authored path and recorded directory, had no model
+call, and was byte-for-byte unchanged by publication. The focused public
+API tests also covered republishing a legacy denial without this field.
+`scripts/check.sh` passed with 4,286 tests, 9 skips, 100.00% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.
+
 ### Next slice
 
 Implement explicit fresh-process resolution for one direct shell operation
@@ -114,7 +136,15 @@ assistant context assembly for resolution, then claim dispatch durably
 under the journal lock before executing one selected operation. Bind
 the resolution to the recorded source, plan and operation positions, and
 normalized operation. Revalidate the active execution context and preserve
-all other grant and workspace checks. A deny must produce no tool launch.
+all other grant and workspace checks. Compare the newly resolved directory
+against the directory recorded at denial before dispatch. Reject allow on
+legacy records without that evidence, leaving their history intact. The rest of
+the context still needs binding, including the effective environment,
+workspace scope, and grant decision. In a separate scratch probe, two fresh
+processes stepped the same allowed `echo` from the same directory. Changing
+only `PATH` selected different fixture executables, confirmed by distinct
+stdout. Validate the effective launch target as well as the denied argv.
+A deny must produce no tool launch.
 An allow should attempt only that operation once and leave completed
 operations untouched. If a process dies after dispatch and before an
 outcome is durable, leave the attempt indeterminate instead of silently
