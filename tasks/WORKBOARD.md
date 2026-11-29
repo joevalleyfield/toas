@@ -7,19 +7,16 @@
 
 ### Current focus — 2026-11-29
 
-[Offline command-error feedback](open/261127-continue-on-error-in-multistep-offline.md#real-model-verification)
-is verified with local Qwen. A single failed command recovered in the
-same offline run. A plan that stopped partway recovered after the
-operator adopted its two results and stepped again. The model wrote
-the remaining operation in a fresh plan, and the completed prefix ran
-once. Next, feed those same results back within the bounded offline
-run while preserving the plan's halt behavior.
+[Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
+is verified with local Qwen. One bounded offline run sent the completed
+prefix and failed command to the model. Qwen corrected the read and
+authored a fresh suffix operation. The original prefix ran once.
 
 The [command-decision handoff probe](open/261128-pause-for-command-decision.md#transcript-handoff-probe)
 confirmed that adopting a denial prevents prefix replay and that a
 local inbox reply can enter the next model request through the
-transcript. The driver still needs an explicit rule for when to wait
-and when to step after the reply.
+transcript. Next, define when the bounded driver waits and when it
+steps after adopting the reply.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how
@@ -103,10 +100,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Feed back stopped-plan results in offline mode.** Preserve plan halt
-   semantics and keep the next model turn within the existing step
-   budget. In parallel, define the permission handoff's waiting and
-   reply transitions using the transcript probe.
+1. **Define the offline permission handoff.** Use the transcript probe
+   to specify when the driver waits and how an adopted reply leads to
+   ordinary stepping.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
    concrete gap. Use observed output to motivate further spill tuning.

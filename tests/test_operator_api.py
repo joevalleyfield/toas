@@ -88,7 +88,10 @@ def test_step_once_forwards_generate_and_preview_response():
         ("enabled", False, 2, False, True),
         ("disabled", True, 2, False, False),
         (None, True, 1, False, False),
-        (None, True, 2, True, False),
+        (None, True, 2, True, True),
+        (None, False, 2, True, False),
+        (None, True, 1, True, False),
+        ("disabled", True, 2, True, False),
     ],
 )
 def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, count, multi_operation, recover):
@@ -102,7 +105,11 @@ def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, 
     (workspace / "config.toml").write_text(config)
     operations = "- tool_name: shell\n  args: {argv: [ls, absent-feedback-fixture]}\n"
     if multi_operation:
-        operations += "- tool_name: echo\n  args: {text: later-operation}\n"
+        operations = (
+            "- tool_name: echo\n  args: {text: completed-prefix}\n"
+            + operations
+            + "- tool_name: echo\n  args: {text: later-operation}\n"
+        )
     transcript = f"## TOAS:ASSISTANT\n\n```yaml\n{operations}```\n"
     requests = []
 
@@ -119,8 +126,14 @@ def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, 
     if recover:
         assert "[ERROR] shell: exit=" in requests[0][-1]["content"]
         assert "absent-feedback-fixture" in requests[0][-1]["content"]
+        if multi_operation:
+            feedback = "\n".join(message["content"] for message in requests[0] if message["role"] == "user")
+            assert feedback.index("completed-prefix") < feedback.index("[ERROR] shell:")
+            assert "later-operation" not in feedback
     records = [json.loads(line) for line in (workspace / "events.jsonl").read_text().splitlines()]
-    assert sum(record.get("kind") == "tool_result" for record in records) == 1
+    results = [record["payload"] for record in records if record.get("kind") == "tool_result"]
+    assert [result["ok"] for result in results] == ([True, False] if multi_operation else [False])
+    assert "later-operation" not in outcome.rendered_text
 
 
 @pytest.mark.parametrize(("max_turns", "choice"), [(None, "allow"), (1, "deny"), (2, "deny")])

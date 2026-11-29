@@ -14,7 +14,7 @@ should be passed straight back to the model on the next turn so the model
 negotiates its own corrective action, instead of halting the run or staging a
 retry for an operator to approve.
 
-Status: OPEN; extend verified offline shell-error feedback to the result of a stopped plan.
+Status: OPEN; evaluate further offline error cases from observed failures.
 Promoted from local intake (`tasks/in/`) on 2026-11-27. The bounded
 single-command slice landed in `bd908e1d`.
 
@@ -60,6 +60,27 @@ Used local llama.cpp Qwen3.8-27B-Q8_0 in separate scratch sessions.
 The existing result projection carried enough context in these cases.
 The next slice can feed back the stopped plan's results without first
 adding an operation-indexed resume affordance.
+
+## Stopped-plan feedback
+
+Offline bounded stepping now continues after a completed shell command
+exits nonzero at the end of the emitted results. Earlier results must
+show success, and the failed result must be the last visible consequence.
+The next step receives the adopted prefix results and the error when
+budget remains. The halted plan leaves its unexecuted operations alone.
+
+Verified in one real `toas step 8 --offline` invocation with local
+llama.cpp Qwen3.8-27B-Q8_0. The initial plan created a prefix directory
+and failed to read the misspelled path. Before the first model call the
+journal contained those two results. Its request contained both the
+successful prefix and the exit status and stderr from the failure. Qwen
+listed the directory, read the correct file, created the suffix through
+a fresh plan, and returned the exact file contents in prose. The
+journal showed no second prefix request. Public API tests cover default
+plain stepping, disabled recovery, budget exhaustion, and which plan
+results enter the next model call. The full `scripts/check.sh` passed
+with 4,296 tests, 9 skips, 100% statement coverage, 17 acceptance
+scenarios, Ruff, and mypy.
 
 ## Original Behavior
 
@@ -161,18 +182,12 @@ Inception exit criteria (not completion criteria):
 
 ## Open Fronts
 
-- When a stopped plan leaves multiple result blocks, check that the
-  ordinary next model turn sees both the completed work and the failure.
-- Wider command failure classes and model transport failures are
-  follow-ons. Start with completed shell processes that exit nonzero.
-
-## Next Actions
-
-- Use the observed stopped-plan case to scope a bounded feedback change.
-  Preserve the plan's existing halt behavior, then give the model its
-  ordinary next turn with the adopted results when the run has budget.
-- Exercise that case before designing a dedicated continuation command.
-  Permission replies and generation transport failures remain separate.
+- Explicitly continued plans with more than one failure need a concrete
+  model workflow before expanding feedback eligibility.
+- Additional command failure classes and model transport failures are
+  separate cases. Use a real failure to decide the next slice.
+- A dedicated plan continuation affordance should follow evidence that
+  models need it.
 
 ## Sources
 

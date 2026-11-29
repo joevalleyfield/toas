@@ -420,11 +420,12 @@ def run_step(
 
 def _can_feed_back_command_error(results: list[dict], stdout_set: list[dict]) -> bool:
     return (
-        len(results) == 1
+        bool(results)
         and bool(stdout_set)
-        and stdout_set[-1] is results[0]
-        and results[0].get("origin_role") == "assistant"
-        and results[0].get("_single_command_failure") is True
+        and stdout_set[-1] is results[-1]
+        and results[-1].get("origin_role") == "assistant"
+        and results[-1].get("_completed_command_failure") is True
+        and all((result.get("payload") or {}).get("ok") is True for result in results[:-1])
     )
 
 

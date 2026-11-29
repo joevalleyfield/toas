@@ -465,10 +465,9 @@ command and requested a local messaging implementation for CI.
 
 ## Next Actions
 
-- Extend [command-error feedback](261127-continue-on-error-in-multistep-offline.md)
-  to a stopped plan. The live model recovered with ordinary result blocks
-  after a separate adoption and step. Check that bounded offline stepping
-  can carry those results into the next model turn directly.
+- Use the verified [stopped-plan result feedback](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
+  as the offline continuation baseline. Let observed failures determine
+  which additional cases to handle.
 - Define the driver waiting and reply transitions from the
   [transcript handoff probe](261128-pause-for-command-decision.md#transcript-handoff-probe).
   Adoption prevents prefix replay, and ordinary step can invoke the
