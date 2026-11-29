@@ -460,8 +460,10 @@ command and requested a local messaging implementation for CI.
   projection and step budget.
 - Which deterministic stop rules the runner needs and the smallest visible
   transcript form for an operator reply.
-- Idle and expiry policy, additional kinds of block, and external delivery.
-  Select these after a concrete local workflow needs them.
+- Integrate the live messaging project extracted from Agent Boundaries.
+  Keep the local inbox bundled for offline simulation, mocks, and CI.
+- Select idle and expiry policy and additional block kinds when a
+  concrete workflow needs them.
 
 ## Next Actions
 

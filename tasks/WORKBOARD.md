@@ -16,7 +16,9 @@ The [command-decision handoff probe](open/261128-pause-for-command-decision.md#t
 confirmed that adopting a denial prevents prefix replay and that a
 local inbox reply can enter the next model request through the
 transcript. Next, define when the bounded driver waits and when it
-steps after adopting the reply.
+steps after adopting the reply. The handoff needs real operator
+delivery through the [extracted messaging project](open/261128-pause-for-command-decision.md#messaging-project-boundary)
+and a bundled local inbox for simulation.
 
 [Session prompt seeding](closed/261128-discoverable-session-prompt-seeding.md)
 is verified and closed. Top-level help points to step help, which shows how

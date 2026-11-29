@@ -38,9 +38,11 @@ operator context and choices, and links back to its source.
   grant and workspace checks and avoid rerunning completed operations.
 
 The runner adopts the outcome and brings the reply into the transcript.
-The messaging transport delivers requests and returns answers. Delivery
-can be retried after the block is recorded. External delivery is optional
-future integration.
+The messaging transport delivers requests and returns answers. The
+operator handoff includes real delivery through the live Agent
+Boundaries messaging implementation after it is extracted into an
+independent project. TOAS ships its local inbox for simulation, mocks,
+and CI.
 
 ## Progress
 
@@ -178,6 +180,21 @@ because stepping the adopted results alone can call the model. A prose
 reply is visible model input. Deterministic stopping requires a runner
 transition or an explicit transcript action.
 
+### Messaging project boundary
+
+The extracted project owns the existing encrypted Telegram delivery,
+Mini App, reply relay, and send/poll tools. TOAS owns the runner's wait
+rule and transcript adoption. Exercise both the live transport and the
+bundled local inbox against the same request/reply expectations. Keep
+the local inbox usable without network access or credentials.
+
+TOAS already publishes with a caller-owned decision ID. The current
+live sender generates a message ID on each invocation, and the poller
+records its answer in the message artifact. The integration needs
+stable correlation across publication retries and fresh processes.
+A configured live delivery failure must be visible to the runner so
+it can distinguish waiting for an answer from a failed notification.
+
 ### Next slice
 
 Define when the bounded driver waits after adopting a denial and what
@@ -185,7 +202,9 @@ it does after appending the reply. Use the verified handoff as the
 acceptance case, including a human taking over with an ordinary step.
 Decide whether a deny needs deterministic application through a
 transcript action or whether visible model feedback is enough for the
-first workflow.
+first workflow. In parallel, extract the live messaging stack and
+verify one real deny round trip into a TOAS transcript using the same
+handoff tested with the local inbox.
 
 The journal-side resolver has test callers in this repository. Review
 its retirement as an independent follow-up and preserve existing
