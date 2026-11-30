@@ -40,9 +40,15 @@ and per-operation overrides in both entry points. Both accepted a
 5.6-second model response. A shell timeout recorded a failed result and
 exposed an editable retry, with exit status 0 and no model request. Keep
 the current timeout default pending evidence from an operator workload.
-For the next offline slice, check what an unattended caller can observe
-when a run stops at that retry, and identify the smallest status or
-continuation change if a concrete caller needs one.
+[Offline retry observability](open/261126-toas-offline-runner.md#offline-retry-stop-observability)
+is verified in both entry points. Timeout, quiescence, and one-turn tool
+success all exit zero. Counted step emits the retry for adoption. Decision
+start saves the retry and prints `error`. Both edited retries succeeded
+in fresh processes and preserved the journal prefix. Revisit the stop
+contract when a named caller needs a stable signal or a different recovery
+path. The next active probe is the coordinator reference trial below.
+Use independent workspaces to identify where a project or transcript
+reference needs a portable form.
 
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
