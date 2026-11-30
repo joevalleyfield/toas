@@ -519,6 +519,42 @@ The S6 probe supports using the existing workspace or per-operation
 setting for a known long shell command. Keep the default pending an
 observed workload where it prevents useful unattended operation.
 
+## Offline retry stop observability
+
+Six fresh CLI starts on 2026-11-29 used local RPC-off scratch sessions
+with streaming disabled. Both entry points exited zero with empty
+stderr in each case.
+
+| Frontier | Counted offline step stdout | Decision start stdout and adoption |
+| --- | --- | --- |
+| Allowed shell operation times out with turns still available | Failed result and editable retry | `error`, with both turns appended to the working transcript |
+| Existing assistant prose is quiescent | Empty user turn | `quiescent`, with the empty user turn appended |
+| Allowed shell operation succeeds with a one-turn limit | Successful result | Literal `None`, with the result appended. The one-step outcome has no explicit stop reason. |
+
+Counted offline step left the source transcript byte-identical in all
+three cases. The timeout journal contained one tool request and one
+failed tool result with `failure_kind=timeout`. The successful runs
+recorded one successful tool result each. The quiescent runs recorded
+no tool activity. None of the six starts made a model request or
+created an inbox.
+
+For each timed-out session, explicitly adopted the retry where needed,
+edited the retry operation, and invoked ordinary `toas step` in a fresh
+process. The edited operation ran successfully. Each journal retained
+the original byte prefix and appended the successful retry without a
+model call or inbox request.
+
+An exit-code-only caller cannot distinguish these outcomes. A caller
+that captures the decision-start stdout can distinguish the observed
+retry from quiescence, and the adopted transcript carries the remedy.
+The counted-step stdout carries the remedy for callers that adopt that
+projection. The repository search found no unattended CLI supervisor
+consuming these outcomes. The
+[coordination trial](260428-cross-repo-intent-routing.md#two-project-permission-handoff-trial)
+used explicit declarations and evidence, and the messaging transport
+handles permission requests and replies. Keep this as evidence until
+a named caller needs a stable stop signal or a different recovery path.
+
 ## Next Actions
 
 - Use the verified [stopped-plan result feedback](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
