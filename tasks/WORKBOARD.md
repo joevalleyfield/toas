@@ -1,11 +1,11 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-11-29
+> **Last Sync:** 2026-11-30
 
 ## 0. Manual Triage
 
-### Current focus — 2026-11-29
+### Current focus — 2026-11-30
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
@@ -46,9 +46,15 @@ success all exit zero. Counted step emits the retry for adoption. Decision
 start saves the retry and prints `error`. Both edited retries succeeded
 in fresh processes and preserved the journal prefix. Revisit the stop
 contract when a named caller needs a stable signal or a different recovery
-path. The next active probe is the coordinator reference trial below.
-Use independent workspaces to identify where a project or transcript
-reference needs a portable form.
+path.
+
+The [independent workspace reference trial](open/260428-cross-repo-intent-routing.md#independent-workspace-reference-trial)
+verified that bare transcript paths and node IDs can resolve to the
+coordinator's own records. Absolute paths identify the source until it
+moves. Opening the intended root and using its local selector still
+works, with all journals unchanged during inspection. Keep that workflow
+and revisit portable references when a caller needs to follow them across
+workspace moves.
 
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
@@ -136,12 +142,13 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Exercise coordinator references across independent workspaces.**
-   Use the source-linked view from the routing trial to identify any
-   project or transcript references that need a portable form.
+1. **Check whether observed spill data supports tuning.**
+   Use the [existing telemetry](open/261111-spill-threshold-tuning.md#collection-slice-implementation-2026-11-13)
+   to assess per-tool sample coverage and reread evidence before proposing
+   threshold changes.
 2. **Use fresh transcripts to select reliability follow-ons.** Revisit
    state mode when a prompt or repeat-failure transcript identifies a
-   concrete gap. Use observed output to motivate further spill tuning.
+   concrete gap.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
