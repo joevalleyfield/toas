@@ -56,6 +56,13 @@ works, with all journals unchanged during inspection. Keep that workflow
 and revisit portable references when a caller needs to follow them across
 workspace moves.
 
+The [spill workload review](open/261111-spill-threshold-tuning.md#observed-sample-review-2026-11-30)
+found 308 eligible blocks, 47 spills, and four confirmed rereads in an
+ordered operator journal. Shell scripts produced 25 spills, including
+19 in the 41–100 line bucket. Keep current thresholds until one recurring
+shell-script workload can be compared under known profiles and the
+candidate profile still spills genuinely large output.
+
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
 visible command intent under ordinary policy.
@@ -142,13 +149,13 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Check whether observed spill data supports tuning.**
-   Use the [existing telemetry](open/261111-spill-threshold-tuning.md#collection-slice-implementation-2026-11-13)
-   to assess per-tool sample coverage and reread evidence before proposing
-   threshold changes.
-2. **Use fresh transcripts to select reliability follow-ons.** Revisit
-   state mode when a prompt or repeat-failure transcript identifies a
-   concrete gap.
+1. **Check whether the current state observation forgets a failed attempt.**
+   Use the [rolling failure-memory task](open/261010-rolling-tool-failure-memory.md)
+   to reproduce one failed operation followed by intervening state turns.
+   Inspect what the model receives before considering a memory change.
+2. **Revisit spill tuning with a repeatable workload.** Use a recurring
+   shell-script workload with a known effective profile and observable
+   interruption from near-cutoff spills.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
@@ -297,10 +304,11 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `35a539bd` on 2026-11-28
-  with 4,278 passes, nine skips, 100.00% statement coverage, and all 17
-  acceptance scenarios. Ruff and mypy passed. Both prompt-seeding routes
-  were inspected with the actual CLI in fresh scratch sessions.
+- **macOS:** Full `scripts/check.sh` passed at `f7dd6fe1` on 2026-11-29
+  with 4,310 passes, nine skips, 100.00% statement coverage, and all 17
+  acceptance scenarios. Ruff and mypy passed. The
+  [offline generation failure check](open/261126-toas-offline-runner.md#terminal-generation-failure)
+  exercised both CLI entry points and a fresh retry.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
