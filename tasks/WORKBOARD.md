@@ -70,6 +70,18 @@ stays visible in later requests. The journal and adopted working transcript
 retain the failure, while ordinary transcript projection omits its result
 body. The request behavior matches the documented single-observation contract.
 
+In the [live Qwen comparison](open/261010-rolling-tool-failure-memory.md#live-qwen-comparison-probe),
+one of two trials reached a request after the failure dropped out. Qwen
+retained the missing-file note and used the fallback. Its only identical
+retry occurred while the failure was still visible. Wait for an operator
+trace of a repeat after both the outcome and its note are absent before
+testing a rolling hint.
+
+The same probe found a [mixed-batch observation mismatch](open/261010-rolling-tool-failure-memory.md#adjacent-mixed-batch-observation-mismatch).
+The journal had three correctly indexed results. After verbatim adoption
+of stdout, the next request reassigned successful result bodies and
+omitted the third outcome.
+
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
 visible command intent under ordinary policy.
@@ -156,11 +168,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Look for a repeated failed operation in a live state-mode run.**
-   Use the [rolling failure-memory task](open/261010-rolling-tool-failure-memory.md)
-   to capture whether a local model repeats the same failed operation after
-   an intervening state transition with unchanged preconditions. Use that
-   evidence to decide whether to test a compact branch-local hint.
+1. **Trace mixed state-batch outcome correlation.** Use the
+   [state-step requirements](open/260926-state-step-requirements.md) to
+   reproduce the failed-first, two-success batch with a deterministic
+   responder. Compare adopted stdout, indexed journal facts, and the next
+   model packet to locate where the outcomes lose their identity.
 2. **Revisit spill tuning with a repeatable workload.** Use a recurring
    shell-script workload with a known effective profile and observable
    interruption from near-cutoff spills.
