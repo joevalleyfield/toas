@@ -62,3 +62,64 @@ with the current prompt. Measure repeated failures, prompt overhead, and
 whether the model still retries legitimately after an input is repaired.
 Use a concise operation/outcome summary for the hint rather than carrying
 forward raw result blocks or tracebacks.
+
+## Live Qwen comparison probe
+
+On 2026-11-30 at baseline `3e7f999d`, two independent scratch sessions
+started from `toas prompt state/swe_v1` and used local llama.cpp
+Qwen3.8-27B-Q8_0. Each asked the model to compare an East report and a
+West report using three named read-only paths. Both summaries existed,
+and the named primary `east-final.txt` was absent in both sessions.
+The input files were checked before every step and remained unchanged.
+Each CLI step ran in a fresh process. The probe captured stdout and
+stderr, verified the journal byte prefix, and forwarded and captured
+actual model requests and responses on loopback.
+
+- **Batch, three CLI steps and two model requests.** Qwen read the absent
+  primary and the two available summaries in one batch. The tool step
+  made no model request. Qwen's next response recorded the missing
+  primary in `notes.findings` and reported East as silver and West as
+  juniper from the available summaries. There was no later model turn
+  in which the original failure could have dropped from observation.
+- **Primary first, seven CLI steps and four model requests.** Qwen
+  proposed an isolated primary read. The first post-failure request
+  contained that failure. Qwen wrote the failure into
+  `notes.uncertainties`, added progress saying it would retry, and
+  proposed the identical normalized call, `read_file({"path":
+  "east-final.txt"})`. The retry failed with unchanged inputs and no
+  intervening tool execution. After the second failure, Qwen updated
+  progress to say the primary was still absent and recorded both
+  failures in `notes.uncertainties`. It then read both summaries.
+  The final request contained the two successful reads and no failed
+  tool outcome, while the missing-primary note remained. Qwen's
+  response used the fallback without proposing another read. Its
+  completion JSON omitted the required `tool_calls` field, so TOAS
+  surfaced a validation error and the step exited one.
+
+Across two trials, one reached a later request after the failure had
+dropped from observation. It retained the missing-file note and did
+not repeat the failed read there. The single repeated read occurred
+while the preceding failure was still present and explicitly
+acknowledged. This supports investigating why Qwen retried unchanged
+input in that workflow and leaves the rolling-memory hypothesis open.
+Wait for an operator trace that repeats a failure after the failed
+outcome and any explicit note have dropped before testing a memory
+hint. No runtime code changed. The full suite was not rerun.
+
+### Adjacent mixed-batch observation mismatch
+
+The batch trial produced three indexed journal results, `failed`,
+`completed`, `completed`, for the primary, East fallback, and West
+report respectively. On verbatim adoption, stdout placed the two
+successful RESULT blocks first, then put the failure line in the West
+RESULT block. Request two contained only two observation outcomes:
+index 0 kept the primary failure metadata but acquired the East fallback
+payload, and index 1 kept the East fallback artifact descriptor but
+carried the West report and the primary failure line. The West outcome
+at index 2 was absent. The packet still contained both captured
+artifact descriptors in state. Qwen completed the comparison despite
+the mismatched observation. This is a separate projection issue from
+when outcomes expire. Reproduce the same mixed batch deterministically
+and compare adopted stdout, indexed journal facts, and the wire packet
+before choosing a repair. See also the
+[state result history investigation](261010-state-result-history-sideslip.md).
