@@ -63,6 +63,13 @@ ordered operator journal. Shell scripts produced 25 spills, including
 shell-script workload can be compared under known profiles and the
 candidate profile still spills genuinely large output.
 
+The [state observation probe](open/261010-rolling-tool-failure-memory.md#state-observation-retention-probe)
+confirmed that a failed read reaches the next model request and drops out
+after one accepted progress-only transition. An explicit uncertainty note
+stays visible in later requests. The journal and adopted working transcript
+retain the failure, while ordinary transcript projection omits its result
+body. The request behavior matches the documented single-observation contract.
+
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
 visible command intent under ordinary policy.
@@ -149,10 +156,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Check whether the current state observation forgets a failed attempt.**
+1. **Look for a repeated failed operation in a live state-mode run.**
    Use the [rolling failure-memory task](open/261010-rolling-tool-failure-memory.md)
-   to reproduce one failed operation followed by intervening state turns.
-   Inspect what the model receives before considering a memory change.
+   to capture whether a local model repeats the same failed operation after
+   an intervening state transition with unchanged preconditions. Use that
+   evidence to decide whether to test a compact branch-local hint.
 2. **Revisit spill tuning with a repeatable workload.** Use a recurring
    shell-script workload with a known effective profile and observable
    interruption from near-cutoff spills.
@@ -251,7 +259,7 @@ Neither dated vote is a literal current queue.
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... ⚠️ Stale
-- **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends ⚠️ Stale
+- **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
 - **[T261010-state-result-history-sideslip]** Status: INCEPTION; retain observed state-mode history behavior for future consideration ⚠️ Stale
 - **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results.... ⚠️ Stale
 - **[T261109-payload-bound-execution-safety-hooks]** Payload-Bound Execution Safety Hooks and Grant Policy Convergence
