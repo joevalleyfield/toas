@@ -68,6 +68,38 @@ details. Querying the views added no coordination declarations.
 `scripts/check.sh` passed with 4,304 tests, 9 skips, 100% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
 
-Next, use the displayed references in a run where the project
-workspaces open independently. That will show which references need
-a portable project or transcript identifier.
+## Independent workspace reference trial
+
+On 2026-11-30, fresh local CLI processes at `9eb71ebc` opened three
+separate scratch roots with RPC off. Alpha and Beta each used
+`.toas/session.md`, and their journals each assigned `n1` to a
+different control turn (`/pwd` and `/help`). From a separate
+coordinator root, `toas step --control "/coordination show portability"`
+showed both subjects in the review cohort and printed the same two
+references, `.toas/session.md` and `n1`, under each. Following the
+path and running `toas transcript n1` from the coordinator root
+opened the coordinator's own declaration. Opening the intended root
+first made the same local selectors resolve to the correct source.
+
+Two explicit superseding declarations supplied the absolute transcript
+paths alongside the local `n1` IDs. The displayed paths identified
+the source and gave the operator the location from which to run
+`toas transcript n1`. After Beta's root was renamed, its old path
+stopped resolving, the view printed the same old path, and `n1` still
+resolved to `/help` from the renamed root. Projection and evidence
+inspection left the coordinator transcript and all three journals
+byte-identical. Only the four explicit declarations added coordination
+records, and the latter two superseded the former pair.
+
+The [procedure step taxonomy](../../docs/notes/2026-07-16-procedure-step-taxonomy.md)
+calls for durable IDs or stable external artifact references. This
+trial identifies the missing scope: a local record ID needs an
+identified source journal, and a filesystem path identifies its
+current location. For a consumer that needs references across moves,
+verify that it can supply an explicit workspace-to-root mapping and
+open the existing local transcript or record selector there.
+Verification should include two projects sharing the same local
+selector, a renamed root, and an unavailable source that stays
+unresolved. Keep explicit per-root inspection for the current trial
+workflow and revisit implementation when a caller needs to reopen
+evidence across moves.
