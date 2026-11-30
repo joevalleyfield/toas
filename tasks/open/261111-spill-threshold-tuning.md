@@ -165,3 +165,66 @@ gathering such records before selecting values.
   sentinel. The aggregate JSON omitted the sentinel, block IDs, and scratch
   paths; its shell bucket reported one eligible output, one spill, and a
   41–100 line bucket. Raw session output remained local in the temporary sample.
+
+### Observed sample review (2026-11-30)
+
+Ran the checkout's `toas spill telemetry` in text and JSON modes. The TOAS
+checkout journal covered 3 of 31 result records and had two eligible
+`read_file` blocks, both 101–500 lines and 4–16 KiB, with zero spills or
+rereads. Ten other checkout journals, archives, and acceptance captures
+had no eligible observations. The separate Documents operator workspace
+provided a usable workload sample. Streaming its three archived segments
+in sequence followed by the active journal into the CLI counted 393 of
+781 result records as observed. Reading only the active file yielded one
+spill and zero reread pairs. The ordered input retained cross-segment
+matches, and file hashes matched before and after collection.
+
+| Producer | Eligible blocks | Spilled blocks | Spill rate | Spill line buckets | Distinct spilled IDs later referenced / total | Confirmed by `read_file` |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| `interpreter_script` | 5 | 2 | 40.00% | 2 at 101–500 | 0/2 | 0 |
+| `python_script` | 9 | 3 | 33.33% | 1 at 41–100, 2 at 101–500 | 1/3 | 0 |
+| `read_file` | 13 | 7 | 53.85% | 3 at 41–100, 2 at 101–500, 2 at 501+ | 3/7 | 3 |
+| `replace_block` | 25 | 0 | 0.00% | None | 0/0 | 0 |
+| `shell` | 71 | 10 | 14.08% | 5 at 41–100, 3 at 101–500, 2 at 501+ | 4/10 | 0 |
+| `shell_script` | 185 | 25 | 13.51% | 19 at 41–100, 6 at 101–500 | 10/24 | 1 |
+
+The sample contained 308 eligible blocks, 47 spills, and 46 distinct
+spilled IDs. There were 21 unique later request/block pairs referencing
+18 distinct blocks, including four exact successful `read_file` matches.
+The JSON's tool breakdown labels the reader. To derive the producer
+columns, reran the same aggregator in memory with only one producer's
+spill flags enabled at a time, retaining requests and result records.
+The producer totals reconciled with the unfiltered aggregate. Shell
+references measure mentions, and reads through editors or other tools
+are outside collection.
+
+Procedure for a segmented workspace, run from that workspace with
+segments listed in journal order:
+
+```sh
+cat .toas/segments/*-events.jsonl .toas/events.jsonl |
+  toas spill telemetry /dev/stdin --json
+```
+
+A separate disposable CLI run exercised a 60-line direct shell spill
+and a subsequent successful `read_file` of that block. The report
+showed two observed results, one spill in the 41–100 line and 0–1 KiB
+buckets, and one confirmed reread pair. The JSON omitted the scratch
+path. The synthetic run is excluded from the workload table.
+
+Keep the current profiles. `shell_script` is the largest candidate for
+a follow-up, with 25 spills, 19 in the 41–100 line bucket, and 10 of
+24 distinct spill IDs later referenced. Its spill byte buckets span
+0–1 KiB (1), 1–4 KiB (12), and 4–16 KiB (12). The observations report
+block size and the actual spill decision, while named profiles,
+compound scaling, bounded reads, and call-time overrides can produce
+different effective thresholds. The aggregate also pools real reads
+with deliberate trials. A reference, even a confirmed read, establishes
+follow-up access and leaves open whether keeping the result inline would
+have improved that workflow.
+
+Resume with a concrete recurring operator shell-script workload under a
+known effective profile. Identify which near-cutoff spills interrupt it,
+then compare the same workload under a proposed profile and verify that
+genuinely large outputs still spill. No runtime changes were needed for
+this evidence pass.
