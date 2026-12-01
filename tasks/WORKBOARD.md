@@ -88,7 +88,15 @@ The [state-batch repair brief](open/261201-preserve-state-batch-result-identity.
 records a frontier control. Deleting every RESULT turn exposes the plan
 again. The next step ran both operations and sent no model request, as
 expected. The proposed repair addresses correlation when RESULT blocks
-remain in the transcript.
+remain in the transcript. The representation and verification matrix
+await operator confirmation before source edits.
+
+The [projection discovery review](open/260823-projection-discoverability.md#documentation-slice-2026-12-01)
+verified the CLI and transcript routes for browsing prompts, inspecting
+history and model input, generating a concept graph, and continuing from
+an adopted handoff. The README now groups those workflows by operator
+intent. The remaining help mismatch is concrete. `/compact` emits a
+handoff for adoption, while top-level help says it replaces the transcript.
 
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
@@ -181,14 +189,16 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to choose a transcript-carried ID or handle based on the fields needed
    by the next model packet. Legacy or operator-authored text stays visible
    without inferred metadata.
-2. **Revisit spill tuning with a repeatable workload.** Use a recurring
+2. **Align live help with the verified handoff workflow.** Correct the
+   `/compact` entry and check the rendered help from the CLI and transcript.
+3. **Revisit spill tuning with a repeatable workload.** Use a recurring
    shell-script workload with a known effective profile and observable
    interruption from near-cutoff spills.
-3. **Handle platform reports through current reproductions.** October 30
+4. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
    native launch is outside scope. Linux parity remains unmeasured here.
-4. **Keep larger capability research conditional.** Transcript parallelism,
+5. **Keep larger capability research conditional.** Transcript parallelism,
    merged-history provenance, alternative frontends, inferred focus, and
    workboard automation should produce one bounded consumer/contract before
    becoming implementation programs.
@@ -275,7 +285,7 @@ Neither dated vote is a literal current queue.
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading... ⚠️ Stale
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
-- **[T260823-projection-discoverability]** Develop the discoverability and progressive-disclosure model for TOAS-owned prompt and projection surfaces as the family grows beyond `concept-graph` ... ⚠️ Stale
+- **[T260823-projection-discoverability]** Develop the discoverability and progressive-disclosure model for TOAS-owned prompt and projection surfaces as the family grows beyond `concept-graph` ...
 - **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho... ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
