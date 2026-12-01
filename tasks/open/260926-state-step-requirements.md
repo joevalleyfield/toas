@@ -180,6 +180,61 @@ Do not create a parallel harness or require a general SWE schema, automatic
 handoff authoring, multi-agent coordination, or dynamic instruction mutation
 for this first slice.
 
+## Mixed State-Batch Outcome Correlation
+
+The [live Qwen mismatch](261010-rolling-tool-failure-memory.md#adjacent-mixed-batch-observation-mismatch)
+reproduces at baseline `ccab7481` with a deterministic loopback responder.
+Five isolated workspaces each ran three fresh `toas step` processes. Step one
+staged reads, step two executed the batch with no inference, and step three
+sent the compound observation after the operator adopted stdout. The journal
+remained append-only and retained every result at its original index. The
+mixed cases used `continue_on_error: true`, one missing input, and two
+readable summary files with distinct bodies and capture labels.
+
+| Adopted result blocks | Indexed journal outcomes | Next request |
+| --- | --- | --- |
+| Verbatim, failure first | 0 failed, 1 East, 2 West | 0 failed with East body, 1 West body with East artifact and failure line, 2 absent |
+| Verbatim, failure middle | 0 East, 1 failed, 2 West | 0 East, 1 failed with West body and failure line, 2 absent |
+| Verbatim, failure last | 0 East, 1 West, 2 failed | 0 East, 1 West with failure line, 2 absent |
+| Verbatim, two successes | 0 East, 1 West | Both match |
+| Operator removes East from two successes | 0 East, 1 West | West body attached to 0 with East artifact, 1 absent |
+
+The first loss occurs in `cli_session_commands.py` at the state batch stdout
+boundary. It flattens success nodes across operations and appends failure
+lines after the last success. Each mixed batch rendered two RESULT sections
+and the failure line became part of West's section, regardless of execution
+order. The positional join in `runtime/state_step.py` then consumes those
+bodies against the journal outcomes in order. The removal control shows
+that changing render order alone leaves false attribution possible even
+with successful operations.
+
+A follow-on should agree on a transcript representation that carries each
+outcome's batch and operation identity through rendering, adoption, and
+model projection. The existing transition ID and original operation index
+are a candidate key. Decide where to encode the identity, how multiple
+result nodes belong to one operation, and how unmarked legacy and
+operator-authored results remain observable without inheriting an
+unverified operation or artifact identity.
+
+Acceptance should exercise the actual three-step CLI and inspect stdout,
+the journal, and the next model packet. Verbatim mixed batches preserve the
+original index, status, and own result or error for all executed operations.
+Editing a tagged body changes that operation's observation. Deleting or
+reordering blocks never reassigns another operation's body or capture
+metadata. Duplicate, stale, or unmarked identities must avoid false
+attribution, while the remaining authored text stays available as
+observation. Cover a multi-node result and keep result expiration at the
+existing next-inference boundary. Journal facts stay append-only and
+adoption does not rerun tools. No runtime change in this evidence pass.
+
+Replay and artifact verification were run with
+`python3 /private/tmp/toas-mixed-state-replay.ZZS4Q8/probe.py` in the
+scratch workspace (loopback bind required) and
+`python3 /private/tmp/toas-mixed-state-replay.ZZS4Q8/verify.py`.
+Each fixture retains `step-2.out`, `.toas/session.md`,
+`.toas/events.jsonl`, and `request-2.json`. The full suite was not run
+for this requirements-only update.
+
 ## Parent Completion And Allowed Writes
 
 Keep this parent as the design reference while the alpha child refines and
