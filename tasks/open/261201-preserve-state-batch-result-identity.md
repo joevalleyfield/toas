@@ -1,0 +1,121 @@
+Filed as: 261201-preserve-state-batch-result-identity
+FKA:
+AKA: preserve state batch result identity
+Legacy index:
+
+keywords: active, bugfix, runtime, projection, contract
+
+Parent: `260926-state-step-requirements`
+
+# Preserve state batch result identity
+
+## Intent
+
+Keep each adopted result bound to its original state-batch operation. Preserve unverified RESULT text as untyped observation and prevent positional reassignment after transcript edits.
+
+## Status
+
+Pre-edit state review complete. Awaiting operator confirmation of the contract
+below under the state-assertion fix gate. No runtime changes.
+
+## Scope
+
+Repair stdout and single-state compound observation projection for the
+`execute_batch` phase. Use the same projection for request preview and live
+inference. Distinct user-authored YAML batch consolidation and
+`/infer-from` sequence projection retain their existing structured and text
+contracts respectively. Explicit typed observations passed by direct API
+callers also retain their existing meaning. Ordinary conversation RESULT
+rendering and durable history records stay intact.
+
+Treat all-result deletion as a prerequisite at the state execution boundary.
+Removing every RESULT turn currently makes unchanged `pending_tools` execute
+again. Resolve consumed status at the same selected state anchor and exact
+staged plan before an absent suffix can restage it. Include continuation
+policy in the plan comparison. A deliberate plan edit or a new branch
+remains independently stageable. A running or indeterminate transition
+cannot authorize relaunch of the same plan. Use durable state transition
+evidence, never the presence of a result heading, to decide execution.
+
+## Proposed transcript and packet contract
+
+- Add `state_result=<transition>/<operation>/<part>` to each state-batch
+  `### RESULT` heading. Use the transition ID already written to the
+  journal, zero-based original outcome index, and zero-based result-node
+  index. Reuse the existing heading suffix position and preserve any
+  existing result heading metadata. Render one separately tagged diagnostic
+  for an outcome without renderable result nodes, including failure,
+  cancellation, indeterminate status, and empty success. For an empty
+  batch, the batch status line stays ordinary diagnostic text.
+- Parse only top-level RESULT boundaries in trailing USER turns. Use
+  transcript fence rules, including matching backtick and tilde closers.
+  A valid tag must be unique among visible headings and match a rendered
+  part of one admissible, journal-backed outcome. The admissible batch
+  belongs to the currently selected state anchor within its one-observation
+  window. A tag cannot select an older transition, repair missing history,
+  or grant execution. Duplicate tags or duplicate journal keys are
+  ambiguous even when their bodies are identical.
+- Group surviving parts in original part order, preserving original
+  operation indexes, tool names, status, and recorded artifact descriptors.
+  Body content comes from the adopted transcript. An edited body does not
+  replace any captured artifact in the journal. An empty tagged body or a
+  removed part contributes no observation. If no parts survive, omit the
+  typed outcome. Failure prose stays with its diagnostic; the journal's
+  status and error remain execution facts.
+- Keep nonempty unmatched, unmarked, malformed, stale, or ambiguous bodies
+  in `observation.user_results`, in transcript order, with no synthesized
+  tool outcome or artifact metadata. No content, block ID, or positional
+  guess may promote text to typed evidence. Legacy untagged transcripts
+  remain readable through that field.
+- Reproject from current transcript on response-validation retry. Use the
+  earlier eligible journal batch for identity and keep format rejection
+  context, without using the rejected packet's rendered bodies as evidence
+  for current text or matching them by position. Accepted next inference
+  closes the batch's observation window. A later pasted tag is ordinary
+  unverified evidence when it appears in the current suffix.
+
+## Pre-edit verification matrix
+
+The expressions below describe acceptance assertions over captured CLI
+stdout, request JSON, and journal rows. In the table, `typed` is the packet's
+`tool_outcomes` indexed by original operation index, `untyped` is its
+`user_results` defaulting to an empty list, `body(i)` joins observed node
+bodies for operation `i`, and `new_tool_rows` are state-tool request/result
+rows appended after batch execution. Transport checks exercise the same
+public state route through output callbacks.
+
+| Condition and owning path | Required assertion | Evidence at `f3d3b3d3` |
+| --- | --- | --- |
+| All-success verbatim, mixed outcomes in every order, stop-on-first, and all failures. Batch renderer plus compound observation. | `list(typed) == executed_indexes and all(typed[i]["status"] == recorded[i]["status"] for i in typed)`. Each diagnostic contains only its own error, and successful bodies exclude neighboring failures. | All-success passes. Failure first, middle, and last all lose a typed outcome. Stop-on-first and all-failed require regression coverage. |
+| No result nodes, multiple nodes, one part edited or removed. Batch renderer plus compound observation. | `list(typed) == surviving_operation_indexes and all(body(i) == expected_bodies[i] for i in typed)`. An empty success and interrupted terminal status still have honest stdout. | Current flattening and cursor permit cross-operation shifts. Add public batch-seam coverage for synthetic node counts and running recovery, plus real CLI rendering for available tool cases. |
+| Edited, reordered, partially deleted, or empty tagged body. Compound observation. | `list(typed) == surviving_operation_indexes and all(body(i) == expected_bodies[i] and typed[i].get("captured_artifact") == recorded[i].get("captured_artifact") for i in typed)`. | Content edit in place passes. Reorder swaps East and West. Delete East shifts West to index zero. Empty bodies currently disappear before the positional join. |
+| All RESULT turns deleted after settled batch, unchanged plan and state anchor. Preview and live stage guards. | `preview["phase"] == "infer" and typed == {} and new_tool_rows == [] and len(wire_requests_after) == len(wire_requests_before) + 1`. | Step three rendered byte-identical results, added two execution rows under a new transition for the same anchor, and sent zero new requests. |
+| Pending, completed, failed, cancelled, indeterminate, interrupted, deliberately modified plan, selected earlier sibling or new branch. Durable stage guard. | `bool(new_tool_rows) == should_launch`, where only the unchanged already-claimed occurrence is suppressed and an unclaimed eligible plan is launchable. Simultaneous or repeat dispatch cannot manufacture a second claim for the same consumed occurrence. | All-delete exposes the settled-completed gap. Preserve existing running recovery. Exact stage precedence and branch/transport regression coverage are required before closure. |
+| Unmarked, unrelated heading suffix, malformed tag, unknown operation/part, wrong branch, stale transition, duplicate heading or ambiguous journal identity. Compound observation. | `untyped == expected_unverified_bodies and set(typed) == uniquely_verified_indexes`. | Text authored before East inherits East metadata, then moves East under West. Unknown suffix is treated positionally. Duplicating an unmarked block creates synthetic completion. Tagged stale, malformed, duplicate, and ambiguous journal states have no baseline representation. |
+| RESULT heading in a fenced body, including nested text and tilde fence. RESULT segment parser. | `body(index) == full_body and len(typed) == expected_count`. | Literal fenced `### RESULT` split East's body and attributed its tail to West. Tilde handling needs a regression assertion. |
+| Format rejected, body edited, request retried, then accepted inference. Compound observation and stored rejection. | `body(i) == current_text and "format_rejection" in observation and subsequent_request["observation"]["tool_outcomes"] == []`. | In-place edit and expiration passed in live replay. Add reordered and untyped retry regressions to remove inherited positional behavior. |
+| Prior `source=user` consolidated observation, explicit structured observation without transcript, and explicit untyped API input. Compound observation. | `typed_source_user == consolidated_outcomes and typed_explicit == supplied_outcomes and untyped_explicit == supplied_text`. | Existing source-user short-circuit and structured fallback are separate from transcript identity. Untyped API input currently joins by position. |
+| Request preview, live CLI, node/text callback and local/RPC delivery. CLI adapter and async gateway. | `preview_observation == wire_observation and adopted_callback_text == stdout_text` for the corresponding single attempt, with emitted typed nodes rendering the same heading IDs. | Preview and live share the packet builder. State-batch CLI currently sends only successful nodes to the typed callback. Delivery parity needs regression coverage. |
+
+All stages must preserve `journal_after.startswith(journal_before)`. After
+result adoption, compare tool request and result rows before and after the
+inference. Keep the state transition journal evidence separate from the
+operator's adopted text.
+
+## Baseline verification
+
+- Fresh loopback runs exercised three CLI steps per completed case. The
+  all-delete case stopped after reading step-three stdout and journal,
+  because its expected second request was absent. The rejection case ran
+  five CLI steps and four wire requests.
+- Original five-case assertions:
+  `python3 /private/tmp/toas-mixed-state-replay.ZZS4Q8/verify.py`.
+- Expanded assertions:
+  `python3 /private/tmp/toas-result-id-gate.mvbyEr/verify.py`.
+  Artifacts are under that root in `tcp/`, `authored/`, and `retry/`, with
+  each workspace containing `step-*.out`, the captured `request-*.json`,
+  and the adopted transcript and durable journal in `.toas/`.
+- No source edits and no full suite run. After confirmation, encode the
+  acceptance assertions at the CLI and public state runtime seams, capture
+  actual rendered stdout and the next model request, and run
+  `./scripts/check.sh` before closing the task.

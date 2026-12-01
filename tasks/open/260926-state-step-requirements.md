@@ -227,6 +227,15 @@ observation. Cover a multi-node result and keep result expiration at the
 existing next-inference boundary. Journal facts stay append-only and
 adoption does not rerun tools. No runtime change in this evidence pass.
 
+The [result identity follow-on](261201-preserve-state-batch-result-identity.md)
+records the proposed tag and fallback contract, the pre-edit state matrix,
+and acceptance assertions. Expanded CLI replay confirmed that reordering and
+manual or fenced RESULT text can also swap attribution. Removing every RESULT
+turn reran both operations on the unchanged state anchor under a new operator
+transition. The follow-on includes durable consumption of that exact staged
+plan before checking the empty observation case. Implementation awaits
+confirmation of the proposed contract.
+
 Replay and artifact verification were run with
 `python3 /private/tmp/toas-mixed-state-replay.ZZS4Q8/probe.py` in the
 scratch workspace (loopback bind required) and
