@@ -228,3 +228,50 @@ known effective profile. Identify which near-cutoff spills interrupt it,
 then compare the same workload under a proposed profile and verify that
 genuinely large outputs still spill. No runtime changes were needed for
 this evidence pass.
+
+### Known-profile shell-script calibration (2026-12-01)
+
+Grouped the observed `shell_script` results from the ordered operator journal
+by exact script text in memory and counted distinct result IDs. All 185
+eligible blocks carried script text. The 19 spills at 41–100 lines came from
+19 distinct scripts. Eighteen had one observed result each, and one had two.
+Seven of the near-cutoff block IDs appeared in a later tool request. One had
+a confirmed `read_file` match, outside the repeated exact script. None of the
+19 spill records carried enough information to recover both effective
+thresholds. This check cannot group commands that vary their arguments into
+a recurring workflow. Journal hashes were unchanged and the check emitted
+aggregate counts only.
+
+For calibration, ran `cat first.txt && cat second.txt` through the assistant
+`shell_script` YAML entry point in 16 fresh CLI workspaces with generated
+files. The current arm used the two-command scaling of the 40-line/4,000-byte
+workspace defaults, with both effective limits (80/8,000) in the result
+payload. The candidate explicitly selected a local `review` profile with
+100 lines and 8,000 bytes. Both arms used the default preview settings.
+
+| Output (lines / bytes) | Current 80 / 8,000 | Candidate 100 / 8,000 |
+| --- | --- | --- |
+| 80 / 1,279 | Inline | Inline |
+| 81, 92, 100 / 1,295–1,599 | Spill | Inline |
+| 101 / 1,615 | Spill | Spill |
+| 500 / 7,999 | Spill | Spill |
+| 20 / 7,999 | Inline | Inline |
+| 21 / 8,399 | Spill | Spill |
+
+Checked each projected RESULT, durable shell result, scratch file when
+present, and `toas spill telemetry --json`. In the 92-line current run, the
+projected preview omitted line 47. A fresh `toas step` read only that line
+from the scratch block, preserved the journal prefix, and increased the
+confirmed read count to one. The candidate included line 47 in the original
+RESULT. All cases finished without model calls. The comparison checks
+the RESULT after the live shell stream, which already exposed the raw output
+to a caller watching stdout.
+
+Keep the current defaults. The synthetic comparison establishes that a
+per-call profile can avoid a second read in an adopted RESULT while keeping
+the byte limit and large-output protection. The historical sample does not
+establish that this tradeoff fits a recurring operator workflow. Resume when
+a real repeated workflow can be observed with its effective profile and
+whether a spill interrupts inspection in the operator's interface. This was
+an evidence-only pass with unchanged production code. The full suite was
+not rerun.
