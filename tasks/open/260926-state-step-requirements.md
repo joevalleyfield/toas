@@ -96,12 +96,13 @@ fields and valid null-valued data need an explicit treatment before adoption.
 
 ### Continuation And Identity
 
-The runtime phase determines what `step` advances: request inference when ready,
-or present/run a pending batch when one is waiting. A step with no new user
-text is not new evidence, a completion claim, or implicit permission for an
-external effect. Preserve identity and deduplication so a repeated step cannot
-silently repeat a side effect. If a tool outcome is unknown after interruption,
-do not silently retry it.
+The active transcript frontier determines what `step` advances. An eligible
+plan with no result at the frontier proceeds through ordinary execution
+policy. Removing results can expose the plan again, and a later explicit step
+can execute it again. The journal records the separate attempts. Recovery
+within an interrupted invocation has its own contract for unknown outcomes.
+When a model packet needs operation identity, the transcript carries the ID
+or a handle that resolves to it.
 
 State and state-diff records are not message events and state-step does not use
 conversation-step's text-LCP semantics. Exact record identity and horizon
@@ -224,17 +225,18 @@ reordering blocks never reassigns another operation's body or capture
 metadata. Duplicate, stale, or unmarked identities must avoid false
 attribution, while the remaining authored text stays available as
 observation. Cover a multi-node result and keep result expiration at the
-existing next-inference boundary. Journal facts stay append-only and
-adoption does not rerun tools. No runtime change in this evidence pass.
+existing next-inference boundary. Journal facts stay append-only. A step
+that observes adopted results does not rerun the plan. No runtime change
+in this evidence pass.
 
 The [result identity follow-on](261201-preserve-state-batch-result-identity.md)
 records the proposed tag and fallback contract, the pre-edit state matrix,
 and acceptance assertions. Expanded CLI replay confirmed that reordering and
 manual or fenced RESULT text can also swap attribution. Removing every RESULT
-turn reran both operations on the unchanged state anchor under a new operator
-transition. The follow-on includes durable consumption of that exact staged
-plan before checking the empty observation case. Implementation awaits
-confirmation of the proposed contract.
+turn exposed the plan again and step ran both operations under a new
+operator transition on the same state anchor. That is the expected
+frontier behavior. The follow-on addresses observation projection and
+leaves the frontier execution rule in place.
 
 Replay and artifact verification were run with
 `python3 /private/tmp/toas-mixed-state-replay.ZZS4Q8/probe.py` in the

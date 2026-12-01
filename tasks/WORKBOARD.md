@@ -85,11 +85,10 @@ bodies by position. Deleting one of two successful results also gave the
 surviving body the deleted operation's artifact metadata.
 
 The [state-batch repair brief](open/261201-preserve-state-batch-result-identity.md#pre-edit-verification-matrix)
-also verifies that deleting every RESULT turn reruns the unchanged batch
-on the same state anchor. The CLI appended two new tool outcomes and
-sent no model request. The proposed repair checks whether the exact
-staged plan has already run before reconciling RESULT text by operation.
-Source edits await operator confirmation of the verification matrix.
+records a frontier control. Deleting every RESULT turn exposes the plan
+again. The next step ran both operations and sent no model request, as
+expected. The proposed repair addresses correlation when RESULT blocks
+remain in the transcript.
 
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
@@ -177,11 +176,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Prevent state-batch replay and result misattribution.** After operator
-   confirmation of the [pre-edit brief](open/261201-preserve-state-batch-result-identity.md),
-   guard the consumed plan at the selected state anchor, then preserve
-   operation identity through RESULT edits, removals, and reordering.
-   Legacy or operator-authored text stays visible without inferred metadata.
+1. **Preserve operation identity across RESULT edits.** Use the
+   [pre-edit brief](open/261201-preserve-state-batch-result-identity.md)
+   to choose a transcript-carried ID or handle based on the fields needed
+   by the next model packet. Legacy or operator-authored text stays visible
+   without inferred metadata.
 2. **Revisit spill tuning with a repeatable workload.** Use a recurring
    shell-script workload with a known effective profile and observable
    interruption from near-cutoff spills.

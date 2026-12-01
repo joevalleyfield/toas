@@ -15,8 +15,9 @@ Keep each adopted result bound to its original state-batch operation. Preserve u
 
 ## Status
 
-Pre-edit state review complete. Awaiting operator confirmation of the contract
-below under the state-assertion fix gate. No runtime changes.
+The operator confirmed that the transcript frontier controls execution.
+The specific RESULT representation and projection acceptance cases below
+remain a pre-edit proposal. No runtime changes.
 
 ## Scope
 
@@ -28,18 +29,16 @@ contracts respectively. Explicit typed observations passed by direct API
 callers also retain their existing meaning. Ordinary conversation RESULT
 rendering and durable history records stay intact.
 
-Treat all-result deletion as a prerequisite at the state execution boundary.
-Removing every RESULT turn currently makes unchanged `pending_tools` execute
-again. Resolve consumed status at the same selected state anchor and exact
-staged plan before an absent suffix can restage it. Include continuation
-policy in the plan comparison. A deliberate plan edit or a new branch
-remains independently stageable. A running or indeterminate transition
-cannot authorize relaunch of the same plan. Use durable state transition
-evidence, never the presence of a result heading, to decide execution.
+The active transcript determines whether a tool plan is eligible to run.
+Removing every RESULT turn can expose the earlier plan as the frontier
+again. A later explicit step resolves that plan through normal execution
+policy, even when the journal records an earlier run. The journal records
+each attempt and can resolve a correlation handle supplied by the transcript.
+Changing in-flight execution and interruption handling is outside this task.
 
 ## Proposed transcript and packet contract
 
-- Add `state_result=<transition>/<operation>/<part>` to each state-batch
+- Candidate encoding: add `state_result=<transition>/<operation>/<part>` to each state-batch
   `### RESULT` heading. Use the transition ID already written to the
   journal, zero-based original outcome index, and zero-based result-node
   index. Reuse the existing heading suffix position and preserve any
@@ -55,6 +54,11 @@ evidence, never the presence of a result heading, to decide execution.
   window. A tag cannot select an older transition, repair missing history,
   or grant execution. Duplicate tags or duplicate journal keys are
   ambiguous even when their bodies are identical.
+- If an endpoint requires an operation or provider call ID, the adopted
+  transcript must carry that ID or an explicit handle that resolves to it.
+  State observation indexes and provider-native call IDs serve distinct
+  packet contracts. Establish the target packet's required fields before
+  choosing the visible spelling.
 - Group surviving parts in original part order, preserving original
   operation indexes, tool names, status, and recorded artifact descriptors.
   Body content comes from the adopted transcript. An edited body does not
@@ -89,25 +93,24 @@ public state route through output callbacks.
 | All-success verbatim, mixed outcomes in every order, stop-on-first, and all failures. Batch renderer plus compound observation. | `list(typed) == executed_indexes and all(typed[i]["status"] == recorded[i]["status"] for i in typed)`. Each diagnostic contains only its own error, and successful bodies exclude neighboring failures. | All-success passes. Failure first, middle, and last all lose a typed outcome. Stop-on-first and all-failed require regression coverage. |
 | No result nodes, multiple nodes, one part edited or removed. Batch renderer plus compound observation. | `list(typed) == surviving_operation_indexes and all(body(i) == expected_bodies[i] for i in typed)`. An empty success and interrupted terminal status still have honest stdout. | Current flattening and cursor permit cross-operation shifts. Add public batch-seam coverage for synthetic node counts and running recovery, plus real CLI rendering for available tool cases. |
 | Edited, reordered, partially deleted, or empty tagged body. Compound observation. | `list(typed) == surviving_operation_indexes and all(body(i) == expected_bodies[i] and typed[i].get("captured_artifact") == recorded[i].get("captured_artifact") for i in typed)`. | Content edit in place passes. Reorder swaps East and West. Delete East shifts West to index zero. Empty bodies currently disappear before the positional join. |
-| All RESULT turns deleted after settled batch, unchanged plan and state anchor. Preview and live stage guards. | `preview["phase"] == "infer" and typed == {} and new_tool_rows == [] and len(wire_requests_after) == len(wire_requests_before) + 1`. | Step three rendered byte-identical results, added two execution rows under a new transition for the same anchor, and sent zero new requests. |
-| Pending, completed, failed, cancelled, indeterminate, interrupted, deliberately modified plan, selected earlier sibling or new branch. Durable stage guard. | `bool(new_tool_rows) == should_launch`, where only the unchanged already-claimed occurrence is suppressed and an unclaimed eligible plan is launchable. Simultaneous or repeat dispatch cannot manufacture a second claim for the same consumed occurrence. | All-delete exposes the settled-completed gap. Preserve existing running recovery. Exact stage precedence and branch/transport regression coverage are required before closure. |
+| All RESULT turns deleted after a settled batch, exposing the same eligible plan. Frontier execution. | `preview["phase"] == "execute_batch" and second_result_indexes == first_result_indexes and second_transition_id != first_transition_id and wire_requests_after == wire_requests_before`. | Step three rendered byte-identical results, added two execution rows under a new transition for the same anchor, and sent zero new requests. This is the expected frontier behavior. |
 | Unmarked, unrelated heading suffix, malformed tag, unknown operation/part, wrong branch, stale transition, duplicate heading or ambiguous journal identity. Compound observation. | `untyped == expected_unverified_bodies and set(typed) == uniquely_verified_indexes`. | Text authored before East inherits East metadata, then moves East under West. Unknown suffix is treated positionally. Duplicating an unmarked block creates synthetic completion. Tagged stale, malformed, duplicate, and ambiguous journal states have no baseline representation. |
 | RESULT heading in a fenced body, including nested text and tilde fence. RESULT segment parser. | `body(index) == full_body and len(typed) == expected_count`. | Literal fenced `### RESULT` split East's body and attributed its tail to West. Tilde handling needs a regression assertion. |
 | Format rejected, body edited, request retried, then accepted inference. Compound observation and stored rejection. | `body(i) == current_text and "format_rejection" in observation and subsequent_request["observation"]["tool_outcomes"] == []`. | In-place edit and expiration passed in live replay. Add reordered and untyped retry regressions to remove inherited positional behavior. |
 | Prior `source=user` consolidated observation, explicit structured observation without transcript, and explicit untyped API input. Compound observation. | `typed_source_user == consolidated_outcomes and typed_explicit == supplied_outcomes and untyped_explicit == supplied_text`. | Existing source-user short-circuit and structured fallback are separate from transcript identity. Untyped API input currently joins by position. |
 | Request preview, live CLI, node/text callback and local/RPC delivery. CLI adapter and async gateway. | `preview_observation == wire_observation and adopted_callback_text == stdout_text` for the corresponding single attempt, with emitted typed nodes rendering the same heading IDs. | Preview and live share the packet builder. State-batch CLI currently sends only successful nodes to the typed callback. Delivery parity needs regression coverage. |
 
-All stages must preserve `journal_after.startswith(journal_before)`. After
-result adoption, compare tool request and result rows before and after the
-inference. Keep the state transition journal evidence separate from the
-operator's adopted text.
+All stages must preserve `journal_after.startswith(journal_before)`. When
+adopted results remain at the frontier, compare tool request and result rows
+before and after inference to verify that projection does not execute tools.
+When the plan is exposed again, verify that the next step writes a distinct
+attempt.
 
 ## Baseline verification
 
 - Fresh loopback runs exercised three CLI steps per completed case. The
-  all-delete case stopped after reading step-three stdout and journal,
-  because its expected second request was absent. The rejection case ran
-  five CLI steps and four wire requests.
+  all-delete case recorded a second batch execution in step three. The
+  rejection case ran five CLI steps and four wire requests.
 - Original five-case assertions:
   `python3 /private/tmp/toas-mixed-state-replay.ZZS4Q8/verify.py`.
 - Expanded assertions:
