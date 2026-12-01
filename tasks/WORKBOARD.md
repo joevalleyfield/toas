@@ -59,9 +59,12 @@ workspace moves.
 The [spill workload review](open/261111-spill-threshold-tuning.md#observed-sample-review-2026-11-30)
 found 308 eligible blocks, 47 spills, and four confirmed rereads in an
 ordered operator journal. Shell scripts produced 25 spills, including
-19 in the 41–100 line bucket. Keep current thresholds until one recurring
-shell-script workload can be compared under known profiles and the
-candidate profile still spills genuinely large output.
+19 in the 41–100 line bucket. The
+[known-profile calibration](open/261111-spill-threshold-tuning.md#known-profile-shell-script-calibration-2026-12-01)
+kept 81–100 lines inline in the adoptable RESULT and still spilled large
+and over-byte-limit output. The live shell stream already showed the raw
+output. Keep the current defaults until a recurring operator workflow
+shows that spilling interrupts inspection under a known profile.
 
 The [state observation probe](open/261010-rolling-tool-failure-memory.md#state-observation-retention-probe)
 confirmed that a failed read reaches the next model request and drops out
@@ -184,10 +187,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Revisit spill tuning with a repeatable workload.** Use a recurring
-   shell-script workload with a known effective profile and observable
-   interruption from near-cutoff spills. Confirm genuinely large output still
-   spills before changing any profile.
+1. **Check the next native ingress gap through the shipped CLI.** Use the
+   [ingress requirements](open/260803-tool-intent-ingress-separation.md#acceptance-criteria)
+   to check what the Gemini REST driver sends and stages in a bounded
+   loopback trial. Use the first missing transition to scope any follow-on.
 2. **Preserve operation identity across RESULT edits when the operator resumes
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
