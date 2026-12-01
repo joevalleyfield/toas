@@ -117,6 +117,20 @@ Step execution contract:
 - `/replay` is the explicit mechanism for selecting historical non-frontier callable content.
 - There is no hidden selector state that may redirect step away from transcript frontier.
 
+## Inspect, summarize, or continue a transcript
+
+| If you want to… | Use |
+| --- | --- |
+| Find a branch tip or reconstruct its transcript | Run `toas heads`, then `toas transcript <anchor>`. Save the projection to a separate file for review before adopting it as your working transcript. |
+| See the model-facing conversation | Run `toas llm-input [anchor]`. Add `--envelope` to inspect packet and system shaping for that projection. |
+| Browse and preview reusable prompts | Run `toas prompts [prefix]` and `toas prompt <ref>`. In the working transcript, step a user turn ending in `/prompt [ref_or_prefix]`. |
+| Summarize concepts and their relationships | Step a user turn ending in `/concept-graph`. It emits an assistant turn and records a Markdown artifact. Browse its prompt with `toas prompts concept-graph`. |
+| Prepare a handoff and choose when to continue from it | Step a user turn ending in `/compact`. Adopt the emitted handoff in your transcript, then run `toas session continue --name <session_name>` to create a successor. Use `/compact --verbose` to include the prompt in the output. [Compaction and continuation](docs/compaction-projections.md) |
+
+Start at `toas --help` for CLI syntax or step a user turn ending in
+`/help history` for a guide to the read-only history views. For the request
+packet when stepping a typed state transcript, use `toas step --preview-request`.
+
 ## Operating Modes
 
 ### 1. CLI-pure local mode (no daemon)

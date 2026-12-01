@@ -5,12 +5,12 @@ history. It does not delete or rewrite source messages.
 
 ## Commands
 
-`/compact` invokes the selected LLM through the normal generation boundary. It
-asks for the versioned `compaction/handoff_v1` handoff schema, validates the
-required sections, appends the accepted handoff as a projection message, writes
-a `compaction_projection` record, and returns the exact handoff as a `RESULT`
-appended to the current working transcript. It does not replace or rewrite the
-transcript file.
+`/compact` invokes the selected LLM with the versioned
+`compaction/handoff_v2` prompt. It writes a projection message and a
+`compaction_projection` record. Plain `toas step` emits the exact handoff
+as a `TOAS:ASSISTANT` turn on stdout for you to adopt in the working
+transcript. Then you can create a successor with
+`toas session continue --name <session_name>` or Vim `:ToasContinue`.
 
 `/compact --verbose` additionally projects the exact compaction prompt as an
 ordinary `TOAS:USER` message before the generated handoff. The prompt therefore
@@ -34,7 +34,7 @@ An accepted assisted projection produces three durable facts:
 
 The selected projection message supplies the durable boundary used by
 successor rotation and later context binding. The current transcript retains
-its prior conversation plus the visible handoff result, while `events.jsonl`,
+its prior conversation plus the adopted handoff, while `events.jsonl`,
 `toas history`, and `toas transcript` retain the uncompacted lineage. Config,
 grants, queues, command context, workspace policy, and other non-message records
 remain effective because the bind changes only conversational projection.
@@ -48,8 +48,8 @@ The handoff includes the active objective, working state, plans, observations,
 actions, change history, durable procedure updates, open questions, and one
 immediately executable next step. Its final verbatim section includes:
 
-- `### Files to Restore`, rendered as editable `$ cat <filename>` commands;
-- `### Commands to Run`, rendered as editable `$ <command>` entries.
+- `#### Files to Restore`, rendered as editable `$ cat <filename>` commands
+- `#### Commands to Run`, rendered as editable `$ <command>` entries
 
 When `AGENTS.md` governs the workspace, the prompt requires `$ cat AGENTS.md`
 even if it would otherwise be omitted. TOAS records this recipe but does not
@@ -64,18 +64,12 @@ the runtime for a deterministic date-and-objective name, offers that name for
 editing, and does nothing when the edited value is empty. On acceptance it
 opens the collision-safe successor path in Vim.
 
-The successor contains three ordinary user messages: the configured resolved
-seed prompt, the exact selected handoff, and one callable YAML restoration
-plan. Active custom shell grants and denials that differ from baseline
-configuration in the predecessor session are serialized as an explicit
-`## TOAS:CONTROL` turn (`/shell add ...` or `/shell remove ...`) immediately
-following the handoff and preceding the restoration commands, keeping
-permission boundaries visible, editable, and branch-safe in the new buffer.
-`$ cat` entries become `read_file` operations, governing `AGENTS.md` is
-first, and the remaining commands become `shell_script` operations. Continuation
-does not execute the plan. The next ordinary step executes it; existing
-first-failure recovery separates the failed retry from the still-staged
-remainder, and no rotation-specific executor or step mode is involved.
+The successor begins with the configured seed prompt. By default it
+retains a directly preceding concept graph, the compaction command and its
+assistant handoff, and later turns. Restoration entries are staged as
+editable `$ ...` command text in a user turn after the handoff. Review
+that turn before stepping it. Applicable shell grant changes appear in a
+visible policy overlay.
 
 The transition appends one `session_successor` relationship naming the
 predecessor and successor paths, resolved seed reference, and continuation
@@ -97,10 +91,11 @@ Rotation safety is conservative:
 | successor filename already exists | choose the next numeric suffix; never overwrite |
 | durable journal transition fails | remove the prepared successor and retain the predecessor selection |
 
-The same continuation operation is available without Vim through:
+The CLI offers the same continuation. Omit `--name` to print a suggested
+name and path.
 
 ```text
-toas session continue [--predecessor <transcript_path>] [--name <session_name>]
+toas session continue [--predecessor <transcript_path>] [--name <session_name>] [--ignore-preceding-graph] [--exclude-tail]
 ```
 
 This transcript lifecycle is separate from automatic `events.jsonl` segment
@@ -109,10 +104,11 @@ operator projection transition.
 
 ## Failure Contract
 
-Transport failure, a non-message response, or a handoff missing required
-sections yields an explicit `[ERROR] compact: ...` result. No projection record
-is selected and `session.md` is left unchanged. Transport-level failed
-`llm_call` evidence remains available through the normal model boundary.
+Transport failure or a non-message response yields an explicit
+`[ERROR] compact: ...` result. Transport-level failed `llm_call` evidence
+remains available through the normal model boundary. A string response is
+recorded as the handoff. Review its headings and restoration entries before
+continuing.
 
 The same command path is used for native chat-message and `single_user_blob`
 transports; request shaping remains owned by the existing model invocation

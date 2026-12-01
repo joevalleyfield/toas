@@ -99,8 +99,8 @@ Primary CLI surfaces include:
 - lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas index rebuild`
   `toas history` is the bounded root-to-head lineage view; `toas heads` is the compact leaf-set view over the selected history graph.
 - intent inspection: `toas intents`
-- prompt surfaces: `toas prompt`, `toas prompts`, and the `/concept-graph`
-  transcript projection operator
+- prompt surfaces: `toas prompts [prefix]` browses assets and
+  `toas prompt <ref>` renders an asset
 - continuation: `toas session continue` and Vim `:ToasContinue`
 - daemon compatibility transport: `toas daemon start|stop|status`
 - backend lifecycle: `toas backend start|stop|restart|status` (currently daemon RPC backed; runtime-owned local lifecycle is tracked under `260614-runtime-owned-backend-lifecycle-architecture`)
@@ -109,8 +109,11 @@ Session command surfaces include:
 - `/help`
 - `/prompt` (canonical selector)
 - `/prompts` (compat alias)
-- `/concept-graph` (append a TOAS-owned concept-graph projection)
-- `/compact [--verbose]` (append an executable handoff, optionally showing its prompt)
+- `/concept-graph` emits an assistant summary of concepts and relationships
+  and records a Markdown artifact
+- `/compact [--verbose]` emits an assistant handoff for adoption before
+  explicit continuation. The verbose form also emits the prompt.
+  [Compaction and continuation](compaction-projections.md)
 - `/model`, `/endpoint`
 - `/env set|unset`
 - `/config` (`show`, `set`, `unset`, `restore`, `load`, `save`, `endpoint`, `target`, and `secret` subcommands)

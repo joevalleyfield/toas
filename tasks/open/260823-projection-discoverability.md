@@ -38,3 +38,40 @@ The surface model and user-facing inventory are documented, coherent across
 CLI and transcript affordances, and validated against the existing prompt and
 projection operations. The work should improve discovery without introducing a
 new observer or scheduler as a prerequisite.
+
+## Documentation slice (2026-12-01)
+
+The README now groups the available views by operator intent and points to
+the CLI and transcript discovery routes. Keep this task open for the CLI
+help copy. Top-level help already points to `/help history` and lists
+`/concept-graph` and `/compact`, but describes compaction as replacing the
+working transcript. The running CLI instead emits an assistant handoff
+for adoption and has a separate continuation command.
+
+Verified from checkout source at `01be3daa` with fresh CLI processes in four
+disposable roots and a deterministic loopback completions endpoint:
+
+- Top-level help exposed both history projections and `--envelope`. The
+  `/help history` transcript command rendered a guide to choosing views.
+  CLI `prompts` and transcript `/prompt` browsed the concept-graph namespace.
+  CLI `prompt concept-graph/projection_v1` rendered the leaf. Browsing made
+  no model requests.
+- Both `/concept-graph` steps emitted assistant turns and wrote the exact
+  text to the Markdown artifact linked from `concept_graph_projection`.
+  Ordinary and verbose compaction used `compaction/handoff_v2`. Both
+  emitted assistant turns and preserved the working file until stdout was
+  appended explicitly. The verbose form additionally emitted a user turn
+  containing the prompt. Each adopted handoff was usable in a fresh
+  `session continue --name discovery` process. Omitting the name returned
+  a suggestion with no journal or predecessor change. A separate successor
+  staged literal `$ cat AGENTS.md` and `$ touch recipe-must-be-staged` lines
+  in a user turn. The marker file was absent after continuation.
+- Default transcript and model-input views still included the source
+  turn. Selecting `n1` showed that source independently of the handoff.
+  Reading the projections left the journal byte-identical. All steps
+  preserved the journal prefix. A separate compaction response with no
+  headings was rendered and journaled as a handoff.
+
+Inspected captured stdout, model requests, journals, and successor files
+under `/private/tmp/toas-projections.dGKOPB`. Documentation only. No full
+suite rerun.
