@@ -77,10 +77,12 @@ retry occurred while the failure was still visible. Wait for an operator
 trace of a repeat after both the outcome and its note are absent before
 testing a rolling hint.
 
-The same probe found a [mixed-batch observation mismatch](open/261010-rolling-tool-failure-memory.md#adjacent-mixed-batch-observation-mismatch).
-The journal had three correctly indexed results. After verbatim adoption
-of stdout, the next request reassigned successful result bodies and
-omitted the third outcome.
+The [deterministic state-batch replay](open/260926-state-step-requirements.md#mixed-state-batch-outcome-correlation)
+confirmed the live mismatch with the failed operation first, middle, and
+last. The journal retained all three outcomes. Stdout attached the failure
+line to the last successful result, and the next request joined result
+bodies by position. Deleting one of two successful results also gave the
+surviving body the deleted operation's artifact metadata.
 
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
@@ -168,11 +170,12 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Trace mixed state-batch outcome correlation.** Use the
-   [state-step requirements](open/260926-state-step-requirements.md) to
-   reproduce the failed-first, two-success batch with a deterministic
-   responder. Compare adopted stdout, indexed journal facts, and the next
-   model packet to locate where the outcomes lose their identity.
+1. **Define editable state-batch result identity.** Use the
+   [verified replay and acceptance cases](open/260926-state-step-requirements.md#mixed-state-batch-outcome-correlation)
+   to specify how RESULT blocks retain their batch and operation identity
+   across adoption, edits, deletions, and reordering. Define how to carry
+   legacy and operator-authored result text without assigning unverified
+   operation metadata, then scope the repair.
 2. **Revisit spill tuning with a repeatable workload.** Use a recurring
    shell-script workload with a known effective profile and observable
    interruption from near-cutoff spills.
@@ -270,7 +273,7 @@ Neither dated vote is a literal current queue.
 - **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho... ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
-- **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... ⚠️ Stale
+- **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run...
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
 - **[T261010-state-result-history-sideslip]** Status: INCEPTION; retain observed state-mode history behavior for future consideration ⚠️ Stale
 - **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results.... ⚠️ Stale
