@@ -88,8 +88,9 @@ The [state-batch repair brief](open/261201-preserve-state-batch-result-identity.
 records a frontier control. Deleting every RESULT turn exposes the plan
 again. The next step ran both operations and sent no model request, as
 expected. The remaining defect is result correlation when RESULT blocks
-remain in the transcript. The operator paused this work after recording
-design direction in the working copy.
+remain in the transcript. The task records the operator's decision to
+carry a stable source operation ID and a separate execution handle. Work
+resumes from that decision when the operator picks up the task.
 
 [Projection discoverability](closed/260823-projection-discoverability.md#cli-help-correction-2026-12-01)
 is verified and closed. Top-level and transcript help describe the emitted

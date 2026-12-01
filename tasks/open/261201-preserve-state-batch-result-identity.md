@@ -15,9 +15,32 @@ Keep each adopted result bound to its original state-batch operation. Preserve u
 
 ## Status
 
-The operator confirmed that the transcript frontier controls execution.
-The specific RESULT representation and projection acceptance cases below
-remain a pre-edit proposal. No runtime changes.
+The operator confirmed the design direction below and paused work after
+recording it. Resume from this decision. No runtime changes.
+
+## Operator decision (2026-12-01)
+
+- Use a content-derived identity for each source operation, following the
+  existing block-ID approach. An unchanged operation keeps its source ID
+  across reruns. The source ID tells us what ran.
+- Carry an explicit execution handle in the result transcript, reusing the
+  existing journal execution identity. A rerun emits a fresh handle.
+  Reprojecting and adopting an earlier run should preserve its handle so the
+  operator can choose that run's evidence. The handle tells us which run
+  produced the result. Ambiguous or unverifiable text stays visible without
+  run-specific metadata.
+- Keep execution driven by the transcript frontier. Deleting all results
+  can expose the plan for a fresh explicit step. Result correlation never
+  gates execution.
+
+On resumption, inspect the existing block-ID implementation and the journal
+transition identity, then choose the smallest transcript encoding that
+carries both identities and distinguishes any multipart output. The candidate
+below is a starting point and needs the source-derived identity added to it.
+Use the existing reprojection and recovery surfaces. A new run picker or
+recovery system is outside this slice. For review, lead with the observable
+cases: an edited or reordered result retains its attribution, a rerun gets a
+fresh handle, and adopting an earlier projection selects its original run.
 
 ## Scope
 
@@ -51,9 +74,10 @@ Changing in-flight execution and interruption handling is outside this task.
   A valid tag must be unique among visible headings and match a rendered
   part of one admissible, journal-backed outcome. The admissible batch
   belongs to the currently selected state anchor within its one-observation
-  window. A tag cannot select an older transition, repair missing history,
-  or grant execution. Duplicate tags or duplicate journal keys are
-  ambiguous even when their bodies are identical.
+  window. Adopting a projection of an earlier run can restore its original
+  handle in the selected context. A pasted handle alone cannot reopen an
+  expired window, repair missing history, or grant execution. Duplicate tags
+  or duplicate journal keys are ambiguous even when their bodies are identical.
 - If an endpoint requires an operation or provider call ID, the adopted
   transcript must carry that ID or an explicit handle that resolves to it.
   State observation indexes and provider-native call IDs serve distinct
