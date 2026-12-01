@@ -5,7 +5,7 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-11-30
+### Current focus — 2026-12-01
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
@@ -83,6 +83,13 @@ last. The journal retained all three outcomes. Stdout attached the failure
 line to the last successful result, and the next request joined result
 bodies by position. Deleting one of two successful results also gave the
 surviving body the deleted operation's artifact metadata.
+
+The [state-batch repair brief](open/261201-preserve-state-batch-result-identity.md#pre-edit-verification-matrix)
+also verifies that deleting every RESULT turn reruns the unchanged batch
+on the same state anchor. The CLI appended two new tool outcomes and
+sent no model request. The proposed repair checks whether the exact
+staged plan has already run before reconciling RESULT text by operation.
+Source edits await operator confirmation of the verification matrix.
 
 An allow reply currently hands control back to the operator. Any
 automated allow behavior requires a separate decision about exact,
@@ -170,12 +177,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Define editable state-batch result identity.** Use the
-   [verified replay and acceptance cases](open/260926-state-step-requirements.md#mixed-state-batch-outcome-correlation)
-   to specify how RESULT blocks retain their batch and operation identity
-   across adoption, edits, deletions, and reordering. Define how to carry
-   legacy and operator-authored result text without assigning unverified
-   operation metadata, then scope the repair.
+1. **Prevent state-batch replay and result misattribution.** After operator
+   confirmation of the [pre-edit brief](open/261201-preserve-state-batch-result-identity.md),
+   guard the consumed plan at the selected state anchor, then preserve
+   operation identity through RESULT edits, removals, and reordering.
+   Legacy or operator-authored text stays visible without inferred metadata.
 2. **Revisit spill tuning with a repeatable workload.** Use a recurring
    shell-script workload with a known effective profile and observable
    interruption from near-cutoff spills.
