@@ -42,9 +42,9 @@ new observer or scheduler as a prerequisite.
 ## Documentation slice (2026-12-01)
 
 The README now groups the available views by operator intent and points to
-the CLI and transcript discovery routes. Keep this task open for the CLI
-help copy. Top-level help already points to `/help history` and lists
-`/concept-graph` and `/compact`, but describes compaction as replacing the
+the CLI and transcript discovery routes. At the time, top-level help
+already pointed to `/help history` and listed
+`/concept-graph` and `/compact`, but described compaction as replacing the
 working transcript. The running CLI instead emits an assistant handoff
 for adoption and has a separate continuation command.
 
@@ -75,3 +75,28 @@ disposable roots and a deterministic loopback completions endpoint:
 Inspected captured stdout, model requests, journals, and successor files
 under `/private/tmp/toas-projections.dGKOPB`. Documentation only. No full
 suite rerun.
+
+## CLI help correction (2026-12-01)
+
+Claimed from the projection documentation follow-on. Check top-level and
+transcript command help for an accurate description of emitted handoff
+output, verbose prompt visibility, explicit adoption, and named continuation.
+
+Top-level `toas --help` and transcript `/help full` now describe the emitted
+handoff, the prompt included by `--verbose`, and the named successor command
+after adoption. The public CLI test failed on the old description and passed
+after the correction.
+
+In fresh CLI processes, both help surfaces rendered the same description.
+A deterministic loopback replay of the documentation probe made five model
+requests. The plain and verbose variants emitted handoffs, kept the working
+files byte-identical until explicit adoption, and preserved the journal
+prefix. Each adopted handoff produced a separate named successor through
+`toas session continue --name discovery`. The verbose output included the
+prompt, and the discovery commands made no model requests. Inspected
+the help, step output, and continuation results in
+`/private/tmp/toas-compact-help-evidence-01a232c7`.
+
+`scripts/check.sh` passed in the isolated checkout with local socket support:
+4,310 tests passed, nine skipped, 100.00% statement coverage, all 17
+acceptance scenarios passed, and Ruff and mypy passed.

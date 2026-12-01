@@ -720,6 +720,10 @@ def test_main_help_flag_prints_usage(monkeypatch, capsys):
     assert "heads                    show the selected history graph leaf set as compact branch tips" in out
     assert "history [limit]          show the current root-to-head lineage as a bounded window" in out
     assert "graph [--projection ...] show the selected history graph as a topology view" in out
+    assert "/compact [--verbose]" in out
+    assert "emit an LLM-generated handoff for adoption into the transcript" in out
+    assert "--verbose includes the prompt" in out
+    assert "After adoption, run `toas session continue --name <session_name>`" in out
 
 
 def test_main_prompt_without_ref_shows_usage(monkeypatch):
