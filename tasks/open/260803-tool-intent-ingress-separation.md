@@ -223,6 +223,39 @@ each call ID with its unchanged adopted result. Repeat-attempt selection,
 other provider result envelopes, and broader cross-lane conformance remain
 open.
 
+#### Gemini REST advertisement boundary (2026-12-02)
+
+Eleven fresh `toas step` processes against loopback fixtures compared Gemini
+REST JSON and SSE with an OpenAI-compatible JSON control. All used
+`chat_messages`, the full capability profile, and `native_tools = ["echo"]`.
+The request/response captures, stdout, stderr, and step-by-step journal
+snapshots are in `/private/tmp/toas-gemini-rest-cycle.gMDL8f`.
+
+| Scenario | Wire and transcript evidence |
+| --- | --- |
+| Gemini REST, explicit `lane = "native"`, JSON and SSE | Step exited 1 before any HTTP request. Stderr cited the OpenAI-compatible target requirement. The durable failed `llm_call` recorded the selected lane, config provenance, and empty request fields. |
+| Gemini REST, lane omitted, JSON and SSE | The first request contained neither `tools` nor `toolConfig`. A fixture `functionCall` normalized into `llm_call.response.tool_calls` with a TOAS-generated ID and staged one editable YAML `echo`. Appending that turn and stepping produced one successful RESULT and one request/result pair in the journal, with no additional HTTP request. Adopting the result verbatim and adding a user question produced a second HTTP request. Its `user`, `model`, `user` contents carried only text parts, including the staged YAML and echo RESULT. |
+| OpenAI-compatible JSON, explicit `lane = "native"` | Initial and follow-up requests each advertised exactly `echo` with `tool_choice: auto`. The same three-step workflow sent the fixture call ID on both the assistant call and correlated tool response in the follow-up. |
+
+The first missing Gemini REST transition is outbound advertisement. The
+invocation builder only resolves native schemas for OpenAI-compatible chat
+requests, and the Gemini REST request converter currently emits text parts.
+Inbound staging and explicit execution already work for the replayed
+`functionCall` in JSON and SSE.
+
+Bound the next implementation slice to native advertisement. With an
+explicit native lane and eligible visible tools, both Gemini REST request
+modes should carry the selected function declarations and selection behavior,
+and the `llm_call` should record the actual outbound fields and their config
+source. Verify that hidden tools and non-native lanes emit no declarations,
+an ineligible explicit selection fails before HTTP, the OpenAI-compatible
+wire stays the same, and a replayed inbound call stages without execution
+until the next explicit step. Keep Gemini result correlation separate. It
+needs evidence of the provider metadata required to send a native call and
+response pair from one unchanged adopted result, then a live provider run
+that accepts that pair. This loopback probe establishes TOAS wire behavior
+without a live Gemini selection or acceptance result.
+
 ### Alternate ingress and shared execution already exist
 
 - `src/toas/graph.py::normalize_tool_plan` owns canonical callable aliases,
