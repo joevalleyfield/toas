@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-01
+> **Last Sync:** 2026-12-02
 
 ## 0. Manual Triage
 
@@ -194,11 +194,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Scope Gemini REST native advertisement.** Use the
-   [replay and acceptance criteria](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
-   to open a bounded follow-on for selected function declarations, JSON
-   and SSE request parity, and wire audit evidence. Treat provider-native
-   result correlation and live acceptance as a later slice.
+1. **Verify Gemini REST native advertisement.** The
+   [bounded follow-on](open/261202-advertise-gemini-rest-native-tools.md)
+   addresses the preflight refusal that blocks explicit native selection.
+   Provider-native result correlation needs its own evidence.
 2. **Preserve operation identity across RESULT edits when the operator resumes
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
@@ -255,6 +254,7 @@ Neither dated vote is a literal current queue.
   - 261201-preserve-state-batch-result-identity Preserve state batch result identity
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
+  - 261202-advertise-gemini-rest-native-tools Advertise Gemini REST native tools
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
   - 261109-payload-bound-execution-safety-hooks Payload-Bound Execution Safety Hooks and Grant Policy Convergence (related `260830-exec-grant-policy-matchers`, `261102-executable-policy-module-and-validators`, `260530-shell-lane-spawn-semantics`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
@@ -311,6 +311,7 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 - **[T261201-preserve-state-batch-result-identity]** Preserve state batch result identity
+- **[T261202-advertise-gemini-rest-native-tools]** Advertise Gemini REST native tools
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
