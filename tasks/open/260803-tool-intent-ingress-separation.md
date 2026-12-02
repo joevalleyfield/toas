@@ -256,6 +256,12 @@ response pair from one unchanged adopted result, then a live provider run
 that accepts that pair. This loopback probe establishes TOAS wire behavior
 without a live Gemini selection or acceptance result.
 
+The [advertisement follow-on](../closed/261202-advertise-gemini-rest-native-tools.md)
+verified the implementation through JSON and SSE loopback. The next live
+check should capture which model accepted the declaration and whether its
+response staged an editable call. Provider-native result correlation still
+requires evidence for a valid call and response pair.
+
 ### Alternate ingress and shared execution already exist
 
 - `src/toas/graph.py::normalize_tool_plan` owns canonical callable aliases,

@@ -5,7 +5,7 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-01
+### Current focus — 2026-12-02
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
@@ -120,12 +120,14 @@ JSON and SSE. Repeated attempts, edits, partial batches, and legacy journals
 stay textual. The [ingress parent](open/260803-tool-intent-ingress-separation.md#first-correlation-slice)
 tracks remaining provider and occurrence-selection work.
 
-The [Gemini REST replay](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
-found that explicit native selection fails before HTTP in JSON and SSE.
-With the lane omitted, replayed calls staged and executed on separate
-steps, then the follow-up carried the result as text. The OpenAI-compatible
-control advertised `echo` and sent the correlated result. Gemini's first
-gap is outbound advertisement.
+[Gemini REST native advertisement](closed/261202-advertise-gemini-rest-native-tools.md)
+is verified against loopback JSON and SSE. An explicit native lane sends
+the selected visible declarations with automatic function selection, and
+the journal records the same fields and configuration source. Hidden-only
+selection stops before HTTP. Inbound calls stage for a separate step, and
+adopted results reach Gemini as text. The OpenAI-compatible control still
+carries the original call ID on the follow-up. Live Gemini acceptance
+remains unverified.
 
 [Native-derived retries](closed/261128-native-verbatim-retry.md) are verified
 and closed. After the missing file was supplied, stepping the emitted retry
@@ -194,10 +196,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify Gemini REST native advertisement.** The
-   [bounded follow-on](open/261202-advertise-gemini-rest-native-tools.md)
-   addresses the preflight refusal that blocks explicit native selection.
-   Provider-native result correlation needs its own evidence.
+1. **Verify live Gemini REST acceptance when a configured endpoint is
+   available.** Use the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
+   to record whether Gemini accepts the advertised declaration and stages an
+   editable call. Provider-native result correlation requires separate call
+   and response metadata evidence.
 2. **Preserve operation identity across RESULT edits when the operator resumes
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
@@ -351,11 +354,11 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `9e99766c` on 2026-12-01
-  with 4,310 passes, nine skips, 100.00% statement coverage, and all 17
-  acceptance scenarios. Ruff and mypy passed. The
-  [compaction replay](closed/260823-projection-discoverability.md#cli-help-correction-2026-12-01)
-  checked both help surfaces and named continuation in fresh CLI processes.
+- **macOS:** Full `scripts/check.sh` passed at `8a04dc99` on 2026-12-02
+  with 4,317 passes, nine skips, 100.00% statement coverage, all 17
+  acceptance scenarios, Ruff, and mypy. The
+  [Gemini REST replay](closed/261202-advertise-gemini-rest-native-tools.md)
+  checked fresh CLI processes, request bodies, stdout, and journal history.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
