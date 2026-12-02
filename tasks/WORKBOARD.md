@@ -129,6 +129,12 @@ adopted results reach Gemini as text. The OpenAI-compatible control still
 carries the original call ID on the follow-up. Live Gemini acceptance
 remains unverified.
 
+[Nested repository inspection](open/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
+worked through the assistant shell tool with a workspace-relative `cwd`.
+The result and journal showed the nested Git log, and an outside directory
+was rejected. Live shell capability help omits the parameter. The
+original compound-call failure still needs its exact call and policy.
+
 [Native-derived retries](closed/261128-native-verbatim-retry.md) are verified
 and closed. After the missing file was supplied, stepping the emitted retry
 verbatim read it without another model request. The remaining operation ran
@@ -196,20 +202,24 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify live Gemini REST acceptance when a configured endpoint is
+1. **Explain nested inspection in live shell capability help.** Use the
+   [verified fixture](open/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
+   to show a single argv command with workspace-relative `cwd` and check the
+   rendered example through the CLI.
+2. **Verify live Gemini REST acceptance when a configured endpoint is
    available.** Use the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Preserve operation identity across RESULT edits when the operator resumes
+3. **Preserve operation identity across RESULT edits when the operator resumes
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
    Keep unmatched or ambiguous RESULT text visible without inferred metadata.
-3. **Handle platform reports through current reproductions.** October 30
+4. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
    native launch is outside scope. Linux parity remains unmeasured here.
-4. **Keep larger capability research conditional.** Transcript parallelism,
+5. **Keep larger capability research conditional.** Transcript parallelism,
    merged-history provenance, alternative frontends, inferred focus, and
    workboard automation should produce one bounded consumer/contract before
    becoming implementation programs.
