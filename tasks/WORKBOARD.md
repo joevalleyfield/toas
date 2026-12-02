@@ -120,6 +120,13 @@ JSON and SSE. Repeated attempts, edits, partial batches, and legacy journals
 stay textual. The [ingress parent](open/260803-tool-intent-ingress-separation.md#first-correlation-slice)
 tracks remaining provider and occurrence-selection work.
 
+The [Gemini REST replay](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
+found that explicit native selection fails before HTTP in JSON and SSE.
+With the lane omitted, replayed calls staged and executed on separate
+steps, then the follow-up carried the result as text. The OpenAI-compatible
+control advertised `echo` and sent the correlated result. Gemini's first
+gap is outbound advertisement.
+
 [Native-derived retries](closed/261128-native-verbatim-retry.md) are verified
 and closed. After the missing file was supplied, stepping the emitted retry
 verbatim read it without another model request. The remaining operation ran
@@ -187,10 +194,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Check the next native ingress gap through the shipped CLI.** Use the
-   [ingress requirements](open/260803-tool-intent-ingress-separation.md#acceptance-criteria)
-   to check what the Gemini REST driver sends and stages in a bounded
-   loopback trial. Use the first missing transition to scope any follow-on.
+1. **Scope Gemini REST native advertisement.** Use the
+   [replay and acceptance criteria](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
+   to open a bounded follow-on for selected function declarations, JSON
+   and SSE request parity, and wire audit evidence. Treat provider-native
+   result correlation and live acceptance as a later slice.
 2. **Preserve operation identity across RESULT edits when the operator resumes
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
