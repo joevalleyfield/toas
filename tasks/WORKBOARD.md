@@ -203,13 +203,17 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Check retained policy after a transcript edit.** The
-   [source-reference task](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch)
-   asks whether an earlier prose edit preserves a genuine session grant
-   when the operator retains its acknowledgment. Use fresh CLI processes
-   to compare effective grants and journal writes before and after the edit
-   and after rebuilding. This checks whether harmless edits preserve
-   decisions the operator already made.
+1. **Define how an acknowledged grant follows a transcript edit.** The
+   [fresh CLI replay](open/260831-transcript-source-reference-operations.md#session-grant-replay-2026-12-02)
+   found that a subsequent list loses the retained session grant. A bounded
+   assistant call after the rewritten list succeeds when its output is
+   withheld and is denied when the output is adopted, with or without an
+   index rebuild. The first rewritten list can report the original grant
+   even when the branch dropped both the command and acknowledgment.
+   Agree on which branch-local evidence authorizes the grant, and require
+   inspection and execution to use the same effective policy. Keep a
+   pending, unreached grant inert. Confirm the state and assertion matrix
+   before implementation.
 2. **Verify live Gemini REST acceptance when a configured endpoint is
    available.** Use the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
    to record whether Gemini accepts the advertised declaration and stages an
