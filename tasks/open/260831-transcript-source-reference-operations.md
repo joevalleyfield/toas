@@ -116,10 +116,52 @@ forward without rerunning the command. Check effective state after sync and
 rebuild, alongside the recovery case where an earlier action fails and the
 unacknowledged policy command stays pending and inert.
 
-This records desired behavior for a retained acknowledgment. Current behavior
-and the mechanism remain to be verified. Whether an operator can introduce a
-new outcome by authoring both command and acknowledgment is a separate, open
-design question. Durable records can preserve provenance in either case.
+This records desired behavior for a retained acknowledgment. Whether an
+operator can introduce a new outcome by authoring both command and
+acknowledgment remains an open design question.
+
+#### Session grant replay (2026-12-02)
+
+Using the shipped CLI in local mode, apply `/shell add uname` in a user
+turn, insert its actual stdout acknowledgment, and inspect with `/shell list`.
+Then correct a typo in an earlier turn and keep the command and acknowledgment.
+Six inspection fixtures, ten bounded execution fixtures, and one first-failure
+fixture used 68 fresh step processes plus 13 transcript or index commands.
+Each fixture isolated system and user config and made zero model calls.
+
+| Fixture | Observed |
+| --- | --- |
+| Unchanged lineage | A later list still showed the session grant after index rebuild. An assistant plan at the first frontier after the original inspection, whose stdout was withheld, ran `uname -s`. |
+| First edited step with a list frontier | List showed the session grant even in the control that removed both command and acknowledgment. The journaled query targeted the previous lineage head `n5`. |
+| Later list on the edited lineage | The query targeted the edited head `n10` and the grant was absent in all four combinations of adopting or withholding the first edited list's stdout and running or skipping index rebuild. The separate CLI `--control` grant entrypoint showed the same loss with adoption and rebuild. |
+| Bounded assistant operation on the first edited step | `uname -s` ran when both command and acknowledgment were retained and also when only the command was retained. It was denied when only the acknowledgment was retained or when both were removed. |
+| Bounded assistant operation after the edited list | It ran with the list stdout withheld and was denied with the list stdout adopted. Index rebuild made no difference in either case. The removal control was denied even though the first edited list had shown the grant. A longer unchanged-lineage sequence with adopted list results also denied the operation despite having shown the grant. |
+| Invalid revoke followed by a pending grant | The actual failure projected both slash commands for retry. With that suffix unattempted, the grant stayed absent on the edited and rebuilt lineage. There was no add request or policy override. |
+
+The original grant message `n3` had parent `n2`. In the edited inspection
+fixtures the retained grant became `n8` with parent `n7`. Only one policy
+override existed and it still referred to `n3`. The transcript-authored
+grant had one add request and success record. The `--control` variant had
+one override and no add request record. The snapshots verified the journal
+remained append-only. These are distinct paths in the current implementation.
+`step_runtime._branch_shell_grant_events` may project a textual declaration
+for execution while `operator_command_shell._handle_shell_list` resolves
+against the working head and the supplied durable events. A successful
+list on the first edited step therefore cannot establish that the edited
+branch retained the grant.
+
+Replay script and captured stdout, transcript, and journal are under
+`/private/tmp/toas-ack-grant.Elauvl` (`replay.py`, `run-o1woq6zp`).
+This evidence covers shell session grants through local CLI only.
+`/model select` and transport parity still need verification.
+
+Before source work, specify how a retained genuine mutation is proven and
+carried to the edited branch. Include command removal, acknowledgment removal,
+pending recovery, and both list/assistant execution frontiers in the acceptance
+matrix. Require a later fresh list and bounded assistant operation to agree
+after adoption and rebuild, with exactly one original mutation attempt. The
+provenance and authority rules need operator review before changing runtime
+behavior.
 
 ## Design sketch
 
