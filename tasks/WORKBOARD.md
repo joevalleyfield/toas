@@ -129,11 +129,12 @@ adopted results reach Gemini as text. The OpenAI-compatible control still
 carries the original call ID on the follow-up. Live Gemini acceptance
 remains unverified.
 
-[Nested repository inspection](open/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
-worked through the assistant shell tool with a workspace-relative `cwd`.
-The result and journal showed the nested Git log, and an outside directory
-was rejected. Live shell capability help omits the parameter. The
-original compound-call failure still needs its exact call and policy.
+[Nested repository inspection](open/261125-allow-temporary-cd-into-subdirectory-for-inspection.md#help-follow-up)
+is documented in live shell capability help. Both shell tools explain
+that an omitted `cwd` uses the workspace root. Stepping the rendered
+`shell` example in a fresh fixture selected the nested Git history,
+and omitting `cwd` selected the root history. The original compound-call
+report remains parked pending the exact call and effective policy.
 
 [Native-derived retries](closed/261128-native-verbatim-retry.md) are verified
 and closed. After the missing file was supplied, stepping the emitted retry
@@ -202,10 +203,13 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Explain nested inspection in live shell capability help.** Use the
-   [verified fixture](open/261125-allow-temporary-cd-into-subdirectory-for-inspection.md)
-   to show a single argv command with workspace-relative `cwd` and check the
-   rendered example through the CLI.
+1. **Check retained policy after a transcript edit.** The
+   [source-reference task](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch)
+   asks whether an earlier prose edit preserves a genuine session grant
+   when the operator retains its acknowledgment. Use fresh CLI processes
+   to compare effective grants and journal writes before and after the edit
+   and after rebuilding. This checks whether harmless edits preserve
+   decisions the operator already made.
 2. **Verify live Gemini REST acceptance when a configured endpoint is
    available.** Use the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
    to record whether Gemini accepts the advertised declaration and stages an
