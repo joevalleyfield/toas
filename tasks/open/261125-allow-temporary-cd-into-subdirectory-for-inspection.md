@@ -63,14 +63,26 @@ were outside this evidence slice.
 
 ## Help follow-up
 
-The live `capability_help` response for topic `shell` omitted `cwd` from both
-tool entries. `toas prompt default` listed the optional argument and its
-`cwd=.` default, with no nested inspection example. A focused help change can
-document that omitted `cwd` uses the workspace root and a supplied `cwd` must
-resolve inside it. It should show one direct argv call in a workspace-relative
-subdirectory and direct operators to `shell_script` for operators like
-`&&`. Verify the rendered help and step its example against distinct root
-and nested repositories.
+The live `capability_help` response for topic `shell` now documents the
+optional `cwd` on both tools, the workspace-root default, and the requirement
+for an existing directory within the workspace. The `shell` entry shows a
+Git log call with a replaceable workspace-relative directory and points to
+`shell_script` for operators such as `&&`.
+
+Five fresh CLI processes rendered the help, executed its YAML verbatim,
+omitted `cwd`, supplied an outside sibling, and ran `shell_script` with a
+nested `cwd`. The rendered example and the script returned the nested
+commit. Omission returned the root commit. The outside directory produced
+an error and an editable retry. Each step emitted an adoptable RESULT
+and recorded one tool request and one result with zero model calls.
+The requests retained the authored argument and successful shell results
+recorded the resolved cwd. See `/private/tmp/toas-shell-help-261202.YrrP1c`
+for the replay and captured evidence. The help follow-up is complete.
+
+The focused public tool test failed against the previous help and passed
+with the new text. The loopback-enabled `scripts/check.sh` passed 4,317
+tests with nine skips, 100.00% statement coverage and zero files below
+100%, all 17 acceptance scenarios, Ruff, and mypy.
 
 ## Sources
 

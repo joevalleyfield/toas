@@ -790,8 +790,17 @@ def test_capability_help_shell_topic_includes_both_shell_lanes():
     result = execute_call({"tool_name": "capability_help", "args": {"topic": "shell"}})
     assert result["ok"] is True
     assert result["tools"] == ["shell", "shell_script"]
-    assert "arguments.argv" in result["content"]
-    assert "arguments.script" in result["content"]
+    shell, shell_script = result["content"].split("- `shell_script`:", 1)
+    for detail in (shell, shell_script):
+        assert "optional `arguments.cwd`" in detail
+        assert "defaults to the workspace root" in detail
+        assert "existing directory within the workspace" in detail
+    assert "arguments.argv" in shell
+    assert 'argv: ["git", "log", "--oneline", "-10"]' in shell
+    assert "cwd: path/to/nested-repo" in shell
+    assert "Replace `path/to/nested-repo`" in shell
+    assert "use `shell_script` for operators like `&&`" in shell
+    assert "arguments.script" in shell_script
 
 
 def test_procedure_tool_dry_run_returns_summary():

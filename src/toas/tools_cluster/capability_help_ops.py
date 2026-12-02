@@ -40,7 +40,12 @@ TOOL_EXAMPLES: dict[str, str] = {
         "      def new_fn():\n"
         "          return 1"
     ),
-    "shell": '- operation: shell\n  arguments:\n    argv: ["pwd"]',
+    "shell": (
+        "- operation: shell\n"
+        "  arguments:\n"
+        '    argv: ["git", "log", "--oneline", "-10"]\n'
+        "    cwd: path/to/nested-repo"
+    ),
     "shell_script": (
         "- operation: shell_script\n"
         "  arguments:\n"
@@ -159,24 +164,27 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
     required = ", ".join(deps.registry[name].required_args) or "none"
     timeout_label = "unbounded" if deps.assistant_timeout_s is None else f"{deps.assistant_timeout_s}s"
     lines = [f"- `{name}`: {tool_summary(name)}", f"  required args: {required}"]
-    if name == "shell":
+    if name in {"shell", "shell_script"}:
+        if name == "shell":
+            lines.append(
+                "  callable shape: use `arguments.argv` as list[str] (not `command`/`cmd` in action lane); "
+                "use `shell_script` for operators like `&&` and `|`"
+            )
+            limit = "allowed commands"
+        else:
+            lines.append("  callable shape: use `arguments.script` as shell text for multiline/operators")
+            limit = "leading command must be allowed"
+        lines.append(
+            "  working directory: optional `arguments.cwd` defaults to the workspace root (`.`). "
+            "Use a workspace-relative path to an existing directory within the workspace."
+        )
         allowed = ", ".join(sorted(deps.shell_allowed))
-        lines.append("  callable shape: use `arguments.argv` as list[str] (not `command`/`cmd` in action lane)")
         lines.append(
             "  timeout: any positive timeout_s; "
             f"omitted default {timeout_label} "
             f"(shell.assistant_timeout_s, source={deps.assistant_timeout_source})"
         )
-        lines.append(f"  limits: workspace-bounded; allowed commands: {allowed}")
-    if name == "shell_script":
-        allowed = ", ".join(sorted(deps.shell_allowed))
-        lines.append("  callable shape: use `arguments.script` as shell text for multiline/operators")
-        lines.append(
-            "  timeout: any positive timeout_s; "
-            f"omitted default {timeout_label} "
-            f"(shell.assistant_timeout_s, source={deps.assistant_timeout_source})"
-        )
-        lines.append(f"  limits: workspace-bounded; leading command must be allowed: {allowed}")
+        lines.append(f"  limits: workspace-bounded; {limit}: {allowed}")
     if name == "capability_help":
         lines.append("  topics: core, editing, shell, debug, all, or any single tool name")
     if name == "apply_patch":
@@ -196,7 +204,10 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
         lines.append("  overwrite policy: missing files are created, append=true is non-destructive, and replacing an existing file requires either jj-captured current content or force=true")
     example = TOOL_EXAMPLES.get(name)
     if example:
-        lines.extend(["  example:", f"```yaml\n{example}\n```"])
+        label = "  example:"
+        if name == "shell":
+            label += " Replace `path/to/nested-repo` with the path to your repository relative to the workspace root."
+        lines.extend([label, f"```yaml\n{example}\n```"])
     return lines
 
 
