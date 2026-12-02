@@ -151,18 +151,15 @@ _NATIVE_ARGUMENT_SCHEMAS = {
 def _native_tool_schema(name: str) -> dict:
     tool = REGISTRY[name]
     return {
-        "type": "function",
-        "function": {
-            "name": tool.name,
-            "description": tool_summary(name),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    arg: _NATIVE_ARGUMENT_SCHEMAS[kind] for arg, kind in tool.arg_types.items()
-                },
-                "required": list(tool.required_args),
-                "additionalProperties": False,
+        "name": tool.name,
+        "description": tool_summary(name),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                arg: _NATIVE_ARGUMENT_SCHEMAS[kind] for arg, kind in tool.arg_types.items()
             },
+            "required": list(tool.required_args),
+            "additionalProperties": False,
         },
     }
 
@@ -274,7 +271,7 @@ def resolve_model_invocation(
             llm_ca_file=selected_settings.llm_ca_file,
         )
     native_tool_advertisement = None
-    schemas: list[dict] = []
+    advertised_names: list[str] = []
     capability = operator_config.capability_advertisement
     lane = capability.lane
     selected_tools = capability.native_tools
@@ -284,19 +281,28 @@ def resolve_model_invocation(
         source_key = "capability_advertisement.native_echo"
     if request_messages is None and (lane is not None or selected_tools is not None):
         request_fields: dict = {}
-        compatible = (
-            selected_settings.llm_provider == "openai"
-            and selected_settings.llm_transport_mode == "chat_messages"
-        )
-        if compatible and lane in (None, "native"):
+        chat_messages = selected_settings.llm_transport_mode == "chat_messages"
+        openai_native = chat_messages and selected_settings.llm_provider == "openai"
+        gemini_native = chat_messages and selected_settings.llm_provider == "gemini-rest"
+        if (openai_native and lane in (None, "native")) or (gemini_native and lane == "native"):
             visible = set(visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools))
-            schemas = [
-                _native_tool_schema(name)
-                for name in dict.fromkeys(selected_tools or ())
-                if name in visible
-            ]
-            if schemas:
-                request_fields = {"tools": schemas, "tool_choice": "auto"}
+            advertised_names = [name for name in dict.fromkeys(selected_tools or ()) if name in visible]
+        if advertised_names:
+            schemas = [_native_tool_schema(name) for name in advertised_names]
+            if gemini_native:
+                request_fields = {
+                    "tools": [{"functionDeclarations": [
+                        {"name": schema["name"], "description": schema["description"],
+                         "parametersJsonSchema": schema["parameters"]}
+                        for schema in schemas
+                    ]}],
+                    "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
+                }
+            else:
+                request_fields = {
+                    "tools": [{"type": "function", "function": schema} for schema in schemas],
+                    "tool_choice": "auto",
+                }
         native_tool_advertisement = {
             "source": settings_sources.get(source_key, "operator_config"),
             "request_fields": request_fields,
@@ -309,7 +315,8 @@ def resolve_model_invocation(
         if lane == "native" and not request_fields:
             reason = (
                 "the effective native_tools selection has no visible registry tools"
-                if compatible else "the selected target does not use OpenAI-compatible chat_messages"
+                if openai_native or gemini_native
+                else "the selected target does not use OpenAI-compatible chat_messages or Gemini REST chat_messages"
             )
             native_tool_advertisement["error"] = (
                 f"native advertisement unavailable: {reason}. Configure an eligible target and visible tools "
@@ -318,10 +325,10 @@ def resolve_model_invocation(
     messages = request_messages
     if messages is None:
         projection = project_messages
-        if schemas:
+        if advertised_names and selected_settings.llm_provider == "openai":
             projection = partial(
                 project_native_tool_results, events=events, project_text=project_messages,
-                advertised_names={schema["function"]["name"] for schema in schemas},
+                advertised_names=set(advertised_names),
             )
         packet = build_context_packet(
             working=working,

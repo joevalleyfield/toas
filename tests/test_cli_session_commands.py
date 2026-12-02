@@ -150,6 +150,126 @@ def test_native_tool_advertisement_on_step_wire(
         assert call["response"]["tool_calls"] == [native_call]
 
 
+@pytest.mark.parametrize(
+    ("stream", "lane", "transport", "hide_echo", "advertises", "error"),
+    [
+        (False, "native", "chat_messages", False, True, None),
+        (True, "native", "chat_messages", False, True, None),
+        (False, None, "chat_messages", False, False, None),
+        (True, "text-callable", "chat_messages", False, False, None),
+        (False, "none", "chat_messages", False, False, None),
+        (False, "native", "chat_messages", True, False, "no visible registry tools"),
+        (False, "native", "single_user_blob", False, False, "Gemini REST chat_messages"),
+    ],
+)
+def test_gemini_native_advertisement_on_step_wire(
+    tmp_path, monkeypatch, capsys, stream, lane, transport, hide_echo, advertises, error,
+):
+    import io
+    from urllib import request
+
+    from toas import cli
+    from toas.graph import read_log
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setenv("TOAS_LLM_PROVIDER", "gemini-rest")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    config = state / "config.toml"
+    config.write_text(
+        f'[generation]\ntransport_mode = "{transport}"\n'
+        f'[runtime]\nstreaming_mode = "{"enabled" if stream else "disabled"}"\n'
+        '[capability_advertisement]\nprofile = "full"\n'
+        'native_tools = ["echo", "read_file", "echo"]\n'
+        f'hidden_tools = {json.dumps(["read_file", "echo"] if hide_echo else ["read_file"])}\n'
+        + (f'lane = "{lane}"\n' if lane else ""),
+        encoding="utf-8",
+    )
+    session = state / "session.md"
+    initial = "## TOAS:USER\n\nCall echo with gemini-echo-token.\n"
+    session.write_text(initial, encoding="utf-8")
+    requests = []
+
+    def reply(req):
+        requests.append((req.full_url, json.loads(req.data)))
+        part = (
+            {"functionCall": {"name": "echo", "args": {"text": "gemini-echo-token"}}}
+            if len(requests) == 1 else {"text": "Received the result."}
+        )
+        body = json.dumps({"candidates": [{"content": {"parts": [part]}, "finishReason": "STOP"}]})
+        return io.BytesIO((f"data: {body}\n\n" if stream else body).encode())
+
+    monkeypatch.setattr(request, "urlopen", reply)
+    if error:
+        with pytest.raises(SystemExit, match=error):
+            cli.run_step()
+    else:
+        cli.run_step()
+
+    journal = state / "events.jsonl"
+    rows = read_log(str(journal))
+    first_call, = (row["payload"] for row in rows if row.get("kind") == "llm_call")
+    audit = first_call["native_tool_advertisement"]
+    assert audit["source"] == str(config)
+    assert audit.get("lane") == lane
+    assert not any(row.get("kind") in {"tool_request", "tool_result"} for row in rows)
+    if error:
+        assert requests == []
+        assert audit["request_fields"] == {}
+        assert audit["lane_source"] == str(config)
+        assert error in audit["error"] and error in first_call["error"]
+        assert first_call["error_class"] == "permanent"
+        return
+
+    (url, wire), = requests
+    assert url.endswith(":streamGenerateContent?alt=sse" if stream else ":generateContent")
+    tool_fields = {key: wire[key] for key in ("tools", "toolConfig") if key in wire}
+    assert "tools" not in wire.get("generationConfig", {})
+    assert "toolConfig" not in wire.get("generationConfig", {})
+    assert audit["request_fields"] == tool_fields
+    if not advertises:
+        assert tool_fields == {}
+        return
+
+    assert audit["lane_source"] == str(config)
+    assert tool_fields["toolConfig"] == {"functionCallingConfig": {"mode": "AUTO"}}
+    tool, = tool_fields["tools"]
+    declaration, = tool["functionDeclarations"]
+    assert set(declaration) == {"name", "description", "parametersJsonSchema"}
+    assert declaration["name"] == "echo"
+    assert declaration["parametersJsonSchema"] == {
+        "type": "object",
+        "properties": {"text": {"type": "string"}},
+        "required": ["text"],
+        "additionalProperties": False,
+    }
+    staged = capsys.readouterr().out
+    assert "[READY] native tool calls: 1" in staged
+    session.write_text(initial + "\n" + staged, encoding="utf-8")
+    cli.run_step()
+    result = capsys.readouterr().out
+    assert len(requests) == 1
+    assert "### RESULT" in result and "gemini-echo-token" in result
+    after_execution = read_log(str(journal))
+    assert after_execution[:len(rows)] == rows
+    assert [row.get("kind") for row in after_execution if row.get("kind") in {"tool_request", "tool_result"}] == [
+        "tool_request", "tool_result",
+    ]
+    session.write_text(initial + "\n" + staged + "\n" + result + "\n## TOAS:USER\n\nWhat did echo return?\n",
+                       encoding="utf-8")
+    cli.run_step()
+    assert "Received the result." in capsys.readouterr().out
+    assert len(requests) == 2
+    followup = requests[1][1]
+    assert {key: followup[key] for key in tool_fields} == tool_fields
+    assert all(set(part) == {"text"} for item in followup["contents"] for part in item["parts"])
+    assert any(
+        "### RESULT" in part["text"] and "gemini-echo-token" in part["text"]
+        for item in followup["contents"] for part in item["parts"]
+    )
+
+
 @pytest.mark.parametrize("mode", [
     "json", "sse", "identical_calls", "edited_plan", "copied_plan", "omitted", "edited_result", "short_result",
     "reordered_results", "repeated", "duplicate_ids", "partial", "lane_switch",

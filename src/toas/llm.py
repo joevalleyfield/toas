@@ -1205,7 +1205,12 @@ class GeminiRESTDriver:
         # Convert messages to Gemini format
         gemini_payload = self._convert_openai_to_gemini(request_messages, max_tokens=max_tokens)
 
-        # Merge extra_body into generationConfig if applicable
+        # Tool advertisement sits at the top level of GenerateContentRequest.
+        if extra_body:
+            gemini_payload.update({key: extra_body[key] for key in ("tools", "toolConfig") if key in extra_body})
+            extra_body = {key: value for key, value in extra_body.items() if key not in ("tools", "toolConfig")}
+
+        # Merge generation options into generationConfig.
         if extra_body:
             gen_config: dict[str, Any] = gemini_payload.setdefault("generationConfig", {})
             

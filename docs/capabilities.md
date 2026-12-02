@@ -173,7 +173,9 @@ append the emitted result blocks unchanged to return one complete execution
 batch to the model. TOAS sends the original assistant call envelope and one
 tool message for each call ID on the next generation step. Changed plans or
 result blocks, repeated attempts, partial batches, and older journals without
-execution evidence stay in the ordinary text projection. Full model-call trace
+execution evidence stay in the ordinary text projection. Gemini REST advertises
+visible selected tools with an explicit native lane and sends adopted results
+in the ordinary text projection. Full model-call trace
 shows the actual request messages. Literal XML in response text has its own
 harvester.
 

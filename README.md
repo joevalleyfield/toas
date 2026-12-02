@@ -480,7 +480,7 @@ hot_journal_limit_mb = 4            # decimal MB; 0 disables automatic events.js
 
 [capability_advertisement]
 profile = "core"                   # core|full|debug
-# native_tools = ["read_file", "search"]  # opt-in OpenAI-compatible schemas
+# native_tools = ["read_file", "search"]  # opt-in native schemas
 hidden_tools = ["echo_block"]
 # skill_allowlist = ["capture-work-narrative", "workboard"]
 # skill_denylist = ["workboard"]
@@ -526,7 +526,8 @@ code-fences seeds teach and what the conversation request advertises.
 | `native` | Teach native calls. Send schemas for the visible names in `native_tools`. |
 | `none` | Use conversation and synthesis guidance. Send no native schemas. |
 
-For example, configure an OpenAI-compatible `chat_messages` target and use:
+Use a `chat_messages` target with either an OpenAI-compatible endpoint or
+the `gemini-rest` provider:
 
 ```toml
 [capability_advertisement]
@@ -541,9 +542,10 @@ captures the lane, its source, and the native fields sent.
 
 When a native call is staged, append the assistant turn and step again to
 execute it. Append the emitted result blocks unchanged. Put any follow-up
-question in a new `## TOAS:USER` block. The next generation can then send the
-results with their original call IDs. Edited, incomplete, or repeated batches
-reach the model as ordinary text.
+question in a new `## TOAS:USER` block. An OpenAI-compatible target can then
+send results with their original call IDs. Gemini REST sends adopted results
+as text, as do OpenAI-compatible targets for edited, incomplete, or repeated
+batches.
 
 To switch for the current session, use `/config set capability_advertisement.lane none`.
 The setting affects future prompt renders and requests. Replace old seed
@@ -551,8 +553,10 @@ text explicitly if it still teaches a previous lane. TOAS continues to
 recognize inbound calls independently of what it advertises.
 
 When `lane` is omitted, `prompt.ingress` continues to select seed guidance
-and `native_tools` controls the schemas sent. In that configuration, the
-legacy `native_echo = true` selects `echo` only when `native_tools` is omitted.
+and `native_tools` controls the schemas sent to OpenAI-compatible targets.
+In that configuration, the legacy `native_echo = true` selects `echo` only
+when `native_tools` is omitted. Gemini REST requires an explicit native lane
+to send function declarations.
 
 ### Automatic Event-Journal Rollover
 

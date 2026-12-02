@@ -406,7 +406,11 @@ class GenerationRunner:
             model_call["native_tool_advertisement"] = native_tool_advertisement
         if native_calls:
             model_call["response_tool_calls"] = native_calls
-            if native_tool_advertisement and native_tool_advertisement["request_fields"]:
+            if (
+                plan.selected_settings.llm_provider == "openai"
+                and native_tool_advertisement
+                and native_tool_advertisement["request_fields"]
+            ):
                 node.setdefault("metadata", {})["native_tool_round_trip"] = True
         return GenerationOutcome(
             node=node,
