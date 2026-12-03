@@ -56,6 +56,10 @@ even if it would otherwise be omitted. TOAS records this recipe but does not
 execute it implicitly; restoration remains direct, visible operator-controlled
 manipulation.
 
+When staging restoration entries into a successor transcript, TOAS:
+- appends a bash comment with `wc`-style file counts (`# <lines> lines, <words> words, <bytes> bytes`) for existing workspace files so you can judge size before running `cat`;
+- applies per-filetype structural compactors configured in `[session.restoration_compactors]` (for example `py = 'rg -n -A3 "def |class |import" {file}'` by default) when `session.restoration_compaction = true`, keeping `AGENTS.md` as `cat AGENTS.md`. Toggle globally with `session.restoration_compaction = false` or disable/override per extension with `py = ""` or a custom template.
+
 ## Explicit Vim Successor Continuation
 
 After a successful `/compact`, `:ToasContinue` (default `<leader>r`) prepares a

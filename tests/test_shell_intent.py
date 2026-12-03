@@ -76,6 +76,25 @@ def test_shell_argv_from_command_handles_invalid_shell_quoting():
     assert shell_argv_from_command("echo 'unterminated") is None
 
 
+def test_shell_argv_from_command_strips_unquoted_shell_comments():
+    assert shell_argv_from_command("cat AGENTS.md  # 10 lines, 50 words, 300 bytes") == ["cat", "AGENTS.md"]
+    assert shell_argv_from_command('rg -n "def " foo.py # 20 lines') == ["rg", "-n", "def ", "foo.py"]
+    assert shell_argv_from_command("echo foo#bar # trailing") == ["echo", "foo#bar"]
+    assert shell_argv_from_command('echo "a # b" # trailing') == ["echo", "a # b"]
+    assert shell_argv_from_command(r'echo "a\"b" # trailing') == ["echo", 'a"b']
+    assert shell_argv_from_command("echo 'a # b' # trailing") == ["echo", "a # b"]
+    assert shell_argv_from_command(r"echo a \# b # trailing") == ["echo", "a", "#", "b"]
+    assert shell_argv_from_command("# comment only") is None
+
+
+def test_extract_user_shell_command_handles_quotes_in_trailing_comments():
+    from toas.shell_intent import extract_user_shell_command_spans, extract_user_tail_shell_command_with_status
+
+    content = "$ cat AGENTS.md  # check if it's needed \\"
+    assert extract_user_tail_shell_command_with_status(content) == ("cat AGENTS.md  # check if it's needed \\", True)
+    assert extract_user_shell_command_spans(content) == [("cat AGENTS.md  # check if it's needed \\", True, 0)]
+
+
 def test_extract_loose_command_handles_missing_yaml_and_cmd_recovery():
     command, recovered = extract_loose_command("plain text")
     assert command is None

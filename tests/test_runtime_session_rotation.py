@@ -233,8 +233,8 @@ def test_restoration_commands_preserve_user_shape_agents_first_and_order(tmp_pat
     )
 
     assert restoration_commands(handoff, workdir=tmp_path) == [
-        "cat AGENTS.md",
-        "cat src/toas/step.py",
+        "cat AGENTS.md  # 1 lines, 1 words, 5 bytes",
+        'rg -n -A3 "def |class |import" src/toas/step.py',
         "cat 'docs/my notes.md'",
         "jj status",
         "uv run pytest -q",
@@ -245,7 +245,7 @@ def test_restoration_commands_normalize_windows_paths_to_forward_slashes(tmp_pat
     handoff = _handoff(files=r"$ cat src\toas\graph.py", commands="$ jj status")
 
     assert restoration_commands(handoff, workdir=tmp_path) == [
-        "cat src/toas/graph.py",
+        'rg -n -A3 "def |class |import" src/toas/graph.py',
         "jj status",
     ]
 
@@ -253,7 +253,7 @@ def test_restoration_commands_normalize_windows_paths_to_forward_slashes(tmp_pat
 def test_restoration_commands_add_agents_and_skip_bad_entries(tmp_path):
     (tmp_path / "AGENTS.md").write_text("rules", encoding="utf-8")
     commands = restoration_commands(_handoff(), workdir=tmp_path)
-    assert commands[0] == "cat AGENTS.md"
+    assert commands[0] == "cat AGENTS.md  # 1 lines, 1 words, 5 bytes"
 
     malformed = _handoff(
         files="\n".join(
@@ -267,16 +267,75 @@ def test_restoration_commands_add_agents_and_skip_bad_entries(tmp_path):
         commands="jj status\n$ \n$ uv run pytest -q",
     )
     assert restoration_commands(malformed, workdir=tmp_path) == [
-        "cat AGENTS.md",
+        "cat AGENTS.md  # 1 lines, 1 words, 5 bytes",
         "cat kept.txt",
         "uv run pytest -q",
     ]
     missing = _handoff().replace("### Files to Restore", "### Missing").replace(
         "### Commands to Run", "### Also Missing"
     )
-    assert restoration_commands(missing, workdir=tmp_path) == ["cat AGENTS.md"]
+    assert restoration_commands(missing, workdir=tmp_path) == ["cat AGENTS.md  # 1 lines, 1 words, 5 bytes"]
 
     assert restoration_plan(_handoff(), workdir=tmp_path) == restoration_commands(_handoff(), workdir=tmp_path)
+
+
+def test_restoration_commands_compactors_toggle_per_filetype_and_wc_comments(tmp_path, monkeypatch):
+    from pathlib import Path
+    from toas.config import OperatorConfig, SessionPolicy
+
+    (tmp_path / "AGENTS.md").write_text("# Rules\nBe concise.\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text("import os\n\ndef main():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "index.ts").write_text("export function run() {}\n", encoding="utf-8")
+    (tmp_path / "notes.md").write_text("# Notes\nhello world\n", encoding="utf-8")
+    handoff = _handoff(
+        files="$ cat app.py\n$ cat index.ts\n$ cat notes.md\n$ cat ../outside.py",
+        commands="$ pytest -q",
+    )
+
+    # Custom compactors: template without {file}, disable py with "", md configured but AGENTS.md stays cat.
+    custom_cfg = OperatorConfig(
+        session=SessionPolicy(
+            restoration_compaction=True,
+            restoration_compactors={
+                "py": "",
+                "ts": 'rg -n "export |function "',
+                "md": 'rg -n "^#" {file}',
+            },
+        )
+    )
+    assert restoration_commands(handoff, workdir=tmp_path, config=custom_cfg) == [
+        "cat AGENTS.md  # 2 lines, 4 words, 20 bytes",
+        "cat app.py  # 4 lines, 6 words, 36 bytes",
+        'rg -n "export |function " index.ts  # 1 lines, 4 words, 25 bytes',
+        'rg -n "^#" notes.md  # 2 lines, 4 words, 20 bytes',
+        "cat ../outside.py",
+        "pytest -q",
+    ]
+
+    # Global toggle off falls back to cat for all files while keeping wc comments.
+    disabled_cfg = OperatorConfig(session=SessionPolicy(restoration_compaction=False))
+    assert restoration_commands(handoff, workdir=tmp_path, config=disabled_cfg) == [
+        "cat AGENTS.md  # 2 lines, 4 words, 20 bytes",
+        "cat app.py  # 4 lines, 6 words, 36 bytes",
+        "cat index.ts  # 1 lines, 4 words, 25 bytes",
+        "cat notes.md  # 2 lines, 4 words, 20 bytes",
+        "cat ../outside.py",
+        "pytest -q",
+    ]
+
+    # OSError while reading file metadata gracefully omits wc comment.
+    def boom(_self):
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(Path, "read_bytes", boom)
+    assert restoration_commands(handoff, workdir=tmp_path, config=disabled_cfg) == [
+        "cat AGENTS.md",
+        "cat app.py",
+        "cat index.ts",
+        "cat notes.md",
+        "cat ../outside.py",
+        "pytest -q",
+    ]
 
 
 def test_suggested_continuation_name_is_deterministic_and_has_fallback():
@@ -421,7 +480,11 @@ def test_continue_session_appends_only_relationship_and_composes_messages(tmp_pa
     assert [node["role"] for node in nodes] == ["user", "user", "assistant", "user"]
     assert nodes[1]["content"] == "notes before the command\n/compact"
     assert nodes[2]["content"] == handoff
-    assert nodes[3]["content"] == "$ cat AGENTS.md\n$ cat src/toas/step.py\n$ jj status"
+    assert nodes[3]["content"] == (
+        "$ cat AGENTS.md  # 1 lines, 1 words, 5 bytes\n"
+        '$ rg -n -A3 "def |class |import" src/toas/step.py\n'
+        "$ jj status"
+    )
     assert "operation:" not in nodes[3]["content"]
     assert sum(1 for node in nodes if node["content"].startswith("# Handoff Summary")) == 1
 
@@ -779,7 +842,20 @@ def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_pat
     assert "allowed commands: echo, pytest, uv" in nodes[0]["content"]
     assert "/shell add pytest uv" in nodes[3]["content"]
     from toas.graph import project_llm_input_from_messages
-    assert project_llm_input_from_messages(nodes)[-1]["content"] == "$ cat src/toas/step.py\n$ jj status"
+    assert project_llm_input_from_messages(nodes)[-1]["content"] == (
+        '$ rg -n -A3 "def |class |import" src/toas/step.py\n$ jj status'
+    )
+
+
+def test_continue_session_respects_toas_toml_restoration_compaction_toggle(tmp_path):
+    session_path, _handoff_text = _compacted_repo(tmp_path)
+    (tmp_path / "src" / "toas").mkdir(parents=True)
+    (tmp_path / "src" / "toas" / "step.py").write_text("def step():\n    pass\n", encoding="utf-8")
+    (tmp_path / "toas.toml").write_text("[session]\nrestoration_compaction = false\n", encoding="utf-8")
+
+    out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="raw-restore")
+    nodes = parse_transcript((tmp_path / out["successor_path"]).read_text(encoding="utf-8"))
+    assert nodes[-1]["content"] == "$ cat src/toas/step.py  # 2 lines, 3 words, 21 bytes\n$ jj status"
 
 
 def test_continue_session_serializes_removed_grants_into_restoration_turn(tmp_path):

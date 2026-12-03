@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..backend_policy import generation_policy_from_config
 from ..config import (
+    DEFAULT_RESTORATION_COMPACTORS,
     OperatorConfig,
     apply_overrides,
     config_from_discovered_paths,
@@ -103,7 +104,35 @@ def _shell_entries(content: str, heading: str) -> list[str]:
     return entries
 
 
-def restoration_commands(handoff: str, *, workdir: Path) -> list[str]:
+def _file_wc_comment(workdir: Path, rel_path: str) -> str:
+    target = workdir / rel_path
+    try:
+        resolved = target.resolve()
+        if not resolved.is_relative_to(workdir.resolve()) or not resolved.is_file():
+            return ""
+        raw = resolved.read_bytes()
+    except OSError:
+        return ""
+    lines = len(raw.splitlines())
+    words = len(raw.split())
+    byte_count = len(raw)
+    return f"  # {lines} lines, {words} words, {byte_count} bytes"
+
+
+def _restoration_file_command(path: str, *, config: OperatorConfig | None) -> str:
+    quoted = shlex.quote(path)
+    session_cfg = config.session if config is not None else None
+    compaction_enabled = session_cfg.restoration_compaction if session_cfg is not None else True
+    if compaction_enabled and path.rsplit("/", 1)[-1] != "AGENTS.md":
+        compactors = session_cfg.restoration_compactors if session_cfg is not None else DEFAULT_RESTORATION_COMPACTORS
+        ext = Path(path).suffix.lstrip(".").lower()
+        template = compactors.get(ext, "") if ext else ""
+        if template:
+            return template.replace("{file}", quoted) if "{file}" in template else f"{template} {quoted}"
+    return f"cat {quoted}"
+
+
+def restoration_commands(handoff: str, *, workdir: Path, config: OperatorConfig | None = None) -> list[str]:
     file_commands = _shell_entries(handoff, "### Files to Restore")
     files: list[str] = []
     for command in file_commands:
@@ -125,14 +154,14 @@ def restoration_commands(handoff: str, *, workdir: Path) -> list[str]:
     elif agents_path.is_file():
         files.insert(0, "AGENTS.md")
 
-    commands = [f"cat {shlex.quote(path)}" for path in files]
+    commands = [f"{_restoration_file_command(path, config=config)}{_file_wc_comment(workdir, path)}" for path in files]
     commands.extend(_shell_entries(handoff, "### Commands to Run"))
     return commands
 
 
-def restoration_plan(handoff: str, *, workdir: Path) -> list[str]:
+def restoration_plan(handoff: str, *, workdir: Path, config: OperatorConfig | None = None) -> list[str]:
     """Compatibility alias; restoration is now literal user command text."""
-    return restoration_commands(handoff, workdir=workdir)
+    return restoration_commands(handoff, workdir=workdir, config=config)
 
 
 def _objective_slug(handoff: str) -> str:
@@ -361,7 +390,7 @@ def _continuation_inputs(
         prompt_output_profile=config.prompt.output_profile,
         shell_allowed_commands=resolved_grants.effective,
     )
-    commands = restoration_commands(handoff, workdir=workdir)
+    commands = restoration_commands(handoff, workdir=workdir, config=config)
     grant_commands = _predecessor_grant_commands(
         config=file_config,
         predecessor_nodes=nodes,

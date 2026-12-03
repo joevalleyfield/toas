@@ -391,11 +391,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261203-restoration-compactors-and-wc]** Per-filetype restoration compactors and wc comments
 - **[T261202-advertise-gemini-rest-native-tools]** Advertise Gemini REST native tools
 - **[T261129-repo-owned-pm-engineering-cycle]** Repo-owned PM-engineering cycle
 - **[T261128-native-verbatim-retry]** Make native-derived retries executable verbatim
 - **[T261128-native-tool-result-correlation]** Correlate native tool results
-- **[T261128-journal-assistant-recovery-attempt]** Journal attempts before assistant recovery
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

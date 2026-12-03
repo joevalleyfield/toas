@@ -225,9 +225,37 @@ def extract_user_structured_shell_command(content: str) -> str | None:
     return _LOOSE_COMMAND_EXTRACTOR._command_from_mapping(parsed)
 
 
+def _strip_shell_comment(command: str) -> str:
+    quote: str | None = None
+    escape = False
+    for index, char in enumerate(command):
+        if escape:
+            escape = False
+            continue
+        if quote == "'":
+            if char == "'":
+                quote = None
+            continue
+        if quote == '"':
+            if char == "\\":
+                escape = True
+            elif char == '"':
+                quote = None
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            continue
+        if char == "\\":
+            escape = True
+            continue
+        if char == "#" and (index == 0 or command[index - 1].isspace()):
+            return command[:index].rstrip()
+    return command
+
+
 def shell_argv_from_command(command: str) -> list[str] | None:
     try:
-        argv = shlex.split(command)
+        argv = shlex.split(_strip_shell_comment(command))
     except ValueError:
         return None
     return argv or None
@@ -319,6 +347,8 @@ def _scan_shell_line(line: str, state: _ShellScanState) -> _ShellScanState:
             escape = True
             index += 1
             continue
+        if char == "#" and (index == 0 or line[index - 1].isspace()):
+            return _ShellScanState()
         if char == "<" and index + 1 < len(line) and line[index + 1] == "<":
             heredoc, next_index = _match_heredoc(line, index)
             if heredoc is not None:

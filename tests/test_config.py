@@ -457,6 +457,7 @@ def test_config_value_choices_enum_and_bool_and_none():
     assert config_value_choices("session.turn_namespace_mode") == ("shared_dense", "role_partitioned", "shared", "role")
     assert config_value_choices("session.turn_user_namespace") == ("numeric", "nato")
     assert config_value_choices("session.turn_assistant_namespace") == ("nato", "numeric")
+    assert config_value_choices("session.restoration_compaction") == ("true", "false")
     assert config_value_choices("session.telemetry_token_estimator") is None
     assert SessionPolicy().telemetry_token_estimator == "adaptive"
     assert config_value_choices("generation.max_retries") is None
@@ -466,6 +467,29 @@ def test_config_value_choices_enum_and_bool_and_none():
 def test_config_value_choices_unknown_key():
     with pytest.raises(ValueError, match="unknown config key"):
         config_value_choices("extraction.nope")
+
+
+def test_parse_and_apply_session_restoration_compactors():
+    from toas.config import apply_dotted_override, parse_config_value
+
+    assert parse_config_value("session.restoration_compaction", "false") is False
+    assert parse_config_value("session.restoration_compactors", '.rs=rg -n "fn |struct " {file}') == {
+        "rs": 'rg -n "fn |struct " {file}'
+    }
+    assert parse_config_value("session.restoration_compactors", '{"py": "", ".ts": "rg -n export {file}"}') == {
+        "py": "",
+        "ts": "rg -n export {file}",
+    }
+    with pytest.raises(ValueError, match="invalid JSON"):
+        parse_config_value("session.restoration_compactors", "{bad")
+    with pytest.raises(ValueError, match="non-empty extension"):
+        parse_config_value("session.restoration_compactors", "=cat")
+    with pytest.raises(ValueError, match="edit toas.toml"):
+        parse_config_value("session.restoration_compactors", "[]")
+
+    cfg = apply_dotted_override(OperatorConfig(), "session.restoration_compactors", '.rs=rg -n "fn " {file}')
+    assert cfg.session.restoration_compactors["rs"] == 'rg -n "fn " {file}'
+    assert "py" in cfg.session.restoration_compactors
 
 
 def test_config_value_choices_rejects_unknown_field_in_known_section():

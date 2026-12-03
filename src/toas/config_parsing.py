@@ -1,3 +1,4 @@
+import json
 import shlex
 from dataclasses import asdict, fields
 
@@ -183,6 +184,25 @@ def parse_config_value(
         raise ValueError("backend.managed_local cannot be set via /config set; edit toas.toml")
     if dotted_key == "spill.profiles":
         raise ValueError("spill.profiles cannot be set via /config set; edit toas.toml")
+    if dotted_key == "session.restoration_compactors":
+        text = raw.strip()
+        if text.startswith("{"):
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{dotted_key}: invalid JSON: {exc}") from exc
+            return {
+                str(k).strip().lstrip(".").lower(): str(v).strip()
+                for k, v in parsed.items()
+                if str(k).strip().lstrip(".")
+            }
+        if "=" in text:
+            ext, tmpl = text.split("=", 1)
+            norm_ext = ext.strip().lstrip(".").lower()
+            if not norm_ext:
+                raise ValueError(f"{dotted_key}: expected non-empty extension before '='")
+            return {norm_ext: tmpl.strip()}
+        raise ValueError(f"{dotted_key}: expected '<ext>=<command>' or JSON object; or edit toas.toml")
     if dotted_key in {
         "spill.head_lines",
         "spill.tail_lines",

@@ -271,7 +271,15 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     prompt_values = dict(merged["prompt"])
     prompt_values["constraints"] = tuple(prompt_values["constraints"])
     prompt = classes["PromptPolicy"](**prompt_values)
-    session = classes["SessionPolicy"](**merged.get("session", {}))
+    session_values = dict(merged.get("session", {}))
+    raw_compactors = session_values.get("restoration_compactors")
+    if isinstance(raw_compactors, dict):
+        session_values["restoration_compactors"] = {
+            str(k).strip().lstrip(".").lower(): str(v).strip()
+            for k, v in raw_compactors.items()
+            if str(k).strip().lstrip(".")
+        }
+    session = classes["SessionPolicy"](**session_values)
     tool_writes = classes["ToolWritePolicy"](**merged.get("tool_writes", {}))
     backend_startup = classes["BackendStartupPolicy"](**merged.get("backend_startup", {}))
     backend_values = dict(merged.get("backend", {}))

@@ -188,6 +188,11 @@ class PromptPolicy:
     output_profile: str = "intention-tail"
 
 
+DEFAULT_RESTORATION_COMPACTORS: dict[str, str] = {
+    "py": 'rg -n -A3 "def |class |import" {file}',
+}
+
+
 @dataclass(frozen=True)
 class SessionPolicy:
     transcript_path: str = ".toas/session.md"
@@ -198,6 +203,10 @@ class SessionPolicy:
     turn_namespace_mode: str = "shared_dense"
     turn_user_namespace: str = "numeric"
     turn_assistant_namespace: str = "nato"
+    restoration_compaction: bool = True
+    restoration_compactors: dict[str, str] = field(
+        default_factory=lambda: dict(DEFAULT_RESTORATION_COMPACTORS)
+    )
 
 
 @dataclass(frozen=True)
