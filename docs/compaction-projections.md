@@ -98,6 +98,27 @@ name and path.
 toas session continue [--predecessor <transcript_path>] [--name <session_name>] [--ignore-preceding-graph] [--exclude-tail]
 ```
 
+With multiple handoffs, continuation scans the predecessor transcript for the
+latest handoff. `--predecessor` chooses the source file, while the successor
+record takes its parent from the current journal lineage. `--exclude-tail`
+trims turns after the chosen handoff.
+
+To inspect an earlier handoff without selecting a different lineage, use
+`toas transcript <message_id>`. Saving that projection and using it as the
+predecessor can render the older handoff while linking the successor to the
+newer lineage. To continue on the older branch, save the projection to a
+separate transcript and append a `## TOAS:USER` turn containing `/pwd`.
+Run both commands from the workspace root without stepping another branch
+between them.
+
+```text
+toas step --session .toas/older.md
+toas session continue --predecessor .toas/older.md --name older-branch
+```
+
+The explicit step establishes the continuation's parent on the older branch
+and keeps the original transcript file intact.
+
 This transcript lifecycle is separate from automatic `events.jsonl` segment
 rollover. Journal rollover is storage hygiene; `:ToasContinue` is an explicit
 operator projection transition.

@@ -107,3 +107,34 @@ defined packet policy rather than inheriting human decoration choices.
   whitespace, and fence balance pass; continuity/relationship fields and manual
   workboard sections are unchanged. Generated workboard synchronized. Full
   runtime suite not run for this documentation-only proposal.
+
+## Older handoff continuation probe — 2026-12-03
+
+Claimed the historical handoff consumer for an operator with two valid
+handoffs in one working transcript. On baseline `6569c497`, three isolated
+local CLI fixtures each made two `/compact` requests to a deterministic
+loopback endpoint. Older handoff `n3` and newer handoff `n7` had separate
+`compaction_projection` records. Each fixture preserved the source transcript
+byte for byte and appended all journal transitions.
+
+| Workflow | Successor body | Recorded parent and follow-up |
+| --- | --- | --- |
+| Continue the original transcript | Newer | `n7`. The first successor step descends from `n7`, and its projected model input includes the intervening source. |
+| Save `toas transcript n3` and use `--predecessor` | Older | `n7`. The read-only projection leaves the journal intact. The first successor step descends from `n7`, and its projected model input contains both handoffs and the intervening source. |
+| Step the saved projection with a `/pwd` frontier, then continue it | Older | Adoption creates `n8` as a child of `n3`. Continuation and the first successor step use that branch. Its projected model input excludes the newer handoff and intervening source. |
+
+Actual CLI help listed predecessor-path selection. Both `session continue
+--handoff n3` and `head n3` were rejected. The documented adoption path
+uses two explicitly ordered operations, with the second reading the lineage
+selected by the first. The requested one-operation selection remains open.
+Before implementing it, define how one explicit handoff target selects both
+the replay boundary and durable parent, which policy and config lineage
+follows that target, and how CLI and Vim can validate the target without
+changing ambient selection. This consumer can then be evaluated independently
+of human display labels and model-packet markers.
+
+Reproduction command in this checkout was `python3
+/private/tmp/toas-older-handoff.f5boEa/replay.py "$PWD"`. Captured stdout,
+successors, journals, projected model input, and six HTTP request bodies are
+under `/private/tmp/toas-older-handoff.f5boEa/replay-silu5t5a`. This was a CLI
+and documentation probe. The full suite and Vim/daemon parity were untested.
