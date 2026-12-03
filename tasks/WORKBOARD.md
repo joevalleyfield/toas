@@ -7,6 +7,14 @@
 
 ### Current focus — 2026-12-03
 
+The [historical continuation contract](open/260825-visible-transcript-turn-ids.md#historical-continuation-request--proposed-contract)
+now has CLI evidence for two gaps. A saved older projection can supply the
+handoff and its adopted shell grant while the successor records the newer
+parent and stages a later timeout. If a sibling is stepped after a
+successor is created, the first successor step can attach outside its
+recorded lineage. The continuation guide now advises taking that first
+step before switching branches.
+
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
 prefix and failed command to the model. Qwen corrected the read and
@@ -225,11 +233,13 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
    Keep unmatched or ambiguous RESULT text visible without inferred metadata.
-3. **Specify one-operation historical handoff selection.** Use the
-   [older handoff probe](open/260825-visible-transcript-turn-ids.md#older-handoff-continuation-probe--2026-12-03)
-   to define how a single explicit target selects the replay boundary,
-   durable parent, and effective policy and config. Keep selection local
-   to the continuation request.
+3. **Scope first-step binding to the recorded successor parent.** The
+   [continuation baseline](open/260825-visible-transcript-turn-ids.md#baseline-checks--2026-12-03)
+   reproduces the issue with the current CLI after another branch advances.
+   Define how the first successor step should bind in that state before
+   changing runtime code. The historical selector also needs two operator
+   decisions: whether to carry historical grants forward and whether a
+   matching predecessor file is required.
 4. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
