@@ -248,36 +248,3 @@ def test_resolve_backend_startup():
     )
     res_diff = resolver.resolve_backend_startup(config_diff, Path("/default/cwd"))
     assert res.fingerprint != res_diff.fingerprint
-
-
-def test_parse_transcript_shell_grant_events_comprehensive():
-    from toas.runtime.policy import parse_transcript_shell_grant_events
-
-    nodes = [
-        {"role": "user", "content": None},
-        {"role": "user", "content": "hello world"},
-        {"role": "control", "content": '/shell "unclosed'},
-        {"role": "control", "content": "/shell"},
-        {"role": "control", "content": "/shell add pytest\n/shell allow uv --scope workspace"},
-        {"role": "control", "content": "/shell remove echo\n/shell deny ls --scope workspace"},
-        {"role": "control", "content": "/shell add sh --scope invalid_scope"},
-        {"role": "control", "content": "/shell add echo --scope"},
-        {"role": "control", "content": "/shell reset\n/shell reset --scope transient\n/shell reset --scope bad"},
-        {"role": "control", "content": "/shell add jj git --scope user"},
-        {"role": "control", "content": "/shell allow ruff mypy --scope transient"},
-        {"role": "control", "content": "/shell remove cat sed tail"},
-        {"role": "control", "content": "/shell unset awk grep --scope global"},
-    ]
-    events = parse_transcript_shell_grant_events(nodes)
-    assert events == [
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "pytest"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "echo"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "reset"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "transient", "action": "reset"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "transient", "action": "add", "value": "ruff"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "transient", "action": "add", "value": "mypy"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "cat"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "sed"}},
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "remove", "value": "tail"}},
-    ]
-

@@ -202,15 +202,33 @@ Editor ownership behavior:
 - `/shell unset <grant> [--scope <scope>]`
 - `/shell reset [--scope <scope>]`
 
-A step uses one policy snapshot. Shell grant changes take effect on the next
-step. The default mutation scope is `session`.
+A step uses one policy snapshot. The default mutation scope is `session`.
+When you run a session grant command in the transcript, keep the declaration
+from its output in the working transcript to apply the change on the next
+step. Put declarations in their own USER or CONTROL turn. Use CONTROL to
+keep them out of the model's input. You can edit the declarations directly.
+TOAS reads them in transcript order and uses the resulting policy for both
+`/shell list` and bounded assistant commands. Stepping a declaration-only
+turn syncs it without calling the model.
+
+```text
+## TOAS:CONTROL
+
+Shell policy: add prefix:jj
+```
+
+Use `Shell policy: remove <grant>` to deny a grant at session scope,
+`Shell policy: unset <grant>` to clear that grant's session edit, and
+`Shell policy: reset` to clear all session edits.
+To carry a grant forward from an older transcript, add a declaration with
+the grant you want to keep.
 
 | Scope | Storage |
 | --- | --- |
 | `global` | System config, typically `/etc/toas/config.toml` on Unix or `%ProgramData%/toas/config.toml` on Windows. Set `TOAS_SYSTEM_CONFIG` to relocate it. |
 | `user` | User config at `~/.config/toas/config.toml`, with the existing `~/.toas.toml` taking precedence when present. |
 | `workspace` | Project config at `.toas/config.toml`, with the existing project `toas.toml` taking precedence when present. |
-| `session` | Session history for the current transcript lineage. |
+| `session` | Adopted declarations on the current transcript branch. Standalone `--control` changes are recorded in session history. |
 | `transient` | Highest-priority grant layer for the current transcript lineage. |
 
 Layers apply from defaults through global, user, workspace, session, and

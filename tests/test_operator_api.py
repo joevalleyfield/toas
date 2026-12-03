@@ -1,5 +1,6 @@
 
 import json
+import re
 
 import pytest
 
@@ -1591,7 +1592,8 @@ def test_transcript_text_refuses_fatal_history_corruption(tmp_path, monkeypatch)
         transcript_text(events_path=events_path)
 
 
-def test_prompt_text_resolves_with_configured_constraints(tmp_path, monkeypatch):
+@pytest.mark.parametrize("declaration", [None, "Shell policy: add uname"])
+def test_prompt_text_resolves_with_configured_constraints(tmp_path, monkeypatch, declaration):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "toas.toml").write_text(
         '[prompt]\nconstraints = ["tools-guidance-core"]\n'
@@ -1600,9 +1602,13 @@ def test_prompt_text_resolves_with_configured_constraints(tmp_path, monkeypatch)
     )
     events_path = tmp_path / ".toas/events.jsonl"
     events_path.parent.mkdir(parents=True, exist_ok=True)
-    _write_events(events_path, ['{"id":"n0","parent":null,"role":"user","content":"hello","metadata":{}}'])
+    messages = [{"id": "n0", "parent": None, "role": "user", "content": "hello", "metadata": {}}]
+    if declaration:
+        messages.append({"id": "n1", "parent": "n0", "role": "control", "content": declaration, "metadata": {}})
+    _write_events(events_path, [json.dumps(message) for message in messages])
     out = prompt_text(events_path=events_path, ref="default")
-    assert out.text.count("allowed commands: pwd") == 2
+    expected = "pwd, uname" if declaration else "pwd"
+    assert re.findall(r"allowed commands: ([^\n]+)", out.text) == [expected, expected]
 
 
 def test_prompt_list_lines_lists_assets():

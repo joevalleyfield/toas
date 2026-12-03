@@ -60,13 +60,13 @@ def _step(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, transcript: str) -> l
 
 
 def test_earlier_nonpolicy_edit_retains_a_recreated_policy_delta(monkeypatch, tmp_path, fake_shell_subprocess):
-    """Current behavior keeps policy after a harmless edit before its control."""
-    _step(monkeypatch, tmp_path, "## TOAS:USER\nP0 original wording\n\n## TOAS:CONTROL\n/shell add sh\n")
+    """An adopted declaration survives a harmless edit before its control."""
+    _step(monkeypatch, tmp_path, "## TOAS:USER\nP0 original wording\n\n## TOAS:CONTROL\nShell policy: add sh\n")
 
     events = _step(
         monkeypatch,
         tmp_path,
-        "## TOAS:USER\nP0 corrected wording only\n\n## TOAS:CONTROL\n/shell add sh\n\n" + ASSISTANT_PLAN,
+        "## TOAS:USER\nP0 corrected wording only\n\n## TOAS:CONTROL\nShell policy: add sh\n\n" + ASSISTANT_PLAN,
     )
 
     messages = _message_events(events)
@@ -110,7 +110,7 @@ def test_config_load_on_one_sibling_does_not_change_another_sibling(monkeypatch,
     _step(
         monkeypatch,
         tmp_path,
-        "## TOAS:USER\nP0 sibling\n\n## TOAS:CONTROL\n/shell add sh\n\n" + TIMEOUT_PLAN,
+        "## TOAS:USER\nP0 sibling\n\n## TOAS:CONTROL\nShell policy: add sh\n\n" + TIMEOUT_PLAN,
     )
 
     assert fake_shell_subprocess.call_args.kwargs["timeout_s"] == 5
@@ -144,7 +144,7 @@ def test_restep_after_inserted_control_creates_related_assistant_under_new_polic
     events = _step(
         monkeypatch,
         tmp_path,
-        "## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/shell add sh\n\n" + ASSISTANT_PLAN,
+        "## TOAS:USER\nP0\n\n## TOAS:CONTROL\nShell policy: add sh\n\n" + ASSISTANT_PLAN,
     )
 
     restep = [event for event in _message_events(events) if event["role"] == "assistant"][-1]
@@ -154,7 +154,7 @@ def test_restep_after_inserted_control_creates_related_assistant_under_new_polic
 
 def test_policy_delta_on_one_sibling_does_not_authorize_another_sibling(monkeypatch, tmp_path, fake_shell_subprocess):
     """Desired isolation: a P1 grant is visible only below its branch."""
-    _step(monkeypatch, tmp_path, "## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/shell add sh\n")
+    _step(monkeypatch, tmp_path, "## TOAS:USER\nP0\n\n## TOAS:CONTROL\nShell policy: add sh\n")
 
     events = _step(monkeypatch, tmp_path, "## TOAS:USER\nP0\n\n" + ASSISTANT_PLAN)
 
@@ -170,7 +170,7 @@ def test_inserted_cd_applies_to_restepped_assistant(monkeypatch, tmp_path, fake_
         tmp_path,
         "## TOAS:USER\nP0\n\n"
         f"## TOAS:CONTROL\n/cd {target}\n\n"
-        "## TOAS:CONTROL\n/shell add sh\n\n"
+        "## TOAS:CONTROL\nShell policy: add sh\n\n"
         + ASSISTANT_PLAN,
     )
 
@@ -185,7 +185,7 @@ def test_cd_on_one_sibling_does_not_change_another_sibling(monkeypatch, tmp_path
     _step(
         monkeypatch,
         tmp_path,
-        "## TOAS:USER\nP0\n\n## TOAS:CONTROL\n/shell add sh\n\n" + ASSISTANT_PLAN,
+        "## TOAS:USER\nP0\n\n## TOAS:CONTROL\nShell policy: add sh\n\n" + ASSISTANT_PLAN,
     )
 
     assert Path(fake_shell_subprocess.call_args.kwargs["cwd"]) == tmp_path
@@ -210,7 +210,7 @@ def test_workspace_add_allows_cd_before_restepped_assistant(monkeypatch, tmp_pat
         "## TOAS:USER\nP0\n\n"
         f"## TOAS:CONTROL\n/workspace add {outside}\n\n"
         f"## TOAS:CONTROL\n/cd {outside}\n\n"
-        "## TOAS:CONTROL\n/shell add sh\n\n"
+        "## TOAS:CONTROL\nShell policy: add sh\n\n"
         + ASSISTANT_PLAN,
     )
 
@@ -227,7 +227,7 @@ def test_workspace_add_on_one_sibling_does_not_expand_another(monkeypatch, tmp_p
         tmp_path,
         "## TOAS:USER\nP0\n\n"
         f"## TOAS:CONTROL\n/cd {outside}\n\n"
-        "## TOAS:CONTROL\n/shell add sh\n\n"
+        "## TOAS:CONTROL\nShell policy: add sh\n\n"
         + ASSISTANT_PLAN,
     )
 

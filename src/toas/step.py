@@ -526,14 +526,19 @@ def _resolve_shell_grants_with_sources(
     head_id: str | None = None,
     lineage_ids: set[str] | None = None,
 ) -> tuple[tuple[str, ...], tuple[str, ...], dict[str, set[str]], tuple[str, ...], tuple[str, ...]]:
-    from .runtime.policy import PolicyResolver
+    from .runtime.policy import PolicyResolver, transcript_shell_policy_events
 
     resolved_head_id = head_id or (
         next((m.get("id") for m in reversed(working) if m.get("id")), None) if working else None
     )
+    projected_events = transcript_shell_policy_events(working, events or [])
+    if working and resolved_head_id is None and lineage_ids is None and any(
+        event.get("role") and event.get("id") for event in projected_events
+    ):
+        lineage_ids = set()
     resolved = PolicyResolver().resolve_shell_grants(
         config,
-        events or [],
+        projected_events,
         head_id=resolved_head_id,
         lineage_ids=lineage_ids,
     )

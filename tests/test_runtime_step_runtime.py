@@ -17,7 +17,6 @@ from toas.runtime.step_runtime import (
     _bootstrap_seed_consequences,
     _branch_command_context_from_direct_declarations,
     _branch_config_from_direct_declarations,
-    _branch_shell_grant_events,
     _branch_workspace_scope_from_direct_declarations,
     _build_assistant_auto_staged_plan,
     _build_bootstrap_node,
@@ -178,23 +177,6 @@ def test_build_new_transcript_nodes_marks_positional_control_restep():
     )
 
     assert nodes[-1]["provenance"] == {"source": "control_restep", "restep_of": "n2"}
-
-
-def test_branch_shell_grant_events_reduce_scoped_and_reset_declarations():
-    events = _branch_shell_grant_events(
-        [
-            {"role": "control", "content": None},
-            {
-                "role": "control",
-                "content": '/shell add sh --scope workspace\n/shell reset --scope session\n/shell \n/shell "',
-            },
-            {"role": "assistant", "content": "frontier"},
-        ]
-    )
-
-    assert events == [
-        {"kind": "policy_override", "payload": {"key": "shell.allowed", "scope": "session", "action": "reset"}},
-    ]
 
 
 def test_branch_command_context_reducer_applies_ordered_cd_and_dash(tmp_path):

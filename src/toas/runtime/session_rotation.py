@@ -25,7 +25,7 @@ from ..graph import (
 from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
 from ..prompts import load_prompt_ref
 from ..transcript import extract_transcript_title, parse_transcript, render_transcript
-from .policy import PolicyResolver, parse_transcript_shell_grant_events
+from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_policy_events
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .session_file_edges import read_text_preserve_newlines
 from .session_step_edges import extract_operator_command_tail
@@ -342,9 +342,10 @@ def _continuation_inputs(
     config_overrides = active_config_overrides(events, head_id=continuation_parent_id, lineage_ids=lineage_ids)
     config = apply_overrides(file_config, config_overrides)
     prompt_ref = config.session.bootstrap_prompt_ref
+    policy_events = transcript_shell_policy_events(nodes, events)
     resolved_grants = PolicyResolver().resolve_shell_grants(
         config,
-        events,
+        policy_events,
         head_id=continuation_parent_id,
         lineage_ids=lineage_ids,
     )
@@ -364,7 +365,7 @@ def _continuation_inputs(
     grant_commands = _predecessor_grant_commands(
         config=file_config,
         predecessor_nodes=nodes,
-        events=events,
+        events=policy_events,
         head_id=continuation_parent_id,
         lineage_ids=lineage_ids,
         config_overrides=config_overrides,
@@ -445,11 +446,9 @@ def _predecessor_grant_commands(
                 continue
             commands.append(f"/config set {dotted_key} {_format_config_set_value(dotted_key, value)}")
 
-    transcript_grant_events = parse_transcript_shell_grant_events(predecessor_nodes)
-    combined_events = [*events, *transcript_grant_events]
     resolved = PolicyResolver().resolve_shell_grants(
         config,
-        combined_events,
+        events,
         head_id=head_id,
         lineage_ids=lineage_ids,
     )
@@ -458,9 +457,9 @@ def _predecessor_grant_commands(
     added = sorted(effective_set - configured_set)
     removed = sorted(configured_set - effective_set)
     if added:
-        commands.append(f"/shell add {' '.join(added)}")
+        commands.append(shlex.join(["/shell", "add", *added]))
     if removed:
-        commands.append(f"/shell remove {' '.join(removed)}")
+        commands.append(shlex.join(["/shell", "remove", *removed]))
     return commands
 
 
@@ -491,7 +490,7 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
     grant_commands = inputs.get("grant_commands", [])
     needed: list[str] = []
     if grant_commands:
-        existing_grant_events = parse_transcript_shell_grant_events(replay_nodes)
+        existing_grant_events = transcript_shell_policy_events(replay_nodes, [])
         existing_state = active_policy_state(existing_grant_events)
         existing_added = existing_state["shell_grants"]["session"]["added"]
         existing_removed = existing_state["shell_grants"]["session"]["removed"]
@@ -506,16 +505,17 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
             if len(parts) >= 3 and parts[0] == "/shell" and parts[1] == "add":
                 pending = [g for g in parts[2:] if g not in existing_added]
                 if pending:
-                    needed.append(f"/shell add {' '.join(pending)}")
+                    needed.append(shlex.join(["/shell", "add", *pending]))
             elif len(parts) >= 3 and parts[0] == "/shell" and parts[1] == "remove":
                 pending = [g for g in parts[2:] if g not in existing_removed]
                 if pending:
-                    needed.append(f"/shell remove {' '.join(pending)}")
+                    needed.append(shlex.join(["/shell", "remove", *pending]))
             elif cmd not in existing_lines:
                 needed.append(cmd)
     if inputs["exclude_tail"]:
         if needed:
-            replay_nodes.insert(handoff_index + 1, {"role": "control", "content": "\n".join(needed)})
+            declarations = [command.replace("/shell ", SHELL_DECLARATION_PREFIX, 1) for command in needed]
+            replay_nodes.insert(handoff_index + 1, {"role": "control", "content": "\n".join(declarations)})
     else:
         commands = inputs["commands"]
         restoration = _restoration_content(commands, [])

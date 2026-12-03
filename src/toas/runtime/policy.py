@@ -11,7 +11,79 @@ from unittest.mock import patch
 from ..config import OperatorConfig
 from ..llm import Settings
 from ..secrets import resolve_secret
-from ..shell_grants import normalize_shell_grants
+from ..shell_grants import normalize_shell_grants, parse_shell_grant
+
+SHELL_DECLARATION_PREFIX = "Shell policy: "
+SHELL_GRANT_ACTIONS = {"add", "remove", "unset", "reset"}
+_SHELL_MUTATION_COMMANDS = SHELL_GRANT_ACTIONS | {"allow", "deny"}
+
+
+def shell_declaration_events(node: dict) -> list[dict]:
+    """Read a declaration turn without treating examples or prose as edits."""
+    content = node.get("content")
+    if node.get("role") not in {"user", "control"} or not isinstance(content, str):
+        return []
+    events: list[dict] = []
+    for line in content.splitlines():
+        if not line.strip():
+            continue
+        declaration = _parse_shell_declaration(line)
+        if declaration is None:
+            return []
+        events.append(declaration)
+    return events
+
+
+def _parse_shell_declaration(line: str) -> dict | None:
+    if not line.startswith(SHELL_DECLARATION_PREFIX):
+        return None
+    try:
+        action, *tokens = shlex.split(line.removeprefix(SHELL_DECLARATION_PREFIX))
+        if action not in SHELL_GRANT_ACTIONS or (action == "reset") == bool(tokens):
+            return None
+        grants = tuple(parse_shell_grant(token).raw for token in tokens)
+    except ValueError:
+        return None
+    return {
+        "kind": "policy_override",
+        "payload": {"key": "shell.allowed", "scope": "session", "action": action, "value": grants},
+    }
+
+
+def session_shell_grant_edit(event: dict) -> bool:
+    payload = event.get("payload", {})
+    return (
+        event.get("kind") == "policy_override"
+        and isinstance(payload, dict)
+        and payload.get("key") in {"shell.allowed", "shell.allowed_commands"}
+        and payload.get("scope") == "session"
+        and payload.get("action") in SHELL_GRANT_ACTIONS
+        and (payload["action"] != "unset" or payload.get("value") is not None)
+    )
+
+
+def transcript_shell_policy_events(working: list[dict], events: list[dict]) -> list[dict]:
+    """Merge adopted declarations with policy events from other authority paths."""
+    command_sources = {
+        event.get("related_to") for event in events
+        if event.get("kind") == "command_request"
+        and event["payload"].get("command") == "shell"
+        and (args := event["payload"].get("args", []))
+        and args[0] in _SHELL_MUTATION_COMMANDS
+        and not event["payload"].get("policy_overlay")
+    }
+    replay: list[dict] = []
+    declared = [(node.get("id"), shell_declaration_events(node)) for node in working]
+    by_id = {source_id: declarations for source_id, declarations in declared if source_id}
+    for event in events:
+        if not (session_shell_grant_edit(event) and event.get("related_to") in command_sources):
+            replay.append(event)
+        replay.extend(by_id.pop(event.get("id"), ()))
+    existing_ids = {event["id"] for event in events if "id" in event}
+    for source_id, declarations in declared:
+        if source_id not in existing_ids:
+            replay.extend(declarations)
+    return replay
 
 
 @dataclass(frozen=True)
@@ -284,64 +356,3 @@ class PolicyResolver:
             health_timeout_s=health_timeout_s,
             fingerprint=fingerprint,
         )
-
-
-def parse_transcript_shell_grant_events(nodes: list[dict]) -> list[dict]:
-    from ..graph_control_state_edges import HISTORY_POLICY_SCOPES
-
-    allowed_scopes = HISTORY_POLICY_SCOPES
-    events: list[dict] = []
-    for node in nodes:
-        content = node.get("content")
-        if not isinstance(content, str):
-            continue
-        for line in content.splitlines():
-            stripped = line.strip()
-            if not stripped.startswith("/shell ") and stripped != "/shell":
-                continue
-            try:
-                args = shlex.split(stripped)[1:]
-            except ValueError:
-                continue
-            if not args:
-                continue
-            action = args[0]
-            if action in {"add", "allow", "remove", "deny", "unset"} and len(args) >= 2:
-                tokens = list(args[1:])
-                scope = "session"
-                if "--scope" in tokens:
-                    scope_idx = tokens.index("--scope")
-                    if scope_idx + 2 == len(tokens):
-                        candidate_scope = tokens[scope_idx + 1]
-                        if candidate_scope not in allowed_scopes:
-                            continue
-                        scope = candidate_scope
-                        tokens = tokens[:scope_idx]
-                    else:
-                        continue
-                action_kind = "add" if action in {"add", "allow"} else ("remove" if action in {"remove", "deny"} else "unset")
-                for grant_token in tokens:
-                    if grant_token and not grant_token.startswith("--"):
-                        events.append({
-                            "kind": "policy_override",
-                            "payload": {
-                                "key": "shell.allowed",
-                                "scope": scope,
-                                "action": action_kind,
-                                "value": grant_token,
-                            },
-                        })
-            elif action == "reset":
-                scope = "session"
-                if len(args) == 3 and args[1] == "--scope":
-                    scope = args[2]
-                if scope in allowed_scopes:
-                    events.append({
-                        "kind": "policy_override",
-                        "payload": {
-                            "key": "shell.allowed",
-                            "scope": scope,
-                            "action": "reset",
-                        },
-                    })
-    return events

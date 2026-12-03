@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from ..config import OperatorConfig
 from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
-from .policy import PolicyResolver
+from .policy import PolicyResolver, transcript_shell_policy_events
 
 
 @dataclass(frozen=True)
@@ -329,7 +329,8 @@ def build_context_packet(
         for message in working
     ):
         lineage_ids = {message["id"] for message in working if isinstance(message.get("id"), str)}
-        resolved = PolicyResolver().resolve_shell_grants(config, events, lineage_ids=lineage_ids)
+        policy_events = transcript_shell_policy_events(working, events)
+        resolved = PolicyResolver().resolve_shell_grants(config, policy_events, lineage_ids=lineage_ids)
         if resolved.effective != resolved.configured:
             grants = ", ".join(resolved.effective) if resolved.effective else "(none)"
             messages = [{"role": "system", "content": f"Effective assistant shell grants: {grants}"}, *messages]

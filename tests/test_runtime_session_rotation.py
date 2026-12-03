@@ -759,9 +759,13 @@ def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_pat
     handoff = _handoff(commands="$ jj status")
     session_path = tmp_path / ".toas" / "session.md"
     session_path.parent.mkdir(parents=True)
+    (tmp_path / "toas.toml").write_text(
+        '[shell]\nallowed_commands = ["echo"]\n[prompt]\nconstraints = ["tools-guidance-core"]\n',
+        encoding="utf-8",
+    )
     session_path.write_text(
         "## TOAS:USER\n\nstart\n\n"
-        "## TOAS:CONTROL\n\n/shell allow pytest\n/shell add uv\n\n"
+        "## TOAS:CONTROL\n\nShell policy: add pytest uv\n\n"
         "## TOAS:USER\n\n/compact\n\n"
         f"## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",
@@ -772,6 +776,7 @@ def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_pat
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
     roles = [node["role"] for node in nodes]
     assert roles == ["user", "user", "assistant", "user"]
+    assert "allowed commands: echo, pytest, uv" in nodes[0]["content"]
     assert "/shell add pytest uv" in nodes[3]["content"]
     from toas.graph import project_llm_input_from_messages
     assert project_llm_input_from_messages(nodes)[-1]["content"] == "$ cat src/toas/step.py\n$ jj status"
@@ -783,7 +788,7 @@ def test_continue_session_serializes_removed_grants_into_restoration_turn(tmp_pa
     session_path.parent.mkdir(parents=True)
     session_path.write_text(
         "## TOAS:USER\n\nstart\n\n"
-        "## TOAS:CONTROL\n\n/shell deny echo\n\n"
+        "## TOAS:CONTROL\n\nShell policy: remove echo\n\n"
         "## TOAS:USER\n\n/compact\n\n"
         f"## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",
@@ -811,10 +816,10 @@ def test_continue_session_avoids_duplicate_grants_already_in_replay_nodes(tmp_pa
     session_path.parent.mkdir(parents=True)
     session_path.write_text(
         "## TOAS:USER\n\nstart\n\n"
-        "## TOAS:CONTROL\n\n/shell add pytest\n\n"
+        "## TOAS:CONTROL\n\nShell policy: add pytest\n\n"
         "## TOAS:USER\n\n/compact\n\n"
         f"## TOAS:ASSISTANT\n\n{handoff}\n\n"
-        "## TOAS:CONTROL\n\n/shell add pytest\n",
+        "## TOAS:CONTROL\n\nShell policy: add pytest\n",
         encoding="utf-8",
     )
 
@@ -823,7 +828,7 @@ def test_continue_session_avoids_duplicate_grants_already_in_replay_nodes(tmp_pa
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
     control_nodes = [node for node in nodes if node["role"] == "control"]
     assert len(control_nodes) == 1
-    assert control_nodes[0]["content"] == "/shell add pytest"
+    assert control_nodes[0]["content"] == "Shell policy: add pytest"
 
 
 def test_continue_session_serializes_grants_when_exclude_tail_is_true(tmp_path):
@@ -832,7 +837,7 @@ def test_continue_session_serializes_grants_when_exclude_tail_is_true(tmp_path):
     session_path.parent.mkdir(parents=True)
     session_path.write_text(
         "## TOAS:USER\n\nstart\n\n"
-        "## TOAS:CONTROL\n\n/shell add pytest\n\n"
+        "## TOAS:CONTROL\n\nShell policy: add pytest\n\n"
         "## TOAS:USER\n\n/compact\n\n"
         f"## TOAS:ASSISTANT\n\n{handoff}\n\n"
         "## TOAS:USER\n\nignore me later\n",
@@ -850,7 +855,7 @@ def test_continue_session_serializes_grants_when_exclude_tail_is_true(tmp_path):
     roles = [node["role"] for node in nodes]
     assert roles == ["user", "user", "assistant", "control"]
     assert nodes[3]["role"] == "control"
-    assert nodes[3]["content"] == "/shell add pytest"
+    assert nodes[3]["content"] == "Shell policy: add pytest"
 
 
 def test_render_successor_supports_grant_commands():
@@ -875,7 +880,7 @@ def test_render_successor_replay_supports_custom_grant_commands():
     }
     rendered = _render_successor_replay(seed="seed", inputs=inputs, newline="\n")
     nodes = parse_transcript(rendered)
-    assert any(n.get("role") == "control" and n.get("content") == "/shell reset" for n in nodes)
+    assert any(n.get("role") == "control" and n.get("content") == "Shell policy: reset" for n in nodes)
 
 
 def test_continue_session_end_to_end_allows_stepped_assistant_command(tmp_path, fake_shell_subprocess, monkeypatch):
@@ -888,7 +893,7 @@ def test_continue_session_end_to_end_allows_stepped_assistant_command(tmp_path, 
 
     session_path.write_text(
         "## TOAS:USER\n\nstart\n\n"
-        "## TOAS:CONTROL\n\n/shell allow pytest\n\n"
+        "## TOAS:CONTROL\n\nShell policy: add pytest\n\n"
         "## TOAS:USER\n\n/compact\n\n"
         f"## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",
@@ -900,6 +905,10 @@ def test_continue_session_end_to_end_allows_stepped_assistant_command(tmp_path, 
     out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="e2e-grant")
     successor_file = tmp_path / out["successor_path"]
     
+    # Reach the staged restoration before stepping an assistant plan.
+    cli.run_step(session_path=str(successor_file))
+    fake_shell_subprocess.reset_mock()
+
     # Add an assistant tool plan that runs pytest
     assistant_plan = (
         "\n## TOAS:ASSISTANT\n\n"
@@ -1072,7 +1081,7 @@ def test_continuation_policy_overlay_waits_for_user_step_and_stays_out_of_model_
     tail = "\n## TOAS:USER\n\n$ printf restored\n" if restoration else ""
     session.write_text(
         "## TOAS:USER\n\nstart\n\n"
-        f"## TOAS:CONTROL\n\n/shell add {grant or 'pytest'}\n\n"
+        f"## TOAS:CONTROL\n\nShell policy: add {grant or 'pytest'}\n\n"
         f"## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n{tail}",
         encoding="utf-8",
     )

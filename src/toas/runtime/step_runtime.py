@@ -28,6 +28,7 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
 from .operator_config_endpoint_ops import endpoint_declaration_update
+from .policy import session_shell_grant_edit, shell_declaration_events
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import (
     ReconciliationDiagnostics,
@@ -523,33 +524,6 @@ def _build_new_transcript_nodes(
 
 def _requires_execution_evidence(node: dict) -> bool:
     return node.get("metadata", {}).get("execution_requires_evidence") is True
-
-
-def _branch_shell_grant_events(working: list[dict], events: list[dict] | None = None) -> list[dict]:
-    """Project direct shell-grant declarations preceding the frontier.
-
-    This is deliberately a narrow first reducer.  It gives a rewritten
-    transcript branch its own grants without consulting unrelated journal
-    records; the fuller typed control projection will replace it.
-    """
-    from .policy import parse_transcript_shell_grant_events
-
-    replay: list[dict] = []
-    for node in working[:-1]:
-        if _requires_execution_evidence(node):
-            replay.extend(
-                {"kind": event["kind"], "payload": event["payload"]} for event in (events or [])
-                if event.get("related_to") == node.get("id")
-                and (
-                    event.get("kind") == "shell_scope_grant"
-                    or event.get("kind") == "policy_override"
-                    and event["payload"]["key"] in {"shell.allowed", "shell.allowed_commands"}
-                )
-                and node.get("id") is not None
-            )
-        else:
-            replay.extend(parse_transcript_shell_grant_events([node]))
-    return replay
 
 
 def _adjacent_config_load_resolution(*, source_message_id: str | None, events: list[dict]) -> dict | None:
@@ -1528,7 +1502,7 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
 
 
 def _handle_user_generation_fallback(*, step_mod, frontier: dict, consequences: list[dict], candidates: list[dict], working: list[dict], config, generate) -> bool:
-    if candidates or frontier["role"] != "user":
+    if candidates or frontier["role"] != "user" or shell_declaration_events(frontier):
         return False
     guarded = step_mod._generation_guard_result(working=working, config=config)
     if guarded is not None:
@@ -1659,11 +1633,7 @@ def run_step(  # noqa: PLR0913
         bind_index=bind_index,
     )
 
-    # A branch rewrite must not inherit unrelated journal grants.  The direct
-    # declarations in the reconstructed transcript are the Phase-1 policy
-    # projection; linear callers retain the legacy durable-event fallback.
     is_rewrite = handoff.lcp_index < len(log) - handoff.bind_index
-    branch_grant_events = _branch_shell_grant_events(handoff.working_for_frontier, durable_events)
     branch_source_ids = {
         node["id"] for node in handoff.working_for_frontier[:-1]
         if _requires_execution_evidence(node) and "id" in node
@@ -1699,9 +1669,9 @@ def run_step(  # noqa: PLR0913
         durable_events = [
             event for event in durable_events
             if (event.get("kind") not in {"policy_override", "config_override", "shell_scope_grant"}
+                or session_shell_grant_edit(event)
                 or event.get("related_to") in branch_source_ids)
         ]
-    policy_events = durable_events if not is_rewrite and not branch_grant_events else branch_grant_events
     generate, execute = _resolve_execution_dependencies(
         step_mod=step_mod,
         command_cwd=command_cwd,
@@ -1710,7 +1680,7 @@ def run_step(  # noqa: PLR0913
         config=config,
         generate=generate,
         execute=execute,
-        events=policy_events,
+        events=durable_events,
         config_sources=config_sources,
         stream_stdout_enabled=stream_stdout_enabled,
     )

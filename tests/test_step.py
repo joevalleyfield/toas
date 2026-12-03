@@ -874,10 +874,10 @@ run shell
     assert out[0]["payload"]["exit_code"] == 0
 
 
-def test_assistant_shell_uses_preceding_transcript_allow_override(fake_shell_subprocess):
+def test_assistant_shell_uses_preceding_transcript_grant_declaration(fake_shell_subprocess):
     transcript = """\
 ## TOAS:USER
-/shell allow sh
+Shell policy: add sh
 
 ## TOAS:ASSISTANT
 ```yaml
@@ -893,7 +893,7 @@ def test_assistant_shell_uses_preceding_transcript_allow_override(fake_shell_sub
 def test_assistant_shell_uses_preceding_transcript_prefix_grant(fake_shell_subprocess):
     transcript = """\
 ## TOAS:USER
-/shell add prefix:py
+Shell policy: add prefix:py
 
 ## TOAS:ASSISTANT
 ```yaml

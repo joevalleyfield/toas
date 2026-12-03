@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-02
+> **Last Sync:** 2026-12-03
 
 ## 0. Manual Triage
 
@@ -170,6 +170,13 @@ are verified and closed. The CLI, transcript prompt selector, and session
 continuation show the same grant list, including when it is empty. Config
 merges now retain the tools-guidance constraints used in those renders.
 
+[Session shell declarations](open/260831-transcript-source-reference-operations.md#operator-decision-on-session-shell-grants-2026-12-02)
+now carry policy when adopted into a USER or CONTROL turn. Fresh local,
+daemon, and editor-channel steps agreed on the effective grant after editing
+an earlier turn. A declaration-only step makes no model call, and changing
+the declaration heading to CONTROL preserves policy while hiding its text
+from the model.
+
 [Retry materialization](closed/260901-retry-materialization-adapters.md)
 is verified and closed. Python fence and YAML retries preserve authored
 source and enforce the visible timeout. A failed referenced JSON fence now
@@ -203,31 +210,20 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Define how an acknowledged grant follows a transcript edit.** The
-   [fresh CLI replay](open/260831-transcript-source-reference-operations.md#session-grant-replay-2026-12-02)
-   found that a subsequent list loses the retained session grant. A bounded
-   assistant call after the rewritten list succeeds when its output is
-   withheld and is denied when the output is adopted, with or without an
-   index rebuild. The first rewritten list can report the original grant
-   even when the branch dropped both the command and acknowledgment.
-   Agree on which branch-local evidence authorizes the grant, and require
-   inspection and execution to use the same effective policy. Keep a
-   pending, unreached grant inert. Confirm the state and assertion matrix
-   before implementation.
-2. **Verify live Gemini REST acceptance when a configured endpoint is
+1. **Verify live Gemini REST acceptance when a configured endpoint is
    available.** Use the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-3. **Preserve operation identity across RESULT edits when the operator resumes
+2. **Preserve operation identity across RESULT edits when the operator resumes
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
    Keep unmatched or ambiguous RESULT text visible without inferred metadata.
-4. **Handle platform reports through current reproductions.** October 30
+3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
    native launch is outside scope. Linux parity remains unmeasured here.
-5. **Keep larger capability research conditional.** Transcript parallelism,
+4. **Keep larger capability research conditional.** Transcript parallelism,
    merged-history provenance, alternative frontends, inferred focus, and
    workboard automation should produce one bounded consumer/contract before
    becoming implementation programs.

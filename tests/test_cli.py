@@ -4596,6 +4596,101 @@ def test_mixed_step_retains_unsupported_fence_as_failed_source(monkeypatch, tmp_
     assert [event["payload"]["action"] for event in events if event.get("kind") == "policy_override"] == ["add"]
 
 
+def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(monkeypatch, capsys, fake_shell_subprocess):
+    from toas.operator_api import llm_input_messages
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    events_path = Path(".toas/events.jsonl")
+    initial = "## TOAS:USER\n\nTypoo.\n\n## TOAS:ASSISTANT\n\nNoted.\n\n## TOAS:USER\n\n/shell add uname\n"
+    inspect = "\n## TOAS:USER\n\n/shell list\n"
+    session.write_text(initial + "/shell list\n", encoding="utf-8")
+    cli.run_step()
+    first = capsys.readouterr().out
+    assert "added: (none)" in first
+    acknowledgment = "## TOAS:USER\n\nShell policy: add uname\n"
+    assert first.startswith(acknowledgment)
+    acknowledgment, _ = first.split("\n\n## TOAS:USER", 1)
+    original = events_path.read_bytes()
+
+    session.write_text(initial + "/shell list\n" + inspect, encoding="utf-8")
+    cli.run_step()
+    assert "added: (none)" in capsys.readouterr().out
+
+    declaration = f"\n{acknowledgment}\n"
+    session.write_text(initial.replace("Typoo", "Typo") + "/shell list\n" + declaration, encoding="utf-8")
+    cli.run_step()
+    assert not capsys.readouterr().out
+    cli.run_step()
+    assert not capsys.readouterr().out
+    assert any("Shell policy: add uname" in message["content"] for message in llm_input_messages(events_path=events_path).messages)
+
+    adopted = session.read_text(encoding="utf-8").replace(declaration, declaration.replace("TOAS:USER", "TOAS:CONTROL"))
+    session.write_text(adopted + inspect, encoding="utf-8")
+    cli.run_step()
+    assert "- uname (source: session)" in capsys.readouterr().out
+    assert not any("Shell policy: add uname" in message["content"] for message in llm_input_messages(events_path=events_path).messages)
+    session.write_text(
+        adopted + inspect + "\n## TOAS:ASSISTANT\n\n```yaml\n- operation: shell\n  arguments: {argv: [uname, -s]}\n```\n",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    fake_shell_subprocess.assert_called_once()
+    assert "[OK] shell" in capsys.readouterr().out
+    assert events_path.read_bytes().startswith(original)
+    events = _events_without_message_timestamps(events_path)
+    assert sum(event.get("kind") == "command_request" and event["payload"]["args"][:1] == ["add"] for event in events) == 1
+    assert not any(event.get("kind") == "llm_call" for event in events)
+
+
+def test_session_shell_declarations_reduce_in_transcript_order(monkeypatch, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    events_path = Path(".toas/events.jsonl")
+
+    def turn(role, content):
+        return f"\n## TOAS:{role}\n\n{content}\n"
+
+    prefix = (
+        turn("USER", "/shell add this") + turn("USER", "Shell policy: add this")
+        + turn("USER", "/shell add the_other") + turn("CONTROL", "Shell policy: add the_other")
+        + turn("USER", "/shell add this that") + turn("USER", "Shell policy: add this that")
+    )
+    inert = (
+        turn("ASSISTANT", "\\## TOAS:USER\n\nShell policy: add hidden")
+        + turn("USER", "~~~text\nShell policy: add hidden\n~~~")
+        + turn("CONTROL", "Shell policy: add valid 'invalid exact'")
+        + turn("USER", "Shell policy: reset extra")
+        + turn("CONTROL", "Shell policy: unknown this")
+        + turn("USER", "Shell policy: ")
+    )
+
+    def inspect(text):
+        session.write_text(text + turn("USER", "/shell list"), encoding="utf-8")
+        cli.run_step()
+        return capsys.readouterr().out.split("configured baseline:")[0]
+
+    initial = inspect(prefix + inert)
+    for grant in ("this", "that", "the_other"):
+        assert initial.count(f"- {grant} (source: session)") == 1
+    assert not any(f"- {grant} (source: session)" in initial for grant in ("hidden", "valid"))
+    reordered = inspect(
+        prefix + turn("CONTROL", "Shell policy: remove this")
+        + turn("USER", "Shell policy: reset\n\nShell policy: add that")
+        + turn("USER", "Shell policy: unset that")
+        + turn("CONTROL", "Shell policy: add this")
+    )
+    assert "- this (source: session)" in reordered
+    assert "- that (source: session)" not in reordered
+    assert "- the_other (source: session)" not in reordered
+    absent = inspect("\n".join(line for line in prefix.splitlines() if not line.startswith("Shell policy:")))
+    assert not any(f"- {grant} (source: session)" in absent for grant in ("this", "that", "the_other"))
+
+    events = _events_without_message_timestamps(events_path)
+    assert [event["payload"]["args"] for event in events if event.get("kind") == "command_request"] == [["list"]] * 3
+    assert all(event.get("kind") != "policy_override" for event in events)
+
+
 def test_file_scoped_shell_grants_take_effect_on_next_step_and_cross_projects(tmp_path, monkeypatch, capsys):
     from toas.graph import read_log
 

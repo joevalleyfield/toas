@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..graph import maybe_seal_hot_journal, read_log
 from ..graph_journal_lock_edges import journal_write_lock
+from .policy import SHELL_DECLARATION_PREFIX, session_shell_grant_edit
 from .step_generation_runtime import StepCliDeps
 
 _DURABLE_SIDE_EFFECT_KEYS = {
@@ -57,6 +59,22 @@ def has_durable_mutation(
 class StepPersistenceResult:
     projection_nodes: list[dict]
     needs_trailing_newline: bool
+
+
+def _project_session_shell_acknowledgments(stdout_set: list[dict]) -> list[dict]:
+    projected = []
+    for node in stdout_set:
+        payload = node.get("policy_update")
+        if (
+            payload is not None
+            and session_shell_grant_edit({"kind": "policy_override", "payload": payload})
+            and not node.get("_executed_intent", {}).get("policy_overlay")
+        ):
+            declaration = SHELL_DECLARATION_PREFIX + shlex.join([payload["action"], *payload.get("value", ())])
+            projected.append({"role": "user", "content": declaration})
+        else:
+            projected.append(node)
+    return projected
 
 
 def persist_step_outputs_runtime(
@@ -158,6 +176,9 @@ def persist_step_outputs_runtime(
                 events=read_log(str(events_path)),
             )
     return StepPersistenceResult(
-        projection_nodes=[*synthetic_stdout_prefix, *stdout_set],
+        projection_nodes=[
+            *synthetic_stdout_prefix,
+            *(_project_session_shell_acknowledgments(stdout_set) if injected_control_command is None else stdout_set),
+        ],
         needs_trailing_newline=bool(stream_state["enabled"] and stream_state["emitted"] and not stream_state["ends_with_newline"]),
     )

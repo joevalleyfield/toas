@@ -48,7 +48,7 @@ from .runtime.diff_ancestry_view_edges import build_ancestry_lines, build_diff_l
 from .runtime.executable_grants import ExecutableGrantDenial
 from .runtime.history_view_edges import build_heads_row_input
 from .runtime.model_invocation_contracts import GenerationCompletion, TerminalGenerationFailure
-from .runtime.policy import PolicyResolver
+from .runtime.policy import PolicyResolver, transcript_shell_policy_events
 from .runtime.presentation_edges import (
     format_heads_row,
     format_recent_event_row,
@@ -620,7 +620,12 @@ def prompt_text(*, events_path: Path, ref: str, mode: str = "direct", constraint
     policy = generation_policy_from_config(operator_config)
     prompt_mode = mode or operator_config.prompt.mode
     prompt_constraints = constraints if constraints is not None else list(operator_config.prompt.constraints)
-    shell_allowed_commands = PolicyResolver().resolve_shell_grants(operator_config, events).effective
+    working = message_lineage(events)
+    head_id = working[-1]["id"] if working else None
+    policy_events = transcript_shell_policy_events(working, events)
+    shell_allowed_commands = PolicyResolver().resolve_shell_grants(
+        operator_config, policy_events, head_id=head_id,
+    ).effective
     return PromptOutcome(
         text=load_prompt_ref(
             ref,

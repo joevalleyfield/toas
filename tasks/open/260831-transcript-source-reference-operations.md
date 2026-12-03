@@ -116,9 +116,8 @@ forward without rerunning the command. Check effective state after sync and
 rebuild, alongside the recovery case where an earlier action fails and the
 unacknowledged policy command stays pending and inert.
 
-This records desired behavior for a retained acknowledgment. Whether an
-operator can introduce a new outcome by authoring both command and
-acknowledgment remains an open design question.
+The operator settled the session shell-grant rule below. The model-selection
+example remains separate.
 
 #### Session grant replay (2026-12-02)
 
@@ -155,13 +154,81 @@ Replay script and captured stdout, transcript, and journal are under
 This evidence covers shell session grants through local CLI only.
 `/model select` and transport parity still need verification.
 
-Before source work, specify how a retained genuine mutation is proven and
-carried to the edited branch. Include command removal, acknowledgment removal,
-pending recovery, and both list/assistant execution frontiers in the acceptance
-matrix. Require a later fresh list and bounded assistant operation to agree
-after adoption and rebuild, with exactly one original mutation attempt. The
-provenance and authority rules need operator review before changing runtime
-behavior.
+#### Operator decision on session shell grants (2026-12-02)
+
+An explicit session shell-policy declaration in the adopted transcript carries
+the operator's authority on that branch. A successful `/shell add`,
+`/shell remove`, or `/shell reset` emits its acknowledgment in that same
+declaration form. Adoption makes the declaration effective. The operator can
+also author the declaration directly, with or without an adjacent command.
+Read declarations in transcript order. Use one effective policy for
+`/shell list` and bounded assistant execution at the current frontier.
+
+An actual `TOAS:USER` or `TOAS:CONTROL` turn can carry the declaration.
+Changing only its heading changes model visibility and preserves policy.
+Use parsed turn boundaries so escaped headings in assistant output remain
+literal content. Bare earlier commands, including an unreached retry suffix,
+remain inert. Journaled command attempts are historical facts. The declaration
+requires no matching journaled success and creates no command execution record.
+Older sessions can be continued by adding explicit declarations when needed.
+Choose the declaration syntax in the implementation. Scope this slice to
+transcript-authored session shell policy. Standalone `--control` mutations
+that leave no declaration in the transcript are a separate design question.
+
+##### Engineering scope
+
+Operator confirmation permits implementation of adopted declarations. A
+declaration-only USER or CONTROL turn synchronizes quietly. Standalone
+`--control` keeps its session-history behavior. An acknowledgment from a
+transcript command becomes effective after adoption.
+
+##### Acceptance checks
+
+- Make one operator edit containing three earlier user commands with explicit
+  declarations between them that add `this`, `the_other`, then `this` and
+  `that`. Step only the final `/shell list`. It shows each of those three
+  grants once, and the journal shows zero executions of the grant commands.
+  Repeat with the declarations removed and verify the three grants are absent.
+- Execute a real `/shell add uname`, adopt its emitted declaration, then fix
+  an earlier typo and change only the declaration heading from `TOAS:USER`
+  to `TOAS:CONTROL`. After sync and index rebuild, fresh list and bounded
+  execution agree that `uname` is granted. Verify that model input omits
+  the CONTROL declaration and confirm exactly one grant attempt in history.
+- Check that add, remove, and reset follow transcript order. Remove an adopted
+  declaration and verify that only the remaining policy sources contribute.
+  Verify an unadopted acknowledgment and an unreached grant in a retry suffix
+  leave policy unchanged. Check that assistant content containing an escaped
+  USER or CONTROL heading cannot create a declaration.
+
+Use the CLI replay above as the baseline and capture stdout, effective
+execution policy, model input, and append-only journal evidence for the slice.
+
+##### Session declaration implementation check (2026-12-03)
+
+To adopt a mutation, retain the emitted `Shell policy:` declaration in a
+USER or CONTROL turn. A declaration-only turn can contain multiple declarations
+and syncs quietly. Reconciliation folds them in transcript order for both
+inspection and bounded execution. A reached session command records the
+attempt and emits the acknowledgment; the declaration carries the effective
+policy on the accepted branch. Continued sessions resolve the same grants
+when composing their seed and carrying policy forward.
+
+A fresh CLI replay withheld the acknowledgment, then adopted it after an
+earlier prose edit with a CONTROL heading. Inspection and bounded `uname -s`
+agreed after index rebuild, and model input omitted the declaration. The
+public CLI regressions cover duplicate additions, removal, reset, unset,
+escaped headings, fenced examples, malformed declarations, and bare earlier
+commands. Focused verification passed 352 tests with 100% statement coverage
+of the policy and session-rotation modules.
+
+The PM independently replayed the ordinary CLI across adoption, a same-step
+list, an earlier edit and index rebuild, declaration removal, a pending retry,
+and standalone `--control`. The actual daemon and persistent editor channel
+each completed four fresh grant and inspection steps with an append-only
+journal and one grant request. The continuation CLI generated a successor whose
+bootstrap prompt and first `/shell list` agreed on the adopted grant.
+`scripts/check.sh` passed 4,318 tests, with nine skips, 100.00% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.
 
 ## Design sketch
 
