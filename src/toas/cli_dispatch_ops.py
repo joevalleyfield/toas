@@ -251,9 +251,10 @@ def parse_watch_options(argv: list[str]) -> tuple[int, bool]:
     return offset, follow
 
 
-def parse_new_options(argv: list[str]) -> tuple[str | None, bool]:
+def parse_new_options(argv: list[str]) -> tuple[str | None, bool, bool]:
     slug: str | None = None
     edit = False
+    lf = False
     i = 1
     while i < len(argv):
         arg = argv[i]
@@ -261,12 +262,16 @@ def parse_new_options(argv: list[str]) -> tuple[str | None, bool]:
             edit = True
             i += 1
             continue
+        if arg == "--lf":
+            lf = True
+            i += 1
+            continue
         if not arg.startswith("-") and slug is None:
             slug = arg
             i += 1
             continue
         raise SystemExit(f"unknown option: {arg}")
-    return slug, edit
+    return slug, edit, lf
 
 
 def parse_edit_options(argv: list[str]) -> str | None:

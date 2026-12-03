@@ -3,7 +3,7 @@ FKA:
 AKA: force lf when creating a session
 Legacy index:
 
-keywords: surface, implementation, active, usability, cli, transcript, windows
+keywords: surface, implementation, historical, usability, cli, transcript, windows
 
 # Force LF when creating a session
 
@@ -26,3 +26,16 @@ Continuation inherits the predecessor's detected line endings.
    to try CRLF first. Without `--lf`, ordinary creation keeps its platform
    line endings and untitled files start empty.
 3. Continuing from an LF transcript produces an LF successor.
+
+## Verification
+
+Actual `toas new --lf --edit` launches opened titled and untitled files in
+Vim with `fileformats=dos,unix`. Vim detected `fileformat=unix` for both.
+The files contained exactly the LF-terminated title and one LF, respectively.
+Actual `toas session continue` generated an LF-only successor and preserved
+the predecessor bytes. The Vim probe ran on macOS with CRLF-first detection.
+
+The unit suite passed 4,320 tests with nine skips and 100.00% statement
+coverage, including the missing-files check. All 17 acceptance scenarios
+passed with the test environment active for their subprocesses. Ruff and
+mypy passed.

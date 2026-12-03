@@ -327,7 +327,6 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 - **[T261201-preserve-state-batch-result-identity]** Preserve state batch result identity
-- **[T261203-force-lf-when-creating-a-session]** Force LF when creating a session
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -392,11 +391,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261203-force-lf-when-creating-a-session]** Force LF when creating a session
 - **[T261202-advertise-gemini-rest-native-tools]** Advertise Gemini REST native tools
 - **[T261129-repo-owned-pm-engineering-cycle]** Repo-owned PM-engineering cycle
 - **[T261128-native-verbatim-retry]** Make native-derived retries executable verbatim
 - **[T261128-native-tool-result-correlation]** Correlate native tool results
-- **[T261128-journal-assistant-recovery-attempt]** Journal attempts before assistant recovery
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

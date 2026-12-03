@@ -49,6 +49,11 @@ trailing `MAJOR.MINOR.PATCH` components carry TOAS's SemVer-style meaning.
 
 ## CLI
 
+- `toas new [slug] [--edit] [--lf]`
+  Create a dated transcript. Use `--edit` to open it in your editor and
+  `--lf` to start with LF line endings even on Windows. Without a slug,
+  `--lf` writes one LF so the editor can detect the format.
+
 - `toas step`
   Accept transcript edits, append new durable state, and print only newly produced consequences.
   If the frontier message ends with a line of the form `$ some_shell_command`, TOAS executes that command as an explicit user shell action and prints its result as a `RESULT` block.

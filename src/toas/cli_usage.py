@@ -179,10 +179,11 @@ SKILLS_USAGE = "usage: toas skills [filter]\n\nlist discovered agent skills acro
 
 
 NEW_USAGE = (
-    "usage: toas new [slug] [--edit]\n"
+    "usage: toas new [slug] [--edit] [--lf]\n"
     "       toas new\n\n"
     "create a fresh dated session file (.toas/session-<yyMMdd-HHmm>[-slug].md)\n"
-    "slug is optional; --edit opens the created file in your editor"
+    "slug is optional; --edit opens the created file in your editor\n"
+    "--lf writes LF line endings, even on Windows; an untitled file starts with one LF"
 )
 EDIT_USAGE = (
     "usage: toas edit [path]\n\n"

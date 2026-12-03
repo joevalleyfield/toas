@@ -33,6 +33,12 @@ def test_new_with_slug_creates_dated_slug_file(tmp_path):
     assert target.exists()
 
 
+@pytest.mark.parametrize(("slug", "expected"), [("add-task", b"# Add Task\n"), (None, b"\n")])
+def test_new_lf_writes_detectable_line_ending(tmp_path, slug, expected):
+    target = sf.run_new(slug, lf=True, workdir=tmp_path)
+    assert target.read_bytes() == expected
+
+
 def test_new_collision_appends_ordinal(tmp_path):
     now = datetime(2026, 11, 11, 9, 5, 0)
     first = sf.run_new("x", workdir=tmp_path, now=now, print_fn=lambda *a: None)
