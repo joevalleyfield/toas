@@ -237,9 +237,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    [continuation baseline](open/260825-visible-transcript-turn-ids.md#baseline-checks--2026-12-03)
    reproduces the issue with the current CLI after another branch advances.
    Define how the first successor step should bind in that state before
-   changing runtime code. The historical selector also needs two operator
-   decisions: whether to carry historical grants forward and whether a
-   matching predecessor file is required.
+   changing runtime code. [Handoffs carry policy forward from the selected
+   lineage](open/260825-visible-transcript-turn-ids.md#operator-decision-on-policy-inheritance).
+   The historical selector still needs a decision on whether to require a
+   matching predecessor file.
 4. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
