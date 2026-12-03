@@ -5,7 +5,7 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-02
+### Current focus — 2026-12-03
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
@@ -94,6 +94,12 @@ expected. The remaining defect is result correlation when RESULT blocks
 remain in the transcript. The task records the operator's decision to
 carry a stable source operation ID and a separate execution handle. Work
 resumes from that decision when the operator picks up the task.
+
+The [older handoff continuation probe](open/260825-visible-transcript-turn-ids.md#older-handoff-continuation-probe--2026-12-03)
+verified that a historical predecessor file can display the older handoff
+while durable history and projected model input still follow the newer
+lineage. Stepping a separate historical projection first establishes the
+older branch. The compaction guide documents that workflow.
 
 [Projection discoverability](closed/260823-projection-discoverability.md#cli-help-correction-2026-12-01)
 is verified and closed. Top-level and transcript help describe the emitted
@@ -219,11 +225,16 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
    Keep unmatched or ambiguous RESULT text visible without inferred metadata.
-3. **Handle platform reports through current reproductions.** October 30
+3. **Specify one-operation historical handoff selection.** Use the
+   [older handoff probe](open/260825-visible-transcript-turn-ids.md#older-handoff-continuation-probe--2026-12-03)
+   to define how a single explicit target selects the replay boundary,
+   durable parent, and effective policy and config. Keep selection local
+   to the continuation request.
+4. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
    native launch is outside scope. Linux parity remains unmeasured here.
-4. **Keep larger capability research conditional.** Transcript parallelism,
+5. **Keep larger capability research conditional.** Transcript parallelism,
    merged-history provenance, alternative frontends, inferred focus, and
    workboard automation should produce one bounded consumer/contract before
    becoming implementation programs.
@@ -310,7 +321,7 @@ Neither dated vote is a literal current queue.
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading... ⚠️ Stale
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
-- **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho... ⚠️ Stale
+- **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho...
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run...
