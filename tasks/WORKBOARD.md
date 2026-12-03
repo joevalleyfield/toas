@@ -327,6 +327,7 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 - **[T261201-preserve-state-batch-result-identity]** Preserve state batch result identity
+- **[T261203-force-lf-when-creating-a-session]** Force LF when creating a session
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
