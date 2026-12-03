@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-02
+> **Last Sync:** 2026-12-03
 
 ## 0. Manual Triage
 
@@ -86,6 +86,13 @@ last. The journal retained all three outcomes. Stdout attached the failure
 line to the last successful result, and the next request joined result
 bodies by position. Deleting one of two successful results also gave the
 surviving body the deleted operation's artifact metadata.
+
+The [direct user-shell audit replay](open/261010-state-result-history-sideslip.md#direct-user-shell-audit-replay-2026-12-03)
+found one matching journal request and result for each attempted command
+in ordinary and state-seeded transcripts. A mixed turn staged its retry
+at the first failure, and a fresh step after adoption preserved the
+original journal. No audit follow-on is needed on this evidence. The
+state-lineage question remains open at its existing priority.
 
 The [state-batch repair brief](open/261201-preserve-state-batch-result-identity.md#pre-edit-verification-matrix)
 records a frontier control. Deleting every RESULT turn exposes the plan
