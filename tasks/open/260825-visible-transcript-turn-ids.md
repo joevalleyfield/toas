@@ -138,3 +138,104 @@ Reproduction command in this checkout was `python3
 successors, journals, projected model input, and six HTTP request bodies are
 under `/private/tmp/toas-older-handoff.f5boEa/replay-silu5t5a`. This was a CLI
 and documentation probe. The full suite and Vim/daemon parity were untested.
+
+## Historical continuation request — proposed contract
+
+An operator inspecting the first of two adopted handoffs should be able to
+continue from it in one operation. An explicit request needs one validated
+handoff identity in the workspace journal. That identity determines the replay
+boundary, the parent recorded for the successor, and the lineage used to
+resolve session policy and config. CLI and Vim should report the same resolved
+identity and durable outcome. A read-only preview should report it too. The
+accept request must carry the same identity when Vim prompts for a name between
+preview and creation.
+
+For a first consumer, use the exact canonical assistant message ID in the
+request's workspace, validated against its recorded compaction projection and
+source lineage. The history readers also accept prefixes and display handles.
+Those tokens need an unambiguous resolution contract before they can authorize
+a write. Cursor movement, a head switch, or another append elsewhere in the
+workspace cannot change which handoff an explicit request resolves. If the
+selected history or required provenance is unavailable, explain the refusal
+before creating a successor or appending a record.
+
+### Proposed acceptance evidence
+
+| Operator action | Evidence to check |
+| --- | --- |
+| Select older handoff H1 when newer H2 is current | The result identifies H1. The successor replays the scoped compaction command, optional visible prompt or preceding graph according to the existing option, and H1. A historical selection cuts the source conversation at H1. Fresh restoration text follows the applicable rotation contract and stays editable. The journal appends one successor relation with parent H1. The source file and prior journal bytes are intact. |
+| Preview H1, step an unrelated sibling, then accept H1 | The preview leaves files and journal intact. Acceptance resolves the same H1 or reports an explicit stale-input refusal if required source evidence changed. The first fresh step of the successor binds to the recorded H1 even if the sibling is still newest and H1 is outside its ancestry. Inspect the first new durable parent and projected model input as well as the successor file. |
+| Select H1 across different grants, config, and model selection | Give H1 and H2 distinguishable adopted grants, timeout values, and model targets. Verify which values the selected seed, policy overlay, restoration recipe, and first real successor step use. Record explicit sources. When resolving historical session values, later and sibling declarations contribute no changes. Use the current file-backed config and workspace constraints for the proposed first slice. |
+| Supply a non-handoff, unknown ID, wrong workspace, ambiguous handle, or conflicting predecessor evidence | Give a targeted refusal and leave source, journal, successor files, and selection intact. Cover a lookalike handoff copied into a transcript without matching durable compaction evidence. Check which surfaces can actually identify and refuse an out-of-scope target, since bare IDs can repeat across journals. |
+| Omit the historical target | Preserve current latest-handoff behavior, including predecessor-path and tail options. Exercise the existing busy-run and pending-queue refusals for the explicit form too. Successful creation does not run restoration commands or call a model. |
+
+Run the successful case through local CLI and the Vim request path. In
+particular, inspect the Vim suggestion and acceptance payloads and check the
+actual successor and journal suffix after a fresh step. A correct
+`session_successor` record alone is insufficient. The step currently starts
+from the latest message lineage and applies the saved parent only if it appears
+there. The successor's path and recorded parent need to drive initialization
+before that lineage is built. The present policy reducer also consults
+`session_successor` boundaries, so cover a sibling continuation after H1
+and prove policy resolution without folding in that other successor.
+
+### Operator decisions before implementation
+
+- Confirm what historical execution authority carries forward. The proposed
+  starting point uses current file-backed config and constraints plus session
+  settings and adopted declarations through H1. A grant present at H1 and
+  later removed on the original branch would be restored in the new branch
+  under that interpretation. Decide whether such historical grants can carry
+  forward directly or need fresh adoption. In both cases the recorded sources
+  and first effective policy should be visible. Config and targets referenced
+  by the older lineage can have changed or disappeared from current files.
+  A missing selection needs a visible error or a deliberate operator choice.
+- Confirm the source contract for an explicit target. Choose between a
+  workspace-journal target that can produce a successor without the original
+  source file, and an explicit predecessor path whose saved prefix must
+  match the target's durable evidence. The path currently supplies a title,
+  directory, newline convention, and replay turns. An implementation needs
+  a declared source for those fields and a rule for edited source. The
+  canonical request identity is independent of the eventual CLI option
+  spelling and human turn-label syntax.
+
+### Baseline checks — 2026-12-03
+
+At `650b025b`, the existing CLI carries a predecessor file, name, and two
+replay switches. Vim uses the runtime `session_continue` request twice and
+carries the options to both calls. Neither accepts a handoff identity. The
+runtime scans the predecessor file for replay and resolves head-linked config
+and model selection using the latest durable lineage. Shell grant resolution
+also reads the adopted declarations in the supplied predecessor.
+
+- In a two-handoff replay with genuine CONTROL declarations, H1 at `n4`
+  added `uname`. H2 at `n9` removed it and added `whoami`. Default
+  continuation used H2 and staged and advertised `whoami`. A read-only H1
+  projection supplied as predecessor staged and advertised `uname` but
+  recorded parent `n9`, and projected model input included both handoffs
+  and newer-only source. Stepping the saved H1 projection before continuing
+  created `n10` under `n4` and got H1's policy and model input on that
+  branch. Three local fixtures and six deterministic requests are in
+  `/private/tmp/toas-handoff-policy-261203/replay-hj27ke39`.
+- A separate live CLI probe saved the read-only `n3` projection, set the
+  session shell timeout to 31 at `n8` on the original line, then continued
+  from the saved file. The successor rendered the older handoff and staged
+  the later timeout, and its journal relation named `n8` as parent. The
+  original transcript bytes and journal prefix were intact. Three fresh CLI
+  processes issued zero model requests. See
+  `/private/tmp/toas-continuation-config.is05lq`.
+- Starting with the prior genuine two-handoff journal, a fresh CLI
+  continuation recorded `n7` as parent. Stepping a different transcript
+  then created sibling `n8` under the root `n0`. First stepping the saved
+  successor appended `n9` under `n0`, despite the relation naming `n7`.
+  This occurs on current continuation without an explicit historical
+  selector. It also identifies a requirement for the first historical
+  consumer. The original transcript and journal prefix stayed intact, with
+  no model requests in the three fresh CLI processes. See
+  `/private/tmp/toas-continuation-binding.MVLEtM`.
+
+The separate in-flight restoration compactor work makes the config source
+visible in another way. When that work lands, use different compactor settings
+on the two lines and inspect the staged command. This brief records
+requirements and CLI evidence. Runtime changes, full checks, and daemon/Vim
+parity remain outstanding.
