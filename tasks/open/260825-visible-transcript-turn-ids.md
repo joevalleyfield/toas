@@ -166,7 +166,7 @@ before creating a successor or appending a record.
 | Select older handoff H1 when newer H2 is current | The result identifies H1. The successor replays the scoped compaction command, optional visible prompt or preceding graph according to the existing option, and H1. A historical selection cuts the source conversation at H1. Fresh restoration text follows the applicable rotation contract and stays editable. The journal appends one successor relation with parent H1. The source file and prior journal bytes are intact. |
 | Preview H1, step an unrelated sibling, then accept H1 | The preview leaves files and journal intact. Acceptance resolves the same H1 or reports an explicit stale-input refusal if required source evidence changed. The first fresh step of the successor binds to the recorded H1 even if the sibling is still newest and H1 is outside its ancestry. Inspect the first new durable parent and projected model input as well as the successor file. |
 | Select H1 across different grants, config, and model selection | Give H1 and H2 distinguishable adopted grants, timeout values, and model targets. Verify which values the selected seed, policy overlay, restoration recipe, and first real successor step use. Record explicit sources. When resolving historical session values, later and sibling declarations contribute no changes. Use the current file-backed config and workspace constraints for the proposed first slice. |
-| Supply a non-handoff, unknown ID, wrong workspace, ambiguous handle, or conflicting predecessor evidence | Give a targeted refusal and leave source, journal, successor files, and selection intact. Cover a lookalike handoff copied into a transcript without matching durable compaction evidence. Check which surfaces can actually identify and refuse an out-of-scope target, since bare IDs can repeat across journals. |
+| Supply a non-handoff, unknown ID, ambiguous handle, or conflicting workspace or predecessor evidence | Give a targeted refusal and leave source, journal, successor files, and selection intact. Cover a lookalike handoff copied into a transcript without matching durable compaction evidence. Resolve a bare canonical ID only in the request workspace. Refuse a workspace mismatch when supplied workspace binding or source evidence establishes it, since IDs can repeat across journals. |
 | Omit the historical target | Preserve current latest-handoff behavior, including predecessor-path and tail options. Exercise the existing busy-run and pending-queue refusals for the explicit form too. Successful creation does not run restoration commands or call a model. |
 
 Run the successful case through local CLI and the Vim request path. In
@@ -239,3 +239,7 @@ visible in another way. When that work lands, use different compactor settings
 on the two lines and inspect the staged command. This brief records
 requirements and CLI evidence. Runtime changes, full checks, and daemon/Vim
 parity remain outstanding.
+
+The operator guide now advises taking the first successor step before stepping
+a different branch. The sibling replay establishes the limit of the current
+workflow even when the recorded continuation parent is correct.

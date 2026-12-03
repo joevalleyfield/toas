@@ -117,7 +117,10 @@ toas session continue --predecessor .toas/older.md --name older-branch
 ```
 
 The explicit step establishes the continuation's parent on the older branch
-and keeps the original transcript file intact.
+and keeps the original transcript file intact. Take the first step in the
+successor before stepping another branch. If a different branch becomes
+current first, the saved parent may be outside that lineage and the first
+successor step can attach elsewhere.
 
 This transcript lifecycle is separate from automatic `events.jsonl` segment
 rollover. Journal rollover is storage hygiene; `:ToasContinue` is an explicit
