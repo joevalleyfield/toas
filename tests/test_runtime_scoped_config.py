@@ -40,6 +40,7 @@ def test_config_set_and_unset_user_scope_round_trip(monkeypatch, tmp_path):
     home.mkdir()
     workdir.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
 
     user_cfg = home / ".config" / "toas" / "config.toml"

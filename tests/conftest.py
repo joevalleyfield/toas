@@ -264,6 +264,7 @@ def isolate_user_config(monkeypatch: pytest.MonkeyPatch, _isolated_user_home: Pa
     """Isolate tests from developer's global user config files (~/.config/toas/config.toml, ~/.toas.toml)."""
     monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(_isolated_user_home / "system.toml"))
     monkeypatch.setenv("HOME", str(_isolated_user_home))
+    monkeypatch.setenv("USERPROFILE", str(_isolated_user_home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(_isolated_user_home / ".config"))
     yield
     _clean_isolated_user_home(_isolated_user_home)
