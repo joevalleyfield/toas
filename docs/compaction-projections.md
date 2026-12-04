@@ -75,13 +75,9 @@ editable `$ ...` command text in a user turn after the handoff. Review
 that turn before stepping it. Applicable shell grant changes appear in a
 visible policy overlay.
 
-The transition appends one `session_successor` relationship naming the
-predecessor and successor paths, resolved seed reference, and continuation
-parent message. The first ordinary successor step then synchronizes the
-successor messages. The graph keeps one lineage and one head; only the small
-Vim buffer moves forward. A later `/compact` followed by another explicit
-continuation repeats the same lifecycle. TOAS never continues the visible
-transcript because of size or time pressure.
+Once Vim opens the new transcript, review it and step it when you're ready.
+You can still open the old transcript. To make another short transcript
+later, run `/compact` again and press `<leader>r`.
 
 Rotation safety is conservative:
 
@@ -102,9 +98,7 @@ name and path.
 toas session continue [--predecessor <transcript_path>] [--name <session_name>] [--ignore-preceding-graph] [--exclude-tail]
 ```
 
-This transcript lifecycle is separate from automatic `events.jsonl` segment
-rollover. Journal rollover is storage hygiene; `:ToasContinue` is an explicit
-operator projection transition.
+Automatic `events.jsonl` rollover leaves your transcript file in place.
 
 ## Failure Contract
 

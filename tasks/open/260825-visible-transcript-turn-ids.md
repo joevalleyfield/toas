@@ -107,3 +107,18 @@ defined packet policy rather than inheriting human decoration choices.
   whitespace, and fence balance pass; continuity/relationship fields and manual
   workboard sections are unchanged. Generated workboard synchronized. Full
   runtime suite not run for this documentation-only proposal.
+
+### Operator decision on references across journal rollover
+
+A successor can start at a fresh root when the active journal is empty.
+A reference to a turn in a sealed segment may help an operator find the
+earlier handoff. The reference is optional provenance. A missing or
+unresolvable reference never blocks an ordinary step or changes where it
+appends in the active journal.
+
+For rollover verification, check whether the new transcript carries the
+intended handoff and effective session policy, including grants and
+revocations. The fresh root alone is expected. This supersedes the
+proposed choice between reattaching to a sealed parent and refusing the
+step in the separate evidence line. The same-journal interleaving issue
+remains open.

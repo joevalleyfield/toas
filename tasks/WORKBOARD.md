@@ -17,10 +17,14 @@ and the alternate exit route unverified.
 
 The [successor binding investigation](open/260825-visible-transcript-turn-ids.md)
 recorded interruption and overlap evidence on the separate local evidence
-line at `eeba422f`. Decide how to handle sealed parents, ambiguous or already
-misbound successors, and retry after a shell effect with an uncertain audit
-before editing runtime behavior. Historical selection separately needs a
-decision on whether the journal suffices or a matching predecessor is required.
+line at `eeba422f`. The
+[rollover decision](open/260825-visible-transcript-turn-ids.md#operator-decision-on-references-across-journal-rollover)
+allows a fresh root and optional references for inspection. Verify that the
+handoff and effective session policy carry over. Before editing runtime
+behavior, settle ambiguous or already misbound successors and retries after
+a shell effect with an uncertain audit. Explicit historical selection still
+needs a decision on whether the journal suffices or a matching predecessor
+is required.
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
