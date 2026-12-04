@@ -5,7 +5,14 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-02
+### Current focus — 2026-12-03
+
+[Successor lineage binding](open/260825-visible-transcript-turn-ids.md#recorded-successor-binding--2026-12-03)
+is the next continuation repair. A fresh local CLI replay showed that an
+unrelated step can redirect a successor away from its recorded parent,
+both before and after the first successful successor step. The command
+still completes on stdout. Verify the durable parent and effective request
+lineage together before changing runtime behavior.
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
@@ -210,20 +217,26 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify live Gemini REST acceptance when a configured endpoint is
+1. **Bind registered successors to their own lineage.** Use the
+   [successor acceptance cases](open/260825-visible-transcript-turn-ids.md#recorded-successor-binding--2026-12-03)
+   for the first step and later returns after sibling activity. The operator
+   has confirmed that [handoff policy follows the selected lineage](open/260825-visible-transcript-turn-ids.md#operator-decision-on-policy-inheritance).
+   An explicit historical selector still needs a decision on whether the
+   journal suffices or a matching predecessor file is required.
+2. **Verify live Gemini REST acceptance when a configured endpoint is
    available.** Use the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Preserve operation identity across RESULT edits when the operator resumes
+3. **Preserve operation identity across RESULT edits when the operator resumes
    the task.** Follow the
    [repair brief](open/261201-preserve-state-batch-result-identity.md).
    Keep unmatched or ambiguous RESULT text visible without inferred metadata.
-3. **Handle platform reports through current reproductions.** October 30
+4. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
    native launch is outside scope. Linux parity remains unmeasured here.
-4. **Keep larger capability research conditional.** Transcript parallelism,
+5. **Keep larger capability research conditional.** Transcript parallelism,
    merged-history provenance, alternative frontends, inferred focus, and
    workboard automation should produce one bounded consumer/contract before
    becoming implementation programs.
@@ -310,7 +323,7 @@ Neither dated vote is a literal current queue.
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading... ⚠️ Stale
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
-- **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho... ⚠️ Stale
+- **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho...
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run...
