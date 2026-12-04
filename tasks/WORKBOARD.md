@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-03
+> **Last Sync:** 2026-12-04
 
 ## 0. Manual Triage
 
@@ -217,10 +217,14 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Bind registered successors to their own lineage.** Use the
-   [successor acceptance cases](open/260825-visible-transcript-turn-ids.md#recorded-successor-binding--2026-12-03)
-   for the first step and later returns after sibling activity. The operator
-   has confirmed that [handoff policy follows the selected lineage](open/260825-visible-transcript-turn-ids.md#operator-decision-on-policy-inheritance).
+1. **Review successor binding before runtime edits.** The
+   [pre-edit matrix](open/260825-visible-transcript-turn-ids.md#successor-binding-gate-review--2026-12-04)
+   traces how interleaving can redirect a registered successor and how two
+   successor paths with the same parent can cross-align. Finish checks for
+   sealed history, interrupted or concurrent writes, and daemon and Vim
+   parity. Confirm the handling of ambiguous registrations and already
+   misbound successors before implementing. The operator has confirmed that
+   [handoff policy follows the selected lineage](open/260825-visible-transcript-turn-ids.md#operator-decision-on-policy-inheritance).
    An explicit historical selector still needs a decision on whether the
    journal suffices or a matching predecessor file is required.
 2. **Verify live Gemini REST acceptance when a configured endpoint is
