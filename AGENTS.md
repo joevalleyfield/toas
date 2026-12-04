@@ -231,7 +231,13 @@ surface the actual seam.
   one seam has a clear owner, acceptance shape, and test story.
 ## Verification
 
-Run the suite:
+Run the full check (pytest with 100% coverage, acceptance tests, `ruff`, and `mypy`) before committing:
+
+```bash
+./scripts/check.sh
+```
+
+Or run pytest directly during iteration:
 
 ```bash
 uv run pytest

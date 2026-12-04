@@ -281,6 +281,7 @@ def test_restoration_commands_add_agents_and_skip_bad_entries(tmp_path):
 
 def test_restoration_commands_compactors_toggle_per_filetype_and_wc_comments(tmp_path, monkeypatch):
     from pathlib import Path
+
     from toas.config import OperatorConfig, SessionPolicy
 
     (tmp_path / "AGENTS.md").write_text("# Rules\nBe concise.\n", encoding="utf-8")

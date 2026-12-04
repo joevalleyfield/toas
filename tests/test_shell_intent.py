@@ -88,7 +88,10 @@ def test_shell_argv_from_command_strips_unquoted_shell_comments():
 
 
 def test_extract_user_shell_command_handles_quotes_in_trailing_comments():
-    from toas.shell_intent import extract_user_shell_command_spans, extract_user_tail_shell_command_with_status
+    from toas.shell_intent import (
+        extract_user_shell_command_spans,
+        extract_user_tail_shell_command_with_status,
+    )
 
     content = "$ cat AGENTS.md  # check if it's needed \\"
     assert extract_user_tail_shell_command_with_status(content) == ("cat AGENTS.md  # check if it's needed \\", True)

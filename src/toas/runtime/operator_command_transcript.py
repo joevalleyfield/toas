@@ -256,7 +256,8 @@ def handle_state_command(
                 raw = "\n".join(lines[1:-1]).strip()
         parsed_seed = yaml.safe_load(raw)
         if isinstance(parsed_seed, dict):
-            seed_state = parsed_seed.get("state") if isinstance(parsed_seed.get("state"), dict) else parsed_seed
+            nested_state = parsed_seed.get("state")
+            seed_state = nested_state if isinstance(nested_state, dict) else parsed_seed
             state.update(seed_state)
 
     rendered = render_state_turn(
