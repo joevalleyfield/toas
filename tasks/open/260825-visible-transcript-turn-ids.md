@@ -413,3 +413,63 @@ the completed coverage, including the outstanding fault and transport cases.
 Run the public replay, targeted successor/step tests and `./scripts/check.sh`
 after any implementation. Inspect a real successor's output, audit suffix
 and request separately from those mechanical checks.
+
+#### Registered successor after sealing and across transports — 2026-12-04
+
+At `32ac9c3b`, seven scratch fixtures used 28 fresh CLI processes and two
+Vim processes. Each registered an ordinary successor to `n7`. A distinct
+`/pwd` frontier identified the first successor step in each fixture.
+The replay compares the request's starting context and the message append
+parent to the recorded relation, checks the command request/result pair, and
+reads the model-input projection at the new frontier.
+
+| First successor step | Append parent | Audit context | Initial source text in model input |
+| --- | --- | --- | --- |
+| Hot journal, no sibling, local CLI, daemon CLI and Vim RPC | `n7` | `n7` | Present |
+| Hot journal, sibling `n8`, local CLI, daemon CLI and Vim RPC | `n0` | `n8` | Absent |
+| Real automatic seal before first step, local CLI | New hot root `n0` | Absent | Absent |
+
+For the seal, the workspace set `storage.hot_journal_limit_mb = 1`, and
+one unrelated transcript step sealed 1,122,282 bytes into
+`segments/000001-events.jsonl`. The segment retained both the successor
+registration and its recorded parent, while the hot file was empty.
+`history 40 --sources segments` read the sealed sibling from `n8`. The
+next ordinary step still printed a successful `/pwd` and the copied handoff
+still appeared in model input. It appended five messages with hot IDs
+`n1` through `n5`, all of which occurred in the sealed source too. The
+segment remained byte-identical. These assertions show that a bare ID
+cannot resolve a successor parent across sources and that a flat
+concatenated lookup could choose an unrelated message.
+
+The two default-session CLI cases sent `step` with `TOAS_RPC_MODE=on`.
+The daemon's request and runtime-context logs verify handling rather than
+CLI fallback. The headless Vim cases invoked `:ToasStep` with
+`rpc_local_backend` and blocking collection, recorded `rpc_async` in the
+plugin, and used the registration in the active buffer while the workspace
+default still pointed to the predecessor. The daemon logged
+`step_async_cold` and `watch` on the Vim connection. In all cases the
+visible or adopted output contained `OK slash_command`, the command result
+linked to its single request, and the submitted source and pre-existing
+journal bytes stayed intact. No step generated a model or tool request.
+Both after-sibling transports reproduce the same B1 and B2 failures as
+local mode. The pass covers this Vim RPC route and default-session daemon
+CLI route. The default Vim stdio host, reconnect, and stale buffer cases
+remain open.
+
+Replay script, summary, editor output, daemon logs, and journals are in
+`/private/tmp/toas-sg-261204/probe.py` and
+`/private/tmp/toas-sg-261204/run-xjr0nydb`. The replay requires local Unix
+socket access for daemon and Vim fixtures. It changes no implementation
+and omits the full suite.
+
+Before editing binding, confirm how an ordinary successor should behave
+when both its registration and parent are sealed. Recovering it would
+need a source-qualified parent and a defined hot-journal continuation
+contract. A refusal would need to detect that registration from sealed
+evidence and leave both history sources untouched. Verify both the selected
+behavior and a fresh unregistered transcript after seal, using B3 and
+per-source ID uniqueness. A registration kept hot with a sealed parent,
+cross-source ID ties, and interruption or a concurrent seal between lookup
+and append still need coverage. The explicit historical source contract,
+conflict and recovery behavior, and pre-edit gate confirmation remain
+pending.
