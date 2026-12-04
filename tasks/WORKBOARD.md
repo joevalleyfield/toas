@@ -219,11 +219,15 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 1. **Review successor binding before runtime edits.** The
    [pre-edit matrix](open/260825-visible-transcript-turn-ids.md#successor-binding-gate-review--2026-12-04)
-   traces how interleaving can redirect a registered successor and how two
-   successor paths with the same parent can cross-align. Finish checks for
-   sealed history, interrupted or concurrent writes, and daemon and Vim
-   parity. Confirm the handling of ambiguous registrations and already
-   misbound successors before implementing. The operator has confirmed that
+   tracks the evidence. Actual rollover can hide the recorded parent and
+   registration from step. Daemon CLI and Vim RPC match local CLI for
+   the warm control and the interleaving failure. The
+   [retry replay](open/260825-visible-transcript-turn-ids.md#retry-after-unadopted-output)
+   found a repeated shell effect with no second audit pair even without
+   interleaving. Next check interrupted and overlapping writes and resolve
+   how to handle a registration that is only in a sealed segment.
+   Confirm the treatment of ambiguous registrations and already misbound
+   successors before implementing. The operator has confirmed that
    [handoff policy follows the selected lineage](open/260825-visible-transcript-turn-ids.md#operator-decision-on-policy-inheritance).
    An explicit historical selector still needs a decision on whether the
    journal suffices or a matching predecessor file is required.

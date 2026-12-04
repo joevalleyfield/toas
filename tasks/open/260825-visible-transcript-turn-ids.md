@@ -473,3 +473,37 @@ cross-source ID ties, and interruption or a concurrent seal between lookup
 and append still need coverage. The explicit historical source contract,
 conflict and recovery behavior, and pre-edit gate confirmation remain
 pending.
+
+#### Retry after unadopted output
+
+Two local CLI replays at `32ac9c3b` resubmitted an unchanged registered
+successor after leaving the first RESULT unadopted. Each replay used 11
+fresh CLI processes across two fixtures. Both successors recorded parent
+`n7`, and both first steps attached under `n7`. A sibling step in one
+fixture then advanced the ambient tip to `n13`.
+
+- For `/pwd`, both retries printed a successful RESULT. Without the
+  sibling, the retry appended no records. With the sibling, it imported
+  five messages starting under `n0` and recorded a fresh command pair
+  with `target_head_id == "n13"`.
+- For an explicit user shell append to a fixture file, both retries
+  performed the effect again. Without the sibling, the journal remained
+  byte-identical despite the second effect and successful stdout. With
+  the sibling, the retry again imported five messages under `n0` and
+  recorded the tool pair on the newly imported frontier. An ordinary,
+  unregistered transcript recorded both shell attempts, each on the same
+  authored frontier.
+
+These fixtures distinguish repeated effects from repeated journal facts.
+B4 should check the branch and the number of imported messages. B1 should
+check for one audit pair per observed effect, with the shell pair related
+to the selected frontier. Keep the ordinary user-shell retry behavior in
+view when fixing successor binding. A separate no-interleaving audit
+check is warranted if that mismatch survives corrected binding.
+
+The scripts, stdout, submitted transcripts, journals and marker bytes are
+under `/private/tmp/toas-successor-pm-261204.7TsPIV/` in `run-2t6cxmcc` and
+`run-mpxwwzyq`. The ordinary control is in
+`/private/tmp/toas-ordinary-retry.dFqQK1/`. The predecessor stayed byte
+identical and all steps preserved the journal prefix. The replays made
+no model calls and did not inject process faults.
