@@ -398,7 +398,7 @@ result, and actual model request where applicable.
 | No successor relation, legacy `session_rotation`, or a successor record with the parent field absent | Preserve ordinary step and legacy behavior. Legacy rotation applies its recorded boundary as today. A deliberately parentless record differs from a malformed parent. B3 always. | Reverse scan skips missing parents and understands legacy rotation. Parent omission observed; the existing `test_runtime_context_ignores_unmatched_records_and_reads_legacy_rotation` source covers the legacy boundary. Add public replay with the legacy fixture. |
 | Duplicate same path and parent, conflicting parents, malformed ID, broken ancestry, unavailable parent, or relation/parent lost across sealing | Equal binding facts resolve once. Proposed conflict/unusable-parent behavior satisfies B3 refusal when a registration is known. Validate canonical working-journal ancestry, including root sentinel and identity collisions. If sealing can make a registered file indistinguishable from an unregistered one, prove a supported disposition before edits. | Reverse scan accepts newest candidate in ambient lineage and skips unusable candidates. Both duplicate and malformed behaviors reproduced. `read_log` reads the hot file; `read_logical_history` handles segments separately. Warm missing-parent observed; sealed binding and broken ancestry remain untested. |
 | Read-only branch selection, default or explicit session path, injected input, typed-state historical selection | A read-only target cannot steer a later ordinary step. Explicit session path wins over default path. Stdin/control and bounded steps use the same B1–B4 binding. Use typed-state selection's current semantics and test that it cannot silently borrow incompatible registration policy across lineages. | `prepare_session_transcript` resolves path before appending stdin/control; `run_step` separately dispatches typed state, which can preview before conventional context construction. Real projection changed no bytes; `head` and `jump` are absent from this CLI. Deprecated surface/default path, bounded execution, and typed-state paths need parity checks. |
-| Resume after no append, committed prefix with stdout lost, interruption before/after consequence, or simultaneous append to same/other path | Assert B3 for read-only or refused operations and B4 across writes. Distinguish an unrecorded effect from a persisted effect whose stdout was lost. No exactly-once claim for a crash after an external effect and before its audit record. | `run_step` loads the journal before effects; `persist_step_outputs_runtime` locks later, during materialization and audit. A lock on storage alone cannot prove a pre-effect binding is fresh. Fault injection and barrier tests are pending. |
+| Resume after no append, committed prefix with stdout lost, interruption before/after consequence, or simultaneous append to same/other path | Assert B3 for read-only or refused operations and B4 across writes. Distinguish an unrecorded effect from a persisted effect whose stdout was lost. No exactly-once claim for a crash after an external effect and before its audit record. | `run_step` loads the journal before effects; `persist_step_outputs_runtime` locks later, during materialization and audit. A lock on storage alone cannot prove a pre-effect binding is fresh. The [interruption and overlap replay](#interruption-and-overlap-during-first-successor-step) verifies the post-effect/pre-audit crash and binding changes between lookup and persistence. Other crash windows remain untested. |
 | Previously misbound successor, with a recoverable correct prefix or no correct prefix | Current history stays byte-identical and addressable by its original IDs. Proposed ordinary-step refusal before effects when misbinding can be proved. An explicit recovery must name the chosen correct ancestor, append from it, and preserve all old records. If existing evidence is ambiguous, do not auto-adopt either branch. | Third CLI step continued from `n20` outside `P`, showing the current path can perpetuate the error. A reliable recognition/recovery contract for historical writes without ownership evidence remains open. |
 | Local CLI, default-session daemon CLI, persistent Vim/host, stale buffer/path, or RPC fallback | Same inputs and resolved path satisfy the same B1–B4 outcomes. Validate transported path and submitted content, returned stdout, actual audit records, and persistence after reconnect. Do not count explicit-path CLI as daemon evidence. | `cli.run_step` keeps explicit `--session` local; default-session step can route via RPC. Vim sends buffer path; the async worker normalizes the request workdir and forwards path and session text. Only CLI-pure is exercised here. Check worker preflight policy resolution as well as shared binding. |
 
@@ -507,3 +507,71 @@ under `/private/tmp/toas-successor-pm-261204.7TsPIV/` in `run-2t6cxmcc` and
 `/private/tmp/toas-ordinary-retry.dFqQK1/`. The predecessor stayed byte
 identical and all steps preserved the journal prefix. The replays made
 no model calls and did not inject process faults.
+
+#### Interruption and overlap during first successor step
+
+At `56d4ff46`, four fixtures used 20 fresh local CLI processes. Each
+registered a successor to `n7`, then submitted an explicit user shell
+command that appended its PID to a fixture file. A file gate held the
+first command after that effect and before it returned. The journal was
+byte-identical to its pre-step snapshot when the gate was reached. A
+fresh process either retried after killing the first process group or
+ran to completion before the gate released. The final retry submitted
+the same transcript bytes with the shell command still at the frontier.
+
+| Action while first shell was held | First completion and durable binding | Fresh retry |
+| --- | --- | --- |
+| Kill the first process group after its file append | SIGKILL, empty stdout/stderr, one effect, no journal suffix | Second effect and successful RESULT. Five messages start under `n7`; one audit pair points to their final turn `n12` |
+| Step the same successor from another process | The second process commits five messages under `n7`. The first then prints success and commits the same five authored messages starting at `n13` under `n12`. Each gets one audit pair on its own frontier | Third effect and successful RESULT with byte-identical journal |
+| Step a distinct sibling ending in `/pwd` | Sibling commits `n8` under `n0`. First shell prints success and imports five messages under `n8`, with one audit pair on `n13` | Second effect and successful RESULT. Imports five messages from `n0` and audits on `n18`. Original source text is missing from model input |
+| Let the sibling trigger the automatic 1 MB hot journal seal | Seal retains the registration, `n7`, and sibling. First shell prints success and imports hot `n1`–`n5` starting under new hot root `n0`, with one audit pair on `n5` | Second effect and successful RESULT. Adds only a new audit pair on `n5`. Model input omits the original source. Sealed history is still readable and byte-identical |
+
+The interruption leaves no durable indication of the completed external
+effect. B4 should allow for an unrecorded effect in that crash window.
+The simultaneous warm writes and the concurrent seal produced successful
+stdout after binding had changed during execution. B1 and B4 should
+assert the selected parent or safe refusal before effects, and assert no
+duplicate authored prefix under concurrent success. The seal case needs
+the agreed cross-source continuation or refusal behavior. The same-path
+case also preserves the separate warm audit mismatch where an exposed
+shell retry executes and appends no audit pair. These observations make
+no claim of exactly-once external effects across a crash.
+
+Replay script and captures are under
+`/private/tmp/toas-successor-liveness-261204/` in `probe.py` and
+`run-u3hejn3f`. The replay checked stdout, precursor and submitted
+transcript bytes, file effects, parentage, audit records, hot journal
+prefixes, cold segment bytes and read-only model input. It made no new
+model calls. Primary's newer state-episode implementation affects
+transcripts containing state turns and model input containing completed
+state episodes. PM reproduced the conventional fixtures on that newer
+line in `run-gl9o07nq`. Additional fault points before an effect or
+during journal writes, and daemon/Vim concurrent writes, remain open.
+
+#### Default Vim stdio host
+
+Two additional fixtures at the same baseline used five fresh CLI
+processes and two headless Vim processes. Each used the default
+`local_host` transport and the ordinary `:ToasStep` command on the
+registered successor buffer while the workspace default still pointed to
+the predecessor. The wire log records `step_async`, `stream_subscribe`
+and `watch`. Both runs report `local_host_async_nonblocking` and adopt a
+successful `/pwd` RESULT in the Vim buffer. The submitted file remains
+unchanged on disk.
+
+The warm successor's first message attaches to `n7`, with command target
+`n7` and the initial source in model input. After another transcript
+commits sibling `n8`, the first successor message attaches to `n0`,
+its command targets `n8`, and its model input loses the initial source.
+The cases match the previous daemon/Vim RPC and local CLI evidence. A
+matched request and result accompany each outcome and the predecessor
+and prior journal bytes are intact. The replay is under
+`/private/tmp/toas-successor-liveness-261204/` in `stdio.py` and
+`run-36ylb2sg`. Stale buffer behavior, reconnect and sealed stdio
+transport remain open.
+
+Verification in the evidence checkout covered 4,323 pytest cases, nine
+skips, 100.00% statement coverage including the missing-files gate, all
+17 acceptance scenarios, and mypy across 190 source files. Ruff reported
+the two inherited import-order findings already corrected on the primary
+line in `2fcbfb7d`. This evidence commit changes only this task.
