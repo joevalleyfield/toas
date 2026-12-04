@@ -15,6 +15,7 @@ _THINKING_END_MARKER = "## /TOAS:THINKING"
 _CODE_FENCE_OPEN_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 _CODE_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})[ \t]*$")
 _TITLE_LINE_RE = re.compile(r"^#\s+(.+?)\s*$")
+STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
 
 
 def extract_transcript_title(text: str) -> str | None:

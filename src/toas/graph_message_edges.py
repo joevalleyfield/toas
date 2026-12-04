@@ -1,5 +1,7 @@
 import re
 
+from .transcript import STATE_DONE_DIRECTIVE_RE
+
 POLICY_OVERLAY_START = "<!-- TOAS:POLICY -->"
 POLICY_OVERLAY_END = "<!-- /TOAS:POLICY -->"
 POLICY_OVERLAY_RE = re.compile(
@@ -8,6 +10,7 @@ POLICY_OVERLAY_RE = re.compile(
 )
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_STATE_ENTRY_TAIL_RE = re.compile(r"(?m)^/[ \t]*state(?:[ \t]+[^\r\n]*)?\s*\Z")
 
 
 def strip_reasoning_blocks(content: str) -> str:
@@ -46,31 +49,25 @@ def lineage_or_message_events(
 def _closed_state_episode_skip_indices(messages: list[dict]) -> set[int]:
     """Return indices of closed [/state ... state/state-diff ... /done] episodes."""
     skip_indices: set[int] = set()
+    episode_start: int | None = None
+    entry_index: int | None = None
+    saw_done = False
     for idx, msg in enumerate(messages):
-        if (
-            msg.get("role") == "assistant"
-            and idx >= 1
-            and messages[idx - 1].get("role") == "control"
-            and "/done" in str(messages[idx - 1].get("content", "")).splitlines()
-        ):
-            j = idx - 1
-            saw_state = False
-            while j >= 0:
-                r = messages[j].get("role")
-                c = str(messages[j].get("content", "")).strip()
-                if r in {"state", "state-diff", "control"}:
-                    if r in {"state", "state-diff"}:
-                        saw_state = True
-                    skip_indices.add(j)
-                    j -= 1
-                    continue
-                if saw_state and r == "user":
-                    skip_indices.add(j)
-                    if c.startswith("/state"):
-                        break
-                    j -= 1
-                    continue
-                break
+        role = msg.get("role")
+        if role in {"state", "state-diff"}:
+            if episode_start is None:
+                episode_start = idx - 1 if entry_index == idx - 1 else idx
+            saw_done = False
+        elif role in {"user", "control"}:
+            content = str(msg.get("content", ""))
+            if episode_start is None and _STATE_ENTRY_TAIL_RE.search(content):
+                entry_index = idx
+            saw_done = saw_done or STATE_DONE_DIRECTIVE_RE.search(content) is not None
+        else:
+            if role == "assistant" and episode_start is not None and saw_done:
+                skip_indices.update(range(episode_start, idx))
+            episode_start = None
+            saw_done = False
     return skip_indices
 
 

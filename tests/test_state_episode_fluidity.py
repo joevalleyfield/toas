@@ -73,7 +73,8 @@ def test_state_command_missing_template_arg_raises_usage(tmp_path, monkeypatch):
     assert "usage: /state" in (out.rendered_text or "")
 
 
-def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("entry_role", "exit_role"), [("USER", "CONTROL"), ("CONTROL", "USER")])
+def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkeypatch, entry_role, exit_role):
     _, session_path = _setup_session(
         tmp_path,
         monkeypatch,
@@ -87,7 +88,7 @@ def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkey
     t1 = (
         "## TOAS:USER\n\nLogin is failing on refresh.\n\n"
         "## TOAS:ASSISTANT\n\nFound naive UTC bug in auth.py.\n\n"
-        "## TOAS:USER\n\n/state Fix refresh token expiry\n"
+        f"## TOAS:{entry_role}\n\n/state Fix refresh token expiry\n"
     )
     session_path.write_text(t1, encoding="utf-8")
     out1 = run_step(
@@ -122,7 +123,7 @@ def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkey
     assert "Fixed UTC and cookie path." in (out3.rendered_text or "")
 
     # 4. Operator explicitly closes episode with /done
-    t4 = out3.transcript + "\n## TOAS:CONTROL\n\n/done\n"
+    t4 = out3.transcript + f"\n## TOAS:{exit_role}\n\n/done\n"
     session_path.write_text(t4, encoding="utf-8")
     out4 = run_step(session_path=str(session_path), session_text=t4)
     assert "## TOAS:ASSISTANT" in (out4.rendered_text or "")
@@ -179,4 +180,23 @@ def test_project_llm_input_collapses_episode_without_slash_state():
         {"role": "assistant", "content": "Hi"},
         {"role": "assistant", "content": "Finished direct state."},
         {"role": "user", "content": "Next?"},
+    ]
+
+
+def test_projection_preserves_conversation_before_state_and_after_close():
+    messages = [
+        {"role": "user", "content": "Record the initial observation."},
+        {"role": "control", "content": "/state Check display"},
+        {"role": "state", "content": "state:\n  goal: Check display"},
+        {"role": "user", "content": "The display is steady now.\n/done \t"},
+        {"role": "control", "content": "No further changes."},
+        {"role": "assistant", "content": "Display checked."},
+        {"role": "user", "content": "Keep this literal line in ordinary chat:\n/done"},
+        {"role": "assistant", "content": "Acknowledged."},
+    ]
+    assert project_llm_input_from_messages(messages) == [
+        {"role": "user", "content": "Record the initial observation."},
+        {"role": "assistant", "content": "Display checked."},
+        {"role": "user", "content": "Keep this literal line in ordinary chat:\n/done"},
+        {"role": "assistant", "content": "Acknowledged."},
     ]

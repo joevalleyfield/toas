@@ -17,6 +17,7 @@ import yaml
 
 from ..graph import append_state_step_records, normalize_tool_plan, read_log, write_llm_call_record
 from ..graph import state_step_records as _state_step_records
+from ..transcript import STATE_DONE_DIRECTIVE_RE
 from .tool_stream_context import emit_tool_done, emit_tool_start, is_tool_done_emitted
 
 STATE_MARKER = "## TOAS:STATE/1"
@@ -958,7 +959,6 @@ def read_state_key_designations(events_path: str | Path) -> dict[str, bool]:
 
 
 _SYNC_DIRECTIVE_RE = re.compile(r"(?m)^/sync\s*$")
-_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
 
 
 def parse_done_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
@@ -967,9 +967,9 @@ def parse_done_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[s
     modified_turns: list[dict[str, Any]] = []
     for turn in turns:
         content = str(turn.get("content", ""))
-        if _DONE_DIRECTIVE_RE.search(content) is not None:
+        if STATE_DONE_DIRECTIVE_RE.search(content) is not None:
             found = True
-            new_content = _DONE_DIRECTIVE_RE.sub("", content).strip()
+            new_content = STATE_DONE_DIRECTIVE_RE.sub("", content).strip()
             if new_content:
                 modified_turns.append({**turn, "content": new_content})
         else:
