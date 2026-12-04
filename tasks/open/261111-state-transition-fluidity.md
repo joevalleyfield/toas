@@ -9,30 +9,22 @@ Related: `260926-state-step-requirements` (state runtime family); `261111-toas-n
 
 # Fluid in/out of the STATE flow
 
-Status: OPEN; design/intent capture, deferred implementation
+Status: OPEN; requirements reference with the initial workflow shipped and verified.
 
 ## Objective
 
-Capture the operator's want to move between the conversation flow and the
-STATE flow fluidly -- entering a state transcript and returning to
-conversation without hand-editing `## TOAS:STATE/1` markers or manually
-re-deriving state. This is a design/intent capture; implementation is
-deferred until the underlying state runtime is in a shape the operator is
-comfortable with.
+Make it possible to enter structured state from conversation and return with
+a useful handoff, while preserving the operator's transcript and durable
+history. The [entry and exit implementation](../closed/261203-state-episode-entry-and-exit.md)
+covers the first round trip: inference-assisted or blank entry, operator
+observation after model completion, and an explicit exit to conversation.
 
-## Context / Why deferred
+## Original motivation
 
-- State mode is a SEPARATE runtime reached by transcript content (a
-  `## TOAS:STATE/1` / `## TOAS:STATE-DIFF/1` turn routes to
-  `_run_state_step` in `src/toas/cli_session_commands.py`), not by config.
-  An empty session file cannot reach it without a hand-typed marker.
-- The operator dislikes that state is a separate runtime and is "not in a
-  position to fix it just yet." So the fluid-transition work is parked:
-  building a transition surface on top of a runtime that is itself
-  unsatisfactory would be premature.
-- The "how do I start a state transcript" question is now documented
-  knowledge (hand-type the first `## TOAS:STATE/1` turn); it is not the
-  open problem. The open problem is the *fluidity* of moving in and out.
+Before `/state` shipped, reaching the separate state runtime required
+hand-authoring a state marker. This task captured the demand for a deliberate
+transition in both directions. The state runtime itself continues to be
+owned by the state-step requirements family.
 
 ## The want (to be designed, not yet specified)
 
@@ -54,13 +46,11 @@ comfortable with.
 - Any seed-selection surface (`/prompt` covers message seeding; no
   `## TOAS:SEED`).
 
-## Next step (when unblocked)
+## Follow-on threshold
 
-- Spike the state runtime's current enter/exit contract (what a state turn
-  requires, what it emits on terminal) to define the minimal transition
-  surface, THEN specify. Keep this task as the design owner; open narrow
-  implementation follow-ons once the state runtime is stable enough to
-  build on.
+Use a concrete operator trace to identify the next missing transition or
+handoff behavior before opening another implementation slice. The spike notes
+below preserve design history.
 
 ## Spike Findings (2026-12-03)
 

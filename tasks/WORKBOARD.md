@@ -5,7 +5,22 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-02
+### Current focus — 2026-12-04
+
+The [state episode round trip](closed/261203-state-episode-entry-and-exit.md)
+is verified and closed. A fresh user observation after model completion reaches
+another state request. Exiting with `/done` in either a USER or CONTROL turn
+now carries the assistant handoff and surrounding conversation into the next
+chat request. This shipped operator path was selected because the earlier
+blank-entry and control-exit smoke had left normal conversation inference
+and the alternate exit route unverified.
+
+The [successor binding investigation](open/260825-visible-transcript-turn-ids.md)
+recorded interruption and overlap evidence on the separate local evidence
+line at `eeba422f`. Decide how to handle sealed parents, ambiguous or already
+misbound successors, and retry after a shell effect with an uncertain audit
+before editing runtime behavior. Historical selection separately needs a
+decision on whether the journal suffices or a matching predecessor is required.
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
@@ -319,7 +334,7 @@ Neither dated vote is a literal current queue.
 - **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results.... ⚠️ Stale
 - **[T261109-payload-bound-execution-safety-hooks]** Payload-Bound Execution Safety Hooks and Grant Policy Convergence
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
-- **[T261111-state-transition-fluidity]** Capture the operator's want to move between the conversation flow and the STATE flow fluidly -- entering a state transcript and returning to conversat...
+- **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261126-opencode-go-subscription]** One-line intent: update TOAS so it can use an OpenCode Go subscription as a good citizen, which also opens a config interface for spoofing user agents...
 - **[T261126-toas-offline-runner]** One-line intent: TOAS needs an offline runner that runs without a human at the keyboard, messages the user when it blocks, and resumes when a response...
