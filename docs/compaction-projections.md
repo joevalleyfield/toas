@@ -77,11 +77,15 @@ visible policy overlay.
 
 The transition appends one `session_successor` relationship naming the
 predecessor and successor paths, resolved seed reference, and continuation
-parent message. The first ordinary successor step then synchronizes the
-successor messages. The graph keeps one lineage and one head; only the small
-Vim buffer moves forward. A later `/compact` followed by another explicit
-continuation repeats the same lifecycle. TOAS never continues the visible
-transcript because of size or time pressure.
+parent message. The first ordinary successor step synchronizes the
+successor messages. A later `/compact` followed by another explicit
+continuation repeats the same lifecycle. Rotation requires an explicit
+continuation request.
+
+Keep stepping the successor before stepping any other branch in that
+workspace. In the local CLI, a step on another branch can cause the next
+successor step to append its turns under the wrong parent, even after an
+earlier successor step attached correctly.
 
 Rotation safety is conservative:
 
