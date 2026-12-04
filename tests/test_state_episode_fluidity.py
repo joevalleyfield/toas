@@ -284,6 +284,25 @@ def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_
     assert "Darwin" in (out.rendered_text or "") or "Linux" in (out.rendered_text or "")
 
 
+def test_approve_directive_grants_path_executable(tmp_path, monkeypatch):
+    import sys
+
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    transcript = (
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Path executable\n"
+        "pending_tools:\n"
+        "- tool_name: shell\n"
+        "  args:\n"
+        f"    argv: [{sys.executable}, -c, \"print('path-ok')\"]\n\n"
+        "## TOAS:USER\n\n/approve\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+    out = run_step(session_path=str(session_path), session_text=transcript)
+    assert "[OK] shell: exit=0" in (out.rendered_text or "")
+    assert "path-ok" in (out.rendered_text or "")
+
+
 def test_approve_directive_noop_when_already_allowed(tmp_path, monkeypatch):
     _, session_path = _setup_session(tmp_path, monkeypatch)
     transcript = (

@@ -1009,8 +1009,10 @@ def pending_shell_commands(pending_tools: list[dict[str, Any]] | None) -> tuple[
             parts = shlex.split(cmd.strip())
             if parts:
                 token = parts[0]
-        if token and token not in commands:
-            commands.append(token)
+        if token:
+            grant = f"glob:{token}" if ("/" in token or "\\" in token) else token
+            if grant not in commands:
+                commands.append(grant)
     return tuple(commands)
 
 
