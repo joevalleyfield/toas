@@ -43,10 +43,42 @@ def lineage_or_message_events(
     return events_only
 
 
+def _closed_state_episode_skip_indices(messages: list[dict]) -> set[int]:
+    """Return indices of closed [/state ... state/state-diff ... /done] episodes."""
+    skip_indices: set[int] = set()
+    for idx, msg in enumerate(messages):
+        if (
+            msg.get("role") == "assistant"
+            and idx >= 1
+            and messages[idx - 1].get("role") == "control"
+            and "/done" in str(messages[idx - 1].get("content", "")).splitlines()
+        ):
+            j = idx - 1
+            saw_state = False
+            while j >= 0:
+                r = messages[j].get("role")
+                c = str(messages[j].get("content", "")).strip()
+                if r in {"state", "state-diff", "control"}:
+                    if r in {"state", "state-diff"}:
+                        saw_state = True
+                    skip_indices.add(j)
+                    j -= 1
+                    continue
+                if saw_state and r == "user":
+                    skip_indices.add(j)
+                    if c.startswith("/state"):
+                        break
+                    j -= 1
+                    continue
+                break
+    return skip_indices
+
+
 def project_llm_input_from_messages(messages: list[dict]) -> list[dict]:
+    skip_indices = _closed_state_episode_skip_indices(messages)
     projected: list[dict[str, str]] = []
-    for message in messages:
-        if message["role"] in {"control", "state", "state-diff"}:
+    for idx, message in enumerate(messages):
+        if idx in skip_indices or message["role"] in {"control", "state", "state-diff"}:
             continue
         content = message["content"]
         if message["role"] == "user" and POLICY_OVERLAY_START in content:

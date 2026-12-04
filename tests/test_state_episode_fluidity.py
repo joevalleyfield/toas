@@ -1,0 +1,182 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from toas.cli_session_commands import run_step
+from toas.graph import write_message_events
+from toas.graph_message_edges import project_llm_input_from_messages
+
+
+def _setup_session(tmp_path: Path, monkeypatch, messages: list[dict] | None = None) -> tuple[Path, Path]:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    monkeypatch.chdir(tmp_path)
+    toas_dir = tmp_path / ".toas"
+    toas_dir.mkdir(parents=True, exist_ok=True)
+    events_path = toas_dir / "events.jsonl"
+    session_path = toas_dir / "session.md"
+    if messages:
+        write_message_events(str(events_path), messages)
+    else:
+        events_path.touch()
+    return events_path, session_path
+
+
+def test_state_command_seeds_with_inference_assist_and_blank(tmp_path, monkeypatch):
+    _, session_path = _setup_session(
+        tmp_path,
+        monkeypatch,
+        [
+            {"role": "user", "content": "Login is failing on refresh."},
+            {"role": "assistant", "content": "Found naive UTC bug in auth.py."},
+        ],
+    )
+    transcript = (
+        "## TOAS:USER\n\nLogin is failing on refresh.\n\n"
+        "## TOAS:ASSISTANT\n\nFound naive UTC bug in auth.py.\n\n"
+        "## TOAS:USER\n\n/state Fix refresh token expiry\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+
+    def fake_seed_gen(messages, **kwargs):
+        return {
+            "role": "assistant",
+            "content": "```yaml\nstate:\n  goal: Fix refresh token expiry\n  context: Naive UTC in auth.py\n```",
+        }
+
+    out = run_step(session_path=str(session_path), session_text=transcript, generate_override=fake_seed_gen)
+    assert "## TOAS:STATE [[alpha]]" in (out.rendered_text or "")
+    assert "goal: Fix refresh token expiry" in (out.rendered_text or "")
+    assert "context: Naive UTC in auth.py" in (out.rendered_text or "")
+
+    blank_transcript = (
+        "## TOAS:USER\n\nLogin is failing on refresh.\n\n"
+        "## TOAS:ASSISTANT\n\nFound naive UTC bug in auth.py.\n\n"
+        "## TOAS:USER\n\n/state --template swe_v1 --blank Manual goal\n"
+    )
+    session_path.write_text(blank_transcript, encoding="utf-8")
+    out_blank = run_step(
+        session_path=str(session_path),
+        session_text=blank_transcript,
+        generate_override=lambda *a, **kw: pytest.fail("blank seed should not invoke LLM"),
+    )
+    assert "## TOAS:STATE [[alpha]]" in (out_blank.rendered_text or "")
+    assert "goal: Manual goal" in (out_blank.rendered_text or "")
+
+
+def test_state_command_missing_template_arg_raises_usage(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    transcript = "## TOAS:USER\n\n/state --template\n"
+    session_path.write_text(transcript, encoding="utf-8")
+    out = run_step(session_path=str(session_path), session_text=transcript)
+    assert "usage: /state" in (out.rendered_text or "")
+
+
+def test_state_episode_sticky_across_complete_and_exits_on_done(tmp_path, monkeypatch):
+    _, session_path = _setup_session(
+        tmp_path,
+        monkeypatch,
+        [
+            {"role": "user", "content": "Login is failing on refresh."},
+            {"role": "assistant", "content": "Found naive UTC bug in auth.py."},
+        ],
+    )
+
+    # 1. Seed via /state
+    t1 = (
+        "## TOAS:USER\n\nLogin is failing on refresh.\n\n"
+        "## TOAS:ASSISTANT\n\nFound naive UTC bug in auth.py.\n\n"
+        "## TOAS:USER\n\n/state Fix refresh token expiry\n"
+    )
+    session_path.write_text(t1, encoding="utf-8")
+    out1 = run_step(
+        session_path=str(session_path),
+        session_text=t1,
+        generate_override=lambda msgs, **kw: {"role": "assistant", "content": "goal: Fix refresh token expiry\n"},
+    )
+
+    # 2. Step in state mode -> model proposes outcome: complete
+    t2 = out1.transcript
+    session_path.write_text(t2, encoding="utf-8")
+
+    def fake_state_gen_1(packet, **kwargs):
+        ans = {"state_patch": {"progress": "Fixed auth.py"}, "tool_calls": [], "outcome": "complete", "report": "Fixed naive UTC."}
+        return {"content": json.dumps(ans), "_llm_call": {"model": "fake", "request_messages": [{"role": "user", "content": json.dumps(packet)}], "response_content": json.dumps(ans)}}
+
+    out2 = run_step(session_path=str(session_path), session_text=t2, generate_override=fake_state_gen_1)
+    assert "outcome: complete" in (out2.rendered_text or "")
+
+    # 3. Operator disagrees with complete and appends USER follow-up without /done -> stays in state mode
+    t3 = out2.transcript + "\n## TOAS:USER\n\nWait, also check cookie path.\n"
+    session_path.write_text(t3, encoding="utf-8")
+    state_packets = []
+
+    def fake_state_gen_2(packet, **kwargs):
+        state_packets.append(packet)
+        ans = {"state_patch": {"progress": "Fixed auth.py + cookie path"}, "tool_calls": [], "outcome": "complete", "report": "Fixed UTC and cookie path."}
+        return {"content": json.dumps(ans), "_llm_call": {"model": "fake", "request_messages": [{"role": "user", "content": json.dumps(packet)}], "response_content": json.dumps(ans)}}
+
+    out3 = run_step(session_path=str(session_path), session_text=t3, generate_override=fake_state_gen_2)
+    assert len(state_packets) == 1
+    assert "Fixed UTC and cookie path." in (out3.rendered_text or "")
+
+    # 4. Operator explicitly closes episode with /done
+    t4 = out3.transcript + "\n## TOAS:CONTROL\n\n/done\n"
+    session_path.write_text(t4, encoding="utf-8")
+    out4 = run_step(session_path=str(session_path), session_text=t4)
+    assert "## TOAS:ASSISTANT" in (out4.rendered_text or "")
+    assert "Fixed UTC and cookie path." in (out4.rendered_text or "")
+
+    # 5. Subsequent USER turn routes back to normal conversation
+    t5 = out4.transcript + "\n## TOAS:USER\n\nWrite a commit message.\n"
+    session_path.write_text(t5, encoding="utf-8")
+    chat_calls = []
+
+    def fake_chat_gen(messages, **kwargs):
+        chat_calls.append(messages)
+        return {"role": "assistant", "content": "fix(auth): use aware UTC and root cookie path"}
+
+    out5 = run_step(session_path=str(session_path), session_text=t5, generate_override=fake_chat_gen)
+    assert len(chat_calls) == 1
+    assert "fix(auth): use aware UTC and root cookie path" in (out5.rendered_text or "")
+
+    projected = project_llm_input_from_messages(chat_calls[0])
+    assert projected == [
+        {"role": "user", "content": "Login is failing on refresh."},
+        {"role": "assistant", "content": "Found naive UTC bug in auth.py."},
+        {"role": "assistant", "content": "Fixed UTC and cookie path."},
+        {"role": "user", "content": "Write a commit message."},
+    ]
+
+
+def test_done_fallback_summary_without_report(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    transcript = (
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Ship feature\n  progress: Halfway\n\n"
+        "## TOAS:CONTROL\n\n/done\nExtra note\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+    deltas: list[str] = []
+    out = run_step(session_path=str(session_path), session_text=transcript, on_projection_delta=deltas.append)
+    assert "Goal: Ship feature" in (out.rendered_text or "")
+    assert "Progress: Halfway" in (out.rendered_text or "")
+    assert deltas == [out.rendered_text]
+
+
+def test_project_llm_input_collapses_episode_without_slash_state():
+    messages = [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hi"},
+        {"role": "state", "content": "state:\n  goal: Direct state"},
+        {"role": "control", "content": "/done"},
+        {"role": "assistant", "content": "Finished direct state."},
+        {"role": "user", "content": "Next?"},
+    ]
+    assert project_llm_input_from_messages(messages) == [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hi"},
+        {"role": "assistant", "content": "Finished direct state."},
+        {"role": "user", "content": "Next?"},
+    ]

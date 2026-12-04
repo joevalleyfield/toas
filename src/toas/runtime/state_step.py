@@ -958,6 +958,23 @@ def read_state_key_designations(events_path: str | Path) -> dict[str, bool]:
 
 
 _SYNC_DIRECTIVE_RE = re.compile(r"(?m)^/sync\s*$")
+_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
+
+
+def parse_done_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
+    """Inspect trailing user/control turns for /done, stripping directive from prose."""
+    found = False
+    modified_turns: list[dict[str, Any]] = []
+    for turn in turns:
+        content = str(turn.get("content", ""))
+        if _DONE_DIRECTIVE_RE.search(content) is not None:
+            found = True
+            new_content = _DONE_DIRECTIVE_RE.sub("", content).strip()
+            if new_content:
+                modified_turns.append({**turn, "content": new_content})
+        else:
+            modified_turns.append(turn)
+    return found, modified_turns
 
 
 def parse_sync_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
@@ -2495,6 +2512,7 @@ def step_state(  # noqa: PLR0913
     on_reasoning_delta: Callable[[str], None] | None = None,
     on_prompt_progress: Callable[[object], None] | None = None,
     continue_on_error: bool = False,
+    reopen_terminal: bool = False,
 ) -> dict[str, Any]:
     """Run one explicit phase: user consolidation, pending batch, or inference."""
     from ..tools_cluster.rendering import active_single_turn_ephemeral
@@ -2521,6 +2539,7 @@ def step_state(  # noqa: PLR0913
             on_reasoning_delta=on_reasoning_delta,
             on_prompt_progress=on_prompt_progress,
             continue_on_error=continue_on_error,
+            reopen_terminal=reopen_terminal,
         )
 
 
@@ -2546,6 +2565,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
     on_reasoning_delta: Callable[[str], None] | None = None,
     on_prompt_progress: Callable[[object], None] | None = None,
     continue_on_error: bool = False,
+    reopen_terminal: bool = False,
 ) -> dict[str, Any]:
     path = str(events_path)
     events_file = Path(events_path)
@@ -2665,6 +2685,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         and transitions[-1].get("status") == "completed"
         and state == transitions[-1].get("state_after")
         and user_turn_digest is None
+        and not reopen_terminal
     ):
         term_res = {
             "phase": "terminal",

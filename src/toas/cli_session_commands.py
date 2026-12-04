@@ -243,9 +243,11 @@ def run_step(
         if turn.get("role") in {"state", "state-diff"}
     ]
     if state_turn_indices:
-        if pause_on_grant_denial:
-            raise ValueError("pausing on an executable grant denial requires a conventional transcript")
-        return _run_state_step(
+        last_state_idx = state_turn_indices[-1]
+        if not any(t.get("role") == "assistant" for t in turns[last_state_idx + 1 :]):
+            if pause_on_grant_denial:
+                raise ValueError("pausing on an executable grant denial requires a conventional transcript")
+            return _run_state_step(
             deps=deps,
             events_path=events_path,
             session_path=resolved_session_path,
@@ -687,6 +689,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         find_state_turn_index_by_label,
         materialize_state_turns,
         observation_with_user_turns,
+        parse_done_directive,
         parse_infer_from_directive,
         parse_state_turn,
         parse_sync_directive,
@@ -766,6 +769,40 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     directive_sync, cleaned_input_turns = (
         parse_sync_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
     )
+    directive_done, cleaned_input_turns = (
+        parse_done_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
+    )
+    if directive_done:
+        summary_lines = []
+        if parsed_turn.get("report"):
+            summary_lines.append(str(parsed_turn["report"]).strip())
+        else:
+            if goal := current_state.get("goal"):
+                summary_lines.append(f"Goal: {goal}")
+            if progress := current_state.get("progress"):
+                summary_lines.append(f"Progress: {progress}")
+        handoff_body = "\n".join(summary_lines) if summary_lines else "[State episode closed]"
+        rendered_handoff = f"## TOAS:ASSISTANT\n\n{handoff_body}\n"
+        if not preview and not preview_response:
+            from .graph import write_message_events
+            write_message_events(str(events_path), [{"role": "assistant", "content": handoff_body, "parent": current_state_message_id}])
+        prefix = "" if not normalized_transcript or normalized_transcript.endswith("\n\n") else "\n"
+        output_chunk = prefix + rendered_handoff
+        if on_projection_delta is not None:
+            on_projection_delta(output_chunk)
+        else:
+            print(output_chunk, end="")
+            sys.stdout.flush()
+        from .operator_api import StepOutcome
+        return StepOutcome(
+            completed=True,
+            quiescent=True,
+            has_executable_content=False,
+            stop_reason="quiescent",
+            turns_executed=1,
+            rendered_text=output_chunk,
+            transcript=normalized_transcript + prefix + rendered_handoff,
+        )
     if directive_sync:
         all_state_turns = [t for t in [*prefix_turns, state_turn] if t.get("role") in {"state", "state-diff"}]
         key_designations = {}
@@ -969,6 +1006,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             session_text=normalized_transcript,
             pending_tool_calls=[] if cleaned_input_turns else parsed_turn.get("pending_tools"),
             continue_on_error=bool(parsed_turn.get("continue_on_error", False)),
+            reopen_terminal=bool(cleaned_input_turns),
             generate=generate_state_packet, execute_call=execute_call,
             message_id=inferred_message_id,
             state_message_id=current_state_message_id,

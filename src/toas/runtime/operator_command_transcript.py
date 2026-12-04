@@ -205,6 +205,68 @@ def handle_concept_graph_command(
     }
 
 
+def handle_state_command(
+    args: list[str],
+    context: OperatorCommandContext,
+    step_mod: Any,
+) -> tuple[str, dict]:
+    """Execute /state operator command to seed a ## TOAS:STATE [[alpha]] turn."""
+    import yaml
+
+    from .state_step import load_state_template, render_state_turn
+
+    template_name = "swe_v1"
+    blank = False
+    goal_parts: list[str] = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--template":
+            if i + 1 >= len(args):
+                raise ValueError("usage: /state [--template <name>] [--blank] [goal...]")
+            template_name = args[i + 1]
+            i += 2
+            continue
+        if args[i] == "--blank":
+            blank = True
+            i += 1
+            continue
+        goal_parts.append(args[i])
+        i += 1
+
+    tmpl = load_state_template(template_name)
+    state = dict(tmpl.get("state") or {})
+    goal_hint = " ".join(goal_parts).strip()
+    if goal_hint:
+        state["goal"] = goal_hint
+
+    source_working = list(context.working[:-1])
+    if not blank and source_working and callable(context.generate):
+        seed_prompt = (
+            "Draft the initial structured YAML `state` object for a state-step episode "
+            "based on the conversation so far"
+            + (f" and the operator's goal: {goal_hint!r}" if goal_hint else "")
+            + ".\nReturn YAML only (a mapping with keys such as goal, context, next_steps, blockers).\n"
+            f"Template baseline:\n{yaml.safe_dump(state, sort_keys=False)}"
+        )
+        generated = context.generate([*source_working, {"role": "user", "content": seed_prompt}])
+        raw = str((generated or {}).get("content") or "").strip()
+        if raw.startswith("```"):
+            lines = raw.splitlines()
+            if len(lines) >= 2 and lines[-1].strip() == "```":
+                raw = "\n".join(lines[1:-1]).strip()
+        parsed_seed = yaml.safe_load(raw)
+        if isinstance(parsed_seed, dict):
+            seed_state = parsed_seed.get("state") if isinstance(parsed_seed.get("state"), dict) else parsed_seed
+            state.update(seed_state)
+
+    rendered = render_state_turn(
+        state,
+        handle="alpha",
+        instructions=tmpl.get("instructions"),
+    )
+    return rendered, {"transcript_render": "raw_turn", "transcript_inert": False}
+
+
 def get_transcript_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return descriptors for transcript graph, outline, compaction, and abridgement."""
     return (
@@ -213,4 +275,5 @@ def get_transcript_command_descriptors() -> tuple[OperatorCommandDescriptor, ...
         OperatorCommandDescriptor("compact", "compact transcript via semantic handoff", "usage: /compact [--verbose]", "transcript", handle_compact_command),
         OperatorCommandDescriptor("concept-graph", "extract concept graph summary", "usage: /concept-graph", "transcript", handle_concept_graph_command),
         OperatorCommandDescriptor("abridge", "collapse bulky result blocks in transcript", "usage: /abridge [--dry-run] [--threshold <n>]", "transcript", handle_abridge_command),
+        OperatorCommandDescriptor("state", "enter a structured state episode", "usage: /state [--template <name>] [--blank] [goal...]", "transcript", handle_state_command),
     )
