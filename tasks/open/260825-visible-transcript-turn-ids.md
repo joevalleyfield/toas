@@ -316,3 +316,100 @@ covered pre-edit matrix before runtime edits. The two append failures above
 are verified. Legacy, ambiguous selection, explicit selection interactions,
 and recovery states are still open. This cycle records evidence and
 acceptance only.
+
+#### Successor binding gate review — 2026-12-04
+
+The candidate write scope is an ordinary workspace-local successor with a
+usable `session_successor` relation. The file path selects the successor
+context; the edited transcript selects the frontier within it. Creating
+an explicitly historical successor and deciding its source-file contract
+remain separate. This gate also covers current sessions produced before
+successor provenance was stored.
+
+At `a2c4ddb5`, the 17-process replay above reproduced both interleaving
+failures. A second local replay used ten fresh fixtures and 22 processes.
+Relative and symlink paths resolved to the registered parent `n7`. An
+unregistered copy, an omitted parent, an unknown parent, and a numeric
+parent all succeeded on stdout while attaching to `n0` and auditing
+`n7`. Identical duplicate records behaved like one record. A conflicting
+duplicate naming `n3` attached to `n0` and audited `n7`. Placing an unknown
+parent after a valid record silently reused the older `n7` relation.
+
+Two real successor creations with identical initial bytes recorded `n7`.
+After stepping the first path, the second path's first step attached to the
+first path's `n11` and audited its `n12`. The new model-input projection
+omitted the first path's distinct action text, so packet text alone would
+miss the cross-path attachment. A third replay inspected `n3` and attempted
+`head n3` and `jump 3` before revisiting each of the control and misbound
+fixtures. Projection succeeded and both selector commands returned 1.
+All three commands left each journal untouched. The next step attached to
+`n14` in the control and stayed on the already misbound `n20` in the
+interleaved fixture, appending two messages each.
+
+Scripts, summaries, actual stdout/stderr and journal suffixes are in
+`/private/tmp/toas-successor-gate-261204.yiwgc7/` under
+`run-8g6let3t`, `borders-6hiilebu`, and `selection-retry-wofnt1x4`.
+The programs ran checkout source with `TOAS_RPC_MODE=off`. The border
+replay used synthetic relation records only for the omitted, malformed,
+unknown and duplicate registration states. All ten frontier commands
+completed without a new model or tool request. The gate review changed no runtime code and did not run the full suite.
+
+##### Assertions for the next implementation check
+
+Use real CLI or host requests with separate session files and parse durable
+facts. Capture the prefix bytes `J`, source bytes `S`, chosen recorded parent
+`P`, last eligible aligned message `T` (or `P` if there is no surviving
+successor prefix), first newly appended message `A`, command request `Q`,
+result, and actual model request where applicable.
+
+- **B1** `A.parent == T` when appending, `P in ancestry(A.id)`, and
+  `Q.payload.target_head_id == T` for an audited frontier command.
+  `Q.related_to == authored_frontier.id` and the result references `Q.id`.
+  `Q` appears exactly once for this attempted action.
+- **B2** The number of new message records equals the newly accepted
+  suffix and its durable consequences. The projected and received model
+  input contains source and eligible-path sentinels and omits other-path
+  sentinels. With distinguishable branch config, grants, revocations, cwd,
+  workspace roots and model settings, assert the effective values and
+  reported sources are the selected line's values and contain no other
+  line's overlay.
+- **B3** `journal_after.startswith(J)` and `source_after == S` for all
+  steps. Ordinary step leaves submitted transcript bytes intact under
+  the existing writeback rules. Read-only operations leave journal and
+  input bytes equal. A refused write has a nonzero CLI status or explicit
+  host error, identifies the session and offending evidence, leaves bytes
+  equal and issues zero command, tool and model requests.
+- **B4** `len(message_ids) == len(set(message_ids))` and each new non-root
+  parent is in the same journal. For overlapping writes, successful
+  requests satisfy B1–B3 in a valid serial order, or a stale request is
+  refused before effects. A retry aligns to any committed prefix and
+  appends no duplicate prefix. Intent already exposed at the frontier
+  still follows ordinary execution rules. Result removal or unadopted
+  output cannot make the binding lookup veto that intent.
+
+##### State coverage
+
+| State at bind time | Expected assertions | Current handling and coverage |
+| --- | --- | --- |
+| Registered path, first step, ambient tip at `P`, its descendant from another path, or outside its ancestry | B1 with `T == P`, B2, B3. Exercise another path with both a distinct suffix and an identical suffix. | `build_runtime_context` starts with latest message lineage, then cuts it at a path-matching boundary only if it contains `P`. Immediate case passes B1; both cross-path fixtures fail B1. Exact identical suffix across paths remains untested. |
+| Registered path already stepped, unchanged/adopted prefix, intervening step on predecessor or elsewhere | B1 with that path's aligned tip, B2 suffix/provenance, B3. Repeat after output adoption, with unadopted output, and with action deliberately re-exposed. | `_build_run_step_frontier_context` aligns only the supplied log. Local control passes with adoption. Interleaving fails B1 and B2. Unadopted and re-exposed variants need public-path checks. |
+| Edited or trimmed successor, no shared prefix, partial prefix, or several eligible branches | Branch at the deepest eligible aligned message. If no prefix remains, B1 uses `P`; if tied branches would select different parents or policy, require unambiguous evidence or B3 refusal. | The reconciliation runtime branches from its chosen bound prefix and uses a virtual-root diversion when it sees a nonempty bound log with zero matches. It has no path ownership test. Eligibility and tie cases need fixtures and a confirmed contract. |
+| Explicit path spelling, symlink, copied/replaced file, or path outside workspace | Relative, absolute and workspace-local alias of the same file satisfy identical B1/B2. An unregistered path, or outside-workspace path supported by ordinary step, retains ordinary semantics. If path reuse alone cannot establish ownership, apply the confirmed disposition before effects. | `_workspace_relative_path` resolves paths before matching. Relative, absolute and symlink fixtures pass. Copy took ordinary binding. Replacement, rename, and symlink escaping the workspace need checks; no automatic identity transfer is proposed. |
+| No successor relation, legacy `session_rotation`, or a successor record with the parent field absent | Preserve ordinary step and legacy behavior. Legacy rotation applies its recorded boundary as today. A deliberately parentless record differs from a malformed parent. B3 always. | Reverse scan skips missing parents and understands legacy rotation. Parent omission observed; the existing `test_runtime_context_ignores_unmatched_records_and_reads_legacy_rotation` source covers the legacy boundary. Add public replay with the legacy fixture. |
+| Duplicate same path and parent, conflicting parents, malformed ID, broken ancestry, unavailable parent, or relation/parent lost across sealing | Equal binding facts resolve once. Proposed conflict/unusable-parent behavior satisfies B3 refusal when a registration is known. Validate canonical working-journal ancestry, including root sentinel and identity collisions. If sealing can make a registered file indistinguishable from an unregistered one, prove a supported disposition before edits. | Reverse scan accepts newest candidate in ambient lineage and skips unusable candidates. Both duplicate and malformed behaviors reproduced. `read_log` reads the hot file; `read_logical_history` handles segments separately. Warm missing-parent observed; sealed binding and broken ancestry remain untested. |
+| Read-only branch selection, default or explicit session path, injected input, typed-state historical selection | A read-only target cannot steer a later ordinary step. Explicit session path wins over default path. Stdin/control and bounded steps use the same B1–B4 binding. Use typed-state selection's current semantics and test that it cannot silently borrow incompatible registration policy across lineages. | `prepare_session_transcript` resolves path before appending stdin/control; `run_step` separately dispatches typed state, which can preview before conventional context construction. Real projection changed no bytes; `head` and `jump` are absent from this CLI. Deprecated surface/default path, bounded execution, and typed-state paths need parity checks. |
+| Resume after no append, committed prefix with stdout lost, interruption before/after consequence, or simultaneous append to same/other path | Assert B3 for read-only or refused operations and B4 across writes. Distinguish an unrecorded effect from a persisted effect whose stdout was lost. No exactly-once claim for a crash after an external effect and before its audit record. | `run_step` loads the journal before effects; `persist_step_outputs_runtime` locks later, during materialization and audit. A lock on storage alone cannot prove a pre-effect binding is fresh. Fault injection and barrier tests are pending. |
+| Previously misbound successor, with a recoverable correct prefix or no correct prefix | Current history stays byte-identical and addressable by its original IDs. Proposed ordinary-step refusal before effects when misbinding can be proved. An explicit recovery must name the chosen correct ancestor, append from it, and preserve all old records. If existing evidence is ambiguous, do not auto-adopt either branch. | Third CLI step continued from `n20` outside `P`, showing the current path can perpetuate the error. A reliable recognition/recovery contract for historical writes without ownership evidence remains open. |
+| Local CLI, default-session daemon CLI, persistent Vim/host, stale buffer/path, or RPC fallback | Same inputs and resolved path satisfy the same B1–B4 outcomes. Validate transported path and submitted content, returned stdout, actual audit records, and persistence after reconnect. Do not count explicit-path CLI as daemon evidence. | `cli.run_step` keeps explicit `--session` local; default-session step can route via RPC. Vim sends buffer path; the async worker normalizes the request workdir and forwards path and session text. Only CLI-pure is exercised here. Check worker preflight policy resolution as well as shared binding. |
+
+The above findings establish the current defect and the compatibility guard
+for parentless legacy records. Before a runtime edit, confirm with the
+operator whether a demonstrable conflict or old misbinding should refuse
+ordinary step with explicit recovery, and how a reused path or a tie without
+proven ownership should resolve. Verify that the journal format and supported
+sealing paths can supply enough identity evidence for those decisions.
+The state-assertion-fix-gate also requires explicit operator confirmation of
+the completed coverage, including the outstanding fault and transport cases.
+Run the public replay, targeted successor/step tests and `./scripts/check.sh`
+after any implementation. Inspect a real successor's output, audit suffix
+and request separately from those mechanical checks.
