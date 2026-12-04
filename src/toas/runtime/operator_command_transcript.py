@@ -236,11 +236,15 @@ def handle_state_command(
     tmpl = load_state_template(template_name)
     state = dict(tmpl.get("state") or {})
     goal_hint = " ".join(goal_parts).strip()
+    if not goal_hint and context.working:
+        frontier_text = str(context.working[-1].get("content", ""))
+        prose_lines = [line for line in frontier_text.splitlines() if not line.strip().startswith("/state")]
+        goal_hint = "\n".join(prose_lines).strip()
     if goal_hint:
         state["goal"] = goal_hint
 
     source_working = list(context.working[:-1])
-    if not blank and source_working and callable(context.generate):
+    if not blank and (source_working or goal_hint) and callable(context.generate):
         seed_prompt = (
             "Draft the initial structured YAML `state` object for a state-step episode "
             "based on the conversation so far"

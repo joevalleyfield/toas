@@ -244,7 +244,15 @@ def run_step(
     ]
     if state_turn_indices:
         last_state_idx = state_turn_indices[-1]
-        if not any(t.get("role") == "assistant" for t in turns[last_state_idx + 1 :]):
+        trailing = turns[last_state_idx + 1 :]
+        episode_closed = any(
+            trailing[i].get("role") == "assistant"
+            and i >= 1
+            and trailing[i - 1].get("role") in {"control", "user"}
+            and "/done" in str(trailing[i - 1].get("content", "")).splitlines()
+            for i in range(len(trailing))
+        )
+        if not episode_closed:
             if pause_on_grant_denial:
                 raise ValueError("pausing on an executable grant denial requires a conventional transcript")
             return _run_state_step(

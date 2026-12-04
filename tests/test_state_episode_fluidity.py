@@ -183,6 +183,40 @@ def test_project_llm_input_collapses_episode_without_slash_state():
     ]
 
 
+def test_state_command_uses_current_turn_prose_when_no_args(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    transcript = "## TOAS:USER\n\nLet's build BRL-CAD.\n\n/state \n"
+    session_path.write_text(transcript, encoding="utf-8")
+    out = run_step(
+        session_path=str(session_path),
+        session_text=transcript,
+        generate_override=lambda msgs, **kw: {"role": "assistant", "content": "goal: Let's build BRL-CAD.\n"},
+    )
+    assert "## TOAS:STATE [[alpha]]" in (out.rendered_text or "")
+    assert "goal: Let's build BRL-CAD." in (out.rendered_text or "")
+
+
+def test_stray_assistant_after_state_does_not_exit_without_done(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    transcript = (
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Build BRL-CAD\n\n"
+        "## TOAS:ASSISTANT\n\n. Awaiting user instructions.\"}\n\n"
+        "## TOAS:USER\n\nContinue building.\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+    state_packets = []
+
+    def fake_state_gen(packet, **kwargs):
+        state_packets.append(packet)
+        ans = {"state_patch": {"progress": "configuring"}, "tool_calls": [], "outcome": "continue"}
+        return {"content": json.dumps(ans), "_llm_call": {"model": "fake", "request_messages": [{"role": "user", "content": json.dumps(packet)}], "response_content": json.dumps(ans)}}
+
+    out = run_step(session_path=str(session_path), session_text=transcript, generate_override=fake_state_gen)
+    assert len(state_packets) == 1
+    assert "configuring" in (out.rendered_text or "")
+
+
 def test_projection_preserves_conversation_before_state_and_after_close():
     messages = [
         {"role": "user", "content": "Record the initial observation."},
