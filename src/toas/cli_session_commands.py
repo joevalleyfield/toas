@@ -613,6 +613,84 @@ def _preview_request_display(request: Any, *, pretty: bool) -> str:
     return json.dumps(unpack_json_strings(request), ensure_ascii=False, indent=2)
 
 
+def _approve_pending_shell_commands(
+    *,
+    events_path: Path,
+    events: list[dict],
+    pending_tools: list[dict] | None,
+    state_lineage: list[dict],
+    operator_config: Any,
+    current_state_message_id: str | None,
+    resolve_allowed_fn: Callable[..., tuple[str, ...]],
+    pending_cmds_fn: Callable[[list[dict] | None], tuple[str, ...]],
+) -> list[dict]:
+    """Persist session-scoped shell grants for any disallowed pending_tools commands."""
+    from .graph import write_policy_override_record
+
+    requested = pending_cmds_fn(pending_tools)
+    allowed = set(resolve_allowed_fn(state_lineage, operator_config, events))
+    missing = tuple(cmd for cmd in requested if cmd not in allowed)
+    if not missing:
+        return events
+    write_policy_override_record(
+        str(events_path),
+        key="shell.allowed_commands",
+        scope="session",
+        action="add",
+        value=missing,
+        source_message_id=current_state_message_id,
+    )
+    return read_log(str(events_path))
+
+
+def _close_state_episode_handoff(
+    *,
+    events_path: Path,
+    normalized_transcript: str,
+    parsed_turn: dict,
+    current_state: dict,
+    current_state_message_id: str | None,
+    preview: bool,
+    preview_response: bool,
+    on_projection_delta: Callable[[str], None] | None,
+) -> Any:
+    """Emit the assistant handoff turn for /done and close the state episode."""
+    from .graph import write_message_events
+    from .operator_api import StepOutcome
+
+    summary_lines = []
+    if parsed_turn.get("report"):
+        summary_lines.append(str(parsed_turn["report"]).strip())
+    else:
+        if goal := current_state.get("goal"):
+            summary_lines.append(f"Goal: {goal}")
+        if progress := current_state.get("progress"):
+            summary_lines.append(f"Progress: {progress}")
+    handoff_body = "\n".join(summary_lines) if summary_lines else "[State episode closed]"
+    rendered_handoff = f"## TOAS:ASSISTANT\n\n{handoff_body}\n"
+    if not preview and not preview_response:
+        write_message_events(
+            str(events_path),
+            [{"role": "assistant", "content": handoff_body, "parent": current_state_message_id}],
+        )
+    prefix = "" if not normalized_transcript or normalized_transcript.endswith("\n\n") else "\n"
+    output_chunk = prefix + rendered_handoff
+    if on_projection_delta is not None:
+        on_projection_delta(output_chunk)
+    else:
+        print(output_chunk, end="")
+        sys.stdout.flush()
+    return StepOutcome(
+        completed=True,
+        quiescent=True,
+        has_executable_content=False,
+        stop_reason="quiescent",
+        turns_executed=1,
+        rendered_text=output_chunk,
+        transcript=normalized_transcript + prefix + rendered_handoff,
+    )
+
+
 def _run_state_step(*, deps, events_path: Path, session_path: Path, normalized_transcript: str,
                     session_newline: str, events: list[dict],
                     turns: list[dict] | None = None, state_index: int | None = None,
@@ -699,11 +777,13 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         find_state_turn_index_by_label,
         materialize_state_turns,
         observation_with_user_turns,
+        parse_approve_directive,
         parse_done_directive,
         parse_infer_from_directive,
         parse_state_turn,
         parse_sync_directive,
         partition_state_transcript,
+        pending_shell_commands,
         preview_state_request,
         reconcile_state_lineage,
         render_state_turn,
@@ -782,36 +862,19 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     directive_done, cleaned_input_turns = (
         parse_done_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
     )
+    directive_approve, cleaned_input_turns = (
+        parse_approve_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
+    )
     if directive_done:
-        summary_lines = []
-        if parsed_turn.get("report"):
-            summary_lines.append(str(parsed_turn["report"]).strip())
-        else:
-            if goal := current_state.get("goal"):
-                summary_lines.append(f"Goal: {goal}")
-            if progress := current_state.get("progress"):
-                summary_lines.append(f"Progress: {progress}")
-        handoff_body = "\n".join(summary_lines) if summary_lines else "[State episode closed]"
-        rendered_handoff = f"## TOAS:ASSISTANT\n\n{handoff_body}\n"
-        if not preview and not preview_response:
-            from .graph import write_message_events
-            write_message_events(str(events_path), [{"role": "assistant", "content": handoff_body, "parent": current_state_message_id}])
-        prefix = "" if not normalized_transcript or normalized_transcript.endswith("\n\n") else "\n"
-        output_chunk = prefix + rendered_handoff
-        if on_projection_delta is not None:
-            on_projection_delta(output_chunk)
-        else:
-            print(output_chunk, end="")
-            sys.stdout.flush()
-        from .operator_api import StepOutcome
-        return StepOutcome(
-            completed=True,
-            quiescent=True,
-            has_executable_content=False,
-            stop_reason="quiescent",
-            turns_executed=1,
-            rendered_text=output_chunk,
-            transcript=normalized_transcript + prefix + rendered_handoff,
+        return _close_state_episode_handoff(
+            events_path=events_path,
+            normalized_transcript=normalized_transcript,
+            parsed_turn=parsed_turn,
+            current_state=current_state,
+            current_state_message_id=current_state_message_id,
+            preview=preview,
+            preview_response=preview_response,
+            on_projection_delta=on_projection_delta,
         )
     if directive_sync:
         all_state_turns = [t for t in [*prefix_turns, state_turn] if t.get("role") in {"state", "state-diff"}]
@@ -917,6 +980,17 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         config_from_discovered_paths(workdir=Path.cwd()),
         active_config_overrides(events, head_id=state_head_id, lineage_ids=state_lineage_ids),
     )
+    if directive_approve and not preview and not preview_response:
+        events = _approve_pending_shell_commands(
+            events_path=events_path,
+            events=events,
+            pending_tools=parsed_turn.get("pending_tools"),
+            state_lineage=state_lineage,
+            operator_config=operator_config,
+            current_state_message_id=current_state_message_id,
+            resolve_allowed_fn=step_mod.resolve_effective_shell_allowed,
+            pending_cmds_fn=pending_shell_commands,
+        )
     generation_runner = None
 
     def generate_state_packet(packet: dict, **kwargs: Any) -> dict:

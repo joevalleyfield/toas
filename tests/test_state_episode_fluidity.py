@@ -260,6 +260,46 @@ def test_state_step_shell_grants_are_branch_isolated(tmp_path, monkeypatch):
     assert "disallows command: uname" in (out.rendered_text or "")
 
 
+def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    (tmp_path / "note.txt").write_text("hi\n", encoding="utf-8")
+    transcript = (
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Approve and run\n"
+        "pending_tools:\n"
+        "- tool_name: read_file\n"
+        "  args:\n"
+        "    path: note.txt\n"
+        "- tool_name: shell\n"
+        "  args:\n"
+        "    argv: [uname, -a]\n"
+        "- tool_name: shell\n"
+        "  args:\n"
+        "    command: uname -s\n\n"
+        "## TOAS:CONTROL\n\n/approve\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+    out = run_step(session_path=str(session_path), session_text=transcript)
+    assert "[OK] shell: exit=0" in (out.rendered_text or "")
+    assert "Darwin" in (out.rendered_text or "") or "Linux" in (out.rendered_text or "")
+
+
+def test_approve_directive_noop_when_already_allowed(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    transcript = (
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Already allowed\n"
+        "pending_tools:\n"
+        "- tool_name: shell\n"
+        "  args:\n"
+        "    argv: [ls, .]\n\n"
+        "## TOAS:USER\n\n/approve\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+    out = run_step(session_path=str(session_path), session_text=transcript)
+    assert "[OK] shell: exit=0" in (out.rendered_text or "")
+
+
 def test_projection_preserves_conversation_before_state_and_after_close():
     messages = [
         {"role": "user", "content": "Record the initial observation."},

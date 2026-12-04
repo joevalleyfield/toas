@@ -959,22 +959,59 @@ def read_state_key_designations(events_path: str | Path) -> dict[str, bool]:
 
 
 _SYNC_DIRECTIVE_RE = re.compile(r"(?m)^/sync\s*$")
+_APPROVE_DIRECTIVE_RE = re.compile(r"(?m)^/approve\s*$")
 
 
-def parse_done_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
-    """Inspect trailing user/control turns for /done, stripping directive from prose."""
+def _parse_line_directive(
+    turns: list[dict[str, Any]],
+    pattern: re.Pattern[str],
+) -> tuple[bool, list[dict[str, Any]]]:
+    """Strip a standalone slash-directive from trailing user/control turns."""
     found = False
     modified_turns: list[dict[str, Any]] = []
     for turn in turns:
         content = str(turn.get("content", ""))
-        if STATE_DONE_DIRECTIVE_RE.search(content) is not None:
+        if pattern.search(content) is not None:
             found = True
-            new_content = STATE_DONE_DIRECTIVE_RE.sub("", content).strip()
+            new_content = pattern.sub("", content).strip()
             if new_content:
                 modified_turns.append({**turn, "content": new_content})
         else:
             modified_turns.append(turn)
     return found, modified_turns
+
+
+def parse_done_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
+    """Inspect trailing user/control turns for /done, stripping directive from prose."""
+    return _parse_line_directive(turns, STATE_DONE_DIRECTIVE_RE)
+
+
+def parse_approve_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
+    """Inspect trailing user/control turns for /approve, stripping directive from prose."""
+    return _parse_line_directive(turns, _APPROVE_DIRECTIVE_RE)
+
+
+def pending_shell_commands(pending_tools: list[dict[str, Any]] | None) -> tuple[str, ...]:
+    """Extract unique shell command executables from pending_tools."""
+    import shlex
+
+    commands: list[str] = []
+    for call in pending_tools or []:
+        if call.get("tool_name") != "shell":
+            continue
+        args = call.get("args") or {}
+        argv = args.get("argv")
+        cmd = args.get("command")
+        token: str | None = None
+        if isinstance(argv, list) and argv and isinstance(argv[0], str) and argv[0].strip():
+            token = argv[0].strip()
+        elif isinstance(cmd, str) and cmd.strip():
+            parts = shlex.split(cmd.strip())
+            if parts:
+                token = parts[0]
+        if token and token not in commands:
+            commands.append(token)
+    return tuple(commands)
 
 
 def parse_sync_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
