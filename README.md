@@ -131,6 +131,19 @@ Start at `toas --help` for CLI syntax or step a user turn ending in
 `/help history` for a guide to the read-only history views. For the request
 packet when stepping a typed state transcript, use `toas step --preview-request`.
 
+### Enter or leave a structured state episode
+
+End a user or control turn with `/state [goal...]` and step it. Adopt the
+emitted `## TOAS:STATE [[alpha]]` turn before stepping again. Use
+`/state --blank [goal...]` to seed the episode without a model call.
+Use `--template <name>` to select a state template.
+
+After a model proposes `outcome: complete`, a new user observation continues
+the episode. To return to conversation, add a standalone `/done` line in a
+user or control turn and step it. Adopt the emitted assistant handoff, then
+add your next user turn. The conversation model input carries the handoff in
+place of the closed episode's state turns.
+
 ## Operating Modes
 
 ### 1. CLI-pure local mode (no daemon)

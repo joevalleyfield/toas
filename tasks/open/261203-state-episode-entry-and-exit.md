@@ -45,3 +45,13 @@ and state-step mode:
 - Added public-seam tests in `tests/test_state_episode_fluidity.py`.
 - Verified `./scripts/check.sh` (with proxy env vars unset): `4328 passed, 9 skipped, 17 deselected` + `17 passed` (real-model deselected slice), **100.00% statement coverage** across all 186 files (`29077` statements, `0` missed). `ruff check` clean on all modified files (2 pre-existing `I001` warnings in unrelated `tests/test_runtime_session_rotation.py` and `tests/test_shell_intent.py`).
 
+## Operator documentation check (2026-12-04)
+
+The README now describes the entry, adoption, follow-up, and exit steps.
+In a fresh local CLI fixture, `/state --blank Inspect handoff` emitted
+`## TOAS:STATE [[alpha]]`. After adoption, a control turn with `/done`
+emitted an assistant handoff of `Goal: Inspect handoff`. Adopting the handoff
+and stepping a new user turn with `/pwd` produced a normal slash-command
+result. `toas llm-input` showed the handoff and new user turn, and the
+journal recorded the seed and exit without a model call.
+
