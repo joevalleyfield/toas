@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-03
+> **Last Sync:** 2026-12-04
 
 ## 0. Manual Triage
 
@@ -327,6 +327,8 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 - **[T261201-preserve-state-batch-result-identity]** Preserve state batch result identity
+- **[T261203-state-episode-entry-and-exit]** Implement the minimal boundary-fluid transition between normal conversation and state-step mode: `/state [--template <name>] [--blank] [goal...]` oper...
+- **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
