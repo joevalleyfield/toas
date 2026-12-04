@@ -514,7 +514,9 @@ def _resolve_state_input_turns(
         runtime_ctx["events"] = events
         state_lineage = runtime_ctx.get("lineage") or []
         state_head_id = state_lineage[-1].get("id") if state_lineage else None
-        state_lineage_ids = {e.get("id") for e in state_lineage if e.get("id")}
+        state_lineage_ids: set[str] = {
+        eid for e in state_lineage if isinstance((eid := e.get("id")), str)
+    }
         operator_config, config_sources, generation_runner, stream_state = (
             _resolve_runtime_generation_context(
                 deps=deps,
@@ -906,9 +908,11 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         events=events, normalized_transcript=normalized_transcript,
         session_path=session_path, workdir=Path.cwd(),
     )
-    state_lineage = runtime_ctx.get("lineage") or []
-    state_head_id = state_lineage[-1].get("id") if state_lineage else None
-    state_lineage_ids = {e.get("id") for e in state_lineage if e.get("id")}
+    state_lineage = reconciliation.lineage[: state_index + 1] if reconciliation and reconciliation.lineage else (runtime_ctx.get("lineage") or [])
+    state_head_id = current_state_message_id or (state_lineage[-1].get("id") if state_lineage else None)
+    state_lineage_ids: set[str] = {
+        eid for e in state_lineage if isinstance((eid := e.get("id")), str)
+    }
     operator_config = apply_overrides(
         config_from_discovered_paths(workdir=Path.cwd()),
         active_config_overrides(events, head_id=state_head_id, lineage_ids=state_lineage_ids),
@@ -977,7 +981,11 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
                 [call], origin_role="assistant", command_cwd=runtime_ctx["command_cwd"],
                 workspace_mode=runtime_ctx["workspace_mode"], workspace_roots=runtime_ctx["workspace_roots"],
                 env_modifiers=step_mod.resolve_effective_env_modifiers([]),
-                shell_allowed_commands=step_mod.resolve_effective_shell_allowed([], operator_config, events),
+                shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
+                    state_lineage,
+                    operator_config,
+                    events,
+                ),
                 assistant_timeout_s=operator_config.shell.assistant_timeout_s,
                 assistant_timeout_source="default",
             )

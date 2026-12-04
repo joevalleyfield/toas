@@ -217,6 +217,49 @@ def test_stray_assistant_after_state_does_not_exit_without_done(tmp_path, monkey
     assert "configuring" in (out.rendered_text or "")
 
 
+def test_state_step_shell_grants_are_branch_isolated(tmp_path, monkeypatch):
+    from toas.graph import write_policy_override_record
+
+    events_path, session_path = _setup_session(
+        tmp_path,
+        monkeypatch,
+        [
+            {"id": "n1", "parent": None, "role": "user", "content": "root"},
+            {"id": "n2", "parent": "n1", "role": "control", "content": "sibling-start"},
+            {"id": "n3", "parent": "n2", "role": "control", "content": "/shell add uname"},
+        ],
+    )
+    write_policy_override_record(
+        str(events_path),
+        key="shell.allowed_commands",
+        scope="session",
+        action="add",
+        value=("uname",),
+        source_message_id="n3",
+    )
+
+    transcript = (
+        "## TOAS:USER\n\nroot\n\n"
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Test branch isolation\n"
+        "pending_tools:\n"
+        "- tool_name: shell\n"
+        "  args:\n"
+        "    argv: [uname, -a]\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+    # Pre-materialize STATE [[alpha]] as n4? No: n3 is already after n1, and when
+    # run_step materializes STATE [[alpha]] it becomes n4. Wait: if sibling n5 is created
+    # AFTER n4 (the STATE turn), then n5 is the latest head in events.jsonl!
+    from toas.graph import write_message_events
+    write_message_events(str(events_path), [
+        {"id": "n4", "parent": "n1", "role": "state", "content": "state:\n  goal: Test branch isolation\npending_tools:\n- tool_name: shell\n  args:\n    argv: [uname, -a]", "metadata": {"marker": "## TOAS:STATE [[alpha]]"}},
+        {"id": "n5", "parent": "n3", "role": "user", "content": "later sibling"},
+    ])
+    out = run_step(session_path=str(session_path), session_text=transcript)
+    assert "disallows command: uname" in (out.rendered_text or "")
+
+
 def test_projection_preserves_conversation_before_state_and_after_close():
     messages = [
         {"role": "user", "content": "Record the initial observation."},
