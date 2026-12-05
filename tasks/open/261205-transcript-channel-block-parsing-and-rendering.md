@@ -108,3 +108,69 @@ a filtered turn list. The richer step renderer in
 [rendering_edges.py](../../src/toas/runtime/rendering_edges.py) also handles
 RESULT wrapping and raw fragments. Reuse its existing marker and escaping
 seams while retaining those result behaviors.
+
+## Parser candidate and writeback blocker
+
+The 2026-12-04 parser candidate shares the main scanner, turn telemetry,
+fence handling, and renderer. The document view carries channel order,
+attributes, preamble, inner turns, and the active open frontier. The classic
+flat view skips closed channels and rejects an open channel before any
+earlier main-thread command can run. Open-channel CLI refusal currently
+surfaces as an invalid-transcript traceback.
+
+Ready to integrate when the on-disk rewrite below preserves channel
+content. Do not close this task or use the candidate as a runtime base
+until this case is resolved.
+
+### Observed behavior
+
+Fixture and raw artifacts:
+`/private/tmp/toas-channel-parser.mnmUG4/probe.py`,
+`/private/tmp/toas-channel-parser.mnmUG4/probe.log`, and
+`/private/tmp/toas-channel-parser.mnmUG4/state-redact/{before,after}.md`.
+An independent replay is under `/private/tmp/toas-pm-writeback.rwja7U`.
+
+- Closed channel in an ordinary USER turn followed by `/pwd`: the command
+  ran, the working file stayed byte-identical, and the channel prose did
+  not enter the journal or `llm-input`.
+- Open channel after earlier main-thread `/pwd`: the command returned
+  nonzero with no stdout and no journal entries. The working file stayed
+  byte-identical.
+- Seeded state episode with a closed channel before a `/pwd` input turn:
+  the command ran and the working file stayed byte-identical.
+- The same state scenario with an illustrative
+  `/config secret set llm_api_key PLACEHOLDER_FOR_REDACTION_ONLY` line in
+  earlier assistant prose: the command ran, the dummy line was redacted,
+  and the closed channel disappeared from the on-disk working file.
+  No config command ran. The state input helper passed its reconstruction
+  from flat turns to the existing persistence redactor, which wrote that
+  reconstruction back to the workspace path.
+
+### Before changing writeback
+
+Complete the state and assertion matrix and seek operator confirmation
+before editing persistence. For the observed redaction case, assert that
+the resulting file equals the authored workspace bytes after exactly the
+existing redaction, including the channel, later authored turns, line
+endings, and an unrelated fenced example. Keep execution's effective state
+prefix distinct from the authored buffer: assert matching command stdout
+and audit semantics, with an append-only journal and channel content
+excluded from ordinary model input. Check a no-op/already-redacted control
+that leaves the source unchanged.
+
+Unverified variants include injected control, stdin or supplied session
+text, multiple callable state inputs, CRLF, concurrent or stale editor
+buffers, daemon, and Vim. Also audit frontier `/step` extraction, which maps
+flat normalized content back into the source buffer by substring.
+
+### Candidate verification
+
+The transcript tests passed 50 cases with 100% statement coverage and zero
+measured files below full coverage. The socket-enabled full
+`./scripts/check.sh` passed 4,354 tests, nine skips, 100.00% statement
+coverage with the missing-file gate, 17 acceptance cases, Ruff, and mypy.
+The [CLI cases](#observed-behavior) surfaced the writeback failure outside
+the covered assertions. Full log:
+`/private/tmp/toas-channel-parser.mnmUG4/check-approved.log`.
+
+The candidate is on a separate local line at `f9eaa2c5`.
