@@ -7,6 +7,23 @@
 
 ### Current focus — 2026-12-04
 
+The [inline channel parser](open/261205-transcript-channel-block-parsing-and-rendering.md#parser-candidate-and-writeback-blocker)
+is the dependency for channel storage, frontier routing, and editor support.
+Its parser and renderer candidate passed the full check at local
+`f9eaa2c5`. In a state episode, redaction during an ordinary `/pwd` step
+rewrote the working file from the flat main-thread projection and dropped
+the closed channel. The candidate stays on a separate local line.
+Complete the writeback state and assertion matrix and confirm it with
+the operator before changing persistence. The authored buffer must
+retain the channel and surrounding content while execution and audit
+continue to use the effective main-thread state prefix.
+
+[State batch approval](open/261204-state-batch-grant-and-run-friction.md#local-cli-verification)
+runs pending operations and records the needed session grants on the
+approval turn. A fresh CLI step refused the command after the approval
+turn was removed. It retained the original journal records. The README
+now documents the shipped approval path.
+
 The [state episode round trip](closed/261203-state-episode-entry-and-exit.md)
 is verified and closed. A fresh user observation after model completion reaches
 another state request. Exiting with `/done` in either a USER or CONTROL turn
