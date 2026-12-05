@@ -329,7 +329,7 @@ Neither dated vote is a literal current queue.
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading... ⚠️ Stale
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
-- **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho... ⚠️ Stale
+- **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho...
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run...
@@ -347,6 +347,16 @@ Neither dated vote is a literal current queue.
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 - **[T261201-preserve-state-batch-result-identity]** Preserve state batch result identity
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
+- **[T261204-state-batch-grant-and-run-friction]** Status: OPEN; dogfood UX observation
+- **[T261204-state-response-diagnostics-and-prose]** Surface exact JSON parse/shape diagnostics (parsed keys, missing/invalid    field, and trailing unconsumed text when `raw_decode` stops early) instead...
+- **[T261204-state-step-native-tool-call-fallback]** Status: OPEN; design capture
+- **[T261204-state-step-repair-roundtrip]** Status: OPEN; design capture
+- **[T261205-graph-native-channel-side-branch-storage-and-lineage]** Graph-native channel side-branch storage and lineage
+- **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
+- **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
+- **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
+- **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
+- **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
