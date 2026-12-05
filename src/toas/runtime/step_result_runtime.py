@@ -77,7 +77,7 @@ def _project_session_shell_acknowledgments(stdout_set: list[dict]) -> list[dict]
     return projected
 
 
-def persist_step_outputs_runtime(
+def persist_step_outputs_runtime(  # noqa: PLR0913
     *,
     deps: StepCliDeps,
     events_path: Path,
@@ -91,6 +91,7 @@ def persist_step_outputs_runtime(
     stdout_set: list[dict],
     stream_state: dict[str, object],
     injected_control_command: str | None = None,
+    writeback_transcript: str | None = None,
 ) -> StepPersistenceResult:
     _, persisted_message_nodes, result_nodes = deps.split_append_nodes(append_set)
     if injected_control_command is not None and not has_durable_mutation(result_nodes, persisted_message_nodes):
@@ -102,8 +103,9 @@ def persist_step_outputs_runtime(
         )
 
     with journal_write_lock(events_path):
-        redacted_transcript = deps.redact_secret_lines(normalized_transcript)
-        if (injected_control_command is not None) or (redacted_transcript != normalized_transcript):
+        writeback_source = normalized_transcript if writeback_transcript is None else writeback_transcript
+        redacted_transcript = deps.redact_secret_lines(writeback_source)
+        if (injected_control_command is not None) or (redacted_transcript != writeback_source):
             from .session_file_edges import write_text_with_newline_style
 
             session_path.parent.mkdir(parents=True, exist_ok=True)

@@ -2972,6 +2972,90 @@ def test_run_step_state_batch_continue_on_error_projects_failures_and_successes(
     assert "[FAILED] tool 0 (read_file):" in out
 
 
+def test_state_step_redaction_preserves_closed_channel_later_turns_and_crlf(monkeypatch, tmp_path, capsys):
+    from toas import cli
+    from toas.graph import project_llm_input
+    from toas.runtime.session_step_edges import redact_secret_lines
+
+    monkeypatch.chdir(tmp_path)
+    events_dir = tmp_path / ".toas"
+    events_dir.mkdir()
+    events = events_dir / "events.jsonl"
+    events.touch()
+
+    secret_line = "/config secret set llm_api_key PLACEHOLDER_FOR_REDACTION_ONLY"
+    before_lf = (
+        "## TOAS:USER\n\n"
+        "Earlier question.\n\n"
+        "## TOAS:ASSISTANT\n\n"
+        f"Example command:\n{secret_line}\n\n"
+        "```markdown\n"
+        "## TOAS:CHANNEL demo\n"
+        "```\n\n"
+        "## TOAS:CHANNEL help\n"
+        "How do I configure an endpoint?\n"
+        "### TOAS:ASSISTANT\n"
+        "Channel-only answer that must stay out of llm-input.\n"
+        "## /TOAS:CHANNEL\n\n"
+        "## TOAS:STATE/1\n\n"
+        "state:\n"
+        "  goal: inspect\n\n"
+        "## TOAS:USER\n\n"
+        "/pwd\n\n"
+        "## TOAS:USER\n\n"
+        "Later authored turn.\n"
+    )
+    session = events_dir / "session.md"
+    session.write_bytes(before_lf.replace("\n", "\r\n").encode("utf-8"))
+
+    cli.run_step(session_path=str(session))
+
+    out = capsys.readouterr().out
+    assert str(tmp_path) in out
+    expected_bytes = redact_secret_lines(before_lf).replace("\n", "\r\n").encode("utf-8")
+    assert session.read_bytes() == expected_bytes
+
+    llm_text = "\n".join(msg["content"] for msg in project_llm_input(read_log(str(events))))
+    assert "Channel-only answer that must stay out of llm-input." not in llm_text
+
+
+def test_state_step_without_secret_leaves_closed_channel_session_byte_identical(monkeypatch, tmp_path, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    events_dir = tmp_path / ".toas"
+    events_dir.mkdir()
+    events = events_dir / "events.jsonl"
+    events.touch()
+
+    before_lf = (
+        "## TOAS:USER\n\n"
+        "Earlier question.\n\n"
+        "## TOAS:ASSISTANT\n\n"
+        "No secret here.\n\n"
+        "## TOAS:CHANNEL help\n"
+        "How do I configure an endpoint?\n"
+        "### TOAS:ASSISTANT\n"
+        "Channel-only answer.\n"
+        "## /TOAS:CHANNEL\n\n"
+        "## TOAS:STATE/1\n\n"
+        "state:\n"
+        "  goal: inspect\n\n"
+        "## TOAS:USER\n\n"
+        "/pwd\n"
+    )
+    session = events_dir / "session.md"
+    before_bytes = before_lf.encode("utf-8")
+    session.write_bytes(before_bytes)
+
+    cli.run_step(session_path=str(session))
+
+    out = capsys.readouterr().out
+    assert str(tmp_path) in out
+    assert session.read_bytes() == before_bytes
+
+
+
 
 
 

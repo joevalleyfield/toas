@@ -126,6 +126,7 @@ def _persist_step_outputs(
     on_projection_nodes: Callable[[list[dict]], None] | None = None,
     on_projection_delta: Callable[[str], None] | None = None,
     injected_control_command: str | None = None,
+    writeback_transcript: str | None = None,
 ) -> str:
     persistence = persist_step_outputs_runtime(
         events_path=events_path,
@@ -140,6 +141,7 @@ def _persist_step_outputs(
         stdout_set=stdout_set,
         stream_state=stream_state,
         injected_control_command=injected_control_command,
+        writeback_transcript=writeback_transcript,
     )
     if on_projection_nodes is not None:
         on_projection_nodes(persistence.projection_nodes)
@@ -484,6 +486,7 @@ def _resolve_state_input_turns(
             )
 
     prefix_and_state = [*prefix_turns, state_turn] if state_turn and "role" in state_turn else list(prefix_turns)
+    authored_transcript = normalized_transcript
     intent_resolved = False
 
     index = 0
@@ -569,7 +572,11 @@ def _resolve_state_input_turns(
                 stream_state=stream_state,
                 on_projection_nodes=on_projection_nodes,
                 on_projection_delta=on_projection_delta,
+                writeback_transcript=authored_transcript,
             )
+            redact_fn = getattr(deps, "redact_secret_lines", None)
+            if callable(redact_fn):
+                authored_transcript = redact_fn(authored_transcript)
 
         if result_nodes:
             rendered_results = render_transcript_blocks(result_nodes)

@@ -372,7 +372,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
 - **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 <!-- WORKBOARD:NOW:END -->
 
@@ -438,11 +437,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
 - **[T261203-state-episode-entry-and-exit]** Implement the minimal boundary-fluid transition between normal conversation and state-step mode: `/state [--template <name>] [--blank] [goal...]` oper...
 - **[T261203-restoration-compactors-and-wc]** Per-filetype restoration compactors and wc comments
 - **[T261202-advertise-gemini-rest-native-tools]** Advertise Gemini REST native tools
 - **[T261129-repo-owned-pm-engineering-cycle]** Repo-owned PM-engineering cycle
-- **[T261128-native-verbatim-retry]** Make native-derived retries executable verbatim
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
