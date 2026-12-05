@@ -6,7 +6,7 @@ Legacy index:
 keywords: active, feature, subchannel, vim, syntax, folding
 
 Parent: `261205-inline-transcript-subchannels`
-Blocked by: `261205-transcript-channel-block-parsing-and-rendering`
+Depends on: `261205-transcript-channel-block-parsing-and-rendering`
 
 # Vim syntax and folding for transcript subchannels
 

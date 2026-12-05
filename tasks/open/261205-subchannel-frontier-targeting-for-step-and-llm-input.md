@@ -6,7 +6,8 @@ Legacy index:
 keywords: active, feature, subchannel, runtime, step, llm-input
 
 Parent: `261205-inline-transcript-subchannels`
-Blocked by: `261205-transcript-channel-block-parsing-and-rendering`; `261205-graph-native-channel-side-branch-storage-and-lineage`
+Depends on: `261205-transcript-channel-block-parsing-and-rendering`; `261205-graph-native-channel-side-branch-storage-and-lineage`
+Blocked by: `261205-graph-native-channel-side-branch-storage-and-lineage`
 
 # Subchannel frontier targeting for step and llm-input
 
@@ -39,3 +40,28 @@ Exact adapter signatures and channel-lineage calls depend on `261205-transcript-
 
 1. `toas step` and `toas llm-input` transparently target an open `## TOAS:CHANNEL` frontier and ignore closed channels when on the main thread.
 2. Targeted runtime/CLI tests achieve 100% coverage on modified/added code.
+
+## Closed channel source lookup
+
+At `de7072c3`, a main USER turn ending in `/pwd` followed by `/step` emits
+one pwd RESULT and journals one command request/result pair. With a
+closed channel inside that turn containing the same two lines, a fresh
+`toas step` emits the pwd RESULT and a second `[STEP] budget: 1` RESULT.
+The journal retains the main `/step` and records two command pairs.
+The directive extractor searches for flat parsed content in the raw
+buffer and selects the duplicate inside the channel. See
+`/private/tmp/toas-d1-step-cli.l5alEi/`.
+
+This source-lookup slice can proceed independently of channel storage.
+Before editing, map the current extractor paths for plain and counted
+directives, repeated suffixes, escaped and fenced literals, valid closed
+and open channels, CRLF, and file versus supplied input. Verify that the
+selected authored span belongs to the main frontier, channel bytes stay
+identical, and stdout, durable USER content, and appended command records
+match the control fixture. Complete the state/assertion coverage and
+confirm it with the operator before changing the extractor.
+
+For active-channel routing, the baseline fails before dispatch with an
+open-channel traceback and leaves the working file and journal intact.
+No-arg `toas llm-input` still shows the previously persisted main lineage.
+That routing work remains gated by durable channel lineage.

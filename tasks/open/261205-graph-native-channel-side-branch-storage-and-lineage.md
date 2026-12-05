@@ -6,7 +6,7 @@ Legacy index:
 keywords: active, feature, subchannel, graph, lineage
 
 Parent: `261205-inline-transcript-subchannels`
-Blocked by: `261205-transcript-channel-block-parsing-and-rendering`
+Depends on: `261205-transcript-channel-block-parsing-and-rendering`
 
 # Graph-native channel side-branch storage and lineage
 
@@ -38,3 +38,13 @@ Before implementing, audit `src/toas/graph.py` and `src/toas/graph_message_edges
 1. Channel turns persist in `events.jsonl` as graph-native side-branches without corrupting main-thread numbering or `heads`.
 2. Main-thread `project_llm_input` and `project_transcript` exclude closed channel side-branches.
 3. Targeted tests achieve 100% coverage on modified/added graph/edge code.
+
+## Graph baseline after parser landing
+
+At `de7072c3`, a synthetic side child `n2` carrying proposed channel
+metadata replaced its main parent `n1` in `list_heads`; the default
+transcript and model-input projections also included the side child.
+The first storage slice should prove main leaf selection and default
+projection invariance for this shape while retaining explicit side
+selection through the same DAG. The metadata in this probe is
+illustrative. See `/private/tmp/toas-cycle-1edace90-graph.log`.

@@ -3,7 +3,7 @@ FKA:
 AKA: transcript channel block parsing and rendering
 Legacy index:
 
-keywords: active, feature, subchannel, transcript, parser
+keywords: historical, feature, subchannel, transcript, parser
 
 Parent: `261205-inline-transcript-subchannels`
 
@@ -118,9 +118,10 @@ flat view skips closed channels and rejects an open channel before any
 earlier main-thread command can run. Open-channel CLI refusal currently
 surfaces as an invalid-transcript traceback.
 
-Ready to integrate when the on-disk rewrite below preserves channel
-content. Do not close this task or use the candidate as a runtime base
-until this case is resolved.
+The parser landed in `71f902e1`. The observed writeback regression below
+was resolved by `de7072c3`, which separates the authored writeback source
+from the effective state prefix. Frontier routing remains a
+[separate task](../open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md).
 
 ### Observed behavior
 
@@ -146,22 +147,34 @@ An independent replay is under `/private/tmp/toas-pm-writeback.rwja7U`.
   from flat turns to the existing persistence redactor, which wrote that
   reconstruction back to the workspace path.
 
-### Before changing writeback
+### Original writeback verification brief
 
-Complete the state and assertion matrix and seek operator confirmation
-before editing persistence. For the observed redaction case, assert that
+The original brief called for a state and assertion matrix before editing
+persistence. For the observed redaction case, the expected invariant was that
 the resulting file equals the authored workspace bytes after exactly the
 existing redaction, including the channel, later authored turns, line
-endings, and an unrelated fenced example. Keep execution's effective state
-prefix distinct from the authored buffer: assert matching command stdout
-and audit semantics, with an append-only journal and channel content
-excluded from ordinary model input. Check a no-op/already-redacted control
-that leaves the source unchanged.
+endings, and an unrelated fenced example. Execution uses the effective state
+prefix. Command stdout and append-only audit semantics should agree, and
+ordinary model input should exclude channel content. A no-op or already-redacted
+control should leave the source unchanged.
 
-Unverified variants include injected control, stdin or supplied session
-text, multiple callable state inputs, CRLF, concurrent or stale editor
-buffers, daemon, and Vim. Also audit frontier `/step` extraction, which maps
-flat normalized content back into the source buffer by substring.
+### Independent CLI replay after integration
+
+At `de7072c3`, fresh CLI processes verified exact CRLF bytes on a normal
+step and exact single-token redaction when required. The closed channel,
+fenced example, and later turns survived. `/pwd` returned the working
+directory. The journal kept its original byte prefix and appended the
+state snapshot and command audit. The channel was absent from ordinary
+model input. The full check passed with 4,356 tests, nine skips, 100.00%
+statement coverage, 17 acceptance cases, Ruff, and mypy.
+
+With LF input passed via `step --stdin` against a CRLF workspace file,
+redaction preserved the channel and appended input but normalized the
+written file to LF. The newline policy for mixed input needs separate
+verification. Injected control, multiple callable inputs, stale or
+concurrent editor buffers, daemon, and Vim were outside this replay.
+Evidence is in `/private/tmp/toas-d1-recheck.At15Pn/` and
+`/private/tmp/toas-cycle-1edace90-check.log`.
 
 ### Candidate verification
 
