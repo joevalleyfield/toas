@@ -133,3 +133,136 @@ returned diagnostics. A fresh draft worked before journal creation.
 Transcript and journal byte checks passed. The replay and captured output
 are in `/private/tmp/toas-frontier-pm-01a24728-verify.py` and
 `/private/tmp/toas-frontier-pm-01a24728-integrated.log`.
+
+## Open-channel identity across steps
+
+At `057b8224`, `llm-input --envelope` reads this draft as one USER
+message without creating a journal:
+
+~~~markdown
+## TOAS:USER
+
+MAIN DRAFT
+
+## TOAS:CHANNEL sidebar id=notes
+
+Describe this idea.
+~~~
+
+In separate clean temporary workspaces, use this draft as
+`.toas/session.md` and run `TOAS_RPC_MODE=off toas step` and
+`TOAS_RPC_MODE=off toas step --preview-request`. Both exit 1 at the
+main-only directive extractor with the active-channel diagnostic and
+empty stdout. Both touch an empty journal before refusing. The result is
+the same if an inner ASSISTANT turn has already been adopted. A malformed
+channel gets its parser diagnostic. File bytes were unchanged in all
+cases. Removing `id=notes` does not affect basic draft inspection.
+
+### Minimal writer replay
+
+From a checkout with TOAS installed, run this against a new journal:
+
+~~~python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from toas.graph import list_heads, read_log, write_projected_channel_turns
+
+user = {"role": "user", "content": "Describe this idea."}
+answer = {"role": "assistant", "content": "A useful answer."}
+edit = {"role": "assistant", "content": "A different answer."}
+followup = {"role": "user", "content": "Can you give an example?"}
+
+with TemporaryDirectory() as scratch:
+    path = Path(scratch) / "events.jsonl"
+
+    def write(turns, head=None):
+        return write_projected_channel_turns(
+            str(path), channel="notes", kind="sidebar",
+            projected_turns=turns, continue_from=head,
+        )
+
+    first, = write([user])
+    assert first["parent"] == "n0"
+    before = path.read_bytes()
+    try:
+        write([user, answer])
+    except ValueError as error:
+        assert str(error) == "channel already exists: notes"
+    else:
+        raise AssertionError("reused fresh ID should refuse")
+    assert path.read_bytes() == before
+
+    second, = write([user, answer], first["id"])
+    assert second["parent"] == first["id"]
+    changed_answer, = write([user, edit], second["id"])
+    assert changed_answer["parent"] == first["id"]
+    assert path.read_bytes().startswith(before)
+    assert {h["id"] for h in list_heads(read_log(str(path)), channel="notes")} == {
+        second["id"], changed_answer["id"],
+    }
+    before = path.read_bytes()
+    try:
+        write([user, edit, followup], changed_answer["id"])
+    except ValueError as error:
+        assert str(error) == "channel has multiple heads: notes"
+    else:
+        raise AssertionError("ambiguous channel should refuse")
+    assert path.read_bytes() == before
+~~~
+
+The same `id=notes` header and channel turns can be supplied by the same
+open block, a second block in the same buffer, or a copied buffer in the
+same workspace. The parser can see duplicate declarations in a single
+buffer. The journal writer receives the ID, kind and ordered turns, and
+has no buffer or block identity. For unnamed blocks, identical projected
+turns give no durable signal about whether a block is new or already in
+use. An ordinal, source position or content hash would change meaning
+when text is edited, reordered or copied.
+
+### Assertions and next decision
+
+| State | Check at the public boundary | Current result |
+| --- | --- | --- |
+| Named or unnamed fresh draft, request inspection | `preview.messages == wire.messages` for the same draft and model settings, and `not journal.exists()` when starting without history | `llm-input --envelope` projects the draft; step preview refuses and creates an empty journal. |
+| Named fresh USER step | `new_side[0].parent == "n0"`, `authored_prefix == reconciled_prefix`, `assistant.parent == user.id`, and exactly one model request | Step refuses before inference. Writer replay confirms virtual-root parent. |
+| Same named block, adopted ASSISTANT then new USER | After assistant step, `model_calls == 0` and stdout parses as one empty inner USER; after editing that heading and stepping again, `appended_user.parent == assistant.id` | Parser retains the blank USER. Step refuses both frontiers. A second fresh writer call refuses the ID; an observed unique head permits append and an identical projection appends nothing. |
+| Authored edit after first inference | `new_assistant.parent == last_matching_side_id`, `journal_after.startswith(journal_before)`, and the next step can continue the edited lineage | The edit branches correctly. The next observed-head write refuses because both branch tips count as heads. |
+| Repeated or copied identifiers | Same-buffer duplicate declaration fails before dispatch; behavior for a copied buffer follows the selected namespace contract | Both parse and yield the same writer inputs as the original block. No ownership check currently distinguishes buffers. |
+| Existing ID only in a sealed segment | Refuse an unresolved sealed continuation without reusing its ID and without dispatch, or apply an explicitly scoped rollover contract | Writing a 1.1 MB channel turn then calling `maybe_seal_hot_journal(configured_limit_mb=1)` leaves one logical side head. The hot writer refuses the old observed head with `channel not found: notes` and accepts a second same-ID fresh write under `n0`. |
+| Absent or stale selection under interleaving | On stale selection, `journal_after == journal_before`; rejected dispatch publishes no assistant output or tool facts | The writer refuses a stale observed head. No model or editor lifecycle is wired yet. |
+| Existing main history and closed channel with duplicated `/pwd` plus `/step` | `main_views_after == main_views_control` for side work, and `closed_channel_bytes_after == closed_channel_bytes_before`; main command counts equal the no-channel control | Local CLI recheck retained the buffer but printed one extra budget RESULT and appended a second command request/result pair. Source-span repair remains separate. |
+
+Before routing execution, decide how a durable channel is selected across
+steps and after an edit creates sibling heads. One bounded option is to
+require an explicit journal-scoped `id=` to execute the first slice,
+treat deliberate reuse of that ID from another buffer as selection, and
+refuse duplicate declarations in the same buffer. Keep unnamed draft
+inspection available. Give the authored projection a way to continue an
+edited branch even when the journal preserves its sibling. Resolve the
+namespace after rollover. One bounded behavior is to refuse a name known
+only in sealed history until cross-segment continuation is specified.
+The sealed and new hot sources both allocated `n1` in the independent
+rollover replay, so an across-segment head selector needs its source. If the
+original unnamed workflow must execute from the first slice, decide how
+the durable ID is exposed or bound and how copies and reordered blocks
+behave.
+
+After that decision, verify a fresh local process per action, then repeat
+with a selected daemon/editor buffer that has different text from disk.
+Include previews, refusal without journal creation, byte-prefix journal
+checks, model failure or cancellation and retry, and stale observed heads
+between inference and append. Check tool-like inner text stays inert in
+this basic cadence. Leave continuation composition and closed-channel
+source-span repair in their own acceptance slices.
+
+Baseline replay and output are in
+`/private/tmp/toas-channel-lifecycle-01a24837.py` and
+`/private/tmp/toas-channel-lifecycle-01a24837.log`. Independent PM writer
+replay: `/private/tmp/toas-cycle-01a24837-identity-pm.py` and
+`/private/tmp/toas-cycle-01a24837-identity-pm.log`.
+
+The 11 focused graph and CLI channel tests pass. The PM ran the full
+check on the identical runtime: 4,374 passed, nine skipped, 100% coverage,
+17 acceptance scenarios, Ruff, and mypy. The full log is
+`/private/tmp/toas-cycle-01a24837-pm-check.log`.
