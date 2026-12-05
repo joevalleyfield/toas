@@ -138,6 +138,13 @@ emitted `## TOAS:STATE [[alpha]]` turn before stepping again. Use
 `/state --blank [goal...]` to seed the episode without a model call.
 Use `--template <name>` to select a state template.
 
+To approve and run a pending state batch, review its operations, then add
+a standalone `/approve` line in a USER or CONTROL turn after the pending
+state and step it. TOAS adds the missing shell command grants for that
+batch to the session policy and runs the pending operations on that step.
+Keep the approval turn in the working transcript to retain its grants on
+that lineage.
+
 After a model proposes `outcome: complete`, a new user observation continues
 the episode. To return to conversation, add a standalone `/done` line in a
 user or control turn and step it. Adopt the emitted assistant handoff, then

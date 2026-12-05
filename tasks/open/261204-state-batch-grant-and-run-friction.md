@@ -38,4 +38,16 @@ Status: OPEN; dogfood UX observation
 - **Out of scope**: Adding `/shell add --pending` (possible future
   follow-on, left out of scope here).
 
+## Local CLI verification
 
+The `/approve` path landed in `28876dff`, with path grants in `3ba3b1af`
+and approval-turn lineage in `5c7d5847`. At `08b02210`, a fresh local CLI
+step on a pending `uname -s` batch with a CONTROL `/approve` turn returned
+`Darwin`. The journal recorded a session policy override attached to the
+approval turn and a completed state tool result. Removing that turn and
+stepping in a fresh process refused `uname` and appended a failed state
+tool result while retaining the original journal prefix. Neither step
+needed a model call.
+
+This replay exercised state batch approval with one operation. The
+ordinary `/run` behavior in the original report is still open.
