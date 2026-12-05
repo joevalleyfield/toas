@@ -138,6 +138,7 @@ written earlier when that evidence is actually required.
   plan as three durable user messages.
 - [x] The predecessor remains recoverable and the successor continues the same
   logical lineage without creating a sibling operator or head by default.
+  See the errata below for the corrected interpretation.
 - [x] Surface selection, compaction evidence, and the successor relationship remain
   recorded separately rather than hidden in a monolithic graph transaction.
 - [x] The user-facing Vim/host/CLI surface uses continuation/successor language,
@@ -146,6 +147,27 @@ written earlier when that evidence is actually required.
   and preservation of the current transcript on failure remain covered.
 - [x] Focused tests include a cross-platform path that proves no POSIX-only
   permission operation is required, followed by the full suite.
+
+## Errata — 2026-12-05
+
+“Continues the same logical lineage” conflated continuity of the work with
+message ancestry. The successor handoff carries context and any policy that
+should carry forward as explicit, editable declarations in the new transcript.
+The existing successor composition remains the intended operator surface.
+Ordinary step derives message ancestry from the longest common prefix of the
+submitted transcript and durable messages. With no matching prefix, the
+successor starts at the virtual root, including when earlier history is sealed.
+
+A predecessor or handoff reference records provenance. It supplies neither a
+message parent nor policy authority. The carried policy takes effect through
+its declaration in the submitted transcript. Removing the declaration removes
+its effect from that branch. A step may reuse consolidated policy for the
+matched prefix and resolve only the changed suffix, subject to the applicable
+user and workspace baseline. Policy state past the match boundary belongs to
+the previous branch. This corrects the original acceptance criterion
+and preserves the transcript authority described in the
+[execution model](../../docs/execution-model.md#reconciliation) and
+[control-state contract](../../docs/notes/2026-09-20-transcript-control-state-contract.md#transcript-control-deltas-and-lcp-reevaluation).
 
 ## Non-Goals
 

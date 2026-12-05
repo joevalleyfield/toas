@@ -23,6 +23,21 @@ later chooses compact operator spelling.
 
 ## Confirmed design truth
 
+### User adoption and authority (2026-12-05)
+
+A user-submitted `/run` adopts the selected assistant proposal for execution
+in the unbounded user lane. The reference resolves which action to adopt.
+The user turn supplies execution authority. This adds no reusable session
+grant. A projected `/run` is a proposed next action until the user submits
+it. For reusable approval of pending state tools, see the
+[state approval contract](261204-state-batch-grant-and-run-friction.md#approval-contract-clarified-2026-12-05).
+
+The bounded `/run` descriptions under recovery and implementation below
+record the earlier design and implementation. They are superseded as
+acceptance criteria for user-submitted `/run`. Before changing recovery,
+check the live authority path and distinguish user-submitted references
+from assistant-proposed recovery.
+
 - The initial reference scope is local: the latest relevant prior assistant
   turn and its ordered executable candidates. Broader history search is
   deferred.
@@ -43,10 +58,8 @@ later chooses compact operator spelling.
   grants, and other operator commands in one source-ordered
   execution stream. A line later in the transcript is a later operation;
   normal success sequencing needs no separate `then` connective.
-- Referenced execution may remain in its bounded assistant/policy-mediated
-  lane. The user can interleave explicit grants, timeouts, or other policy
-  changes before the reference; referencing does not imply direct unbounded
-  user execution.
+- A user-submitted `/run` retains the selected source's identity for audit
+  and runs the adopted action with direct-user authority.
 - Materializing assistant source into an ordinary user YAML frontier is a
   deliberate authority and representation transition. It is appropriate for
   mutation, not the default way to inspect or continue source.
@@ -305,8 +318,7 @@ authorization decision consumes it.
 
 Structural classification happens early enough to establish that shared space:
 
-- runnable candidates can be selected by `run` and remain policy/authority
-  checked when reached in the ordered stream;
+- runnable candidates can be selected by `run` in the ordered stream;
 - materializable candidates can be selected by `stage` even when not runnable;
 - arbitrary inert, malformed, or unsupported content is either excluded before
   numbering or shown as an explicitly unaddressable diagnostic.

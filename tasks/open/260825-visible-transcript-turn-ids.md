@@ -66,6 +66,63 @@ defined packet policy rather than inheriting human decoration choices.
 
 ## Progress
 
+### Alignment correction — 2026-12-05
+
+The successor replays below are historical evidence. Their proposed
+recorded-parent assertions and refusals based on absent successor provenance
+are superseded by the
+[August successor errata](../closed/260804-successor-continuation-remediation.md#errata--2026-12-05).
+Use the repro to check whether ordinary step finds the same LCP-derived
+parent after an unrelated branch is stepped. A shorter successor with no
+matching prefix starts at the virtual root. A handoff carries policy through
+explicit declarations in the existing successor format. Check that the policy
+serialized during construction comes from the chosen predecessor's reconciled
+prefix and its declarations. Ordinary step can reuse consolidated policy for
+the matched prefix and resolve the changed suffix. Verify that editing or
+removing a declaration changes the effective policy at the divergence, and
+that stepping a sibling cannot change policy for an unchanged prefix.
+Historical selection remains a separate product question about composing a
+new transcript.
+
+#### Policy acceptance cases
+
+Use two transcripts with a shared prefix and distinct session policy
+declarations after they diverge. Check effective values and the declaring
+turns that supplied them.
+
+- **Interleaved ordinary steps.** Alternate A → B → A → B in one journal.
+  Add a fresh frontier to each returning transcript. Each step uses that
+  transcript's policy and appends after its matched prefix. Repeat with the
+  order reversed. Edit or remove one declaration and confirm only that
+  branch's effective policy changes.
+- **Handoff construction.** Give A a valid handoff, step B, then continue
+  explicitly from A. Inspect the generated successor's policy declarations
+  and the effective policy on its first ordinary step. Repeat with A stepped
+  most recently. Both successors carry A's policy in the existing format.
+
+A local CLI smoke test used one shared USER turn, then a CONTROL turn
+containing `Shell policy: add uname` in A or `Shell policy: add whoami` in B,
+then a USER turn containing `/shell list`. Four RPC-off steps of the unchanged
+files in A → B → A → B order each displayed the expected session grant.
+The journal nevertheless re-imported the existing CONTROL and USER turns under
+the shared ancestor on each return. Adding a fresh ASSISTANT turn and
+`/shell list` to each returning transcript reproduced the duplicate prefix
+in both step orders. Removing A's declaration dropped its grant, while B
+still showed `whoami`. These checks distinguish shell grant isolation from
+reuse of the matched prefix.
+
+The handoff check used the same siblings. Add and step a CONTROL
+`/config set shell.assistant_timeout_s 31` on A and the same declaration
+with `47` on B. Give A an authored fixture consisting of a USER `/compact`
+followed by an ASSISTANT handoff, then append and step a USER `/shell list`
+on both. Run `toas session continue --predecessor .toas/a.md --name carry`.
+The generated successor preserved A's handoff and `uname` grant in both
+orders. It serialized timeout `47` when B was most recent and `31` when A
+was most recent. Append `/config show shell.assistant_timeout_s --flat` and
+step the successor to observe the carried value. These were local CLI
+fixtures with RPC off and no model calls. The handoff was supplied by the
+fixture to isolate continuation from model generation.
+
 - 2026-10-04: Explored expanding turn-IDs into a general transcript decorator
   architecture in `docs/notes/2026-10-04-transcript-decorators.md`, covering
   auditory loop ergonomics, world sequences, sibling lane collections, resonant

@@ -42,9 +42,10 @@ and the alternate exit route unverified.
 
 The [successor binding investigation](open/260825-visible-transcript-turn-ids.md)
 records interruption and overlap evidence. The
-[rollover decision](open/260825-visible-transcript-turn-ids.md#operator-decision-on-references-across-journal-rollover)
-allows a fresh root and optional references for inspection. Verify that the
-handoff and effective session policy carry over. Before editing runtime
+[successor alignment correction](open/260825-visible-transcript-turn-ids.md#alignment-correction--2026-12-05)
+restates the LCP rule. A transcript with no matching prefix starts at the
+virtual root, and references to earlier history serve inspection. Verify that
+the handoff carries explicit policy declarations. Before editing runtime
 behavior, settle ambiguous or already misbound successors and retries after
 a shell effect with an uncertain audit. Explicit historical selection still
 needs a decision on whether the journal suffices or a matching predecessor

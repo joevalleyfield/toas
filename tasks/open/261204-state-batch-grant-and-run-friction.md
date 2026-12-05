@@ -29,12 +29,18 @@ Status: OPEN; dogfood UX observation
    `_run_state_step_impl` to see `cleaned_input_turns` as non-empty and skip
    `pending_tools`.
 
-## Decision & Scope (2026-12-04)
+## Approval contract (clarified 2026-12-05)
 
-- **In scope**: Implement `/approve` in `_run_state_step_impl` to grant any
-  disallowed shell commands from `pending_tools` on the active state lineage
-  (`scope="session"`, `source_message_id=current_state_message_id`) and
-  immediately execute the pending batch in one step.
+- A USER or CONTROL `/approve` turn adds the missing session shell grants
+  for the pending batch and executes it on that step. The approval turn is
+  the grant source. The pending STATE turn identifies the proposal.
+- The RESULT is a receipt. Show the exact grants added, their session scope,
+  and the batch outcome. The grant takes effect on the approval step.
+  A matched prefix containing the approval can reuse its policy. Removing
+  the approval removes its effect on that branch even if the receipt remains.
+- User-authored `/run` adopts the selected action and runs it in the unbounded
+  user lane without installing reusable grants. State batch continuation
+  after an error is a separate open behavior in the original report.
 - **Out of scope**: Adding `/shell add --pending` (possible future
   follow-on, left out of scope here).
 
@@ -50,4 +56,22 @@ tool result while retaining the original journal prefix. Neither step
 needed a model call.
 
 This replay exercised state batch approval with one operation. The
-ordinary `/run` behavior in the original report is still open.
+`/run` batch-cadence question in the original report is still open. See
+[user adoption and source references](260831-transcript-source-reference-operations.md#user-adoption-and-authority-2026-12-05)
+for the authority contract.
+
+On 2026-12-05, a fresh RPC-off CLI step of the same fixture confirmed that
+the override is recorded on the approval turn before any RESULT adoption.
+Stdout showed the successful shell execution and `Darwin`. It omitted the
+added `uname` session grant.
+
+## Remaining approval acceptance checks
+
+1. Step `/approve` with a pending batch that needs a grant. Inspect the
+   RESULT for the exact grants added, session scope, and batch outcome.
+   Verify that the journal ties the grant to the approval turn immediately.
+2. Keep the receipt and remove `/approve`. A fresh step loses the grant on
+   that branch and preserves the prior journal. The sibling with the approval
+   in its matched prefix retains the grant.
+3. Edit the pending batch to require a broader grant. Verify that the prior
+   approval receipt cannot authorize the newly proposed action.
