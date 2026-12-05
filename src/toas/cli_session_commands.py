@@ -617,30 +617,42 @@ def _approve_pending_shell_commands(
     *,
     events_path: Path,
     events: list[dict],
+    approve_turn: dict,
     pending_tools: list[dict] | None,
     state_lineage: list[dict],
     operator_config: Any,
     current_state_message_id: str | None,
     resolve_allowed_fn: Callable[..., tuple[str, ...]],
     pending_cmds_fn: Callable[[list[dict] | None], tuple[str, ...]],
-) -> list[dict]:
-    """Persist session-scoped shell grants for any disallowed pending_tools commands."""
-    from .graph import write_policy_override_record
+) -> tuple[list[dict], list[dict]]:
+    """Materialize /approve turn and attach session shell grants to that turn."""
+    from .graph import write_message_events, write_policy_override_record
 
     requested = pending_cmds_fn(pending_tools)
     allowed = set(resolve_allowed_fn(state_lineage, operator_config, events))
     missing = tuple(cmd for cmd in requested if cmd not in allowed)
     if not missing:
-        return events
+        return events, state_lineage
+    materialized = write_message_events(
+        str(events_path),
+        [
+            {
+                "role": approve_turn.get("role", "control"),
+                "content": str(approve_turn.get("content", "/approve")),
+                "parent": current_state_message_id,
+            }
+        ],
+    )
+    approve_node = materialized[-1]
     write_policy_override_record(
         str(events_path),
         key="shell.allowed_commands",
         scope="session",
         action="add",
         value=missing,
-        source_message_id=current_state_message_id,
+        source_message_id=approve_node["id"],
     )
-    return read_log(str(events_path))
+    return read_log(str(events_path)), [*state_lineage, approve_node]
 
 
 def _close_state_episode_handoff(
@@ -862,6 +874,10 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     directive_done, cleaned_input_turns = (
         parse_done_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
     )
+    approve_turn = next(
+        (t for t in input_turns if parse_approve_directive([t])[0]),
+        None,
+    )
     directive_approve, cleaned_input_turns = (
         parse_approve_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
     )
@@ -980,10 +996,11 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         config_from_discovered_paths(workdir=Path.cwd()),
         active_config_overrides(events, head_id=state_head_id, lineage_ids=state_lineage_ids),
     )
-    if directive_approve and not preview and not preview_response:
-        events = _approve_pending_shell_commands(
+    if directive_approve and approve_turn is not None and not preview and not preview_response:
+        events, state_lineage = _approve_pending_shell_commands(
             events_path=events_path,
             events=events,
+            approve_turn=approve_turn,
             pending_tools=parsed_turn.get("pending_tools"),
             state_lineage=state_lineage,
             operator_config=operator_config,
