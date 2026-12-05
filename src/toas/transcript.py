@@ -28,6 +28,10 @@ _TITLE_LINE_RE = re.compile(r"^#\s+(.+?)\s*$")
 STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
 
 
+class TranscriptChannelError(ValueError):
+    """Invalid transcript channel syntax or unsupported channel selection."""
+
+
 @dataclass
 class TranscriptChannel:
     """A channel and its position in the normalized main transcript."""
@@ -186,12 +190,12 @@ class _TurnBuffer:
 def _open_channel(line: str, line_number: int, main_turn_index: int | None, body_line: int) -> TranscriptChannel:
     kind, *fields = line[len(_CHANNEL_START):].split() or [""]
     if not _CHANNEL_NAME_RE.fullmatch(kind):
-        raise ValueError(f"invalid channel kind at line {line_number}: {kind!r}")
+        raise TranscriptChannelError(f"invalid channel kind at line {line_number}: {kind!r}")
     attributes = {}
     for token in fields:
         key, _, value = token.partition("=")
         if not _CHANNEL_NAME_RE.fullmatch(key) or not value or key in attributes:
-            raise ValueError(f"invalid channel attribute at line {line_number}: {token!r}")
+            raise TranscriptChannelError(f"invalid channel attribute at line {line_number}: {token!r}")
         attributes[key] = value
     return TranscriptChannel(kind, attributes, main_turn_index, body_line)
 
@@ -239,7 +243,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
         outer_match = _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line)
         channel_start = _CHANNEL_START_RE.fullmatch(line)
         if channel is not None and (outer_match or channel_start):
-            raise ValueError(f"channel opened at line {channel_start_line} is unclosed at line {line_number}: {line!r}")
+            raise TranscriptChannelError(f"channel opened at line {channel_start_line} is unclosed at line {line_number}: {line!r}")
         if outer_match:
             main.finish(messages)
             role_name, _, stamp = outer_match.groups()
@@ -261,7 +265,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
             continue
         if _CHANNEL_END_RE.fullmatch(line):
             if channel is None or line.rstrip() != _CHANNEL_END:
-                raise ValueError(f"invalid channel closer at line {line_number}: {line!r}")
+                raise TranscriptChannelError(f"invalid channel closer at line {line_number}: {line!r}")
             finish_inner()
             channel.closed = True
             channel = None
@@ -269,14 +273,15 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
         if line.startswith(_INNER_MARKER_PREFIX):
             inner_match = _INNER_ROLE_MARKER_RE.fullmatch(line)
             if channel is None or inner_match is None:
-                raise ValueError(f"invalid channel turn at line {line_number}: {line!r}")
+                raise TranscriptChannelError(f"invalid channel turn at line {line_number}: {line!r}")
             finish_inner()
             role_name, stamp = inner_match.groups()
             canonical = f"{_INNER_MARKER_PREFIX}{role_name}"
             inner = _TurnBuffer(role_name.lower(), line if line != canonical else None, stamp)
             continue
         if line.startswith(_MARKER_PREFIX):
-            raise ValueError(
+            error = TranscriptChannelError if channel is not None else ValueError
+            raise error(
                 f"invalid transcript marker at line {line_number}: {line!r}"
             )
 

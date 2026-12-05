@@ -1084,9 +1084,85 @@ def test_run_llm_input_projects_selected_head_by_default(monkeypatch, tmp_path, 
         encoding="utf-8",
     )
 
+    Path(".toas/session.md").unlink(missing_ok=True)
     cli.run_llm_input()
 
     assert capsys.readouterr().out == "## TOAS:USER\n\npart one\n\npart two\n\n## TOAS:ASSISTANT\n\nanswer\n\n"
+
+
+
+@pytest.mark.parametrize("envelope", [False, True])
+def test_llm_input_inspects_fresh_open_channel(monkeypatch, tmp_path, capsys, envelope):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    events_path = Path(".toas/events.jsonl")
+    events_path.parent.mkdir(exist_ok=True)
+    journal = b'{"id":"n0","parent":null,"role":"user","content":"persisted main","metadata":{}}\n'
+    events_path.write_bytes(journal)
+    session_path = Path(".toas/session.md")
+    opening = (
+        "## TOAS:USER\nmain draft\n"
+        "## TOAS:CHANNEL sidebar\nclosed aside\n## /TOAS:CHANNEL\n"
+        "## TOAS:CHANNEL sidebar\ninitial question\n"
+        "### TOAS:USER\nmore detail\n### TOAS:ASSISTANT\npossible answer\n"
+        "### TOAS:USER\nfollow-up\n"
+    )
+    session_path.write_text(opening, encoding="utf-8")
+
+    cli.run_llm_input(envelope=envelope)
+
+    assert capsys.readouterr().out == (
+        "## TOAS:USER\n\ninitial question\n\nmore detail\n\n"
+        "## TOAS:ASSISTANT\n\npossible answer\n\n## TOAS:USER\n\nfollow-up\n\n"
+    )
+    assert session_path.read_text(encoding="utf-8") == opening
+    assert events_path.read_bytes() == journal
+
+    cli.run_llm_input("n0", envelope=envelope)
+    assert capsys.readouterr().out == "## TOAS:USER\n\npersisted main\n\n"
+    cli.run_llm_input(source_tokens=["hot"], envelope=envelope)
+    assert capsys.readouterr().out == "## TOAS:USER\n\npersisted main\n\n"
+    session_path.write_text(opening + "## /TOAS:CHANNEL\n", encoding="utf-8")
+    cli.run_llm_input(envelope=envelope)
+    assert capsys.readouterr().out == "## TOAS:USER\n\npersisted main\n\n"
+    session_path.write_text("## TOAS:INVALID\n", encoding="utf-8")
+    cli.run_llm_input(envelope=envelope)
+    assert capsys.readouterr().out == "## TOAS:USER\n\npersisted main\n\n"
+
+
+@pytest.mark.parametrize(
+    ("channel", "error"),
+    [
+        ("## TOAS:CHANNEL\n", "invalid channel kind"),
+        ("## TOAS:CHANNEL sidebar\n## TOAS:INVALID\n", "invalid transcript marker"),
+        ("## TOAS:CHANNEL sidebar\n## TOAS:USER\n", "is unclosed"),
+        ("## TOAS:CHANNEL sidebar continue=earlier\nquestion\n", "continued channels"),
+    ],
+)
+def test_llm_input_reports_channel_errors(monkeypatch, tmp_path, capsys, channel, error):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / ".toas").mkdir(exist_ok=True)
+    (tmp_path / ".toas/session.md").write_text(channel, encoding="utf-8")
+
+    with pytest.raises(SystemExit, match=error):
+        cli.run_llm_input()
+
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / ".toas/events.jsonl").exists()
+
+
+def test_llm_input_inspects_configured_channel_without_journal(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / ".toas").mkdir(exist_ok=True)
+    (tmp_path / ".toas/config.toml").write_text('[session]\ntranscript_path = "draft.md"\n')
+    (tmp_path / "draft.md").write_text("## TOAS:CHANNEL sidebar\n### TOAS:USER\nquestion\n")
+
+    cli.run_llm_input()
+
+    assert capsys.readouterr().out == "## TOAS:USER\n\nquestion\n\n"
+    assert not (tmp_path / ".toas/events.jsonl").exists()
 
 
 def test_run_prompt_prints_named_prompt_asset(monkeypatch, tmp_path, capsys):

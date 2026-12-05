@@ -27,7 +27,7 @@ TRANSCRIPT_USAGE = (
 LLM_INPUT_USAGE = (
     "usage: toas llm-input [anchor] [--sources <hot|segments|path> ...] [--envelope]\n"
     "show the model-input projection for a selected lineage\n"
-    "zero-arg scope is hot history\n"
+    "without a selector, inspect an open fresh channel draft or use hot history\n"
     "use `--sources` to select explicit event-log sources"
 )
 

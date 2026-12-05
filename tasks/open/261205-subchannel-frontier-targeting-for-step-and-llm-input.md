@@ -72,3 +72,55 @@ For active-channel routing, the baseline refuses before dispatch and
 leaves the working file and journal intact. No-arg `toas llm-input` still
 shows the previously persisted main lineage. These are the baseline
 behaviors pending the planned routing work after durable channel lineage.
+
+## Fresh-channel input inspection
+
+At `06c64249`, unqualified `toas llm-input` and `--envelope` both print
+the persisted main lineage while an open sidebar contains a draft.
+
+The new draft view applies to a fresh open channel with no history
+selector. Its ordered working turns are the preamble as USER, when present,
+then the parsed inner turns. It passes that sequence to the existing model
+input projector. Packet inspection is scoped to those turns. The selected
+surface or configured session path supplies the draft.
+
+To reproduce, put this in the working transcript and run `toas llm-input`
+and `toas llm-input --envelope`:
+
+```markdown
+## TOAS:USER
+Main draft
+## TOAS:CHANNEL sidebar
+Initial question
+### TOAS:USER
+More detail
+### TOAS:ASSISTANT
+Possible answer
+### TOAS:USER
+Follow-up
+```
+
+Both show USER `Initial question\n\nMore detail`, ASSISTANT
+`Possible answer`, then USER `Follow-up`. Neither edits the transcript
+or journal, including when there is no journal. Closing the sidebar
+restores the default hot history view. An explicit anchor or `--sources`
+still selects durable history. A malformed channel reports the parser
+diagnostic. An ordinary malformed main turn retains the history view.
+A `continue=` channel reports that draft inspection is pending.
+
+Fresh local and daemon-backed CLI processes agreed, including a selected
+surface whose path differed from the default transcript. Direct RPC
+returned `op_error` for a malformed channel and for `continue=`; the
+daemon kept serving requests. The CRLF draft and journal were byte-identical.
+The scratch replay is `/private/tmp/toas-frontier-engineer-01a24728.py`.
+
+This is standalone draft inspection. Step routing, model request parity,
+resumed and profile-specific projections, and the closed-channel
+directive-source case remain open. Wire the basic step cadence through
+the existing step path and verify that one ordered turn sequence feeds
+both reconciliation and generation. Carry parser diagnostics and the
+closed-channel acceptance case into that work.
+
+Seven new CLI cases failed on the baseline and passed with the new view.
+The full gate passed 4,374 tests, nine skips, 100% statement coverage with
+zero missing files, 17 acceptance scenarios, Ruff, and mypy.

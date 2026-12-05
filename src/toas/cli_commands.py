@@ -210,7 +210,6 @@ def run_llm_input(
     envelope: bool = False,
 ) -> None:
     run_surface_llm_input(
-        ensure_file=_ensure_file,
         resolve_events_path=resolve_events_path,
         operator_llm_input_messages=operator_llm_input_messages,
         print_blocks_with_newline=_print_blocks_with_newline,

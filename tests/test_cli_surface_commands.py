@@ -103,10 +103,9 @@ def test_run_llm_input_renders_messages_with_lf():
     messages = [{"role": "user", "content": "hello"}]
 
     surface.run_llm_input(
-        ensure_file=lambda path: calls.append(("ensure", path)),
         resolve_events_path=lambda: events_path,
-        operator_llm_input_messages=lambda *, events_path, head_id, source_tokens, envelope: calls.append(
-            ("llm", events_path, head_id, source_tokens, envelope)
+        operator_llm_input_messages=lambda *, events_path, head_id, source_tokens, envelope, inspect_active_channel: calls.append(
+            ("llm", events_path, head_id, source_tokens, envelope, inspect_active_channel)
         )
         or _Messages(messages),
         print_blocks_with_newline=lambda nodes, newline: calls.append(("render", nodes, newline)),
@@ -116,8 +115,7 @@ def test_run_llm_input_renders_messages_with_lf():
     )
 
     assert calls == [
-        ("ensure", events_path),
-        ("llm", events_path, "n5", ["segments", "hot"], True),
+        ("llm", events_path, "n5", ["segments", "hot"], True, True),
         ("render", messages, "\n"),
     ]
 

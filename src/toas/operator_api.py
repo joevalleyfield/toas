@@ -61,6 +61,7 @@ from .tools_cluster.event_graph import (
     graph_from_message_events,
     render_event_graph,
 )
+from .transcript import TranscriptChannelError, parse_transcript_document
 
 _GRAPH_FULL_RENDER_NODE_LIMIT = 5000
 
@@ -582,18 +583,49 @@ def transcript_text(
     return TranscriptOutcome(text=raw_text)
 
 
+def _active_channel_input_turns(events: list[dict]) -> list[dict] | None:
+    try:
+        text = _resolve_session_path(events).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+
+    try:
+        channel = parse_transcript_document(text).active_channel
+    except TranscriptChannelError:
+        raise
+    except ValueError:
+        # Keep the historical view available while editing malformed main turns.
+        return None
+    if channel is None:
+        return None
+    if "continue" in channel.attributes:
+        raise TranscriptChannelError("working input inspection for continued channels is pending")
+    working = [{"role": "user", "content": channel.preamble}] if channel.preamble else []
+    return [*working, *channel.turns]
+
+
 def llm_input_messages(
     *,
     events_path: Path,
     head_id: str | None = None,
     source_tokens: list[str] | None = None,
     envelope: bool = False,
+    inspect_active_channel: bool = False,
 ) -> LLMInputOutcome:
     events, selected = _projection_events_and_head(
         events_path,
         source_tokens=source_tokens,
         head_id=head_id,
     )
+    if inspect_active_channel and head_id is None and source_tokens is None:
+        channel_turns = _active_channel_input_turns(events)
+        if channel_turns is not None:
+            if not envelope:
+                return LLMInputOutcome(messages=project_llm_input_from_messages(channel_turns))
+            packet = build_context_packet(
+                working=channel_turns, project_messages_fn=project_llm_input_from_messages,
+            )
+            return LLMInputOutcome(messages=shape_messages_for_packet(packet))
     if not envelope:
         return LLMInputOutcome(messages=project_llm_input(events, head_id=selected))
     # Envelope view mirrors live generation: the shared core projection plus the

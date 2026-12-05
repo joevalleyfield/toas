@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from .transcript import TranscriptChannelError
+
 
 def run_heads(
     *,
@@ -53,7 +55,6 @@ def run_transcript(
 
 def run_llm_input(
     *,
-    ensure_file: Callable,
     resolve_events_path: Callable,
     operator_llm_input_messages: Callable,
     print_blocks_with_newline: Callable,
@@ -62,13 +63,16 @@ def run_llm_input(
     envelope: bool = False,
 ) -> None:
     events_path = resolve_events_path()
-    ensure_file(events_path)
-    out = operator_llm_input_messages(
-        events_path=events_path,
-        head_id=head_id,
-        source_tokens=source_tokens,
-        envelope=envelope,
-    )
+    try:
+        out = operator_llm_input_messages(
+            events_path=events_path,
+            head_id=head_id,
+            source_tokens=source_tokens,
+            envelope=envelope,
+            inspect_active_channel=True,
+        )
+    except TranscriptChannelError as exc:
+        raise SystemExit(f"llm-input: {exc}") from None
     print_blocks_with_newline(out.messages, "\n")
 
 
