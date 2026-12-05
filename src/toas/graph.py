@@ -81,10 +81,10 @@ from .graph_message_edges import (
     has_reasoning_blocks as _has_reasoning_blocks,
 )
 from .graph_message_edges import (
-    is_main_message as _is_main_message,
+    lineage_or_message_events as _lineage_or_message_events_core,
 )
 from .graph_message_edges import (
-    lineage_or_message_events as _lineage_or_message_events_core,
+    message_channel as _message_channel,
 )
 from .graph_message_edges import (
     message_event_map as _message_event_map_core,
@@ -162,7 +162,7 @@ from .shell_intent import (
     shell_argv_from_command,
     strip_inert_regions,
 )
-from .transcript import render_transcript
+from .transcript import _lcp, render_transcript
 
 _AUTO_GIT_SHA = object()
 _VIRTUAL_ROOT_SENTINEL_ID = "n0"
@@ -1249,7 +1249,7 @@ def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
 
     if head_id is None:
         head = next(
-            (event for event in reversed(_message_events_core(events)) if "id" in event and _is_main_message(event)),
+            (event for event in reversed(_message_events_core(events)) if "id" in event and _message_channel(event) is None),
             None,
         )
     else:
@@ -1275,7 +1275,7 @@ def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
 
                 actual_idx = 0
                 for ev in _message_events_core(events):
-                    if not _is_main_message(ev) or not is_actual_turn(ev):
+                    if _message_channel(ev) is not None or not is_actual_turn(ev):
                         continue
                     if allocate_turn_handle(actual_idx) == head_id:
                         head = ev
@@ -1304,7 +1304,7 @@ def _lineage_position_map(events: list[dict], head_id: str | None = None) -> dic
 
 
 def list_heads(events: list[dict]) -> list[dict]:
-    message_events = [event for event in _message_events_core(events) if "id" in event and _is_main_message(event)]
+    message_events = [event for event in _message_events_core(events) if "id" in event and _message_channel(event) is None]
     if not message_events:
         return []
 
@@ -1774,11 +1774,11 @@ def _next_message_id(events: list[dict]) -> str:
     return f"n{int(last_id[1:]) + 1}"
 
 
-def _default_parent(events: list[dict]) -> str | None:
-    message_events = _message_events_core(events)
-    if not message_events:
-        return "n0"
-    return message_events[-1]["id"]
+def _default_parent(events: list[dict]) -> str:
+    return next(
+        (event["id"] for event in reversed(_message_events_core(events)) if _message_channel(event) is None),
+        _VIRTUAL_ROOT_SENTINEL_ID,
+    )
 
 
 def write_message_events(
@@ -1800,9 +1800,18 @@ def write_message_events(
                 metadata["duration_ms"] = node["duration_ms"]
             if "tokens" in node and "tokens" not in metadata:
                 metadata["tokens"] = node["tokens"]
+            channel = _message_channel(node)
+            if "parent" in node:
+                parent = node["parent"]
+            elif channel is None:
+                parent = _default_parent(events + materialized)
+            elif materialized and _message_channel(materialized[-1]) == channel:
+                parent = materialized[-1]["id"]
+            else:
+                raise ValueError("first channel turn in a batch requires an explicit parent")
             event = {
                 "id": node.get("id", _next_message_id(events + materialized)),
-                "parent": node.get("parent", _default_parent(events + materialized)),
+                "parent": parent,
                 "role": node["role"],
                 "content": node["content"],
                 "metadata": metadata,
@@ -1849,3 +1858,35 @@ def append_nodes(path: str, nodes: list[dict]) -> None:
         with open(path, "a", encoding="utf-8") as f:
             for n in nodes:
                 f.write(json.dumps(n, ensure_ascii=False) + "\n")
+
+
+def write_projected_channel_turns(
+    path: str,
+    *,
+    channel: str,
+    projected_turns: list[dict],
+    main_head_id: str | None = None,
+) -> list[dict]:
+    """Start a channel using the same ordered turns supplied for inference."""
+    if not channel:
+        raise ValueError("channel ID must be nonempty")
+
+    with journal_write_lock(path):
+        events = read_log(path)
+        message_map = _message_event_map_core(events)
+        if any(_message_channel(event) == channel for event in message_map.values()):
+            raise ValueError(f"channel already exists: {channel}")
+        lineage = []
+        if main_head_id is not None:
+            head = message_map.get(main_head_id)
+            if head is None or _message_channel(head) is not None:
+                raise ValueError(f"main head not found: {main_head_id}")
+            lineage = _lineage(events, head_id=main_head_id)
+        prefix = _lcp(projected_turns, lineage)
+        nodes = [
+            {"role": turn["role"], "content": turn["content"], "metadata": {"channel": channel}}
+            for turn in projected_turns[prefix:]
+        ]
+        if nodes:
+            nodes[0]["parent"] = lineage[prefix - 1]["id"] if prefix else _VIRTUAL_ROOT_SENTINEL_ID
+        return write_message_events(path, nodes)

@@ -28,10 +28,10 @@ def message_events(events: list[dict]) -> list[dict]:
     return [event for event in events if "role" in event and "content" in event]
 
 
-def is_main_message(event: dict) -> bool:
+def message_channel(event: dict) -> str | None:
     metadata = event.get("metadata")
     channel = metadata.get("channel") if isinstance(metadata, dict) else None
-    return not (isinstance(channel, str) and channel)
+    return channel if isinstance(channel, str) and channel else None
 
 
 def message_event_map(events: list[dict]) -> dict[str, dict]:

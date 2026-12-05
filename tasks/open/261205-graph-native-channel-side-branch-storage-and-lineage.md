@@ -66,8 +66,15 @@ illustrative. See `/private/tmp/toas-cycle-1edace90-graph.log`.
 Default lineage selection, main head discovery, and positional main turn
 handles now exclude messages with a nonempty string `metadata.channel`.
 Explicit side event IDs still traverse the shared graph. This slice uses
-the replay fixture's metadata spelling. Channel writes, continuation
-selection, and projected LCP parent derivation remain open.
+the replay fixture's metadata spelling.
+
+The graph writer accepts the ordered projected turns for a new channel.
+It compares them with an optional exact main anchor using the existing
+transcript LCP, appends only the unmatched suffix, and tags those events
+with the channel ID. A zero-length match writes from `n0`. Selection and
+append share the journal lock. A main write with an omitted parent skips
+side records while message IDs remain shared within the journal. The
+frontier caller supplies the projection and chooses the channel ID.
 
 ## Main lineage selection evidence — 2026-12-05
 

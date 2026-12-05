@@ -63,6 +63,7 @@ from toas.graph import (
     write_llm_call_record,
     write_message_events,
     write_policy_override_record,
+    write_projected_channel_turns,
     write_run_record,
     write_surface_bind_record,
     write_surface_select_record,
@@ -2934,3 +2935,51 @@ def test_side_messages_do_not_change_main_graph_selection(side_parent, insert_at
     assert project_transcript(mixed) == project_transcript(main)
     assert project_llm_input(mixed) == project_llm_input(main)
     assert message_lineage(mixed, head_id="n4") == [*message_lineage(main, head_id=side_parent), side]
+
+
+def test_write_projected_channel_turns_uses_matching_prefix_for_parent(tmp_path):
+    path = str(tmp_path / "events.jsonl")
+    main_turn = {"role": "user", "content": "Main question"}
+    system_turn = {"role": "system", "content": "Channel instructions"}
+    side_turn = {"role": "user", "content": "Side question"}
+    main, = write_message_events(path, [main_turn])
+
+    fresh = write_projected_channel_turns(
+        path, channel="help", main_head_id=main["id"], projected_turns=[system_turn, side_turn],
+    )
+    shared = write_projected_channel_turns(
+        path, channel="sidebar", main_head_id=main["id"], projected_turns=[main_turn, side_turn],
+    )
+    assert [(turn["id"], turn["parent"]) for turn in fresh + shared] == [
+        ("n2", "n0"), ("n3", "n2"), ("n4", "n1"),
+    ]
+    assert [turn["metadata"]["channel"] for turn in fresh + shared] == ["help", "help", "sidebar"]
+
+    events = read_log(path)
+    assert project_llm_input(events, "n3") == [system_turn, side_turn]
+    assert project_llm_input(events, "n4") == project_llm_input_from_messages([main_turn, side_turn])
+    assert write_projected_channel_turns(
+        path, channel="empty", main_head_id=main["id"], projected_turns=[main_turn],
+    ) == []
+
+    next_main, = write_message_events(path, [{"role": "assistant", "content": "Main answer"}])
+    assert (next_main["id"], next_main["parent"]) == ("n5", "n1")
+
+
+def test_channel_writer_rejects_invalid_scope_without_appending(tmp_path):
+    journal = tmp_path / "events.jsonl"
+    path = str(journal)
+    turn = {"role": "user", "content": "Side question"}
+    side, = write_projected_channel_turns(path, channel="help", projected_turns=[turn])
+    before = journal.read_bytes()
+
+    with pytest.raises(ValueError, match="nonempty"):
+        write_projected_channel_turns(path, channel="", projected_turns=[turn])
+    with pytest.raises(ValueError, match="already exists"):
+        write_projected_channel_turns(path, channel="help", projected_turns=[turn])
+    for invalid in (side["id"], "n999"):
+        with pytest.raises(ValueError, match="main head not found"):
+            write_projected_channel_turns(path, channel="other", main_head_id=invalid, projected_turns=[turn])
+    with pytest.raises(ValueError, match="explicit parent"):
+        write_message_events(path, [{**turn, "metadata": {"channel": "other"}}])
+    assert journal.read_bytes() == before
