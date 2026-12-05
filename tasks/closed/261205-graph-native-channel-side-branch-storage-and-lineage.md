@@ -3,7 +3,7 @@ FKA:
 AKA: graph-native channel side-branch storage and lineage
 Legacy index:
 
-keywords: active, feature, subchannel, graph, lineage
+keywords: historical, feature, subchannel, graph, lineage
 
 Parent: `261205-inline-transcript-subchannels`
 Depends on: `261205-transcript-channel-block-parsing-and-rendering`
@@ -24,10 +24,10 @@ Before implementing, audit `src/toas/graph.py` and `src/toas/graph_message_edges
 
 ## In Scope
 
-- [ ] Define channel metadata on message events for scope and provenance.
+- [x] Define channel metadata on message events for scope and provenance.
       Derive the solid parent from the projected channel's matched prefix.
-- [ ] Keep main-thread `heads`, `history`, `project_transcript`, `project_llm_input`, and transcript alignment channel-aware so closed channel side-branches do not compete as main-thread heads or leak into main-thread projections.
-- [ ] Support projecting/aligning a specific channel side-branch (including continuing an earlier channel via header `key=val` identifier once parsed by the prerequisite task).
+- [x] Keep main-thread `heads`, `history`, `project_transcript`, `project_llm_input`, and transcript alignment channel-aware so closed channel side-branches do not compete as main-thread heads or leak into main-thread projections.
+- [x] Support projecting and aligning a specific channel side branch. The frontier caller maps `continue=` to the channel ID and supplies the observed head.
 
 ## Out of Scope
 
@@ -75,6 +75,18 @@ with the channel ID. A zero-length match writes from `n0`. Selection and
 append share the journal lock. A main write with an omitted parent skips
 side records while message IDs remain shared within the journal. The
 frontier caller supplies the projection and chooses the channel ID.
+
+Resumption checks the channel ID, kind, and observed head under the
+same lock as the append. Unknown channels, multiple heads, wrong kinds,
+and stale head IDs leave the journal intact. Editing the projected
+prefix can create a branch. If it leaves multiple heads, selecting by
+channel ID alone is ambiguous. Resumption writes to the current hot
+journal. Sealed side branches remain inspectable by source-qualified
+message ID and are excluded from cross-source main-prefix stitching.
+
+The graph task delivers the read and write seams for frontier routing.
+The `step` / `llm-input` caller owns header resolution and the profiles
+own intervening-main-turn composition.
 
 ## Main lineage selection evidence — 2026-12-05
 
@@ -182,7 +194,7 @@ also derives an omitted parent from the latest raw message. Its
 parent-default behavior needs a writer-level proof before a caller
 persists channel turns. Use durable channel identity to distinguish branches with matching prose.
 
-Remaining pre-edit checks are source-qualified side and main selections
+The pre-edit review called for source-qualified side and main selections
 across sealed segments, existing control/policy selection and mixed
 valid or invalid metadata, empty history, wrong-kind and ambiguous
 continuation IDs, main vs side parent validation, and numbering of
@@ -195,7 +207,5 @@ append. The frontier-routing task owns the closed-inline consumer and
 source-span lookup. This evidence exercises a closed block in the
 authored main buffer.
 
-The existing task stays open. Review the remaining state and assertion
-matrix before an implementation proposal. The
-`state-assertion-fix-gate` skill requires explicit operator confirmation
-before changing the graph selection or persistence behavior.
+The operator confirmed proceeding after reviewing the main selection
+contract and the implementation slices.

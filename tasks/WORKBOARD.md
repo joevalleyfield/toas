@@ -12,16 +12,11 @@ landed in `71f902e1`. State-step redaction now uses the authored working
 buffer in `de7072c3`, preserving closed channels while execution uses
 the effective main-thread state prefix.
 
-[Durable channel lineage](open/261205-graph-native-channel-side-branch-storage-and-lineage.md)
-is the next dependency for frontier routing. In a synthetic journal, a
-side child changed the default heads and views. When its text matched
-a main sibling, ordinary step appended under the side child. Explicit
-node projection still worked. Use the same projected turns for LCP and
-inference. An unmatched channel starts at the virtual root, and a
-continuation that retains main turns can match that prefix. Scope the
-first projections to help, sidebar, and meta. Complete and confirm the
-[pre-edit state and assertion matrix](open/261205-graph-native-channel-side-branch-storage-and-lineage.md#assertions-and-decision-states)
-before changing graph behavior. Then wire
+[Durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)
+now isolates main selection and persists side turns under the last
+matched projected turn. A new channel starts at the virtual root when
+its projection has no match. Resumption checks the observed head under
+the journal lock. Wire
 [frontier routing](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md)
 through the existing step and projection paths. Carry the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
@@ -386,7 +381,6 @@ Neither dated vote is a literal current queue.
 - **[T261204-state-response-diagnostics-and-prose]** Surface exact JSON parse/shape diagnostics (parsed keys, missing/invalid    field, and trailing unconsumed text when `raw_decode` stops early) instead...
 - **[T261204-state-step-native-tool-call-fallback]** Status: OPEN; design capture
 - **[T261204-state-step-repair-roundtrip]** Status: OPEN; design capture
-- **[T261205-graph-native-channel-side-branch-storage-and-lineage]** Graph-native channel side-branch storage and lineage
 - **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
@@ -456,10 +450,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
+- **[T261205-graph-native-channel-side-branch-storage-and-lineage]** Graph-native channel side-branch storage and lineage
 - **[T261205-consolidate-pm-engineering-cycle-output]** Consolidate PM-engineering cycle output
 - **[T261203-state-episode-entry-and-exit]** Implement the minimal boundary-fluid transition between normal conversation and state-step mode: `/state [--template <name>] [--blank] [goal...]` oper...
 - **[T261203-restoration-compactors-and-wc]** Per-filetype restoration compactors and wc comments
-- **[T261203-force-lf-when-creating-a-session]** Force LF when creating a session
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

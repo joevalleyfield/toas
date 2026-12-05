@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .graph_message_edges import message_channel
+
 QualifiedNodeId = tuple[str, str]
 
 
@@ -35,7 +37,7 @@ def selected_scope_lcp_stitch(selected_histories: list[tuple[str, list[dict]]]) 
         return SelectedScopeLcpStitch(required=False, nodes=(), reason="single_source_scope")
 
     message_sequences = [
-        (log_id, [event for event in events if _is_message_event(event)])
+        (log_id, [event for event in events if _is_message_event(event) and message_channel(event) is None])
         for log_id, events in selected_histories
     ]
     if any(not messages for _, messages in message_sequences):

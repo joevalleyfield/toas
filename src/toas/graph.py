@@ -1259,6 +1259,8 @@ def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
                 if eid.startswith(head_id):
                     head = ev
                     break
+                if _message_channel(ev) is not None:
+                    continue
                 meta = ev.get("metadata")
                 if isinstance(meta, dict):
                     if meta.get("turn_id") == head_id or meta.get("handle") == head_id:
@@ -1303,8 +1305,10 @@ def _lineage_position_map(events: list[dict], head_id: str | None = None) -> dic
     }
 
 
-def list_heads(events: list[dict]) -> list[dict]:
-    message_events = [event for event in _message_events_core(events) if "id" in event and _message_channel(event) is None]
+def list_heads(events: list[dict], *, channel: str | None = None) -> list[dict]:
+    message_events = [
+        event for event in _message_events_core(events) if "id" in event and _message_channel(event) == channel
+    ]
     if not message_events:
         return []
 
@@ -1864,27 +1868,53 @@ def write_projected_channel_turns(
     path: str,
     *,
     channel: str,
+    kind: str,
     projected_turns: list[dict],
     main_head_id: str | None = None,
+    continue_from: str | None = None,
 ) -> list[dict]:
-    """Start a channel using the same ordered turns supplied for inference."""
-    if not channel:
-        raise ValueError("channel ID must be nonempty")
+    """Append the unmatched suffix of the ordered turns supplied for inference.
+
+    For resumption, pass the channel head ID observed when preparing the
+    projection. The writer rechecks that head under the journal lock.
+    """
+    if not channel or not kind:
+        raise ValueError("channel ID and kind must be nonempty")
+    if continue_from is not None and main_head_id is not None:
+        raise ValueError("channel continuation cannot select a main head")
 
     with journal_write_lock(path):
         events = read_log(path)
-        message_map = _message_event_map_core(events)
-        if any(_message_channel(event) == channel for event in message_map.values()):
+        heads = list_heads(events, channel=channel)
+        head_id = main_head_id
+        if continue_from is not None:
+            if not heads:
+                raise ValueError(f"channel not found: {channel}")
+            if len(heads) != 1:
+                raise ValueError(f"channel has multiple heads: {channel}")
+            head = heads[0]
+            if head["metadata"].get("channel_kind") != kind:
+                raise ValueError(f"channel kind does not match: {channel}")
+            if head["id"] != continue_from:
+                raise ValueError(f"channel head changed: {channel}")
+            head_id = continue_from
+        elif heads:
             raise ValueError(f"channel already exists: {channel}")
-        lineage = []
-        if main_head_id is not None:
-            head = message_map.get(main_head_id)
-            if head is None or _message_channel(head) is not None:
+        elif main_head_id is not None:
+            main_head = _message_event_map_core(events).get(main_head_id)
+            if main_head is None or _message_channel(main_head) is not None:
                 raise ValueError(f"main head not found: {main_head_id}")
-            lineage = _lineage(events, head_id=main_head_id)
+
+        lineage = []
+        if head_id is not None:
+            lineage = _lineage(events, head_id=head_id)
         prefix = _lcp(projected_turns, lineage)
         nodes = [
-            {"role": turn["role"], "content": turn["content"], "metadata": {"channel": channel}}
+            {
+                "role": turn["role"],
+                "content": turn["content"],
+                "metadata": {"channel": channel, "channel_kind": kind},
+            }
             for turn in projected_turns[prefix:]
         ]
         if nodes:

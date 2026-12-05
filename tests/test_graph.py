@@ -1,4 +1,5 @@
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -2926,7 +2927,7 @@ def test_side_messages_do_not_change_main_graph_selection(side_parent, insert_at
         {"id": "n2", "parent": "n1", "role": "assistant", "content": "Answer"},
         {"id": "n3", "parent": "n1", "role": "assistant", "content": "Answer"},
     ]
-    side = {**main[2], "id": "n4", "parent": side_parent, "metadata": {"channel": "beta"}}
+    side = {**main[2], "id": "n4", "parent": side_parent, "metadata": {"channel": "beta", "handle": "charlie"}}
     mixed = [*main[:insert_at], side, *main[insert_at:]]
 
     assert list_heads(mixed) == list_heads(main)
@@ -2945,10 +2946,10 @@ def test_write_projected_channel_turns_uses_matching_prefix_for_parent(tmp_path)
     main, = write_message_events(path, [main_turn])
 
     fresh = write_projected_channel_turns(
-        path, channel="help", main_head_id=main["id"], projected_turns=[system_turn, side_turn],
+        path, channel="help", kind="help", main_head_id=main["id"], projected_turns=[system_turn, side_turn],
     )
     shared = write_projected_channel_turns(
-        path, channel="sidebar", main_head_id=main["id"], projected_turns=[main_turn, side_turn],
+        path, channel="sidebar", kind="sidebar", main_head_id=main["id"], projected_turns=[main_turn, side_turn],
     )
     assert [(turn["id"], turn["parent"]) for turn in fresh + shared] == [
         ("n2", "n0"), ("n3", "n2"), ("n4", "n1"),
@@ -2959,7 +2960,7 @@ def test_write_projected_channel_turns_uses_matching_prefix_for_parent(tmp_path)
     assert project_llm_input(events, "n3") == [system_turn, side_turn]
     assert project_llm_input(events, "n4") == project_llm_input_from_messages([main_turn, side_turn])
     assert write_projected_channel_turns(
-        path, channel="empty", main_head_id=main["id"], projected_turns=[main_turn],
+        path, channel="empty", kind="help", main_head_id=main["id"], projected_turns=[main_turn],
     ) == []
 
     next_main, = write_message_events(path, [{"role": "assistant", "content": "Main answer"}])
@@ -2970,16 +2971,115 @@ def test_channel_writer_rejects_invalid_scope_without_appending(tmp_path):
     journal = tmp_path / "events.jsonl"
     path = str(journal)
     turn = {"role": "user", "content": "Side question"}
-    side, = write_projected_channel_turns(path, channel="help", projected_turns=[turn])
+    side, = write_projected_channel_turns(path, channel="help", kind="help", projected_turns=[turn])
     before = journal.read_bytes()
 
     with pytest.raises(ValueError, match="nonempty"):
-        write_projected_channel_turns(path, channel="", projected_turns=[turn])
+        write_projected_channel_turns(path, channel="", kind="help", projected_turns=[turn])
     with pytest.raises(ValueError, match="already exists"):
-        write_projected_channel_turns(path, channel="help", projected_turns=[turn])
+        write_projected_channel_turns(path, channel="help", kind="help", projected_turns=[turn])
     for invalid in (side["id"], "n999"):
         with pytest.raises(ValueError, match="main head not found"):
-            write_projected_channel_turns(path, channel="other", main_head_id=invalid, projected_turns=[turn])
+            write_projected_channel_turns(path, channel="other", kind="help", main_head_id=invalid, projected_turns=[turn])
     with pytest.raises(ValueError, match="explicit parent"):
         write_message_events(path, [{**turn, "metadata": {"channel": "other"}}])
     assert journal.read_bytes() == before
+
+
+def test_resume_channel_rechecks_selected_head_under_write_lock(tmp_path):
+    journal = tmp_path / "events.jsonl"
+    path = str(journal)
+    original = {"role": "user", "content": "Question"}
+    answer = {"role": "assistant", "content": "Answer"}
+    side, = write_projected_channel_turns(path, channel="beta", kind="help", projected_turns=[original])
+    write_message_events(path, [{"role": "user", "content": "Intervening main turn"}])
+    before = journal.read_bytes()
+
+    def resume(*, channel="beta", kind="help", expected=side["id"], main_head_id=None):
+        return write_projected_channel_turns(
+            path, channel=channel, kind=kind, projected_turns=[original, answer],
+            continue_from=expected, main_head_id=main_head_id,
+        )
+
+    with pytest.raises(ValueError, match="channel not found"):
+        resume(channel="missing")
+    with pytest.raises(ValueError, match="kind does not match"):
+        resume(kind="meta")
+    with pytest.raises(ValueError, match="cannot select a main head"):
+        resume(main_head_id="n2")
+    assert journal.read_bytes() == before
+
+    def try_resume():
+        try:
+            return resume()
+        except ValueError as error:
+            assert str(error) == "channel head changed: beta"
+            return []
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first = workers.submit(try_resume)
+        second = workers.submit(try_resume)
+        appended, = first.result() + second.result()
+
+    assert appended["parent"] == side["id"]
+    assert journal.read_bytes().startswith(before)
+    assert read_log(path)[-1] == appended
+    assert list_heads(read_log(path), channel="beta") == [appended]
+
+    assert resume(expected=appended["id"]) == []
+    assert len(read_log(path)) == 3
+
+
+def test_resume_channel_branches_on_edit_and_rejects_ambiguous_selection(tmp_path):
+    journal = tmp_path / "events.jsonl"
+    path = str(journal)
+    original = {"role": "user", "content": "Question"}
+    old, old_answer = write_projected_channel_turns(
+        path, channel="beta", kind="help",
+        projected_turns=[original, {"role": "assistant", "content": "Old answer"}],
+    )
+    edited, = write_projected_channel_turns(
+        path, channel="beta", kind="help", continue_from=old_answer["id"],
+        projected_turns=[original, {"role": "assistant", "content": "New answer"}],
+    )
+
+    assert edited["parent"] == old["id"]
+    assert list_heads(read_log(path), channel="beta") == [old_answer, edited]
+    before = journal.read_bytes()
+    with pytest.raises(ValueError, match="multiple heads"):
+        write_projected_channel_turns(
+            path, channel="beta", kind="help", continue_from=edited["id"], projected_turns=[original],
+        )
+    assert journal.read_bytes() == before
+
+
+def test_selected_source_stitch_ignores_same_text_side_records(tmp_path):
+    import gzip
+
+    from toas.operator_api import history_lines
+
+    hot = tmp_path / "events.jsonl"
+    segment = tmp_path / "segments" / "000001-events.jsonl.gz"
+    segment.parent.mkdir()
+    question = {"role": "user", "content": "Shared question"}
+    answer = {"role": "assistant", "content": "Shared answer"}
+    source = tmp_path / "cold.jsonl"
+    write_message_events(str(source), [question])
+    cold_side, = write_projected_channel_turns(
+        str(source), channel="beta", kind="help", main_head_id="n1", projected_turns=[question, answer],
+    )
+    write_message_events(str(source), [answer])
+    with gzip.open(segment, "wb") as archive:
+        archive.write(source.read_bytes())
+    write_message_events(str(hot), [question, answer])
+
+    selected = selected_history_sources(str(hot), ["segments", "hot"])
+    assert [node.pseudonyms for node in selected_scope_lcp_stitch(selected).nodes] == [
+        (("000001", "n1"), ("hot", "n1")),
+        (("000001", "n3"), ("hot", "n2")),
+    ]
+    lines = history_lines(events_path=hot, head_id=f"000001:{cold_side['id']}", source_tokens=["segments", "hot"]).lines
+    assert lines[0] == "history: root-to-head lineage (000001:n2)"
+    assert history_lines(events_path=hot, source_tokens=["segments", "hot"]).lines[0] == (
+        "history: root-to-head lineage (hot:n2)"
+    )

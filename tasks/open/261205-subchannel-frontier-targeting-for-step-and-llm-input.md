@@ -7,7 +7,6 @@ keywords: active, feature, subchannel, runtime, step, llm-input
 
 Parent: `261205-inline-transcript-subchannels`
 Depends on: `261205-transcript-channel-block-parsing-and-rendering`; `261205-graph-native-channel-side-branch-storage-and-lineage`
-Blocked by: `261205-graph-native-channel-side-branch-storage-and-lineage`
 
 # Subchannel frontier targeting for step and llm-input
 
@@ -21,7 +20,11 @@ Implements **R3** and **D4** (`toas llm-input` inspection parity) from `261205-i
 
 Before implementing, audit `src/toas/runtime/step_runtime.py`, `src/toas/runtime/step_context_runtime.py`, `src/toas/runtime/step_generation_runtime.py`, and the `llm-input` CLI view path so open-channel frontiers route through the existing `step` and `llm-input` pipelines rather than introducing a separate step loop.
 
-Exact adapter signatures and channel-lineage calls depend on `261205-transcript-channel-block-parsing-and-rendering` and `261205-graph-native-channel-side-branch-storage-and-lineage`; refine those details once the prerequisites land.
+Parse the channel header with the existing transcript parser. Pass the
+ordered projection to the graph writer and use that same sequence for
+inference. For `continue=`, resolve the channel ID through
+`list_heads(events, channel=channel_id)`, then pass the observed head to
+`write_projected_channel_turns` so the writer can recheck it under lock.
 
 ## In Scope
 

@@ -91,8 +91,8 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 - [ ] Specify any resumed-channel composition needed by the first affordances.
 - [x] Split into bounded implementation follow-ons:
   1. `261205-transcript-channel-block-parsing-and-rendering`
-  2. `261205-graph-native-channel-side-branch-storage-and-lineage` (blocked by 1)
-  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (blocked by 1, 2)
+  2. `261205-graph-native-channel-side-branch-storage-and-lineage` (landed)
+  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (ready)
   4. `261205-help-and-meta-subchannel-projection-profiles` (blocked by 3)
   5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (blocked by 1)
 
