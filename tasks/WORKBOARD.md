@@ -18,10 +18,14 @@ matched projected turn. A new channel starts at the virtual root when
 its projection has no match. Resumption checks the observed head under
 the journal lock.
 [Fresh-channel input inspection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#fresh-channel-input-inspection)
-now lets operators see the draft before routing execution. Next, use the
-same ordered turns for the step request, preview, and journal reconciliation.
-Verify the append parent and the assistant-to-user turn cadence before
-adding continuation or profile composition. Retain the
+lets operators see the draft before routing execution. The
+[channel identity replay](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-identity-across-steps)
+showed that identical drafts can belong to distinct channels. An authored
+edit can also create two heads under one ID, after which the current
+writer refuses further appends. Rollover can also make the ID look unused
+to the hot writer. Decide how the transcript declares the channel instance
+and how the next step selects a branch before routing execution. Then verify request and journal parity through reply adoption
+and another step from the edited branch. Retain the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 as an acceptance case for keeping closed channels inert.
 [Vim syntax and folding](open/261205-vim-syntax-and-folding-for-transcript-subchannels.md)

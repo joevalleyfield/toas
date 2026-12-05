@@ -78,6 +78,25 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 5. **D5. Multi-channel & editing semantics**:
    - Closed stays sealed: main-thread `step` ignores closed `## TOAS:CHANNEL ...` blocks; editing/re-projecting an earlier channel requires explicitly unsealing it (dropping `## /TOAS:CHANNEL`) at the active frontier.
    - Multiple channels in one `session.md`: each `## TOAS:CHANNEL <kind>` block starts a new channel instance by default; continuing an earlier channel across intervening main turns uses an explicit `key=val` identifier on the header (e.g., `id=<channel_id>` / `continue=<channel_id>`).
+   - **Decision before stepping:** choose how an open block declares its
+     journal channel identity. The bounded first release could require an
+     operator-authored `id=` for execution and keep anonymous blocks
+     inspectable. Keeping anonymous blocks executable would require an
+     explicit mechanism for the operator to adopt a stable generated ID
+     in the transcript. An identical prefix, buffer position, or channel
+     kind cannot by itself distinguish a new instance from a repeat step.
+     Define the journal namespace, what reusing an ID in another buffer
+     means, and how duplicate declarations are diagnosed. Include IDs whose
+     heads moved to a sealed segment. The current hot-only writer can
+     allocate a second root under the same ID after rollover. A head
+     reference used across segments must identify its source.
+   - **Decision after edits:** the authored turns must determine alignment
+     within the chosen instance. A candidate is the unique longest
+     matching prefix across that channel's heads. Confirm when a tied
+     match can use a common append parent and when an ambiguous parent
+     needs explicit selection before dispatch. The current writer's refusal of
+     every multi-head channel prevents a normal follow-up after an edit.
+     See the [frontier identity replay](261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-identity-across-steps).
    - The first `help`, `sidebar`, and `meta` affordances determine the
      projections to implement. Leave open whether a resumed channel omits
      intervening main turns, presents them together as a block, or includes
@@ -92,9 +111,9 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 - [x] Split into bounded implementation follow-ons:
   1. `261205-transcript-channel-block-parsing-and-rendering`
   2. `261205-graph-native-channel-side-branch-storage-and-lineage` (landed)
-  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (ready)
+  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (draft inspection landed; step awaits D5)
   4. `261205-help-and-meta-subchannel-projection-profiles` (blocked by 3)
-  5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (blocked by 1)
+  5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (parser dependency landed)
 
 ## Out of Scope
 
