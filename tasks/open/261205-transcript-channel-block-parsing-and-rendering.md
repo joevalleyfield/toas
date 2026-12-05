@@ -42,3 +42,69 @@ Before implementing, audit `src/toas/transcript.py` and its existing callers so 
 1. `src/toas/transcript.py` parses and round-trips `## TOAS:CHANNEL` blocks, scoped `### TOAS:*` turns, and unadorned preambles without breaking existing `parse_transcript` callers.
 2. Invalid scoping (unclosed channel before `## TOAS:<ROLE>`, `### TOAS:*` outside channel) fails loudly with `ValueError`.
 3. Targeted tests achieve 100% coverage on modified/added code in `src/toas/transcript.py`.
+
+## Parser and renderer audit
+
+The existing scanner in [transcript.py](../../src/toas/transcript.py) is
+the integration point. It checks active Markdown fences first, skips
+THINKING projection blocks, then recognizes role headers. Its turn flush
+already extracts telemetry from the first nonblank body line or from a
+header stamp, with the header ID taking precedence. Reuse the scanner and
+turn finalization for channel turns. Keep the one-top-level-SYSTEM rule
+on the main thread.
+
+Direct probes through `parse_transcript` and `render_transcript` established
+the current behavior:
+
+| Input | Current behavior |
+| --- | --- |
+| Channel markers and scoped turn markers inside a four-tilde fence, with an intervening three-tilde line | All survive as USER content. The next outer ASSISTANT parses after the matching fence closes. |
+| Bare `### TOAS:USER` outside a channel | Accepted as ordinary turn content. Reserving this syntax changes how existing unfenced examples parse. |
+| Bare channel opener or closer | The opener already raises the generic invalid-marker error. The closer survives as ordinary content. |
+| THINKING closer inside a fenced example within THINKING | Ends THINKING today. Fence state is suspended while THINKING is being skipped. |
+| Rendered USER body with an unmatched fence followed by an ASSISTANT turn | The rendered ASSISTANT header and body are absorbed into the fenced USER body on reparse. |
+
+The escape helpers currently cover recognized main-role headers only.
+Share recognition of the new reserved marker lines between scanning and
+escaping, and test literal markers both in fenced examples and as
+unfenced rendered content. Scope validation applies to structural lines
+outside fences and skipped THINKING. Preserve the current THINKING
+semantics in this slice. The unmatched-fence probe also limits the
+round-trip guarantee: test that a structural-looking line inside an active
+fence remains content, including an apparent channel closer.
+
+### Proposed parser contract
+
+- Store preamble as channel-owned text before the first inner header. Keep
+  absence and an explicit empty USER turn distinguishable. The frontier
+  and projection tasks can interpret preamble as inference input using the
+  chosen channel profile.
+- EOF with an open channel is a valid active frontier. An actual outer
+  role header or a second channel opener before the close is an error.
+  A closer without an open channel and an inner marker outside a channel
+  are also errors. Report the offending source line and, for an unclosed
+  channel interrupted by another marker, the channel's opening line.
+- Preserve each channel's location relative to the main turns. If a
+  channel interrupts a main turn and another body line follows the close,
+  retain that line in the same main turn. Cover this case in the
+  document round-trip test so channel stripping cannot split a turn or
+  channel rendering silently move the block.
+
+### Caller boundary
+
+Keep `parse_transcript(text)` returning the same flat main-turn dictionaries
+for alignment and existing projections. Provide a document view from the
+same scan for channels, source ordering, and active frontier. Render that
+view with the shared transcript formatting. A plain main-turn list lacks
+the placement and preamble needed to reconstruct the working buffer.
+
+In particular, the state-command path
+([cli_session_commands.py](../../src/toas/cli_session_commands.py)) parses
+then rebuilds a working transcript when inserting tool results. A rebuild
+from the old flat view would drop closed channels. Track that integration
+in the frontier-targeting follow-on. The state projection in
+[state_step.py](../../src/toas/runtime/state_step.py) deliberately projects
+a filtered turn list. The richer step renderer in
+[rendering_edges.py](../../src/toas/runtime/rendering_edges.py) also handles
+RESULT wrapping and raw fragments. Reuse its existing marker and escaping
+seams while retaining those result behaviors.
