@@ -1,15 +1,25 @@
 import re
+from collections import defaultdict
+from dataclasses import dataclass, field
 
+_MAIN_ROLES = "SYSTEM|USER|ASSISTANT|CONTROL|STATE|STATE-DIFF"
 _TRANSCRIPT_ROLE_MARKER_RE = re.compile(
-    r"^## TOAS:(SYSTEM|USER|ASSISTANT|CONTROL|STATE|STATE-DIFF)(?:/([^ \t]+))?(?:[ \t]+(.*))?$"
+    rf"^## TOAS:({_MAIN_ROLES})(?:/([^ \t]+))?(?:[ \t]+(.*))?$"
 )
+_INNER_ROLE_MARKER_RE = re.compile(r"^### TOAS:(USER|ASSISTANT)(?:[ \t]+(.*))?$")
 _MARKER_PREFIX = "## TOAS:"
-_ROLE_MARKER_LINE_RE = re.compile(
-    r"(?m)^## TOAS:(SYSTEM|USER|ASSISTANT|CONTROL|STATE|STATE-DIFF)(?:/[^ \t\r\n]+)?(?:[ \t]+[^\r\n]*)?$"
-)
-_ESCAPED_ROLE_MARKER_RE = re.compile(
-    r"(?m)^\\(## TOAS:(?:SYSTEM|USER|ASSISTANT|CONTROL|STATE|STATE-DIFF)(?:/[^ \t\r\n]+)?(?:[ \t]+[^\r\n]*)?)$"
-)
+_INNER_MARKER_PREFIX = "### TOAS:"
+_CHANNEL_START = "## TOAS:CHANNEL"
+_CHANNEL_END = "## /TOAS:CHANNEL"
+_CHANNEL_MARKER = rf"(?:{_CHANNEL_START}|{_CHANNEL_END})(?:[ \t][^\r\n]*)?"
+_CHANNEL_CONTENT_MARKER = rf"(?:{_CHANNEL_MARKER}|{_INNER_MARKER_PREFIX}[^\r\n]*)"
+_CHANNEL_START_RE = re.compile(rf"{_CHANNEL_START}(?:[ \t]+.*)?")
+_CHANNEL_END_RE = re.compile(rf"{_CHANNEL_END}(?:[ \t]+.*)?")
+_CHANNEL_NAME_RE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*")
+_MAIN_CONTENT_MARKER = rf"## TOAS:(?:{_MAIN_ROLES})(?:/[^ \t\r\n]+)?(?:[ \t]+[^\r\n]*)?"
+_CONTENT_MARKER = rf"(?:{_MAIN_CONTENT_MARKER}|\\*{_CHANNEL_CONTENT_MARKER})"
+_CONTENT_MARKER_RE = re.compile(rf"(?m)^{_CONTENT_MARKER}$")
+_ESCAPED_CONTENT_MARKER_RE = re.compile(rf"(?m)^\\({_CONTENT_MARKER})$")
 _THINKING_START_MARKER = "## TOAS:THINKING"
 _THINKING_END_MARKER = "## /TOAS:THINKING"
 _CODE_FENCE_OPEN_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
@@ -18,9 +28,35 @@ _TITLE_LINE_RE = re.compile(r"^#\s+(.+?)\s*$")
 STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
 
 
+@dataclass
+class TranscriptChannel:
+    """A channel and its position in the normalized main transcript."""
+
+    kind: str
+    attributes: dict[str, str]
+    main_turn_index: int | None
+    body_line: int
+    preamble: str = ""
+    turns: list[dict[str, str]] = field(default_factory=list)
+    closed: bool = False
+
+
+@dataclass
+class TranscriptDocument:
+    main_turns: list[dict[str, str]]
+    channels: list[TranscriptChannel]
+    title: str | None
+
+    @property
+    def active_channel(self) -> TranscriptChannel | None:
+        if self.channels and not self.channels[-1].closed:
+            return self.channels[-1]
+        return None
+
+
 def extract_transcript_title(text: str) -> str | None:
     for line in text.splitlines():
-        if _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line.rstrip()):
+        if _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line.rstrip()) or _CHANNEL_START_RE.fullmatch(line):
             break
         match = _TITLE_LINE_RE.fullmatch(line)
         if match:
@@ -29,11 +65,11 @@ def extract_transcript_title(text: str) -> str | None:
 
 
 def escape_transcript_content(content: str) -> str:
-    return _ROLE_MARKER_LINE_RE.sub(r"\\\g<0>", content)
+    return _CONTENT_MARKER_RE.sub(r"\\\g<0>", content)
 
 
 def unescape_transcript_content(content: str) -> str:
-    return _ESCAPED_ROLE_MARKER_RE.sub(r"\1", content)
+    return _ESCAPED_CONTENT_MARKER_RE.sub(r"\1", content)
 
 
 def render_transcript_marker(role: str) -> str:
@@ -49,18 +85,51 @@ def render_transcript_marker(role: str) -> str:
     raise ValueError(f"invalid transcript role: {role}")
 
 
-def render_transcript(messages: list[dict], *, spaced: bool = False, title: str | None = None) -> str:
-    blocks = []
-    for message in messages:
-        separator = "\n\n" if spaced else "\n"
-        marker = message.get("marker") or render_transcript_marker(message["role"])
-        telemetry = message.get("telemetry_comment")
-        body = escape_transcript_content(message["content"])
-        if telemetry:
-            prefix = f"{marker}\n{telemetry}"
-            blocks.append(f"{prefix}{separator}{body}\n")
-        else:
-            blocks.append(f"{marker}{separator}{body}\n")
+def _render_turn(message: dict, separator: str, *, inner: bool = False) -> str:
+    marker = message.get("marker") or render_transcript_marker(message["role"])
+    if inner and "marker" not in message:
+        marker = f"#{marker}"
+    telemetry = message.get("telemetry_comment")
+    prefix = f"{marker}\n{telemetry}" if telemetry else marker
+    return f"{prefix}{separator}{escape_transcript_content(message['content'])}\n"
+
+
+def _render_channel(channel: TranscriptChannel, separator: str) -> str:
+    header = " ".join([_CHANNEL_START, channel.kind, *(
+        f"{key}={value}" for key, value in channel.attributes.items()
+    )])
+    parts = [header]
+    if channel.preamble:
+        parts.append(escape_transcript_content(channel.preamble))
+    parts.extend(_render_turn(turn, separator, inner=True).rstrip("\n") for turn in channel.turns)
+    if channel.closed:
+        parts.append(_CHANNEL_END)
+    return "\n".join(parts)
+
+
+def render_transcript(
+    messages: list[dict] | TranscriptDocument, *, spaced: bool = False, title: str | None = None
+) -> str:
+    separator = "\n\n" if spaced else "\n"
+    channels_by_turn: dict[int | None, list[TranscriptChannel]] = defaultdict(list)
+    if isinstance(messages, TranscriptDocument):
+        for channel in messages.channels:
+            channels_by_turn[channel.main_turn_index].append(channel)
+        if title is None:
+            title = messages.title
+        messages = messages.main_turns
+
+    blocks = [f"{_render_channel(channel, separator)}\n" for channel in channels_by_turn[None]]
+    for index, message in enumerate(messages):
+        turn = _render_turn(message, separator)
+        channels = channels_by_turn[index]
+        if channels:
+            lines = turn.split("\n")
+            body_start = separator.count("\n") + bool(message.get("telemetry_comment"))
+            for channel in reversed(channels):
+                lines.insert(body_start + channel.body_line, _render_channel(channel, separator))
+            turn = "\n".join(lines)
+        blocks.append(turn)
     rendered = "\n".join(blocks)
     if isinstance(title, str) and title.strip():
         heading = title.strip() if title.strip().startswith("# ") else f"# {title.strip()}"
@@ -68,63 +137,87 @@ def render_transcript(messages: list[dict], *, spaced: bool = False, title: str 
     return rendered
 
 
-def parse_transcript(text: str) -> list[dict]:
+@dataclass
+class _TurnBuffer:
+    role: str | None = None
+    marker: str | None = None
+    stamp: str | None = None
+    lines: list[str] = field(default_factory=list)
+    channels: list[TranscriptChannel] = field(default_factory=list)
+
+    def finish(self, turns: list[dict[str, str]]) -> None:
+        if self.role is None:
+            return
+
+        telemetry_comment = None
+        telemetry_index = next((i for i, line in enumerate(self.lines) if line.strip()), len(self.lines))
+        if telemetry_index < len(self.lines):
+            first_line = self.lines[telemetry_index].strip()
+            if first_line.startswith("<!-- toas:") and first_line.endswith("-->"):
+                telemetry_comment = first_line
+                self.lines.pop(telemetry_index)
+
+        raw_body = "\n".join(self.lines)
+        body = raw_body.strip()
+        if self.channels:
+            leading_lines = raw_body.count("\n", 0, len(raw_body) - len(raw_body.lstrip()))
+            body_lines = body.count("\n") + 1 if body else 0
+            for channel in self.channels:
+                removed_telemetry = telemetry_comment is not None and telemetry_index < channel.body_line
+                channel.body_line = min(body_lines, max(0, channel.body_line - removed_telemetry - leading_lines))
+
+        msg = {"role": self.role, "content": unescape_transcript_content(body)}
+        if self.marker:
+            msg["marker"] = self.marker
+        if telemetry_comment:
+            msg["telemetry_comment"] = telemetry_comment
+        if self.stamp or telemetry_comment:
+            from .runtime.turn_telemetry import parse_turn_stamp
+
+            for stamp in (self.stamp, telemetry_comment):
+                if stamp:
+                    parsed = parse_turn_stamp(stamp)
+                    if "id" in parsed:
+                        msg["turn_id"] = parsed["id"]
+                        break
+        turns.append(msg)
+
+
+def _open_channel(line: str, line_number: int, main_turn_index: int | None, body_line: int) -> TranscriptChannel:
+    kind, *fields = line[len(_CHANNEL_START):].split() or [""]
+    if not _CHANNEL_NAME_RE.fullmatch(kind):
+        raise ValueError(f"invalid channel kind at line {line_number}: {kind!r}")
+    attributes = {}
+    for token in fields:
+        key, _, value = token.partition("=")
+        if not _CHANNEL_NAME_RE.fullmatch(key) or not value or key in attributes:
+            raise ValueError(f"invalid channel attribute at line {line_number}: {token!r}")
+        attributes[key] = value
+    return TranscriptChannel(kind, attributes, main_turn_index, body_line)
+
+
+def parse_transcript_document(text: str) -> TranscriptDocument:
+    """Parse the main thread and its inline channels in one scan."""
     messages: list[dict[str, str]] = []
-    current_role = None
-    current_marker = None
-    current_lines: list[str] = []
+    channels: list[TranscriptChannel] = []
+    main = _TurnBuffer()
+    inner = _TurnBuffer()
+    channel: TranscriptChannel | None = None
+    channel_start_line = 0
     seen_system = False
     in_projection_thinking = False
     active_fence_char: str | None = None
-    active_fence_len: int = 0
+    active_fence_len = 0
 
-    def flush() -> None:
-        nonlocal current_role, current_marker, current_lines
-        if not current_role:
-            current_lines = []
-            return
-
-        lines_to_process = list(current_lines)
-        telemetry_comment = None
-        non_empty_indices = [i for i, l in enumerate(lines_to_process) if l.strip()]
-        if non_empty_indices:
-            first_idx = non_empty_indices[0]
-            first_line = lines_to_process[first_idx].strip()
-            if first_line.startswith("<!-- toas:") and first_line.endswith("-->"):
-                telemetry_comment = first_line
-                lines_to_process.pop(first_idx)
-
-        turn_id = None
-        if current_marker:
-            match = _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(current_marker)
-            if match and match.group(3):
-                from .runtime.turn_telemetry import parse_turn_stamp
-
-                parsed = parse_turn_stamp(match.group(3))
-                if "id" in parsed:
-                    turn_id = parsed["id"]
-        if not turn_id and telemetry_comment:
-            from .runtime.turn_telemetry import parse_turn_stamp
-
-            parsed = parse_turn_stamp(telemetry_comment)
-            if "id" in parsed:
-                turn_id = parsed["id"]
-
-        msg: dict[str, str] = {
-            "role": current_role,
-            "content": unescape_transcript_content("\n".join(lines_to_process).strip()),
-        }
-        if current_marker:
-            msg["marker"] = current_marker
-        if telemetry_comment:
-            msg["telemetry_comment"] = telemetry_comment
-        if turn_id:
-            msg["turn_id"] = turn_id
-        messages.append(msg)
-        current_lines = []
-        current_marker = None
+    def finish_inner() -> None:
+        assert channel is not None
+        if inner.role is None:
+            channel.preamble = unescape_transcript_content("\n".join(inner.lines).strip())
+        else:
+            inner.finish(channel.turns)
 
     for line_number, line in enumerate(text.splitlines(), start=1):
+        current = inner if channel is not None else main
         if active_fence_char is not None:
             close_match = _CODE_FENCE_CLOSE_RE.fullmatch(line)
             if close_match:
@@ -132,8 +225,8 @@ def parse_transcript(text: str) -> list[dict]:
                 if fence_str[0] == active_fence_char and len(fence_str) >= active_fence_len:
                     active_fence_char = None
                     active_fence_len = 0
-            if current_role is not None:
-                current_lines.append(line)
+            if current.role is not None or channel is not None:
+                current.lines.append(line)
             continue
 
         if in_projection_thinking:
@@ -143,17 +236,44 @@ def parse_transcript(text: str) -> list[dict]:
         if line == _THINKING_START_MARKER:
             in_projection_thinking = True
             continue
-        marker_match = _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line)
-        if marker_match is not None:
-            flush()
-            role = marker_match.group(1).lower()
+        outer_match = _TRANSCRIPT_ROLE_MARKER_RE.fullmatch(line)
+        channel_start = _CHANNEL_START_RE.fullmatch(line)
+        if channel is not None and (outer_match or channel_start):
+            raise ValueError(f"channel opened at line {channel_start_line} is unclosed at line {line_number}: {line!r}")
+        if outer_match:
+            main.finish(messages)
+            role_name, _, stamp = outer_match.groups()
+            role = role_name.lower()
             if role == "system":
                 if seen_system or messages:
                     raise ValueError("SYSTEM block must appear only once at the top of transcript")
                 seen_system = True
-            current_role = role
             canonical = render_transcript_marker(role)
-            current_marker = line if line != canonical else None
+            main = _TurnBuffer(role, line if line != canonical else None, stamp)
+            continue
+        if channel_start:
+            channel = _open_channel(line, line_number, len(messages) if main.role else None, len(main.lines))
+            channel_start_line = line_number
+            channels.append(channel)
+            if main.role:
+                main.channels.append(channel)
+            inner = _TurnBuffer()
+            continue
+        if _CHANNEL_END_RE.fullmatch(line):
+            if channel is None or line.rstrip() != _CHANNEL_END:
+                raise ValueError(f"invalid channel closer at line {line_number}: {line!r}")
+            finish_inner()
+            channel.closed = True
+            channel = None
+            continue
+        if line.startswith(_INNER_MARKER_PREFIX):
+            inner_match = _INNER_ROLE_MARKER_RE.fullmatch(line)
+            if channel is None or inner_match is None:
+                raise ValueError(f"invalid channel turn at line {line_number}: {line!r}")
+            finish_inner()
+            role_name, stamp = inner_match.groups()
+            canonical = f"{_INNER_MARKER_PREFIX}{role_name}"
+            inner = _TurnBuffer(role_name.lower(), line if line != canonical else None, stamp)
             continue
         if line.startswith(_MARKER_PREFIX):
             raise ValueError(
@@ -168,11 +288,20 @@ def parse_transcript(text: str) -> list[dict]:
                 active_fence_char = fence_str[0]
                 active_fence_len = len(fence_str)
 
-        if current_role is not None:
-            current_lines.append(line)
+        if current.role is not None or channel is not None:
+            current.lines.append(line)
 
-    flush()
-    return messages
+    if channel is not None:
+        finish_inner()
+    main.finish(messages)
+    return TranscriptDocument(messages, channels, extract_transcript_title(text))
+
+
+def parse_transcript(text: str) -> list[dict]:
+    document = parse_transcript_document(text)
+    if document.active_channel is not None:
+        raise ValueError("active transcript channel requires channel-aware handling; close it with '## /TOAS:CHANNEL'")
+    return document.main_turns
 
 
 def _eq(a, b):

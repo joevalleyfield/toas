@@ -108,7 +108,6 @@ a filtered turn list. The richer step renderer in
 [rendering_edges.py](../../src/toas/runtime/rendering_edges.py) also handles
 RESULT wrapping and raw fragments. Reuse its existing marker and escaping
 seams while retaining those result behaviors.
-
 ## Parser candidate and writeback blocker
 
 The 2026-12-04 parser candidate shares the main scanner, turn telemetry,
@@ -172,5 +171,3 @@ coverage with the missing-file gate, 17 acceptance cases, Ruff, and mypy.
 The [CLI cases](#observed-behavior) surfaced the writeback failure outside
 the covered assertions. Full log:
 `/private/tmp/toas-channel-parser.mnmUG4/check-approved.log`.
-
-The candidate is on a separate local line at `f9eaa2c5`.

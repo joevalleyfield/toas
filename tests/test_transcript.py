@@ -1,6 +1,6 @@
 import pytest
 
-from toas.transcript import parse_transcript, render_transcript
+from toas.transcript import parse_transcript, parse_transcript_document, render_transcript
 
 
 def test_parse_transcript_reads_ordered_blocks():
@@ -525,3 +525,147 @@ def test_extract_and_render_transcript_title():
 
 
 
+@pytest.mark.parametrize("spaced", [False, True])
+def test_transcript_document_round_trips_channel_positions_and_turns(spaced):
+    text = """\
+# Operator session
+
+## TOAS:CHANNEL review
+At the top
+## /TOAS:CHANNEL
+
+## TOAS:USER
+<!-- toas:id=main -->
+
+Before the sidebar.
+## TOAS:CHANNEL help id=first profile=local=small
+How do I configure a local model?
+
+### TOAS:USER
+### TOAS:ASSISTANT [side]
+<!-- toas:id=other -->
+Open the configuration file.
+## /TOAS:CHANNEL
+## TOAS:CHANNEL meta continue=first
+## /TOAS:CHANNEL
+After the sidebars.
+
+## TOAS:ASSISTANT
+Resume main work.
+## TOAS:CHANNEL custom.v2 model=local:model
+# This title stays inside the channel.
+### TOAS:USER
+"""
+    document = parse_transcript_document(text)
+    assert document.title == "Operator session"
+    assert [t["content"] for t in document.main_turns] == [
+        "Before the sidebar.\nAfter the sidebars.",
+        "Resume main work.",
+    ]
+    assert [(c.main_turn_index, c.body_line) for c in document.channels] == [
+        (None, 0), (0, 1), (0, 1), (1, 1),
+    ]
+    assert [c.kind for c in document.channels] == ["review", "help", "meta", "custom.v2"]
+    assert document.channels[1].attributes == {"id": "first", "profile": "local=small"}
+    assert document.channels[1].preamble == "How do I configure a local model?"
+    assert document.channels[1].turns == [
+        {"role": "user", "content": ""},
+        {
+            "role": "assistant",
+            "content": "Open the configuration file.",
+            "marker": "### TOAS:ASSISTANT [side]",
+            "telemetry_comment": "<!-- toas:id=other -->",
+            "turn_id": "side",
+        },
+    ]
+    active = document.active_channel
+    assert active is document.channels[-1]
+    assert active.preamble == "# This title stays inside the channel."
+    assert active.turns == [{"role": "user", "content": ""}]
+    rendered = render_transcript(document, spaced=spaced)
+    assert rendered.index("Before the sidebar.") < rendered.index("## TOAS:CHANNEL help")
+    assert rendered.index("## TOAS:CHANNEL meta") < rendered.index("After the sidebars.")
+    assert parse_transcript_document(rendered) == document
+    with pytest.raises(ValueError, match="active transcript channel"):
+        parse_transcript(rendered)
+
+    closed = rendered + "## /TOAS:CHANNEL\n"
+    assert parse_transcript_document(closed).active_channel is None
+    assert parse_transcript(closed) == document.main_turns
+
+
+def test_transcript_open_channel_with_only_preamble_has_no_inner_turn():
+    document = parse_transcript_document("## TOAS:CHANNEL help\n# Topic\nWhat does this do?\n")
+    assert document.title is None
+    assert document.main_turns == []
+    assert document.active_channel is not None
+    assert document.active_channel.preamble == "# Topic\nWhat does this do?"
+    assert document.active_channel.turns == []
+    assert parse_transcript_document(render_transcript(document)) == document
+
+
+def test_transcript_channel_inside_leading_blank_lines_keeps_main_body_position():
+    text = """\
+## TOAS:USER
+
+## TOAS:CHANNEL help
+## /TOAS:CHANNEL
+<!-- toas:id=main -->
+
+
+Hello.
+"""
+    document = parse_transcript_document(text)
+    assert document.channels[0].body_line == 0
+    assert document.main_turns[0]["turn_id"] == "main"
+    assert parse_transcript_document(render_transcript(document)) == document
+
+
+def test_transcript_channel_markers_inside_fences_and_escaped_body_remain_literal():
+    raw = r"""## TOAS:USER
+~~~~markdown
+## TOAS:CHANNEL help
+~~~
+### TOAS:ASSISTANT
+## /TOAS:CHANNEL
+~~~~
+\### TOAS:USER
+## TOAS:CHANNEL help
+### TOAS:USER
+~~~~markdown
+## /TOAS:CHANNEL
+### TOAS:USER
+## TOAS:ASSISTANT
+~~~~
+\## TOAS:CHANNEL other
+\\### TOAS:ASSISTANT
+## /TOAS:CHANNEL
+## TOAS:ASSISTANT
+Back to work.
+"""
+    document = parse_transcript_document(raw)
+    assert len(document.channels) == 1
+    assert document.main_turns[0]["content"].endswith("~~~~\n### TOAS:USER")
+    inner_body = document.channels[0].turns[0]["content"]
+    assert "## /TOAS:CHANNEL\n### TOAS:USER\n## TOAS:ASSISTANT" in inner_body
+    assert inner_body.endswith("## TOAS:CHANNEL other\n\\### TOAS:ASSISTANT")
+    assert parse_transcript_document(render_transcript(document)) == document
+
+
+@pytest.mark.parametrize(
+    ("text", "diagnostic"),
+    [
+        ("## TOAS:CHANNEL", "invalid channel kind at line 1"),
+        ("## TOAS:CHANNEL help x=1 x=2", "invalid channel attribute at line 1"),
+        ("## TOAS:CHANNEL help x", "invalid channel attribute at line 1"),
+        ("## /TOAS:CHANNEL", "invalid channel closer at line 1"),
+        ("### TOAS:USER", "invalid channel turn at line 1"),
+        ("## TOAS:CHANNEL help\n## /TOAS:CHANNEL extra", "invalid channel closer at line 2"),
+        ("## TOAS:CHANNEL help\n### TOAS:SYSTEM", "invalid channel turn at line 2"),
+        ("## TOAS:CHANNEL help\n## TOAS:USER", "channel opened at line 1 is unclosed at line 2"),
+        ("## TOAS:CHANNEL help\n## TOAS:CHANNEL meta", "channel opened at line 1 is unclosed at line 2"),
+    ],
+)
+def test_transcript_document_rejects_invalid_channel_scopes(text, diagnostic):
+    with pytest.raises(ValueError, match=diagnostic):
+        parse_transcript_document(text)
