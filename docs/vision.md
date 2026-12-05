@@ -53,7 +53,12 @@ It is:
 - linear and human-readable
 - directly editable
 - treated as the current proposal against history
-- never rewritten by the system during ordinary `step`
+- normally unchanged by `step`, with new consequences emitted on stdout
+  for the operator to adopt
+
+When a structured state step redacts sensitive text on disk, it uses the
+authored working transcript as the writeback source. Closed channel blocks
+and other authored text outside the redaction are preserved.
 
 The user may rewrite it freely. Rewriting previously aligned content means branching, not mutation of history.
 
