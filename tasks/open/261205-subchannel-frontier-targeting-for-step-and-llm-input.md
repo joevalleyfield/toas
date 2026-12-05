@@ -52,16 +52,17 @@ The directive extractor searches for flat parsed content in the raw
 buffer and selects the duplicate inside the channel. See
 `/private/tmp/toas-d1-step-cli.l5alEi/`.
 
-This source-lookup slice can proceed independently of channel storage.
-Before editing, map the current extractor paths for plain and counted
-directives, repeated suffixes, escaped and fenced literals, valid closed
-and open channels, CRLF, and file versus supplied input. Verify that the
-selected authored span belongs to the main frontier, channel bytes stay
-identical, and stdout, durable USER content, and appended command records
-match the control fixture. Complete the state/assertion coverage and
-confirm it with the operator before changing the extractor.
+Use the duplicate suffix as a frontier routing acceptance case. Assert that
+the selected source span belongs to the main turn, closed channel bytes
+stay identical, and stdout, durable USER content, and command records match
+the control. Validate the source-selection states when implementing that
+boundary. The repro does not block durable channel lineage.
 
-For active-channel routing, the baseline fails before dispatch with an
-open-channel traceback and leaves the working file and journal intact.
-No-arg `toas llm-input` still shows the previously persisted main lineage.
-That routing work remains gated by durable channel lineage.
+A separate extractor probe found that a fenced `/step 3` line in a main
+USER turn is treated as a directive. This case requires no channel. Retain
+it as an inert-source check when the extractor is next changed.
+
+For active-channel routing, the baseline refuses before dispatch and
+leaves the working file and journal intact. No-arg `toas llm-input` still
+shows the previously persisted main lineage. These are the baseline
+behaviors pending the planned routing work after durable channel lineage.
