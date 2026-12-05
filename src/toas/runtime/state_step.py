@@ -1376,6 +1376,16 @@ _STANDALONE_REF_PATTERN = re.compile(
 )
 
 
+def _safe_existing_file(target: str, workspace_root: Path | None) -> Path | None:
+    """Return existing file Path only when target is a plausible single-line path."""
+    if "\n" in target or "\r" in target or "\x00" in target or len(target.encode("utf-8")) > 4096:
+        return None
+    target_path = (workspace_root / target) if workspace_root else Path(target)
+    if any(len(part.encode("utf-8")) > 255 for part in target_path.parts):
+        return None
+    return target_path if target_path.is_file() else None
+
+
 def _resolve_reference_target(
     ref_str: str,
     blocks_by_id: dict[str, str],
@@ -1430,8 +1440,8 @@ def _resolve_reference_target(
                     threshold_lines=DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES,
                     single_turn_ephemeral=True,
                 )
-        target_path = (workspace_root / target) if workspace_root else Path(target)
-        if target_path.is_file():
+        target_path = _safe_existing_file(target, workspace_root)
+        if target_path is not None:
             from ..tools_cluster.rendering import (
                 DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES,
                 render_import_block,
@@ -1477,8 +1487,8 @@ def _resolve_reference_target(
                 )
                 kind = "result"
     else:
-        target_path = (workspace_root / target) if workspace_root else Path(target)
-        if target_path.is_file():
+        target_path = _safe_existing_file(target, workspace_root)
+        if target_path is not None:
             text = target_path.read_text(encoding="utf-8")
             from ..tools_cluster.rendering import infer_fence_language
 

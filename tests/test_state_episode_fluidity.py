@@ -411,3 +411,17 @@ def test_state_step_retains_leading_prose_in_transcript_but_not_pure_packet(tmp_
     assert len(packets) == 1
     assert "Good catches" not in json.dumps(packets[0])
     assert "All done." in (out2.rendered_text or "")
+
+
+def test_build_state_step_packet_skips_multiline_ref_without_oserror(tmp_path):
+    from toas.runtime.state_step import build_state_step_packet
+
+    multiline_ref = "````text toas-output kind=result\n" + ("x" * 300) + "\n````"
+    long_segment_ref = "x" * 300
+    packet = build_state_step_packet(
+        state={"goal": "Inspect"},
+        observation={"artifacts": {"listing": {"ref": multiline_ref}, "long": {"ref": long_segment_ref}}},
+        events_path=tmp_path / ".toas" / "events.jsonl",
+    )
+    obs_dump = json.dumps(packet["observation"])
+    assert "x" * 300 in obs_dump
