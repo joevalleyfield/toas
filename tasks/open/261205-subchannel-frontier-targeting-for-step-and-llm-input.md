@@ -40,6 +40,9 @@ Exact adapter signatures and channel-lineage calls depend on `261205-transcript-
 
 1. `toas step` and `toas llm-input` transparently target an open `## TOAS:CHANNEL` frontier and ignore closed channels when on the main thread.
 2. Targeted runtime/CLI tests achieve 100% coverage on modified/added code.
+3. For an open channel, the ordered turns passed to reconciliation match
+   those supplied to inference. Check the projected turns and the resulting
+   append parent together.
 
 ## Closed channel source lookup
 

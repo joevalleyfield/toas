@@ -37,3 +37,7 @@ Exact projection preset names, prompt template placement, and header override (`
 1. `## TOAS:CHANNEL help` projects zero main-thread turns and includes the progressive-disclosure help reference.
 2. `## TOAS:CHANNEL meta` projects an encapsulated parent-lineage projection as subject rather than role-played chat turns.
 3. End-to-end `toas llm-input` output for both profiles is inspected and verified with targeted tests.
+4. The ordered projected turns used for LCP are the turns supplied to
+   inference. When `meta` packages main history as a subject block, compare
+   the turn containing that block. Any referenced main turns remain
+   available in their original lineage.

@@ -63,17 +63,32 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 ## Open Design Decisions (Discovery Prompts)
 
 1. **D1. Transcript syntax (Settled)**: `## TOAS:CHANNEL <kind> [key=val ...]` ... `## /TOAS:CHANNEL` with scoped `### TOAS:USER` / `### TOAS:ASSISTANT` inner turns and optional unadorned initial preamble before the first `### TOAS:*` turn. (Note: `help` / `sidebar` / `meta` is an open set of channel kinds.)
-2. **D2. Durable history representation (Settled)**: Graph-native side-branch in `events.jsonl`—channel turns are message events (`id`, `parent` anchored at the preceding main-thread node, channel metadata such as `metadata.channel`). Main-thread `history` / `heads` / `transcript` / alignment must be channel-aware so side-branches stay distinct from competing main-thread heads.
+2. **D2. Durable history representation and projected prefix**: Channel turns
+   are message events. Their parent comes from LCP against the channel's
+   projected working transcript. A fresh-start channel begins with its
+   custom system message and starts under the virtual root when no prefix
+   matches. For a continuation through main history, the candidate
+   projection includes the main prefix through the continuation point as
+   ordered turns. LCP and inference use the same projected turn sequence.
+   A matched prefix supplies the branch point. Channel
+   metadata supplies scope and provenance. Default main views and alignment
+   remain scoped to main turns.
 3. **D3. Help ("down") context & skill/tool binding (Settled in principle)**: `help` starts blank (no main-thread turns) with a progressive-disclosure help reference; full progressive disclosure depends on channel-native tool calling (or future preemptive RAG). Channels should leave room in header syntax for optional `model=` / `skill:` overrides.
 4. **D4. Meta ("up") encapsulation & inspection (Settled in principle)**: `meta` selects a projection of the parent lineage and encapsulates whatever that projection produces as its subject; `toas llm-input` projects the active open channel when the frontier is inside one. Specific selectable projection presets remain to be named.
-5. **D5. Multi-channel & editing semantics (Settled)**:
+5. **D5. Multi-channel & editing semantics**:
    - Closed stays sealed: main-thread `step` ignores closed `## TOAS:CHANNEL ...` blocks; editing/re-projecting an earlier channel requires explicitly unsealing it (dropping `## /TOAS:CHANNEL`) at the active frontier.
    - Multiple channels in one `session.md`: each `## TOAS:CHANNEL <kind>` block starts a new channel instance by default; continuing an earlier channel across intervening main turns uses an explicit `key=val` identifier on the header (e.g., `id=<channel_id>` / `continue=<channel_id>`).
+   - The first `help`, `sidebar`, and `meta` affordances determine the
+     projections to implement. Leave open whether a resumed channel omits
+     intervening main turns, presents them together as a block, or includes
+     them as ordinary turns in the same sequence. Revisit when an affordance
+     needs one of those behaviors.
 
 ## In Scope (Requirements & Discovery)
 
 - [x] Capture initial operator model (up vs. down, explicit open/close markers, main-thread exclusion).
-- [x] Settle D1–D5 into an unambiguous contract.
+- [x] Set channel syntax, projection authority, and main-view isolation.
+- [ ] Specify any resumed-channel composition needed by the first affordances.
 - [x] Split into bounded implementation follow-ons:
   1. `261205-transcript-channel-block-parsing-and-rendering`
   2. `261205-graph-native-channel-side-branch-storage-and-lineage` (blocked by 1)
@@ -88,5 +103,6 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 
 ## Acceptance Criteria
 
-1. Open design decisions (D1–D5) are settled and documented.
+1. The projections needed by the first affordances are specified, including
+   their ordered turns for LCP and inference.
 2. Follow-on implementation tasks are opened with clear ownership (`src/toas/transcript.py`, `src/toas/runtime/`, `src/toas/graph.py`) and test stories.

@@ -16,7 +16,10 @@ the effective main-thread state prefix.
 is the next dependency for frontier routing. In a synthetic journal, a
 side child changed the default heads and views. When its text matched
 a main sibling, ordinary step appended under the side child. Explicit
-node projection still worked. Complete and confirm the
+node projection still worked. Use the same projected turns for LCP and
+inference. An unmatched channel starts at the virtual root, and a
+continuation that retains main turns can match that prefix. Scope the
+first projections to help, sidebar, and meta. Complete and confirm the
 [pre-edit state and assertion matrix](open/261205-graph-native-channel-side-branch-storage-and-lineage.md#assertions-and-decision-states)
 before changing graph behavior. Then wire
 [frontier routing](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md)

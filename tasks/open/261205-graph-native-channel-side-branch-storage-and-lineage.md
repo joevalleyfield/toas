@@ -24,7 +24,8 @@ Before implementing, audit `src/toas/graph.py` and `src/toas/graph_message_edges
 
 ## In Scope
 
-- [ ] Define channel metadata on message events (e.g., `metadata.channel` / kind / anchor `parent` pointing to the preceding main-thread node).
+- [ ] Define channel metadata on message events for scope and provenance.
+      Derive the solid parent from the projected channel's matched prefix.
 - [ ] Keep main-thread `heads`, `history`, `project_transcript`, `project_llm_input`, and transcript alignment channel-aware so closed channel side-branches do not compete as main-thread heads or leak into main-thread projections.
 - [ ] Support projecting/aligning a specific channel side-branch (including continuing an earlier channel via header `key=val` identifier once parsed by the prerequisite task).
 
@@ -38,6 +39,17 @@ Before implementing, audit `src/toas/graph.py` and `src/toas/graph_message_edges
 1. Channel turns persist in `events.jsonl` as graph-native side-branches without corrupting main-thread numbering or `heads`.
 2. Main-thread `project_llm_input` and `project_transcript` exclude closed channel side-branches.
 3. Targeted tests achieve 100% coverage on modified/added graph/edge code.
+4. A fresh channel with a distinct custom system message starts at the
+   virtual root, including when opened after a main turn. A continuation
+   whose projection retains the main prefix attaches after the last
+   matching turn. Distinguish these cases with the same channel placement.
+5. LCP and inference use the same ordered projected turns. Scope the
+   initial cases to the projections required by `help`, `sidebar`, and
+   `meta`. Intervening-main-turn composition remains open.
+
+The side parent in the synthetic replay below is fixture input. It proves
+main-view isolation is needed. The fresh and continuation projections above
+determine which parent the implementation should actually write.
 
 ## Graph baseline after parser landing
 
