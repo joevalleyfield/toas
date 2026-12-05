@@ -1,8 +1,8 @@
 # TOAS PM-engineering cycle
 
 Run one cycle from the TOAS checkout. Act as PM, then delegate the selected
-issue to one engineering subagent. Wait for its result, review its evidence,
-and report the outcome.
+issue to one engineering subagent. Wait for its result, triage and consolidate
+the output into the primary line, and report the outcome.
 
 ## PM
 
@@ -81,7 +81,46 @@ exact blocker and next action in the task if progress stops there.
 
 Return the outcome, task path and status, local commit IDs, verification
 evidence, and any remaining decision or blocker. If implementation was
-unwarranted or blocked, state what the investigation established.
+unwarranted or blocked, state what the investigation established. Give the PM
+the smallest reproduction and point to any larger captures in scratch for
+review.
+
+## Triage and consolidate the handoff
+
+The PM owns this step. Review the handoff against the current primary line and
+the brief before closing the scratch workspace. Ask the Engineer to correct
+concrete gaps in the handoff. Check whether intervening work already answers
+the question or changes the reproduction. Review the candidate diff for
+transcript supremacy. The submitted working transcript governs
+ordinary step, edits branch from the aligned prefix, and prior durable history
+is append-only. Integrate only changes that preserve those invariants. Bring
+proposals to change the authority boundary to the operator.
+
+- **Ready to land.** Review verified implementation and its task update
+  together. Integrate the reviewed changes into the primary line and check the
+  integrated result there.
+- **Actionable finding.** Update the task that owns the behavior. Open a
+  follow-on only when it has a distinct outcome and can be executed
+  independently or has a named prerequisite. Record the operator scenario,
+  baseline and relevant setup, the smallest reproducible input and commands,
+  expected and observed behavior, and the acceptance check. Include the
+  relevant output or journal facts. Keep a small fixture in the repo when the
+  repro requires it. Keep bulk captures, repeated runs, and exploratory notes
+  in scratch. The task's repro must work without a scratch capture.
+- **Decision or blocker.** Keep the owning task open with the exact decision or
+  prerequisite and the minimum evidence that explains its impact on execution.
+- **Already covered or gap absent.** Record the disposition briefly on the
+  owning task when it changes what the next cycle should do.
+
+Review each scratch revision produced by the cycle against its disposition.
+If a branch mixes approved changes with exploratory material, apply the
+selected changes and commit the consolidated result on the primary line.
+Confirm that any superseded scratch revision contains no unique work worth
+keeping before retiring it under the repository's Jujutsu workflow. If a
+revision will stay separate, record its change ID, why it is being kept, and
+what would make it ready for integration. Check primary-line ancestry and the
+remaining heads before teardown. Forgetting a Jujutsu workspace removes its
+registration, and committed revisions remain in the shared graph.
 
 ## Commit and close the cycle
 
@@ -92,13 +131,12 @@ needed.
 - Commit each new task opening separately with the required workboard sync.
 - Commit completed implementation with its verification evidence, task closure
   where applicable, and required workboard sync.
-- Commit durable triage or requirements updates if the issue stops there.
+- Commit the consolidated triage or requirements update if the issue stops there.
   Commit independent strategic documentation changes separately.
 - Keep commits local.
 
-As PM, wait for the Engineer's return and check it against the brief. Request
-a correction for a concrete gap. Update manual triage if the outcome changes
-focus, sequencing, or blockers. Report the chosen issue and rationale,
-alignment and engineering outcomes, local commit IDs, verification, and any
-operator decision. Carry forward the baseline revision, strongest new evidence,
-remaining gap, and pending decisions for the next run.
+Update manual triage if the outcome changes focus, sequencing, or blockers.
+Report the chosen issue and rationale, the resulting task and its next action,
+integrated commit IDs, verification,
+any intentionally separate heads, and any operator decision. Carry forward
+the baseline revision and remaining gap through the owning task.

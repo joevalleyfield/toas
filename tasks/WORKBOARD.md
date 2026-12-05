@@ -362,7 +362,7 @@ Neither dated vote is a literal current queue.
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T260926-state-step-requirements]** Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run...
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
-- **[T261010-state-result-history-sideslip]** Status: INCEPTION; retain observed state-mode history behavior for future consideration ⚠️ Stale
+- **[T261010-state-result-history-sideslip]** Status: INCEPTION; retain observed state-mode history behavior for future consideration
 - **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results.... ⚠️ Stale
 - **[T261109-payload-bound-execution-safety-hooks]** Payload-Bound Execution Safety Hooks and Grant Policy Convergence
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
@@ -449,10 +449,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
+- **[T261205-consolidate-pm-engineering-cycle-output]** Consolidate PM-engineering cycle output
 - **[T261203-state-episode-entry-and-exit]** Implement the minimal boundary-fluid transition between normal conversation and state-step mode: `/state [--template <name>] [--blank] [goal...]` oper...
 - **[T261203-restoration-compactors-and-wc]** Per-filetype restoration compactors and wc comments
 - **[T261203-force-lf-when-creating-a-session]** Force LF when creating a session
-- **[T261202-advertise-gemini-rest-native-tools]** Advertise Gemini REST native tools
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
