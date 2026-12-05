@@ -358,3 +358,56 @@ def test_projection_preserves_conversation_before_state_and_after_close():
         {"role": "user", "content": "Keep this literal line in ordinary chat:\n/done"},
         {"role": "assistant", "content": "Acknowledged."},
     ]
+
+
+def test_state_step_reports_exact_parse_diagnostics_on_extra_brace(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    transcript = "## TOAS:STATE [[alpha]]\n\nstate:\n  goal: Recover\n"
+    session_path.write_text(transcript, encoding="utf-8")
+
+    bad_response = (
+        "Apologies, fixing that.\n\n"
+        '{"state_patch": {"progress": "ok"}}}, "tool_calls": []}'
+    )
+    with pytest.raises(ValueError) as exc_info:
+        run_step(
+            session_path=str(session_path),
+            session_text=transcript,
+            generate_override=lambda _p, **kw: {"content": bad_response},
+        )
+    msg = str(exc_info.value)
+    assert "tool_calls" in msg
+    assert "state_patch" in msg
+    assert "trailing=" in msg
+
+
+def test_state_step_retains_leading_prose_in_transcript_but_not_pure_packet(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    t1 = "## TOAS:STATE [[alpha]]\n\nstate:\n  goal: Retain prose\n"
+    session_path.write_text(t1, encoding="utf-8")
+
+    prose_plus_json = (
+        "Good catches -- my apologies on both points.\n\n"
+        '{"state_patch": {"progress": "explained"}, "tool_calls": [], "outcome": "continue"}'
+    )
+    out1 = run_step(
+        session_path=str(session_path),
+        session_text=t1,
+        generate_override=lambda _p, **kw: {"content": prose_plus_json},
+    )
+    assert "## TOAS:ASSISTANT\n\nGood catches -- my apologies on both points." in (out1.rendered_text or "")
+    assert "## TOAS:STATE/2" in (out1.rendered_text or "")
+
+    t2 = out1.transcript + "\n## TOAS:USER\n\nProceed.\n"
+    session_path.write_text(t2, encoding="utf-8")
+    packets = []
+
+    def fake_gen2(packet, **kwargs):
+        packets.append(packet)
+        ans = {"state_patch": {"progress": "done"}, "tool_calls": [], "outcome": "complete", "report": "All done."}
+        return {"content": json.dumps(ans)}
+
+    out2 = run_step(session_path=str(session_path), session_text=t2, generate_override=fake_gen2)
+    assert len(packets) == 1
+    assert "Good catches" not in json.dumps(packets[0])
+    assert "All done." in (out2.rendered_text or "")

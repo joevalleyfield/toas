@@ -142,3 +142,9 @@ Prototyped `/state` entry + `/done` exit in `state-fluidity-spike`:
     when `USER` follows without `/done`) -> `/done` handoff -> normal
     conversation with `projected llm_input`:
     `[pre-state user, pre-state assistant, handoff assistant, post-exit user]`.
+  - **Response recovery & prose retention** (from 2026-12-04 dogfood):
+    - Surface exact JSON parse/shape context (parsed keys + trailing
+      unconsumed snippet or `JSONDecodeError` context) instead of generic
+      validation errors so retries/operators can diagnose malformed JSON.
+    - Retain leading assistant prose from state-step responses in the
+      transcript while keeping pure state-mode packets free of it.

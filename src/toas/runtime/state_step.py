@@ -461,19 +461,19 @@ def _capture_fence_io_artifacts(
     return current_state, modified, captured
 
 
-def _parse_state_response(content: str) -> Any:
-    """Parse bare JSON or JSON inside conventional Markdown fences or following prose."""
+def _parse_state_response_details(content: str) -> tuple[Any, str, str]:
+    """Parse JSON proposal plus (leading_prose, trailing_text) from model response."""
     candidate = content.strip()
     lines = candidate.splitlines()
     if len(lines) >= 3 and lines[0].strip().lower() in {"```", "```json"} and lines[-1].strip() == "```":
         inner = "\n".join(lines[1:-1]).strip()
         try:
-            return json.loads(inner)
+            return json.loads(inner), "", ""
         except json.JSONDecodeError:
             pass
 
     try:
-        return json.loads(candidate)
+        return json.loads(candidate), "", ""
     except json.JSONDecodeError:
         pass
 
@@ -499,7 +499,7 @@ def _parse_state_response(content: str) -> Any:
                 chars[i] = " "
         prose_text = "".join(chars)
 
-    raw_proposals: list[dict[str, Any]] = []
+    raw_proposals: list[tuple[int, int, dict[str, Any]]] = []
     decoder = json.JSONDecoder()
     idx = 0
     length = len(prose_text)
@@ -512,18 +512,24 @@ def _parse_state_response(content: str) -> Any:
             if isinstance(parsed, dict) and (
                 isinstance(parsed.get("state_patch"), dict) or isinstance(parsed.get("tool_calls"), list)
             ):
-                raw_proposals.append(parsed)
+                raw_proposals.append((brace_pos, brace_pos + end_idx, parsed))
             idx = brace_pos + max(end_idx, 1)
         except json.JSONDecodeError:
             idx = brace_pos + 1
 
-    candidates = [p for _, _, p in fences] + raw_proposals
+    candidates = fences + raw_proposals
     if len(candidates) == 1:
-        return candidates[0]
+        start, end, parsed = candidates[0]
+        return parsed, candidate[:start].strip(), candidate[end:].strip()
     if len(candidates) > 1:
         raise ValueError("multiple candidate state-step JSON proposals found in response")
 
     raise json.JSONDecodeError("no valid state-step JSON proposal found in response", candidate, 0)
+
+
+def _parse_state_response(content: str) -> Any:
+    """Parse bare JSON or JSON inside conventional Markdown fences or following prose."""
+    return _parse_state_response_details(content)[0]
 
 
 def _normalize_tool_call_aliases(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3256,7 +3262,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
         raise ValueError(error)
     try:
-        response = _parse_state_response(content)
+        response, leading_prose, trailing_text = _parse_state_response_details(content)
     except (json.JSONDecodeError, ValueError) as exc:
         preview = content[:240].replace("\n", "\\n")
         error = f"invalid state-step JSON response: {exc}; response preview={preview!r}"
@@ -3284,7 +3290,11 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         or not all(isinstance(c, dict) for c in raw_calls)
         or (report is not None and not isinstance(report, str))
     ):
-        error = "state-step response requires an object state_patch and an array of tool_calls"
+        keys = sorted(str(k) for k in response.keys())
+        error = f"state-step response requires an object state_patch and an array of tool_calls (parsed keys={keys}"
+        if trailing_text:
+            error += f"; trailing={trailing_text[:120]!r}"
+        error += ")"
         if report is not None and not isinstance(report, str):
             error = "state-step response report must be a string if provided"
         _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
@@ -3362,6 +3372,8 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
     }
     if continue_on_error:
         infer_result["continue_on_error"] = True
+    if leading_prose:
+        infer_result["prose"] = leading_prose
     return infer_result
 
 

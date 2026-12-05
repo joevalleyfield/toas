@@ -1167,11 +1167,19 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
                     candidate_id = reconciliation.lineage[reconciliation.lcp - 1].get("id")
                     if candidate_id:
                         inferred_parent_id = candidate_id
+                prose = result.get("prose")
+                if prose:
+                    inferred_turn.pop("id", None)
+                    turns_to_materialize = [{"role": "assistant", "content": prose}, inferred_turn]
+                else:
+                    turns_to_materialize = [inferred_turn]
                 materialize_state_turns(
                     events_path=events_path,
-                    unmaterialized_turns=[inferred_turn],
+                    unmaterialized_turns=turns_to_materialize,
                     parent_id=inferred_parent_id,
                 )
+        if prose := result.get("prose"):
+            rendered = f"## TOAS:ASSISTANT\n\n{prose}\n\n{rendered}"
         transcript = normalized_transcript
         prefix = ""
         if transcript and not transcript.endswith(("\n", "\r")):
