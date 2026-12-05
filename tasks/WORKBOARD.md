@@ -390,6 +390,8 @@ Neither dated vote is a literal current queue.
 - **[T261204-state-step-repair-roundtrip]** Status: OPEN; design capture
 - **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
+- **[T261205-model-help-operator-command-seam]** Model-side help for operator commands
+- **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
 - **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 <!-- WORKBOARD:NOW:END -->
