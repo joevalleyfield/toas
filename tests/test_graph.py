@@ -2916,3 +2916,21 @@ def test_normalize_tool_call_io_channels_validation():
         _, err = _normalize_tool_call({"tool_name": "shell_script", "args": {}, key: "true"})
         assert err == f"{key} must be a boolean"
 
+
+
+@pytest.mark.parametrize(("side_parent", "insert_at"), [("n2", 2), ("n2", 3), ("n0", 3)])
+def test_side_messages_do_not_change_main_graph_selection(side_parent, insert_at):
+    main = [
+        {"id": "n1", "parent": "n0", "role": "user", "content": "Question"},
+        {"id": "n2", "parent": "n1", "role": "assistant", "content": "Answer"},
+        {"id": "n3", "parent": "n1", "role": "assistant", "content": "Answer"},
+    ]
+    side = {**main[2], "id": "n4", "parent": side_parent, "metadata": {"channel": "beta"}}
+    mixed = [*main[:insert_at], side, *main[insert_at:]]
+
+    assert list_heads(mixed) == list_heads(main)
+    assert message_lineage(mixed) == message_lineage(main)
+    assert message_lineage(mixed, head_id="charlie") == message_lineage(main, head_id="charlie")
+    assert project_transcript(mixed) == project_transcript(main)
+    assert project_llm_input(mixed) == project_llm_input(main)
+    assert message_lineage(mixed, head_id="n4") == [*message_lineage(main, head_id=side_parent), side]

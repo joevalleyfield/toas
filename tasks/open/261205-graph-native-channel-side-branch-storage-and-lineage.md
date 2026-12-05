@@ -61,6 +61,14 @@ projection invariance for this shape while retaining explicit side
 selection through the same DAG. The metadata in this probe is
 illustrative. See `/private/tmp/toas-cycle-1edace90-graph.log`.
 
+## Main selection implementation
+
+Default lineage selection, main head discovery, and positional main turn
+handles now exclude messages with a nonempty string `metadata.channel`.
+Explicit side event IDs still traverse the shared graph. This slice uses
+the replay fixture's metadata spelling. Channel writes, continuation
+selection, and projected LCP parent derivation remain open.
+
 ## Main lineage selection evidence — 2026-12-05
 
 At runtime baseline `6b3b02c8`, adding a synthetic side event can change

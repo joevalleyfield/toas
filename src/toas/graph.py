@@ -81,6 +81,9 @@ from .graph_message_edges import (
     has_reasoning_blocks as _has_reasoning_blocks,
 )
 from .graph_message_edges import (
+    is_main_message as _is_main_message,
+)
+from .graph_message_edges import (
     lineage_or_message_events as _lineage_or_message_events_core,
 )
 from .graph_message_edges import (
@@ -1246,7 +1249,7 @@ def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
 
     if head_id is None:
         head = next(
-            (event for event in reversed(_message_events_core(events)) if "id" in event),
+            (event for event in reversed(_message_events_core(events)) if "id" in event and _is_main_message(event)),
             None,
         )
     else:
@@ -1272,7 +1275,7 @@ def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
 
                 actual_idx = 0
                 for ev in _message_events_core(events):
-                    if not is_actual_turn(ev):
+                    if not _is_main_message(ev) or not is_actual_turn(ev):
                         continue
                     if allocate_turn_handle(actual_idx) == head_id:
                         head = ev
@@ -1301,7 +1304,7 @@ def _lineage_position_map(events: list[dict], head_id: str | None = None) -> dic
 
 
 def list_heads(events: list[dict]) -> list[dict]:
-    message_events = [event for event in _message_events_core(events) if "id" in event]
+    message_events = [event for event in _message_events_core(events) if "id" in event and _is_main_message(event)]
     if not message_events:
         return []
 
