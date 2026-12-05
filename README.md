@@ -136,6 +136,12 @@ Start at `toas --help` for CLI syntax or step a user turn ending in
 `/help history` for a guide to the read-only history views. For the request
 packet when stepping a typed state transcript, use `toas step --preview-request`.
 
+Run `toas llm-input` without a selector to inspect a fresh, open channel in
+the selected working transcript. It shows the preamble and scoped turns.
+Close the channel with `## /TOAS:CHANNEL` to return to the main history view.
+Supply an anchor or `--sources` to inspect durable history while a draft is
+open. Channel stepping and `continue=` draft inspection are still pending.
+
 ### Enter or leave a structured state episode
 
 End a user or control turn with `/state [goal...]` and step it. Adopt the

@@ -124,3 +124,12 @@ closed-channel acceptance case into that work.
 Seven new CLI cases failed on the baseline and passed with the new view.
 The full gate passed 4,374 tests, nine skips, 100% statement coverage with
 zero missing files, 17 acceptance scenarios, Ruff, and mypy.
+
+The PM replayed nine separate CLI processes against the integrated change.
+A configured CRLF draft produced the expected turn order in both views.
+Closing the channel, selecting main or side anchors, and selecting hot
+history all returned durable views. Malformed and continued channels
+returned diagnostics. A fresh draft worked before journal creation.
+Transcript and journal byte checks passed. The replay and captured output
+are in `/private/tmp/toas-frontier-pm-01a24728-verify.py` and
+`/private/tmp/toas-frontier-pm-01a24728-integrated.log`.

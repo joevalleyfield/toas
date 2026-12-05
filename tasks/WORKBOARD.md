@@ -16,11 +16,14 @@ the effective main-thread state prefix.
 now isolates main selection and persists side turns under the last
 matched projected turn. A new channel starts at the virtual root when
 its projection has no match. Resumption checks the observed head under
-the journal lock. Wire
-[frontier routing](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md)
-through the existing step and projection paths. Carry the
+the journal lock.
+[Fresh-channel input inspection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#fresh-channel-input-inspection)
+now lets operators see the draft before routing execution. Next, use the
+same ordered turns for the step request, preview, and journal reconciliation.
+Verify the append parent and the assistant-to-user turn cadence before
+adding continuation or profile composition. Retain the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
-into that slice as an acceptance case for keeping closed channels inert.
+as an acceptance case for keeping closed channels inert.
 [Vim syntax and folding](open/261205-vim-syntax-and-folding-for-transcript-subchannels.md)
 can proceed independently.
 
