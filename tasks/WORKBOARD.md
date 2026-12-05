@@ -12,10 +12,13 @@ landed in `71f902e1`. State-step redaction now uses the authored working
 buffer in `de7072c3`, preserving closed channels while execution uses
 the effective main-thread state prefix.
 
-The next engineering slice is [durable channel lineage](open/261205-graph-native-channel-side-branch-storage-and-lineage.md).
-Prove that a channel rooted at a main turn can be resumed explicitly
-while ordinary heads, history, transcript projection, and alignment keep
-following the main thread. Then wire
+[Durable channel lineage](open/261205-graph-native-channel-side-branch-storage-and-lineage.md)
+is the next dependency for frontier routing. In a synthetic journal, a
+side child changed the default heads and views. When its text matched
+a main sibling, ordinary step appended under the side child. Explicit
+node projection still worked. Complete and confirm the
+[pre-edit state and assertion matrix](open/261205-graph-native-channel-side-branch-storage-and-lineage.md#assertions-and-decision-states)
+before changing graph behavior. Then wire
 [frontier routing](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md)
 through the existing step and projection paths. Carry the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
