@@ -39,17 +39,18 @@ def _slug_to_title(slug: str) -> str:
     return " ".join(part.capitalize() for part in parts)
 
 
-def _create_session_file(*, slug: str | None, workdir: Path, now: datetime | None = None) -> Path:
+def _create_session_file(*, slug: str | None, workdir: Path, now: datetime | None, lf: bool) -> Path:
     normalized_slug = _validate_slug(slug) if slug is not None else None
     name = _new_session_name(normalized_slug, now=now)
     target = _resolve_target_path(name, sessions_dir=_sessions_dir(workdir))
     target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists():
-        title = _slug_to_title(normalized_slug) if normalized_slug else ""
-        if title:
-            target.write_text(f"# {title}\n", encoding="utf-8")
-        else:
-            target.touch()
+    title = _slug_to_title(normalized_slug) if normalized_slug else ""
+    heading = f"# {title}\n" if title else "\n" if lf else ""
+    try:
+        with target.open("x", encoding="utf-8", newline="\n" if lf else None) as session:
+            session.write(heading)
+    except FileExistsError as exc:
+        raise SystemExit(f"session path already exists: {target}; retry creation") from exc
     return target
 
 
@@ -103,6 +104,7 @@ def run_new(
     slug: str | None,
     *,
     edit: bool = False,
+    lf: bool = False,
     workdir: Path | None = None,
     now: datetime | None = None,
     editor: str | None = None,
@@ -110,7 +112,7 @@ def run_new(
     print_fn=print,
 ) -> Path:
     base = workdir if workdir is not None else Path.cwd()
-    target = _create_session_file(slug=slug, workdir=base, now=now)
+    target = _create_session_file(slug=slug, workdir=base, now=now, lf=lf)
     print_fn(target.as_posix())
     if edit:
         _open_in_editor(target, editor=editor, exec_fn=exec_fn)

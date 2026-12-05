@@ -457,8 +457,8 @@ def run_session_path():
     cli_commands.run_session_path()
 
 
-def run_new(slug: str | None = None, *, edit: bool = False):
-    cli_session_files.run_new(slug, edit=edit)
+def run_new(slug: str | None = None, *, edit: bool = False, lf: bool = False):
+    cli_session_files.run_new(slug, edit=edit, lf=lf)
 
 
 def run_edit(path: str | None = None):

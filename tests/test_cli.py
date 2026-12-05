@@ -41,10 +41,10 @@ def _prepare_default_session_path(monkeypatch, tmp_path):
 
 def test_run_new_delegates_to_session_files(monkeypatch):
     calls = []
-    monkeypatch.setattr(cli.cli_session_files, "run_new", lambda slug, edit=False: calls.append(("new", slug, edit)))
-    cli.run_new("add-task", edit=True)
+    monkeypatch.setattr(cli.cli_session_files, "run_new", lambda slug, edit=False, lf=False: calls.append(("new", slug, edit, lf)))
+    cli.run_new("add-task", edit=True, lf=True)
     cli.run_new(None)
-    assert calls == [("new", "add-task", True), ("new", None, False)]
+    assert calls == [("new", "add-task", True, True), ("new", None, False, False)]
 
 
 def test_session_files_run_new_writes_h1_title_from_slug(tmp_path):

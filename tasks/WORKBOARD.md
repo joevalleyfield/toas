@@ -38,8 +38,7 @@ blank-entry and control-exit smoke had left normal conversation inference
 and the alternate exit route unverified.
 
 The [successor binding investigation](open/260825-visible-transcript-turn-ids.md)
-recorded interruption and overlap evidence on the separate local evidence
-line at `eeba422f`. The
+records interruption and overlap evidence. The
 [rollover decision](open/260825-visible-transcript-turn-ids.md#operator-decision-on-references-across-journal-rollover)
 allows a fresh root and optional references for inspection. Verify that the
 handoff and effective session policy carry over. Before editing runtime
@@ -47,6 +46,13 @@ behavior, settle ambiguous or already misbound successors and retries after
 a shell effect with an uncertain audit. Explicit historical selection still
 needs a decision on whether the journal suffices or a matching predecessor
 is required.
+
+The [direct user-shell audit replay](open/261010-state-result-history-sideslip.md#direct-user-shell-audit-replay-2026-12-03)
+found one matching journal request and result for each attempted command
+in ordinary and state-seeded transcripts. A mixed turn staged its retry
+at the first failure, and a fresh step after adoption preserved the
+original journal. No audit follow-on is needed on this evidence. The
+state-lineage question remains open at its existing priority.
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
@@ -445,8 +451,8 @@ should return only with a current timing reproduction.
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
 - **[T261203-state-episode-entry-and-exit]** Implement the minimal boundary-fluid transition between normal conversation and state-step mode: `/state [--template <name>] [--blank] [goal...]` oper...
 - **[T261203-restoration-compactors-and-wc]** Per-filetype restoration compactors and wc comments
+- **[T261203-force-lf-when-creating-a-session]** Force LF when creating a session
 - **[T261202-advertise-gemini-rest-native-tools]** Advertise Gemini REST native tools
-- **[T261129-repo-owned-pm-engineering-cycle]** Repo-owned PM-engineering cycle
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

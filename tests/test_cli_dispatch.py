@@ -63,16 +63,19 @@ def test_dispatch_state_seed_is_retired():
 def test_dispatch_new_parses_slug_and_edit_flag():
     calls: list[tuple[str, tuple, dict]] = []
     dispatch_main(["new", "add-task"], deps=_deps(calls))
-    assert calls == [("new", ("add-task",), {"edit": False})]
+    assert calls == [("new", ("add-task",), {"edit": False, "lf": False})]
     calls.clear()
     dispatch_main(["new"], deps=_deps(calls))
-    assert calls == [("new", (None,), {"edit": False})]
+    assert calls == [("new", (None,), {"edit": False, "lf": False})]
     calls.clear()
     dispatch_main(["new", "add-task", "--edit"], deps=_deps(calls))
-    assert calls == [("new", ("add-task",), {"edit": True})]
+    assert calls == [("new", ("add-task",), {"edit": True, "lf": False})]
     calls.clear()
     dispatch_main(["new", "--edit"], deps=_deps(calls))
-    assert calls == [("new", (None,), {"edit": True})]
+    assert calls == [("new", (None,), {"edit": True, "lf": False})]
+    calls.clear()
+    dispatch_main(["new", "--lf", "add-task", "--edit"], deps=_deps(calls))
+    assert calls == [("new", ("add-task",), {"edit": True, "lf": True})]
 
 
 def test_dispatch_edit_parses_optional_path():

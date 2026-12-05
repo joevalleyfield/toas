@@ -225,10 +225,10 @@ def _handle_session(argv: list[str], deps: DispatchDeps) -> None:
 
 
 def _handle_new(argv: list[str], deps: DispatchDeps) -> None:
-    slug, edit = parse_new_options(argv)
+    slug, edit, lf = parse_new_options(argv)
     if deps.run_new is None:
         raise SystemExit("new command is not configured")
-    deps.run_new(slug, edit=edit)
+    deps.run_new(slug, edit=edit, lf=lf)
 
 
 def _handle_edit(argv: list[str], deps: DispatchDeps) -> None:

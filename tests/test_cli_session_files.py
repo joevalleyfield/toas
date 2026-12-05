@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -33,6 +34,12 @@ def test_new_with_slug_creates_dated_slug_file(tmp_path):
     assert target.exists()
 
 
+@pytest.mark.parametrize(("slug", "expected"), [("add-task", b"# Add Task\n"), (None, b"\n")])
+def test_new_lf_writes_detectable_line_ending(tmp_path, slug, expected):
+    target = sf.run_new(slug, lf=True, workdir=tmp_path)
+    assert target.read_bytes() == expected
+
+
 def test_new_collision_appends_ordinal(tmp_path):
     now = datetime(2026, 11, 11, 9, 5, 0)
     first = sf.run_new("x", workdir=tmp_path, now=now, print_fn=lambda *a: None)
@@ -41,6 +48,24 @@ def test_new_collision_appends_ordinal(tmp_path):
     assert first.name == "session-261111-0905-x.md"
     assert second.name == "session-261111-0905-x-2.md"
     assert third.name == "session-261111-0905-x-3.md"
+
+
+def test_new_lf_preserves_transcript_created_after_path_selection(tmp_path, monkeypatch):
+    open_path = Path.open
+    original = b"## TOAS:USER\r\n\r\nKeep this turn.\r\n"
+    target = tmp_path / ".toas" / "session-261111-0905-x.md"
+
+    def create_competing_file(path, mode, **kwargs):
+        with open_path(path, "xb") as competing_file:
+            competing_file.write(original)
+        return open_path(path, mode, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", create_competing_file)
+        with pytest.raises(SystemExit, match="session path already exists"):
+            sf.run_new("x", lf=True, workdir=tmp_path, now=datetime(2026, 11, 11, 9, 5))
+
+    assert target.read_bytes() == original
 
 
 def test_new_rejects_invalid_slug(tmp_path):
