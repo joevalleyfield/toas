@@ -335,6 +335,8 @@ Neither dated vote is a literal current queue.
 - 260926-state-step-requirements Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... (depends on `260926-state-simulation-checkpoint`; related `260926-state-step-contract-spike`, `260926-state-experiment-harness`, `260926-state-experiment-plan-tools`, `260803-session-rotation-lifecycle`, `260927-state-step-history-projections`, `260928-state-user-control-turn-lifecycle`, `261002-state-transcript-branching-and-modification`, `261010-state-inference-response-resilience`, `261010-state-result-history-sideslip`)
   - 261010-rolling-tool-failure-memory Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends (related `261009-batch-tool-non-fatal-execution-mode`)
   - 261201-preserve-state-batch-result-identity Preserve state batch result identity
+  - 261206-state-mode-shorthand-intent-gap Status: OPEN; contract question, needs a recorded decision (related `261206-state-stale-plan-replay`, `261204-state-batch-grant-and-run-friction`, `260803-tool-intent-ingress-separation`)
+  - 261206-state-stale-plan-replay Status: OPEN; correctness investigation with recorded evidence (related `261204-state-batch-grant-and-run-friction`, `261201-preserve-state-batch-result-identity`, `261111-state-transition-fluidity`)
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
@@ -403,6 +405,8 @@ Neither dated vote is a literal current queue.
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
+- **[T261206-state-mode-shorthand-intent-gap]** Status: OPEN; contract question, needs a recorded decision
+- **[T261206-state-stale-plan-replay]** Status: OPEN; correctness investigation with recorded evidence
 - **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
 <!-- WORKBOARD:NOW:END -->
 
