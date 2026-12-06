@@ -349,3 +349,25 @@ assertions. The 21 channel-focused cases in `tests/test_transcript.py`
 and `tests/test_cli.py` also passed. Scratch captures and fixtures are
 `/private/tmp/toas-pm-dec06.L3xDZy/sidebar-planner-replay.{py,log}` and
 `/private/tmp/toas-pm-dec06.L3xDZy/sidebar-render-replay.{py,log}`.
+
+The PM replayed all ten probes after integrating the findings. For a
+standalone reproduction of the reply boundary, run this from the checkout
+with `uv run python`:
+
+```python
+from toas.transcript import parse_transcript_document, render_transcript
+
+doc = parse_transcript_document("## TOAS:CHANNEL sidebar\nQuestion\n")
+doc.active_channel.turns.append({
+    "role": "assistant",
+    "content": "Answer\n## /TOAS:CHANNEL",
+    "marker": "## TOAS:ASSISTANT 16 tok",
+})
+rendered = render_transcript(doc, spaced=True)
+assert "\\## /TOAS:CHANNEL" in rendered
+parse_transcript_document(rendered)
+```
+
+The final parse reports an unclosed channel at the outer assistant marker.
+Removing the explicit marker from this probe makes the reply adoptable
+and preserves the literal closer in its content.

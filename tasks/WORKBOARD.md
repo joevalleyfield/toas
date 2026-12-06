@@ -5,34 +5,34 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-05
+### Current focus — 2026-12-06
 
 The [inline channel parser](closed/261205-transcript-channel-block-parsing-and-rendering.md)
-landed in `71f902e1`. State-step redaction now uses the authored working
-buffer in `de7072c3`, preserving closed channels while execution uses
-the effective main-thread state prefix.
+and [durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)
+are in place. State-step redaction uses the authored working buffer and
+preserves closed channels. [Vim channel folding](closed/261205-vim-syntax-and-folding-for-transcript-subchannels.md)
+is available through `:ToasChannelFolds`.
 
-[Durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)
-now isolates main selection and persists side turns under the last
-matched projected turn. A new channel starts at the virtual root when
-its projection has no match. Resumption checks the observed head under
-the journal lock.
-[Fresh-channel input inspection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#fresh-channel-input-inspection)
-lets operators see the draft before routing execution.
-[Unnamed sidebar stepping](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#ready-slice-for-unnamed-channels)
-is ready for implementation. Match the authored occurrence, use the side
-prefix to follow edits, and carry the touched full match through rollover.
-Verify request parity, reply adoption, and the next append both after an
-edit and across rollover. Retain the
+[Unnamed sidebar stepping](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#request-and-reply-boundaries-for-sidebar-stepping)
+still stops before dispatch. The draft inspection path preserves literal
+side turns. The ordinary request planner can interpret sidebar prose as a
+model directive or change the target, so basic routing must keep projected
+side text separate from model selection and tool policy. Inline and
+compact telemetry also need a scoped assistant marker before the reply
+can be adopted. Confirm the
+execution and append assertions before implementing the shared preview
+and step path. Keep reply adoption, edits, rollover, and the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
-as an acceptance case for keeping closed channels inert.
+in the acceptance coverage.
+
 [Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md)
-can start on the existing inspection path. Their step integration follows
-basic frontier routing.
-[Vim syntax and folding](closed/261205-vim-syntax-and-folding-for-transcript-subchannels.md)
-is verified in headless Vim. Run `:ToasChannelFolds` in the transcript
-window to highlight scoped turns and fold closed channels. Unnamed
-sidebar stepping remains the next end-to-end operator workflow to verify.
+have an independent read-only slice. Verify their default projections
+through `llm-input` while sidebar dispatch awaits confirmation. Profile
+integration with step still depends on frontier routing.
+
+[Ordinary chat request preview](open/261206-support-preview-request-and-preview-response-for-all-conversation-types.md#progress-evidence)
+is verified in fresh CLI processes. The README now covers it alongside
+typed-state preview.
 
 [State batch approval](open/261204-state-batch-grant-and-run-friction.md#local-cli-verification)
 runs pending operations and records the needed session grants on the
@@ -438,11 +438,11 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `8a04dc99` on 2026-12-02
-  with 4,317 passes, nine skips, 100.00% statement coverage, all 17
+- **macOS:** Full `scripts/check.sh` passed at `1d3e9c50` on 2026-12-06
+  with 4,379 passes, nine skips, 100.00% statement coverage, all 17
   acceptance scenarios, Ruff, and mypy. The
   [Gemini REST replay](closed/261202-advertise-gemini-rest-native-tools.md)
-  checked fresh CLI processes, request bodies, stdout, and journal history.
+  separately checked fresh CLI processes, request bodies, stdout, and journal history.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
