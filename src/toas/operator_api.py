@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -61,9 +62,15 @@ from .tools_cluster.event_graph import (
     graph_from_message_events,
     render_event_graph,
 )
-from .transcript import TranscriptChannelError, parse_transcript_document
+from .transcript import TranscriptChannelError, parse_transcript_document, render_transcript
 
 _GRAPH_FULL_RENDER_NODE_LIMIT = 5000
+
+# kind -> (seed prompt ref, include main-thread subject)
+_CHANNEL_PROFILES = {
+    "help": ("channel/help-reference_v1", False),
+    "meta": ("channel/meta-observer_v1", True),
+}
 
 
 @dataclass(frozen=True)
@@ -590,17 +597,31 @@ def _active_channel_input_turns(events: list[dict]) -> list[dict] | None:
         return None
 
     try:
-        channel = parse_transcript_document(text).active_channel
+        document = parse_transcript_document(text)
     except TranscriptChannelError:
         raise
     except ValueError:
         # Keep the historical view available while editing malformed main turns.
         return None
+    channel = document.active_channel
     if channel is None:
         return None
     if "continue" in channel.attributes:
         raise TranscriptChannelError("working input inspection for continued channels is pending")
-    working = [{"role": "user", "content": channel.preamble}] if channel.preamble else []
+    working: list[dict] = []
+    profile = _CHANNEL_PROFILES.get(channel.kind)
+    if profile is not None:
+        prompt_ref, include_main_subject = profile
+        seed = load_prompt_ref(prompt_ref)
+        if include_main_subject:
+            # An open channel owns the frontier. Its parsed main turns end at
+            # the opening and omit every closed channel.
+            main_input = project_llm_input_from_messages(document.main_turns)
+            subject = escape(render_transcript(main_input, spaced=True), quote=False)
+            seed = f"{seed}\n\n<transcript>\n{subject}</transcript>"
+        working.append({"role": "system", "content": seed})
+    if channel.preamble:
+        working.append({"role": "user", "content": channel.preamble})
     return [*working, *channel.turns]
 
 

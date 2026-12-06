@@ -1690,6 +1690,7 @@ def test_operator_prompts_supports_top_level_browse():
     assert out == [
         _slash_result(
             (
+                            "/prompt channel\n"
                             "/prompt compaction\n"
                             "/prompt concept-graph\n"
                             "/prompt direct\n"

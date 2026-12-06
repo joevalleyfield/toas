@@ -1165,6 +1165,68 @@ def test_llm_input_inspects_configured_channel_without_journal(monkeypatch, tmp_
     assert not (tmp_path / ".toas/events.jsonl").exists()
 
 
+@pytest.mark.parametrize("envelope", [False, True])
+def test_llm_input_projects_help_reference_without_main_context(monkeypatch, tmp_path, capsys, envelope):
+    monkeypatch.chdir(tmp_path)
+    session_path = Path(".toas/session.md")
+    session_path.parent.mkdir(exist_ok=True)
+    draft = (b"## TOAS:USER\r\nmain context\r\n"
+             b"## TOAS:CHANNEL help\r\nWhere is configuration documented?\r\n"
+             b"### TOAS:ASSISTANT\r\nTry the configuration reference.\r\n"
+             b"### TOAS:USER\r\n/config show\r\n")
+    session_path.write_bytes(draft)
+
+    cli.run_llm_input(envelope=envelope)
+
+    output = capsys.readouterr().out
+    assert output.startswith("## TOAS:SYSTEM\n")
+    assert "/help config" in output
+    assert "main context" not in output
+    assert output.endswith(
+        "## TOAS:USER\n\nWhere is configuration documented?\n\n"
+        "## TOAS:ASSISTANT\n\nTry the configuration reference.\n\n"
+        "## TOAS:USER\n\n/config show\n\n"
+    )
+    assert session_path.read_bytes() == draft
+    assert not Path(".toas/events.jsonl").exists()
+
+
+@pytest.mark.parametrize("envelope", [False, True])
+def test_llm_input_projects_edited_main_prefix_as_meta_subject(monkeypatch, tmp_path, capsys, envelope):
+    monkeypatch.chdir(tmp_path)
+    session_path = Path(".toas/session.md")
+    session_path.parent.mkdir(exist_ok=True)
+    journal_path = Path(".toas/events.jsonl")
+    journal = b'{"id":"n0","parent":null,"role":"user","content":"persisted main","metadata":{}}\n'
+    journal_path.write_bytes(journal)
+    draft = (b"## TOAS:SYSTEM\nmain instructions\n"
+             b"## TOAS:USER\nmain draft </transcript> & evidence\n"
+             b"## TOAS:CHANNEL sidebar\nclosed aside\n## /TOAS:CHANNEL\n"
+             b"## TOAS:ASSISTANT\nmain answer\n"
+             b"## TOAS:CHANNEL meta\n### TOAS:USER\nWhat just happened?\n")
+    session_path.write_bytes(draft)
+
+    for subject in (b"main draft", b"edited subject"):
+        edited_draft = draft.replace(b"main draft", subject)
+        session_path.write_bytes(edited_draft)
+
+        cli.run_llm_input(envelope=envelope)
+
+        output = capsys.readouterr().out
+        seed, separator, side_turn = output.partition("</transcript>\n")
+        assert separator
+        assert seed.startswith("## TOAS:SYSTEM\n")
+        assert "<transcript>" in seed
+        assert "main instructions" in seed
+        assert f"{subject.decode()} &lt;/transcript&gt; &amp; evidence" in seed
+        assert "main answer" in seed
+        assert "persisted main" not in output
+        assert "closed aside" not in output
+        assert side_turn == "\n## TOAS:USER\n\nWhat just happened?\n\n"
+        assert session_path.read_bytes() == edited_draft
+        assert journal_path.read_bytes() == journal
+
+
 def test_run_prompt_prints_named_prompt_asset(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
 
