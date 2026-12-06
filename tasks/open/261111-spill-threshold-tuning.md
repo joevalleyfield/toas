@@ -42,6 +42,15 @@ raising the global number.
 - Reuse existing machinery where it fits: `policy harvest`,
   `turn_telemetry`, `activity_health`. Do not build a new telemetry stack
   if the existing one can carry these signals.
+- **261205 observations (in-session):** (a) a routine 269-line module
+  read spilled at ~11 KB against the 4000-byte default; (b) an explicitly
+  bounded `head -n 200` spilled at ~8 KB because the threshold measures
+  output size and ignores the caller's bounding intent; (c) `check.sh`
+  output (30 KB, 216 lines) spilled and was never re-read inline; (d) the
+  `operator-commands` capability_help topic renders at 35 lines / 3054
+  bytes -- 87.5% of `threshold_lines=40`, the binding constraint, in the
+  lane the topic exists to serve. Each new operator command pushes it
+  closer to spilling from its own consumer path.
 - Produce a per-tool `SpillProfile` proposal (lines/bytes/mode) from the
   collected data, and a short write-up of the trip/re-read distributions
   that justify each number.

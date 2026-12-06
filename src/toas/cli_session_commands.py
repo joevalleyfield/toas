@@ -287,8 +287,6 @@ def run_step(
         )
     if infer_from is not None:
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
-    if preview or preview_response:
-        raise SystemExit("step --preview currently requires a typed state turn at the transcript frontier")
     runtime_ctx = _build_runtime_context(
         events=events,
         normalized_transcript=normalized_transcript,
@@ -330,12 +328,38 @@ def run_step(
         generation_runner.debug_prompt_progress_file = debug_prompt_progress_file
 
     runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
+    preview_captured = False
+
+    def _preview_generation(working: list[dict]) -> dict:
+        nonlocal preview_captured
+        preview_captured = True
+        plan = generation_runner.prepare_request(working)
+        request_payload: dict[str, Any] = {
+            "phase": "infer",
+            "model": generation_runner.invocation_port.model_name(plan.selected_settings),
+            "provider": plan.selected_settings.llm_provider,
+            "base_url": plan.selected_settings.llm_base_url,
+            "transport_mode": plan.selected_settings.llm_transport_mode,
+            "messages": plan.messages,
+        }
+        if getattr(plan, "native_tool_advertisement", None) is not None:
+            request_payload["native_tool_advertisement"] = plan.native_tool_advertisement
+        if preview:
+            print(_preview_request_display(request_payload, pretty=preview_request_pretty))
+        if preview_response:
+            if generate_override is not None:
+                response_node = generate_override(working)
+            else:
+                response_node = generation_runner.execute_with_retry(plan).node
+            print(response_node.get("content", ""))
+        return {"role": "assistant", "content": ""}
+
     build_kwargs = {
         "deps": deps,
         "runtime_ctx": runtime_ctx,
         "operator_config": operator_config,
         "config_sources": config_sources,
-        "generation_fn": generate_override or generation_runner.generate,
+        "generation_fn": _preview_generation if (preview or preview_response) else (generate_override or generation_runner.generate),
     }
     if stream_stdout_enabled is not None:
         build_kwargs["stream_stdout_enabled"] = stream_stdout_enabled
@@ -343,6 +367,17 @@ def run_step(
 
     with collect_result_spill_telemetry(), executable_grant_pause(pause_on_grant_denial):
         append_set, stdout_set = deps.step_fn(normalized_transcript, runtime_ctx["log"], **step_kwargs)
+    if preview or preview_response:
+        if not preview_captured:
+            print(
+                _preview_request_display(
+                    {"phase": "no_inference", "status": "frontier_did_not_reach_model_inference"},
+                    pretty=preview_request_pretty,
+                )
+            )
+        from .operator_api import StepOutcome
+
+        return StepOutcome(completed=False, quiescent=True, turns_executed=0)
     rendered = _persist_step_outputs(
         deps=deps,
         events_path=events_path,

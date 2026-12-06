@@ -1291,22 +1291,64 @@ def test_state_cli_execute_batch_without_result_nodes_uses_status_fallback(
     assert "[COMPLETED] batch execution completed" in capsys.readouterr().out
 
 
-def test_preview_rejects_ordinary_transcript_without_state_turn(monkeypatch, tmp_path):
+def test_conventional_step_preview_request_and_response(monkeypatch, tmp_path, capsys):
+    import json
+
+    from toas.runtime.step_generation_runtime import GenerationOutcome, GenerationRunner
+
+    monkeypatch.chdir(tmp_path)
     session = tmp_path / "session.md"
-    session.write_text("## TOAS:USER\n\nhello")
+    session.write_text("## TOAS:USER\n\nhello", encoding="utf-8")
     events = tmp_path / "events.jsonl"
-    deps = SimpleNamespace(
-        resolve_events_path=lambda: events,
-        ensure_file=lambda path: path.touch(exist_ok=True),
-        resolve_session_path=lambda _events: session,
-        read_text_preserve_newlines=lambda path: path.read_text(),
-        detect_newline_style=lambda _text: "\n",
-        apply_newline_style=lambda text, _newline: text,
+
+    cli_session_commands.run_step(session_path=str(session), preview=True)
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["phase"] == "infer"
+    assert payload["messages"][-1]["content"] == "hello"
+    assert not events.exists() or events.read_text(encoding="utf-8") == ""
+
+    cli_session_commands.run_step(
+        session_path=str(session),
+        preview=True,
+        preview_request_pretty=True,
+        preview_response=True,
+        generate_override=lambda _working: {"role": "assistant", "content": "previewed reply"},
     )
-    monkeypatch.setattr(cli_session_commands, "_build_step_cli_deps", lambda: deps)
-    monkeypatch.setattr(cli_session_commands, "read_log", lambda _path: [])
-    with pytest.raises(SystemExit, match="requires a typed state turn"):
-        cli_session_commands.run_step(preview=True)
+    out = capsys.readouterr().out
+    assert '"phase": "infer"' in out
+    assert "previewed reply" in out
+
+    # Cover preview_response without generate_override and native_tool_advertisement passthrough.
+    orig_prepare = GenerationRunner.prepare_request
+
+    def _prepare_with_tools(self, working):
+        plan = orig_prepare(self, working)
+        return SimpleNamespace(
+            **{
+                **plan.__dict__,
+                "native_tool_advertisement": {"request_fields": {"tools": []}},
+            }
+        )
+
+    monkeypatch.setattr(GenerationRunner, "prepare_request", _prepare_with_tools)
+    monkeypatch.setattr(
+        GenerationRunner,
+        "execute_with_retry",
+        lambda _self, _plan: GenerationOutcome(
+            node={"role": "assistant", "content": "runner preview reply"}, attempt=1, max_attempts=1
+        ),
+    )
+    cli_session_commands.run_step(session_path=str(session), preview=True, preview_response=True)
+    out2 = capsys.readouterr().out
+    assert '"native_tool_advertisement"' in out2
+    assert "runner preview reply" in out2
+
+    # Non-inference frontier (operator command) reports no_inference without mutating history.
+    session.write_text("## TOAS:USER\n\n/shell list\n", encoding="utf-8")
+    cli_session_commands.run_step(session_path=str(session), preview=True)
+    no_inf = json.loads(capsys.readouterr().out)
+    assert no_inf["phase"] == "no_inference"
+    assert not events.exists() or events.read_text(encoding="utf-8") == ""
 
 
 def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(

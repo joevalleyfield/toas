@@ -89,6 +89,11 @@ missing axis is per position.
   candidate. Intra-lane error quality, independent of operator commands.
   Not filed: a one-line fix, and positions 2-4 may open a config-knowledge
   child where it belongs. Revisit if that child opens.
+- Operator-command descriptors `shell` and `env` omit the `usage: ` prefix
+  their peers carry; the rendered topic shows two formats. Descriptor-data
+  defect, not a routing concern.
+- Category ordering is registration order, not sorted. Cosmetic; sorting
+  is beyond the acceptance criterion but available.
 
 ## Acceptance Criteria (design parent)
 
