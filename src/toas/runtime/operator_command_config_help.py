@@ -16,6 +16,7 @@ from ..assets.help_catalog import (
 )
 from ..assets.presentation_loader import render_template
 from ..config import OperatorConfig
+from ..config_parsing import parse_optional_bool, parse_optional_int_nonnegative
 from .operator_command_context import OperatorCommandContext
 from .operator_command_registry import (
     build_command_result_node,
@@ -52,6 +53,8 @@ _TARGET_FIELDS = {
     "generation.retry_delay_s",
     "generation.transport_mode",
     "generation.avoid_terms",
+    "generation.id_slot",
+    "generation.cache_prompt",
     "tags",
     "notes",
 }
@@ -1041,6 +1044,10 @@ def _parse_target_field(field: str, raw_value: str) -> tuple[str, object]:
         return field, parsed_value
     if field in {"tags", "generation.avoid_terms"}:
         return field, [part.strip() for part in raw_value.split(",") if part.strip()]
+    if field == "generation.id_slot":
+        return field, parse_optional_int_nonnegative(raw_value, dotted_key=field)
+    if field == "generation.cache_prompt":
+        return field, parse_optional_bool(raw_value, dotted_key=field)
     return field, raw_value
 
 

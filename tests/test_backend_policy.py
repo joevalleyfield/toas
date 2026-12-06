@@ -80,3 +80,42 @@ def test_generation_policy_from_config_recovers_null_numeric_overrides():
     assert policy.max_retries == 0
     assert policy.retry_delay_s == 1.0
     assert policy.extra_body == NO_THINKING
+
+
+def test_generation_policy_from_config_threads_cache_hints_without_mutating_no_thinking():
+    config = OperatorConfig(
+        generation=GenerationPolicy(
+            thinking_mode="disabled",
+            id_slot=3,
+            cache_prompt=True,
+        )
+    )
+
+    policy = generation_policy_from_config(config)
+
+    assert policy.extra_body == {
+        "chat_template_kwargs": {"enable_thinking": False},
+        "id_slot": 3,
+        "cache_prompt": True,
+    }
+    assert NO_THINKING == {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+def test_generation_policy_from_config_cache_hints_with_thinking_enabled_and_env_overrides(monkeypatch):
+    config = OperatorConfig(
+        generation=GenerationPolicy(
+            thinking_mode="enabled",
+            id_slot=1,
+            cache_prompt=False,
+        )
+    )
+    monkeypatch.setenv("TOAS_LLM_ID_SLOT", "3")
+    monkeypatch.setenv("TOAS_LLM_CACHE_PROMPT", "true")
+
+    policy = generation_policy_from_config(config)
+    assert policy.extra_body == {"id_slot": 3, "cache_prompt": True}
+
+    monkeypatch.setenv("TOAS_LLM_ID_SLOT", "unset")
+    monkeypatch.setenv("TOAS_LLM_CACHE_PROMPT", "none")
+    cleared = generation_policy_from_config(config)
+    assert cleared.extra_body is None

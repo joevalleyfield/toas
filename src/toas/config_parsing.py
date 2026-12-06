@@ -61,7 +61,7 @@ def config_value_choices(
     section_map = {f.name: f for f in fields(operator_config_cls)}
     sub_cls = section_map[section_name].default_factory()  # type: ignore[misc]
     current = getattr(sub_cls, field_name)
-    if isinstance(current, bool):
+    if isinstance(current, bool) or dotted_key == "generation.cache_prompt":
         return ("true", "false")
     return None
 
@@ -117,12 +117,28 @@ def _parse_choice(raw: str, *, dotted_key: str, choices: tuple[str, ...]) -> str
 
 
 def _parse_bool(raw: str, *, dotted_key: str) -> bool:
-    normalized = raw.lower()
+    normalized = raw.strip().lower()
     if normalized in {"true", "1", "yes"}:
         return True
     if normalized in {"false", "0", "no"}:
         return False
     raise ValueError(f"{dotted_key}: expected bool, got {raw!r}")
+
+
+def _is_unset_token(raw: str) -> bool:
+    return raw.strip().lower() in {"", "none", "null", "unset"}
+
+
+def parse_optional_int_nonnegative(raw: str, *, dotted_key: str) -> int | None:
+    if _is_unset_token(raw):
+        return None
+    return _parse_int_nonnegative(raw, dotted_key=dotted_key)
+
+
+def parse_optional_bool(raw: str, *, dotted_key: str) -> bool | None:
+    if _is_unset_token(raw):
+        return None
+    return _parse_bool(raw, dotted_key=dotted_key)
 
 
 def parse_config_value(
@@ -155,6 +171,10 @@ def parse_config_value(
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key == "generation.retry_delay_s":
         return _parse_float_nonnegative(raw, dotted_key=dotted_key)
+    if dotted_key == "generation.id_slot":
+        return parse_optional_int_nonnegative(raw, dotted_key=dotted_key)
+    if dotted_key == "generation.cache_prompt":
+        return parse_optional_bool(raw, dotted_key=dotted_key)
     if dotted_key == "storage.hot_journal_limit_mb":
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key.startswith("health_timing.") and dotted_key.endswith("_ms"):

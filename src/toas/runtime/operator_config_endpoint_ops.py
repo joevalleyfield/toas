@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 
 from ..config import OperatorConfig
+from ..config_parsing import parse_optional_bool, parse_optional_int_nonnegative
 from .operator_command_context import OperatorCommandContext
 from .result_nodes import make_result_node
 
@@ -37,6 +38,8 @@ _ENDPOINT_SETTABLE_FIELDS = {
     "generation.retry_delay_s",
     "generation.transport_mode",
     "generation.avoid_terms",
+    "generation.id_slot",
+    "generation.cache_prompt",
     "rate_limit.min_interval_s",
     "rate_limit.requests_per_minute",
 }
@@ -144,6 +147,10 @@ def _normalize_endpoint_set_value(field: str, raw_value: str) -> tuple[str, obje
         return canonical_field, parsed_value
     if field == "generation.avoid_terms":
         return canonical_field, [part.strip() for part in raw_value.split(",") if part.strip()]
+    if field == "generation.id_slot":
+        return canonical_field, parse_optional_int_nonnegative(raw_value, dotted_key=field)
+    if field == "generation.cache_prompt":
+        return canonical_field, parse_optional_bool(raw_value, dotted_key=field)
     if field == "rate_limit.min_interval_s":
         try:
             parsed_value = float(raw_value)

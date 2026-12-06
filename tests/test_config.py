@@ -1151,3 +1151,38 @@ def test_advertisement_lane_choices():
     assert config.capability_advertisement.lane == "native"
     with pytest.raises(ValueError, match=r"capability_advertisement.lane"):
         apply_overrides(OperatorConfig(), {"capability_advertisement": {"lane": "invalid"}})
+
+
+def test_generation_cache_hints_config_and_toml_roundtrip(tmp_path):
+    from toas.runtime.policy_edges import build_config_sources, serialize_operator_config_toml
+
+    defaults = OperatorConfig()
+    assert "generation.id_slot" in valid_config_keys()
+    assert "generation.cache_prompt" in valid_config_keys()
+    assert config_value_choices("generation.cache_prompt") == ("true", "false")
+    default_toml = serialize_operator_config_toml(defaults)
+    assert "id_slot" not in default_toml
+    assert "cache_prompt" not in default_toml
+
+    updated = apply_dotted_override(defaults, "generation.id_slot", "3")
+    updated = apply_dotted_override(updated, "generation.cache_prompt", "true")
+    assert updated.generation.id_slot == 3
+    assert updated.generation.cache_prompt is True
+
+    path = tmp_path / "toas.toml"
+    path.write_text(serialize_operator_config_toml(updated), encoding="utf-8")
+    reloaded = config_from_file(path)
+    assert reloaded.generation.id_slot == 3
+    assert reloaded.generation.cache_prompt is True
+
+    cleared = apply_dotted_override(updated, "generation.id_slot", "unset")
+    cleared = apply_dotted_override(cleared, "generation.cache_prompt", "none")
+    assert cleared.generation.id_slot is None
+    assert cleared.generation.cache_prompt is None
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("TOAS_LLM_ID_SLOT", "2")
+        mp.setenv("TOAS_LLM_CACHE_PROMPT", "false")
+        sources = build_config_sources(file_nested={}, session_overrides={}, operator_config=defaults)
+        assert sources["generation.id_slot"] == "env"
+        assert sources["generation.cache_prompt"] == "env"

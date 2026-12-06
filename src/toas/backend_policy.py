@@ -1,6 +1,8 @@
+import os
 from dataclasses import dataclass
 
 from .config import OperatorConfig
+from .config_parsing import parse_optional_bool, parse_optional_int_nonnegative
 from .llm import NO_THINKING
 
 
@@ -42,6 +44,24 @@ def generation_policy_from_config(config: OperatorConfig) -> BackendGenerationPo
         extra_body = {"thinking": {"budget_tokens": thinking_budget_tokens}}
     else:
         extra_body = None
+
+    id_slot = config.generation.id_slot
+    if not isinstance(id_slot, int) or isinstance(id_slot, bool) or id_slot < 0:
+        id_slot = None
+    if (raw_id_slot := os.environ.get("TOAS_LLM_ID_SLOT")) is not None and raw_id_slot.strip():
+        id_slot = parse_optional_int_nonnegative(raw_id_slot, dotted_key="TOAS_LLM_ID_SLOT")
+
+    cache_prompt = config.generation.cache_prompt if isinstance(config.generation.cache_prompt, bool) else None
+    if (raw_cache_prompt := os.environ.get("TOAS_LLM_CACHE_PROMPT")) is not None and raw_cache_prompt.strip():
+        cache_prompt = parse_optional_bool(raw_cache_prompt, dotted_key="TOAS_LLM_CACHE_PROMPT")
+
+    if id_slot is not None or cache_prompt is not None:
+        extra_body = dict(extra_body) if extra_body is not None else {}
+        if id_slot is not None:
+            extra_body["id_slot"] = id_slot
+        if cache_prompt is not None:
+            extra_body["cache_prompt"] = cache_prompt
+
     return BackendGenerationPolicy(
         name="openai-compatible-awkward-backend",
         extra_body=extra_body,

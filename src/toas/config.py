@@ -35,6 +35,8 @@ class GenerationPolicy:
     max_retries: int = 0
     retry_delay_s: float = 1.0
     transport_mode: str = "chat_messages"
+    id_slot: int | None = None
+    cache_prompt: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,8 @@ class TargetGenerationOverrides:
     max_retries: int | None = None
     retry_delay_s: float | None = None
     transport_mode: str | None = None
+    id_slot: int | None = None
+    cache_prompt: bool | None = None
 
 
 @dataclass(frozen=True)

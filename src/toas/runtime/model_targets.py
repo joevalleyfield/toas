@@ -60,6 +60,8 @@ def resolve_endpoint_generation(config: OperatorConfig, endpoint: EndpointCatalo
             "max_retries": overrides.max_retries,
             "retry_delay_s": overrides.retry_delay_s,
             "transport_mode": overrides.transport_mode,
+            "id_slot": overrides.id_slot,
+            "cache_prompt": overrides.cache_prompt,
         }.items()
         if value is not None
     }
@@ -82,6 +84,8 @@ def resolve_target_generation(config: OperatorConfig, target: TargetCatalogEntry
             "max_retries": overrides.max_retries,
             "retry_delay_s": overrides.retry_delay_s,
             "transport_mode": overrides.transport_mode,
+            "id_slot": overrides.id_slot,
+            "cache_prompt": overrides.cache_prompt,
         }.items()
         if value is not None
     }

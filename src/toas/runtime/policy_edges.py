@@ -117,7 +117,7 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
         lines.append(f"[{section}]")
         for key, value in values.items():
             if (section, key) == ("llm", "targets") or (
-                section == "capability_advertisement" and value is None
+                section in {"capability_advertisement", "generation"} and value is None
             ):
                 continue
             lines.append(f"{key} = {_toml_literal(value)}")
@@ -154,6 +154,10 @@ def build_config_sources(
         elif key == "llm.base_url" and os.environ.get("TOAS_LLM_BASE_URL", "").strip():
             sources[key] = "env"
         elif key == "llm.model" and os.environ.get("TOAS_LLM_MODEL", "").strip():
+            sources[key] = "env"
+        elif key == "generation.id_slot" and os.environ.get("TOAS_LLM_ID_SLOT", "").strip():
+            sources[key] = "env"
+        elif key == "generation.cache_prompt" and os.environ.get("TOAS_LLM_CACHE_PROMPT", "").strip():
             sources[key] = "env"
         else:
             sources[key] = "default"

@@ -620,6 +620,24 @@ def test_endpoint_set_validation_errors():
     res_avoid = _handle_config_command(["endpoint", "ep1", "set", "generation.avoid_terms", "foo, bar"], step_mod=step_mod, context=ctx)
     assert res_avoid[0]["config_update"]["llm"]["endpoints"][0]["generation"]["avoid_terms"] == ["foo", "bar"]
 
+    # id_slot & cache_prompt on endpoint
+    res_slot = _handle_config_command(["endpoint", "ep1", "set", "generation.id_slot", "3"], step_mod=step_mod, context=ctx)
+    assert res_slot[0]["config_update"]["llm"]["endpoints"][0]["generation"]["id_slot"] == 3
+    res_cache = _handle_config_command(["endpoint", "ep1", "set", "generation.cache_prompt", "true"], step_mod=step_mod, context=ctx)
+    assert res_cache[0]["config_update"]["llm"]["endpoints"][0]["generation"]["cache_prompt"] is True
+
+    # id_slot & cache_prompt on target
+    target_cfg = OperatorConfig(
+        llm=LLMPolicy(
+            endpoints=(EndpointCatalogEntry(id="ep1", base_url="http://ep1:8000/v1"),),
+            targets=(TargetCatalogEntry(id="t1", endpoint="ep1", model="m1"),),
+        )
+    )
+    target_res_slot = _handle_config_command(["target", "set", "t1", "generation.id_slot", "2"], step_mod=step_mod, context=_make_context(target_cfg))
+    assert target_res_slot[0]["config_update"]["llm"]["targets"]["t1"]["generation"]["id_slot"] == 2
+    target_res_cache = _handle_config_command(["target", "set", "t1", "generation.cache_prompt", "false"], step_mod=step_mod, context=_make_context(target_cfg))
+    assert target_res_cache[0]["config_update"]["llm"]["targets"]["t1"]["generation"]["cache_prompt"] is False
+
     # min_interval_s validation
     with pytest.raises(ValueError, match="rate_limit.min_interval_s: expected float"):
         _handle_config_command(["endpoint", "ep1", "set", "rate_limit.min_interval_s", "bad"], step_mod=step_mod, context=ctx)

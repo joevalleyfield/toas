@@ -1225,7 +1225,7 @@ class GeminiRESTDriver:
                 if budget is not None:
                     gen_config["thinkingConfig"] = {"thinkingBudget": budget}
 
-            incompatible_keys = {"chat_template_kwargs", "thinking"}
+            incompatible_keys = {"chat_template_kwargs", "thinking", "id_slot", "cache_prompt"}
             for k, v in extra_body.items():
                 if k == "temperature":
                     gen_config["temperature"] = v

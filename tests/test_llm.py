@@ -2553,7 +2553,9 @@ def test_gemini_rest_extra_body_filtering(monkeypatch):
         "candidateCount": 1,
         "custom_field": "val",
         "chat_template_kwargs": {"enable_thinking": False},
-        "thinking": {"budget_tokens": 2048}
+        "thinking": {"budget_tokens": 2048},
+        "id_slot": 3,
+        "cache_prompt": True,
     }
     
     driver.call([{"role": "user", "content": "hi"}], settings=settings, extra_body=extra_body)
@@ -2568,6 +2570,8 @@ def test_gemini_rest_extra_body_filtering(monkeypatch):
     assert config["thinkingConfig"] == {"thinkingBudget": 2048}
     assert "chat_template_kwargs" not in config
     assert "thinking" not in config
+    assert "id_slot" not in config
+    assert "cache_prompt" not in config
 
     # Verify thinking budget 0 mapping
     driver.call([{"role": "user", "content": "hi"}], settings=settings, extra_body={"chat_template_kwargs": {"enable_thinking": False}})
