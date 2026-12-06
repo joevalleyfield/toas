@@ -29,8 +29,10 @@ as an acceptance case for keeping closed channels inert.
 [Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md)
 can start on the existing inspection path. Their step integration follows
 basic frontier routing.
-[Vim syntax and folding](open/261205-vim-syntax-and-folding-for-transcript-subchannels.md)
-can proceed independently.
+[Vim syntax and folding](closed/261205-vim-syntax-and-folding-for-transcript-subchannels.md)
+is verified in headless Vim. Run `:ToasChannelFolds` in the transcript
+window to highlight scoped turns and fold closed channels. Unnamed
+sidebar stepping remains the next end-to-end operator workflow to verify.
 
 [State batch approval](open/261204-state-batch-grant-and-run-friction.md#local-cli-verification)
 runs pending operations and records the needed session grants on the
