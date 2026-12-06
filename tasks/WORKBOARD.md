@@ -14,9 +14,10 @@ preserves closed channels. [Vim channel folding](closed/261205-vim-syntax-and-fo
 is available through `:ToasChannelFolds`.
 
 [Unnamed sidebar stepping](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#append-editor-submission-and-retry-evidence)
-still stops at the flat parser. Select this slice next because draft inspection
-already works and an operator cannot adopt a generated sidebar reply and keep
-working in the same block. Fresh CLI disk and stdin submissions preserved the
+still stops at the flat parser. This remains the next channel implementation
+slice once the operator confirms the append and refusal rules. Draft inspection
+already works, but an operator cannot yet generate and adopt a sidebar reply.
+Fresh CLI disk and stdin submissions preserved the
 authored transcript and any existing journal. A missing journal was created
 empty. The editor RPC refused before calling the provider and recorded the
 failed run. Fresh writer processes preserved prior bytes on a stale selection
@@ -29,6 +30,21 @@ before implementing shared preview and step routing. Keep reply adoption,
 rollover, and the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 in acceptance coverage.
+
+[Gemini REST cancellation](open/261206-gemini-rest-cancellation-changes-to-failure.md)
+is ready for an independent lifecycle fix. The stdio host first published
+`cancelled`, then reported `failed` in both watch and a fresh subscription
+after a late stream packet. The journal agreed with the later failure while
+the sole terminal event retained the original cancellation. Keep terminal
+run status consistent across all three surfaces.
+
+[Explicit state-mode shell shorthand](open/261206-state-mode-shorthand-intent-gap.md)
+needs a contract decision. An operator confirmed that a final `$ …` line ran in
+ordinary chat and was silently skipped in state mode. Decide whether to execute
+it as direct user intent in state mode or report that the state frontier
+does not support it. The separate
+[stale state-plan report](open/261206-state-stale-plan-replay.md) stays parked
+until a fresh fixture reproduces the identical operation payload.
 
 [Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md#read-only-draft-verification--2026-12-06)
 are available through read-only `llm-input`. Help supplies a reference index
@@ -347,6 +363,7 @@ Neither dated vote is a literal current queue.
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
   - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`)
   - 260811-activity-health-telemetry Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... (related `260602-transport-equivalence-certification`, `260530-shell-lane-spawn-semantics`)
+  - 261206-gemini-rest-cancellation-changes-to-failure Status: OPEN; reproduced through the stdio host at `36cb13c7` (related `261015-host-stream-cancellation`, `261205-subchannel-frontier-targeting-for-step-and-llm-input`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -404,6 +421,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
+- **[T261206-gemini-rest-cancellation-changes-to-failure]** Status: OPEN; reproduced through the stdio host at `36cb13c7`
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-state-mode-shorthand-intent-gap]** Status: OPEN; contract question, needs a recorded decision
 - **[T261206-state-stale-plan-replay]** Status: PARKED; needs reproduction. Verified observation and retraction log follow; the mechanism is not established. The source session is gone, so f...
