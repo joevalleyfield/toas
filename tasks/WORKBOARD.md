@@ -393,9 +393,10 @@ Neither dated vote is a literal current queue.
 - **[T261204-state-step-repair-roundtrip]** Status: OPEN; design capture
 - **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
-- **[T261205-model-help-operator-command-seam]** Model-side help for operator commands
+- **[T261205-model-help-operator-command-seam]** Give the model an advertised way to obtain correct operator-command (slash) syntax and hand exact commands to the user, without reading source.
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
+- **[T261205-task-lifecycle-elaboration-guidance]** Make `tasks/README.md` state how a task transforms from inception to exit, so elaboration refines the task file itself instead of being deferred to a ...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

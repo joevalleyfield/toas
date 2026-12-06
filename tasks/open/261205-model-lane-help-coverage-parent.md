@@ -16,7 +16,7 @@ Settle the design truth for how a model reaches operator-lane knowledge
 visibility) and how model-reachable surfaces route to it when it is not
 in that lane. Round 1 (`260901-help-system-design-survey`) gated
 coverage per surface family from its primary audience; this parent
-covers the audience x surface cells that gate missed, using a method
+covers the model-audience positions that gate missed, using a method
 seeded by live failures.
 
 ## Context & Motivation
@@ -27,7 +27,8 @@ broader indexing" as a reopening trigger, then closed per decision A
 owned here and by its children.
 
 2026-12-05 in-session evidence -- four distinct model -> operator
-knowledge cells, all resolved by source reading:
+knowledge positions -- places where the model needed operator-lane
+knowledge -- all resolved by source reading:
 
 1. Slash-command syntax (`/config endpoint|target`, `/model select`) --
    `capability_help` has no operator-command topic; its error names no
@@ -53,7 +54,7 @@ missing axis is per position.
   answer is not in that lane, and marks which commands are user-only.
 - Method: failure-position-seeded coverage -- probe the seed positions
   above plus any the probe uncovers; record reachable surfaces,
-  answer-holding surface, and the missing pointer per cell; disposition
+  answer-holding surface, and the missing pointer per position; disposition
   table with owners.
 - Respect round 1's boundary: assets own conceptual guidance and next
   actions; runtime owners supply live state and callable schemas.
@@ -64,7 +65,7 @@ missing axis is per position.
 
 - Reopening or amending `260901-help-system-design-survey` (decision A).
 - Human operator-lane help improvements (round 1 lane; closed).
-- Individual cell fixes (children of this parent).
+- Individual position fixes (children of this parent).
 - Making operator commands model-executable (direct-user-intent
   invariant).
 
@@ -81,18 +82,28 @@ missing axis is per position.
   all operator commands are direct user intent by construction.
   Ratification and the disposition table remain open.
 
+## Unscheduled findings
+
+- `resolve_capability_topic` discards its computed nearest candidate below
+  the 0.72 ratio; the `unknown capability_help topic` error names no
+  candidate. Intra-lane error quality, independent of operator commands.
+  Not filed: a one-line fix, and positions 2-4 may open a config-knowledge
+  child where it belongs. Revisit if that child opens.
+
 ## Acceptance Criteria (design parent)
 
 - [ ] Routing contract stated and agreed (what a pointer must contain:
       target lane, exact command/topic, user-only marker).
 - [ ] Seed positions probed with recorded outcomes and a disposition
       table.
-- [ ] Children opened per cell with an owner seam and testable
-      acceptance (first: `261205-model-help-operator-command-seam`).
+- [ ] Each seed position dispositioned with a named owner seam; children
+      opened per cohesive feature area (first:
+      `261205-model-help-operator-command-seam`).
 - [ ] A recorded decision on the registry question (needed / not
       needed).
 
 ## Evidence to leave inception
 
 Routing contract agreed and at least three seed positions dispositioned,
-each with a named child owner.
+each with a named owner seam; where several positions share one feature
+area, a single child owns them.
