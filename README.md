@@ -139,6 +139,9 @@ frontier in ordinary chat or a typed state episode, use
 
 Run `toas llm-input` without a selector to inspect a fresh, open channel in
 the selected working transcript. It shows the preamble and scoped turns.
+A `help` draft adds a TOAS reference index and excludes main-thread turns.
+A `meta` draft adds the authored main conversation through the channel
+opening as a quoted `<transcript>` subject.
 Close the channel with `## /TOAS:CHANNEL` to return to the main history view.
 Supply an anchor or `--sources` to inspect durable history while a draft is
 open. Channel stepping and `continue=` draft inspection are still pending.

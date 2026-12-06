@@ -25,10 +25,12 @@ and step path. Keep reply adoption, edits, rollover, and the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 in the acceptance coverage.
 
-[Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md)
-have an independent read-only slice. Verify their default projections
-through `llm-input` while sidebar dispatch awaits confirmation. Profile
-integration with step still depends on frontier routing.
+[Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md#read-only-draft-verification--2026-12-06)
+are available through read-only `llm-input`. Help supplies a reference index
+with no main-thread turns. Meta wraps the current authored main prefix as
+subject data and reflects edits on the next inspection. Fresh CLI processes
+preserved the working transcript and journal. Verify inference parity after
+frontier routing lands.
 
 [Ordinary chat request preview](open/261206-support-preview-request-and-preview-response-for-all-conversation-types.md#progress-evidence)
 is verified in fresh CLI processes. The README now covers it alongside

@@ -92,6 +92,10 @@ commands referenced by the help seed were verified through `toas step`.
 The full check passed with 4,383 tests, nine skips, 100% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
 
+The integrated checkout replay verified both profiles and the sidebar
+fallback with an existing journal and without one. The README documents
+the inspection workflow.
+
 Step integration remains open. Once frontier targeting is available,
 verify that inference uses the inspected profile and persistence aligns
 only the channel's authored turns.
