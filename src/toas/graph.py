@@ -894,6 +894,23 @@ def write_command_result_record(
     return record
 
 
+def write_staged_recovery_record(
+    path: str,
+    *,
+    related_to: str,
+    role: str,
+    content: str,
+) -> dict:
+    """Persist a non-authoritative staged recovery projection for rebuild."""
+    record = {
+        "kind": "staged_recovery",
+        "related_to": related_to,
+        "payload": {"role": role, "content": content},
+    }
+    append_nodes(path, [record])
+    return record
+
+
 def write_execution_queue_record(
     path: str,
     *,
@@ -1461,6 +1478,7 @@ def alignment_anchor_index(
 def project_transcript(events: list[dict], head_id: str | None = None) -> str:
     overlay_requests: dict[str, str] = {}
     overlay_results: dict[str, list[dict]] = {}
+    staged_recoveries: dict[str, dict[str, str]] = {}
     for record in events:
         payload = record.get("payload", {})
         related_to = record.get("related_to")
@@ -1470,8 +1488,14 @@ def project_transcript(events: list[dict], head_id: str | None = None) -> str:
             overlay_results.setdefault(overlay_requests[related_to], []).append(
                 {"role": "result", "marker": "### RESULT", "content": payload["content"]},
             )
+        if record.get("kind") == "staged_recovery" and isinstance(related_to, str) and isinstance(payload, dict):
+            staged_recoveries[related_to] = {
+                "role": str(payload.get("role", "user")),
+                "content": str(payload.get("content", "")),
+            }
+    lineage = _lineage(events, head_id=head_id)
     messages = []
-    for event in _lineage(events, head_id=head_id):
+    for event in lineage:
         msg: dict[str, Any] = {"role": event["role"], "content": event["content"]}
         metadata = event.get("metadata")
         if isinstance(metadata, dict):
@@ -1482,6 +1506,8 @@ def project_transcript(events: list[dict], head_id: str | None = None) -> str:
         messages.append(msg)
         if isinstance(event_id := event.get("id"), str):
             messages.extend(overlay_results.get(event_id, []))
+    if lineage and isinstance(tip_id := lineage[-1].get("id"), str) and tip_id in staged_recoveries:
+        messages.append(staged_recoveries[tip_id])
     return render_transcript(messages, spaced=True)
 
 

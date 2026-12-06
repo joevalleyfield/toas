@@ -395,6 +395,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
+- **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

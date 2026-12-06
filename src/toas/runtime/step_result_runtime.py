@@ -4,7 +4,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..graph import maybe_seal_hot_journal, read_log
+from ..graph import maybe_seal_hot_journal, read_log, write_staged_recovery_record
 from ..graph_journal_lock_edges import journal_write_lock
 from .policy import SHELL_DECLARATION_PREFIX, session_shell_grant_edit
 from .step_generation_runtime import StepCliDeps
@@ -169,6 +169,15 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
             session_newline=session_newline,
             source_message_id=source_message_id,
         )
+        if isinstance(source_message_id, str):
+            for node in append_set:
+                if (node.get("metadata") or {}).get("transient_projection") == "mixed_turn_retry":
+                    write_staged_recovery_record(
+                        str(events_path),
+                        related_to=source_message_id,
+                        role=str(node.get("role", "user")),
+                        content=str(node.get("content", "")),
+                    )
         storage = getattr(operator_config, "storage", None)
         configured_limit_mb = getattr(storage, "hot_journal_limit_mb", 0)
         if isinstance(configured_limit_mb, int):

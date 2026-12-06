@@ -26,10 +26,18 @@ Existing mixed-turn recovery tests live in `tests/test_cli.py:4520-4628`.
 
 ## In Scope
 
-- [ ] Stop persisting `mixed_turn_retry` as a durable message node / shadow-head ahead of unpersisted `### RESULT` blocks; keep `head` at the executed source node and persist any staged retry metadata as a non-message, non-authoritative record (`related_to` the source message) so `project_transcript` (`toas rebuild`) can project it only while the source node has no child messages.
-- [ ] Remove the pre-LCP `del nodes[index:end]` stripping in `src/toas/runtime/step_runtime.py:408-415` so `## RESULT` / `### RESULT` nodes in the transcript are preserved in durable lineage and `llm-input`.
-- [ ] Update/replace any calcified `mixed_turn_retry` tests in `tests/test_cli.py:4514-4660` that assert the shadow-head workaround, while keeping partial mixed-turn recovery working when the user edits the staged retry block or branches off after projected results.
-- [ ] Add regression coverage for a mixed turn with an initial succeeded intent and later failed intent followed by a new user turn after the projected `### RESULT` blocks, asserting both results appear in durable lineage and `llm-input`.
+- [x] Stop persisting `mixed_turn_retry` as a durable message node / shadow-head ahead of unpersisted `### RESULT` blocks; keep `head` at the executed source node and persist any staged retry metadata as a non-message, non-authoritative record (`related_to` the source message) so `project_transcript` (`toas rebuild`) can project it only while the source node has no child messages.
+- [x] Remove the pre-LCP `del nodes[index:end]` stripping in `src/toas/runtime/step_runtime.py:408-415` so `## RESULT` / `### RESULT` nodes in the transcript are preserved in durable lineage and `llm-input`.
+- [x] Update/replace any calcified `mixed_turn_retry` tests in `tests/test_cli.py:4514-4660` that assert the shadow-head workaround, while keeping partial mixed-turn recovery working when the user edits the staged retry block or branches off after projected results.
+- [x] Add regression coverage for a mixed turn with an initial succeeded intent and later failed intent followed by a new user turn after the projected `### RESULT` blocks, asserting both results appear in durable lineage and `llm-input`.
+
+## Progress Evidence
+
+- `src/toas/runtime/step_runtime.py`: removed pre-LCP `del nodes[index:end]` and `mixed_turn_retry` durable-alignment branches in `_build_new_transcript_nodes`; marked `_handle_user_or_control_frontier` staged recovery nodes with `metadata={"transient_projection": "mixed_turn_retry"}`.
+- `src/toas/runtime/session_step_edges.py`: extended `is_transient_projection_node` to exclude `mixed_turn_retry` nodes from `persisted_message_nodes` (no shadow-head).
+- `src/toas/graph.py` & `src/toas/runtime/step_result_runtime.py`: added `write_staged_recovery_record` (`kind="staged_recovery"`, `related_to=source_message_id`) and projected it in `project_transcript` only when `related_to` is the tip of the lineage.
+- `tests/test_cli.py`: added `test_mixed_step_preserves_projected_results_and_edits_in_llm_input` covering succeeded+failed mixed turn followed by operator-edited `### RESULT` and a new turn; existing mixed-turn tests all passed without modification.
+- Verification: `uv run ruff check src tests` clean, `uv run mypy` clean across 190 files, `./scripts/check.sh` reached 100.00% coverage (29380 statements, 0 missed across 186 files) with 4371 passed, 9 skipped, 17 deselected, and 8 unrelated `127.0.0.1` loopback proxy failures (`Direct IP access is not allowed`) in `test_runtime_host_stdio_llm_standin_integration.py` (5) and `test_vim_plugin_*` (3).
 
 ## Out of Scope
 

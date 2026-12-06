@@ -405,14 +405,6 @@ def _build_new_transcript_nodes(
     storage_tip_parent,
 ):
     nodes = step_mod.parse_transcript(transcript)
-    # Projected outcomes can sit between a mixed turn and its durable retry.
-    # Align the retry with its existing message even when those outcomes are visible.
-    for index, durable in enumerate(log[bind_index:]):
-        if (durable.get("provenance") or {}).get("mixed_turn_retry"):
-            end = index
-            while end < len(nodes) and nodes[end]["content"].startswith(("## RESULT", "### RESULT")):
-                end += 1
-            del nodes[index:end]
     # Step reconstruction is transcript/LCP authoritative.
     bind_index = _normalize_bind_index(bind_index, log)
     bound_log = log[bind_index:]
@@ -480,16 +472,6 @@ def _build_new_transcript_nodes(
     for j, node in enumerate(new_from_transcript):
         if j in corrections:
             annotated.append({**node, "provenance": {"source": "user_correction", "corrects": corrections[j]}})
-        elif (
-            i + j < len(bound_log)
-            and (bound_log[i + j].get("provenance") or {}).get("mixed_turn_retry")
-            and node["role"] == bound_log[i + j]["role"]
-        ):
-            annotated.append({
-                **node,
-                "metadata": {"execution_requires_evidence": True},
-                "provenance": {"source": "adopted", "mixed_turn_retry": True},
-            })
         elif node.get("role") == "user" and "provenance" not in node and j not in uncertain:
             annotated.append({**node, "provenance": {"source": "user_authored"}})
         elif j in replayed_assistant_ids:
@@ -1477,7 +1459,7 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
                 "content": _mixed_turn_retry_content(
                     content=frontier["content"], candidate=candidate, failed_index=failed_index,
                 ),
-                "metadata": {"execution_requires_evidence": True},
+                "metadata": {"transient_projection": "mixed_turn_retry"},
                 "provenance": {"source": "adopted", "mixed_turn_retry": True},
                 "recovery_transition": "frontier",
             })

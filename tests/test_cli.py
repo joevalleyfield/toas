@@ -4672,6 +4672,46 @@ def test_mixed_step_retains_unsupported_fence_as_failed_source(monkeypatch, tmp_
     assert [event["payload"]["action"] for event in events if event.get("kind") == "policy_override"] == ["add"]
 
 
+def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
+    monkeypatch, tmp_path, capsys, fake_shell_subprocess,
+):
+    from toas.graph import message_lineage, project_transcript, read_log
+    from toas.operator_api import llm_input_messages
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.chdir(tmp_path)
+    session = Path(".toas/session.md")
+    events_path = Path(".toas/events.jsonl")
+    source = '## TOAS:USER\n\n$ echo victor-ok\n\n/shell add "./bad/grant"\n'
+    session.write_text(source, encoding="utf-8")
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    assert "[OK] shell: exit=0" in rendered
+    assert "[ERROR] /shell: invalid exact grant" in rendered
+
+    events = read_log(str(events_path))
+    assert len(message_lineage(events)) == 1
+    assert any(event.get("kind") == "staged_recovery" and event.get("related_to") == "n1" for event in events)
+    assert project_transcript(events).rstrip().endswith('/shell add "./bad/grant"')
+
+    retry_marker = '\n\n## TOAS:USER\n\n/shell add "./bad/grant"'
+    assert retry_marker in rendered
+    results_only = rendered[:rendered.rindex(retry_marker)].replace("[OK] shell: exit=0", "[OK] shell: victor-edited")
+    session.write_text(f"{source}\n{results_only}\n\n## TOAS:USER\n\n/shell list\n", encoding="utf-8")
+    cli.run_step()
+    capsys.readouterr()
+
+    events = read_log(str(events_path))
+    lineage = message_lineage(events)
+    assert any("victor-edited" in node["content"] for node in lineage)
+    assert any("[ERROR] /shell: invalid exact grant" in node["content"] for node in lineage)
+    assert not project_transcript(events).rstrip().endswith('/shell add "./bad/grant"')
+    llm_text = "\n".join(msg["content"] for msg in llm_input_messages(events_path=events_path).messages)
+    assert "victor-edited" in llm_text
+    assert "[ERROR] /shell: invalid exact grant" in llm_text
+    assert "/shell list" in llm_text
+
+
 def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(monkeypatch, capsys, fake_shell_subprocess):
     from toas.operator_api import llm_input_messages
 

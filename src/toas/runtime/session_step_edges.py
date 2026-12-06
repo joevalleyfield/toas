@@ -41,7 +41,7 @@ def is_transient_projection_node(node: dict) -> bool:
     metadata = node.get("metadata")
     if not isinstance(metadata, dict):
         return False
-    return metadata.get("transient_projection") == "frontier_flip"
+    return metadata.get("transient_projection") in {"frontier_flip", "mixed_turn_retry"}
 
 
 def redact_secret_lines(text: str) -> str:
