@@ -1,15 +1,17 @@
 Filed as: 261206-state-stale-plan-replay
 FKA:
-AKA: stale plan replay; state batch re-execution loop; plan index never advances
+AKA: state batch re-execution loop; repeated identical tool payloads in state mode
 Legacy index:
 
-keywords: runtime, investigation, active, correctness, state, frontier, transcript, projection
+keywords: runtime, investigation, parked, correctness, state, frontier, transcript, projection
 Parent: `260926-state-step-requirements`
 Related: `261204-state-batch-grant-and-run-friction`; `261201-preserve-state-batch-result-identity`; `261111-state-transition-fluidity`
 
-# State step re-executes a settled plan instead of advancing to inference
+# State step ran an identical tool payload four times without reaching inference
 
-Status: OPEN; correctness investigation with recorded evidence
+Status: PARKED; needs reproduction. Verified observation and retraction log
+follow; the mechanism is not established. The source session is gone, so
+further source reading will not close this.
 
 ## Observed
 
@@ -19,7 +21,7 @@ old tool plan rather than going to inference.
 
 Verified from the transcript:
 
-- Plan label stayed `p1` and operation indices cycled `o1..o4` four times:
+- Operation indices cycled `o1..o4` four times:
   `1659/1752/1773/1814`, `1846/1939/1960/2001`, `2033/2126/2147/2188`,
   `2221/2314/2335/2376`.
 - All four `o1` payloads are byte-identical
@@ -30,42 +32,81 @@ Verified from the transcript:
 - The session ended with the operator writing: `I give up. state-mode is
   fubar at the moment.`
 
-So four full plan executions ran against unchanged input, with no plan-index
-advance and no inference call.
+Four executions of an unchanged payload ran, and no inference call happened
+on any of those turns. The `p1` component of those identifiers was originally
+filed as evidence of a stalled plan index; see the retraction log. It carries
+no signal.
 
 ## Relationship to existing work
 
-`261204-state-batch-grant-and-run-friction` item 4 records the opposite
-symptom for the same frontier classification: a `Shell policy: add ...`
-turn at the frontier makes `_run_state_step_impl` see non-empty
-`cleaned_input_turns` and *skip* `pending_tools`
-(`src/toas/cli_session_commands.py:999`,
-`pending_tool_calls=[] if cleaned_input_turns else ...`).
+`261204-state-batch-grant-and-run-friction` item 4 attributes a skip to
+`src/toas/cli_session_commands.py:999`,
+`pending_tool_calls=[] if cleaned_input_turns else ...`. That citation is
+wrong: line 999 sits inside the `if preview or preview_response:` branch
+and feeds `preview_state_request`. It blanks pending tools in a preview
+request and never reaches execution. The "same seam, opposite
+consequence" framing filed with this task was built on it and is
+withdrawn. Item 4 should be corrected separately.
 
-This report is the inverse: the batch was *re-run*, not skipped. Same
-frontier-classification seam, different and worse consequence, because
-re-execution repeats side effects and never yields progress.
+`261201-preserve-state-batch-result-identity` requires an unchanged operation
+to keep its content-derived source ID across reruns. That guarantee is a
+constraint on any fix here, not an explanation of the observed replay: nothing
+in the verified findings shows it being exercised. A change made under this
+task must still not weaken it.
 
-`261201-preserve-state-batch-result-identity` requires an unchanged
-operation to keep its content-derived source ID across reruns. That
-stability guarantee is being read here as license to re-execute
-indefinitely, instead of as a signal that the plan is already consumed and
-the step should advance to inference. The two tasks are not in conflict, but
-this one must not be "fixed" by weakening the identity guarantee that task
-asks for.
+## Verified findings (2026-12-06)
 
-## Hypothesis (unverified)
+The named next check was executed. Result: state mode has no journal
+readback gate for eligibility, and the "no inference" symptom is
+explained without any stale index. The identical-payload replay itself is
+still unexplained.
 
-`_resolve_state_input_turns` is documented as resolving appended USER and
-CONTROL turns "through the ordinary step runtime," and it renders an
-`ordinary_transcript` that still contains the STATE turn. If the ordinary
-runtime re-harvests the STATE plan from that rendered text on each operator
-turn while state-mode plan bookkeeping never advances, the replay is
-structural rather than a race.
+- **No plan index is persisted.** `persisted_plan`
+  (`src/toas/runtime/session_step_edges.py:260`) is re-derived every step
+  from `frontier["content"]` via `_selected_plan_payload`
+  (`session_step_edges.py:55`), which calls `select_user_intent_candidates`.
+  `write_tool_request_record` (`:278`) and `write_tool_result_record`
+  (`:305`) append to the journal; nothing on this path reads it back to
+  decide eligibility.
+- **Journal readback suppression exists, but only operator-facing.**
+  `already_executed_indices` is consumed solely at
+  `src/toas/runtime/operator_command_replay.py:672` and `:825`, both
+  `/replay` paths, the latter with a `--force` escape hatch. It is not an
+  execution gate for state steps and its absence there is not a defect.
+- **No inference across operator turns is structural.** In
+  `_resolve_state_input_turns` (`src/toas/cli_session_commands.py:479`),
+  each appended turn is classified by `_frontier_has_callable_intent`
+  (`:579`). If callable, `deps.step_fn(ordinary_transcript, ...)` runs an
+  ordinary step over a transcript containing `prefix_and_state` plus the
+  input turns, and `intent_resolved` is set (`:593`). `_run_state_step_impl`
+  then returns at `:1021`, before `generation_runner` is constructed at
+  `:1050`. Four callable operator turns produce four steps with no
+  inference call.
 
-Next check: locate where the plan index is persisted versus where it is
-read on the state-mode path. If the reader is not the writer's counterpart,
-the loop is structural.
+## Retraction log
+
+Recorded rather than deleted, because each was asserted confidently before
+the evidence held.
+
+- `p1` never advancing is not evidence. `format_result_hierarchical_id`
+  (`src/toas/runtime/turn_telemetry.py:640`) renders
+  `{parent_handle}.p{p}.o{o}` where `parent_handle` is the turn id. One
+  plan per turn yields `p1` correctly. Four turns yielding `p1` is
+  expected.
+- "No persisted plan index" was first claimed from a grep for
+  `plan_index|plan_label|next_plan`, which missed `persisted_plan`. The
+  conclusion happens to hold, but not for the reason given.
+- A suspected 0-based-enumerate collision against the `max(1, ...)` clamp
+  was never verified and is withdrawn.
+- `already_executed_indices` was proposed as the missing gate. Name
+  matched, mechanism did not.
+
+## Still open
+
+Why the executed payload was byte-identical four times. `frontier=turn` is
+the operator grant turn; it is not established that the ordinary step
+re-selects the STATE plan instead of the operator's own intent. The source
+session is gone, so this needs reproduction, not further reading.
 
 ## Acceptance shape
 

@@ -25,9 +25,22 @@ Status: OPEN; dogfood UX observation
 4. **Approve-and-run friction with branch-isolated grants**: Now that
    state-step shell grants are strictly branch-isolated, granting via
    `/shell add <cmds>` after a `STATE` turn emits a `## TOAS:USER`
-   `Shell policy: add ...` turn. Leaving that turn at the frontier causes
-   `_run_state_step_impl` to see `cleaned_input_turns` as non-empty and skip
-   `pending_tools`.
+   `Shell policy: add ...` turn, and leaving that turn at the frontier made
+   `pending_tools` go unrun.
+
+   Correction (2026-12-06): this item originally attributed the skip to
+   `src/toas/cli_session_commands.py:999`,
+   `pending_tool_calls=[] if cleaned_input_turns else ...`. That citation is
+   wrong. Line 999 is inside the `if preview or preview_response:` branch and
+   feeds `preview_state_request`, so it blanks pending tools in a preview
+   request only and never reaches execution. The same misattribution was
+   copied into `261206-state-stale-plan-replay` and is withdrawn there too.
+   The observed symptom stands; its mechanism is unestablished. `_frontier_has_callable_intent`
+   at `:979` is also preview-only. On the non-preview path,
+   `_resolve_state_input_turns` classifies each appended turn and an early
+   return at `:1021` skips generation construction once
+   `intent_resolved` is set — see `261206-state-stale-plan-replay` for the
+   verified chain.
 
 ## Approval contract (clarified 2026-12-05)
 
