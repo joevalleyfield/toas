@@ -68,6 +68,19 @@ missing axis is per position.
 - Making operator commands model-executable (direct-user-intent
   invariant).
 
+## Decisions
+
+- 261205 (spike in `261205-model-help-operator-command-seam`): no
+  universal registry is required. Existing `OperatorCommandRegistry`
+  descriptors suffice; model-lane sourcing goes through
+  `CapabilityHelpDeps` injection, not a new catalog or the process-global
+  registry singleton.
+- Proposed routing contract (first cut, from the same spike): a pointer
+  names the target lane and the exact command/topic, plus one blanket
+  user-only statement; per-command user-only markers are rejected because
+  all operator commands are direct user intent by construction.
+  Ratification and the disposition table remain open.
+
 ## Acceptance Criteria (design parent)
 
 - [ ] Routing contract stated and agreed (what a pointer must contain:
