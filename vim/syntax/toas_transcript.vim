@@ -1,10 +1,8 @@
-" Vim syntax probe for TOAS transcripts.
-" Deliberately defines semantic identities without linking them to colors.
+" TOAS transcript syntax with theme-owned highlight groups.
 
-if exists('b:toas_transcript_syntax_loaded')
+if get(b:, 'current_syntax', '') ==# 'toas_transcript'
   finish
 endif
-let b:toas_transcript_syntax_loaded = 1
 
 syn case match
 
@@ -26,35 +24,54 @@ syn match toasProseReference '\[\[[a-zA-Z0-9_-]\+\%(|[^]]\+\)\?\]\]'
 
 " Language delegates are included by reference. The TOAS fence regions below
 " decide when the delegated syntax is active.
+unlet! b:current_syntax
 syn include @toasYaml syntax/yaml.vim
 unlet! b:current_syntax
 syn include @toasToml syntax/toml.vim
 unlet! b:current_syntax
 
-syn region toasYamlFence
-      \ matchgroup=toasFenceDelimiter
-      \ start='^\s*```yaml\s*$'
-      \ end='^\s*```\s*$\|^\ze## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
-      \ keepend
-      \ contains=@toasYaml
+" Generic fences and projected thinking keep marker lookalikes literal.
+" Language-specific fences below take precedence at the same opening line.
+syn region toasBacktickFence transparent
+      \ start='^ \{0,3}\z(`\{3,}\)[^`]*$' end='^ \{0,3}\z1`*[ \t]*$'
+      \ contains=NONE
+syn region toasTildeFence transparent
+      \ start='^ \{0,3}\z(\~\{3,}\).*$' end='^ \{0,3}\z1\~*[ \t]*$'
+      \ contains=NONE
+syn region toasThinking transparent
+      \ start='^## TOAS:THINKING$' end='^## /TOAS:THINKING$'
+      \ contains=NONE
 
-syn region toasTomlFence
-      \ matchgroup=toasFenceDelimiter
-      \ start='^\s*```toml\s*$'
-      \ end='^\s*```\s*$\|^\ze## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
-      \ keepend
-      \ contains=@toasToml
+syn match toasChannelUser '^### TOAS:USER\%([ \t].*\)\?$' contained containedin=toasTranscriptChannel
+syn match toasChannelAssistant '^### TOAS:ASSISTANT\%([ \t].*\)\?$' contained containedin=toasTranscriptChannel
 
-syn region toasInertFence
-      \ matchgroup=toasFenceDelimiter
-      \ start='^\s*```inert\s*$'
-      \ end='^\s*```\s*$\|^\ze## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
-      \ keepend
+syn region toasTranscriptChannel transparent
+      \ matchgroup=toasChannelStart
+      \ start='^## TOAS:CHANNEL[ \t]\+[a-zA-Z0-9_][a-zA-Z0-9_.-]*\%([ \t]\+[a-zA-Z0-9_][a-zA-Z0-9_.-]*=[^ \t]\+\)*[ \t]*$'
+      \ matchgroup=toasChannelEnd end='^## /TOAS:CHANNEL[ \t]*$'
+      \ matchgroup=NONE end='^\ze## TOAS:\%(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE-DIFF\|STATE\|CHANNEL\)\%([ \t/]\|$\)'
+      \ contains=TOP,toasTranscriptChannel,toasYamlFence,toasTomlFence,toasInertFence
 
-" Role markers are explicit synchronization anchors. TOAS state never needs
-" to be recovered from an earlier turn.
-syn sync minlines=50
-syn sync match toasRoleSync groupthere NONE '^## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
+" Preserve the main-turn recovery anchor for the existing delegated fences.
+" Within a channel, only the actual fence delimiter can end the fence.
+for [s:language, s:group, s:contents] in [
+      \ ['yaml', 'Yaml', '@toasYaml'],
+      \ ['toml', 'Toml', '@toasToml'],
+      \ ['inert', 'Inert', 'NONE'],
+      \ ]
+  let s:opening = '^ \{0,3}\`\`\`' . s:language . '[ \t]*$'
+  let s:closing = '^ \{0,3}\`\{3,}[ \t]*$'
+  let s:outer_recovery = '^\ze## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
+  execute 'syn region toas' . s:group . 'Fence matchgroup=toasFenceDelimiter'
+        \ . ' start=/' . s:opening . '/ end=/' . s:closing . '\|' . s:outer_recovery . '/ keepend contains=' . s:contents
+  execute 'syn region toasChannel' . s:group . 'Fence matchgroup=toasFenceDelimiter'
+        \ . ' start=/' . s:opening . '/ end=/' . s:closing . '/ keepend contains=' . s:contents
+        \ . ' contained containedin=toasTranscriptChannel'
+endfor
+unlet s:language s:group s:contents s:opening s:closing s:outer_recovery
+
+" Channel and fence scope can span arbitrary distances between markers.
+syn sync fromstart
 
 " First visual pass: use standard theme-owned groups. User-like roles share a
 " treatment while retaining distinct syntax identities above.
@@ -70,3 +87,10 @@ hi def link toasFenceDelimiter Delimiter
 hi def link toasTelemetryComment Comment
 hi def link toasProseReference Underlined
 hi def link toasInertFence Comment
+hi def link toasChannelStart PreProc
+hi def link toasChannelEnd PreProc
+hi def link toasChannelUser Title
+hi def link toasChannelAssistant Statement
+hi def link toasChannelInertFence Comment
+
+let b:current_syntax = 'toas_transcript'

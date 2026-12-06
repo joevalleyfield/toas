@@ -714,8 +714,14 @@ TOAS includes a minimal Vim plugin at `vim/plugin/toas.vim`.
 Quick setup in Vim:
 
 ```vim
-set runtimepath^=/path/to/toas
+set runtimepath^=/path/to/toas/vim
 ```
+
+In a transcript buffer, run `:ToasChannelFolds` to highlight channel boundaries
+and scoped turns and enable folding for closed channels in that window. Place
+the cursor inside a closed channel and use `zc` to collapse it and `zo` to
+expand it. An unfinished channel stays visible. After adding or removing a
+closer, use `zx` to refresh the fold ranges.
 
 Optional socket override:
 

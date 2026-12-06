@@ -394,7 +394,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-model-help-operator-command-seam]** Model-side help for operator commands
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -459,11 +458,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
 - **[T261205-graph-native-channel-side-branch-storage-and-lineage]** Graph-native channel side-branch storage and lineage
 - **[T261205-consolidate-pm-engineering-cycle-output]** Consolidate PM-engineering cycle output
 - **[T261203-state-episode-entry-and-exit]** Implement the minimal boundary-fluid transition between normal conversation and state-step mode: `/state [--template <name>] [--blank] [goal...]` oper...
-- **[T261203-restoration-compactors-and-wc]** Per-filetype restoration compactors and wc comments
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

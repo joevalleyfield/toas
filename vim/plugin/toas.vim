@@ -4595,6 +4595,44 @@ function! ToasWatchHealth(...) abort
         \ get(l:summary, 'last_reason', ''))
 endfunction
 
+let s:toas_transcript_syntax = expand('<sfile>:p:h:h') . '/syntax/toas_transcript.vim'
+
+function! s:toas_channel_fold(lnum) abort
+  if !exists('b:toas_channel_folds') || b:toas_channel_folds.tick != b:changedtick
+    let l:folds = {}
+    let l:start = 0
+    " Delegate marker scope to the syntax rules. Only a genuine closer
+    " makes the preceding channel a fold.
+    for l:line in range(1, line('$'))
+      if getline(l:line) !~# '^## /\?TOAS:CHANNEL'
+        continue
+      endif
+      let l:group = synIDattr(synID(l:line, 4, 1), 'name')
+      if l:group ==# 'toasChannelStart'
+        let l:start = l:line
+      elseif l:group ==# 'toasChannelEnd' && l:start
+        let l:folds[l:start] = '>1'
+        let l:folds[l:line] = '<1'
+        for l:body in range(l:start + 1, l:line - 1)
+          let l:folds[l:body] = 1
+        endfor
+        let l:start = 0
+      endif
+    endfor
+    let b:toas_channel_folds = {'tick': b:changedtick, 'lines': l:folds}
+  endif
+  return get(b:toas_channel_folds.lines, a:lnum, 0)
+endfunction
+
+function! s:toas_channel_folds() abort
+  execute 'source ' . fnameescape(s:toas_transcript_syntax)
+  unlet! b:toas_channel_folds
+  let &l:foldexpr = expand('<SID>') . 'toas_channel_fold(v:lnum)'
+  setlocal foldmethod=expr foldlevel=1
+endfunction
+
+command! ToasChannelFolds call <SID>toas_channel_folds()
+
 command! -count=0 -nargs=? ToasStepHere call ToasStepHere(<q-args> !=# '' ? str2nr(<q-args>) : <count>)
 nnoremap <silent> <leader>S :<C-U>call ToasStepHere(v:count)<CR>
 command! -count=0 -nargs=? ToasStepAsync call ToasStepAsync(<q-args> !=# '' ? str2nr(<q-args>) : <count>)
