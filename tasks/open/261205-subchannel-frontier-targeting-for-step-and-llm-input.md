@@ -334,14 +334,14 @@ rollover checks above:
 | Fresh USER prose, preamble, quoted selector, or prior assistant selector | `preview.messages == provider_request.messages == expected_side_messages`; for literal selectors, `preview.model == provider_request.model == selected_fixture_model` | Draft projection passes. Step preview refuses; direct ordinary planning interprets selector text. |
 | Supported reply rendering with off, inline, compact, or comment telemetry | After appending stdout, `parsed.active_channel.turns[-1]["role"] == "assistant"` and content equals the literal reply | Ordinary decorated artifact round-trips off/comment. Compact/inline produce an outer marker. |
 | Assistant adopted, blank USER staged, then filled | The assistant step has zero provider requests. The filled USER's durable parent is the adopted assistant, even when an unadopted generated sibling exists. | Flat parse refuses. Existing channel writer accepts only one observed tip. |
-| Malformed, unsupported, or tied across distinct append parents | No provider call, output consequence, or transcript/journal writes. Preview follows the same target decision. | CLI touches the journal before parse; writer rejects multiple tips before writing. |
+| Malformed, unsupported, or tied across distinct append parents | No provider call, transcript write, message or tool fact, or assistant output. Preview follows the same target decision and leaves the journal untouched. See the async audit decision below. | CLI touches the journal before parse; writer rejects multiple tips before writing. |
 | Side prefix edited, target changed after inference, or selected parent sealed | Prior segment bytes stay intact. The committed reply refers to the source-qualified parent chosen from the authored prefix, or the invocation visibly refuses append. | Earlier writer replay covers branching and sealed-only refusal. Locked occurrence selection and cross-segment carry remain open. |
 | Selected buffer supplied via local stdin or daemon/editor, including CRLF | Compare request and parent with the disk-control replay. Side-only changes leave the default main input and durable main head unchanged. | Draft inspection transport checks pass. Step routing is unexercised. |
 | Model failure, cancellation, and retry | No fabricated assistant, no history rewrite, and a fresh retry derives its parent from the submitted turns. | Ordinary generation writes failure audit separately; sidebar cancellation and retry remain unexercised. |
 
 Apply the state-assertion-fix-gate before changing dispatch or persistence.
-Complete the unexercised cases and have the operator confirm the pre-edit
-assertions. Then use the same scoped request plan for both preview and step.
+Use the append, editor submission, and retry evidence below to review the
+assertions with the operator before changing runtime. Then use the same scoped request plan for both preview and step.
 No runtime or test code changed during this replay.
 
 Six planner cases and four reply-rendering cases passed the baseline
@@ -473,3 +473,21 @@ Before editing, have the operator confirm the pre-edit assertions,
 including how distinct-parent ties and sealed-only candidates should
 refuse, and whether activity-only audit may create a journal on async
 refusal. Keep successful scoped output gated on the locked append result.
+
+The PM independently replayed the inline editor fixture, the writer probe,
+and the extended editor and retry control. Fresh local CRLF file and stdin
+runs emitted no assistant output and preserved the disk transcript. With
+no history, step left an empty journal. After seeding normal main history
+with a /pwd step, the same sidebar refusal preserved every journal byte.
+The isolated full check passed on the same runtime tree with 4,383 tests,
+nine skips, 100% coverage, 17 acceptance scenarios, Ruff, and mypy.
+Evidence is in `/private/tmp/toas-cycle-sidebar.VLvRCe/` under
+`pm-replay.log`, `pm-rpc-final.log`, `pm-writer-final.log`, and
+`check-final.log`.
+
+The flat cancellation control used a provider stand-in against the direct
+editor handler. Watch first returned `cancelled` with one `run_done`,
+then returned `failed` after the late callback. The journal retained
+its prefix and added a failed model-call audit with no assistant message
+or tool facts. Before opening a separate lifecycle fix, verify the
+terminal status change through the current stdio host used by the editor.

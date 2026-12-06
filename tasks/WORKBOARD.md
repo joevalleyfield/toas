@@ -13,17 +13,22 @@ are in place. State-step redaction uses the authored working buffer and
 preserves closed channels. [Vim channel folding](closed/261205-vim-syntax-and-folding-for-transcript-subchannels.md)
 is available through `:ToasChannelFolds`.
 
-[Unnamed sidebar stepping](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#request-and-reply-boundaries-for-sidebar-stepping)
-still stops before dispatch. The draft inspection path preserves literal
-side turns. The ordinary request planner can interpret sidebar prose as a
-model directive or change the target, so basic routing must keep projected
-side text separate from model selection and tool policy. Inline and
-compact telemetry also need a scoped assistant marker before the reply
-can be adopted. Confirm the
-execution and append assertions before implementing the shared preview
-and step path. Keep reply adoption, edits, rollover, and the
+[Unnamed sidebar stepping](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#append-editor-submission-and-retry-evidence)
+still stops at the flat parser. Select this slice next because draft inspection
+already works and an operator cannot adopt a generated sidebar reply and keep
+working in the same block. Fresh CLI disk and stdin submissions preserved the
+authored transcript and any existing journal. A missing journal was created
+empty. The editor RPC refused before calling the provider and recorded the
+failed run. Fresh writer processes preserved prior bytes on a stale selection
+and showed that an edited branch becomes impossible to extend by tip alone
+once two side heads exist. The
+[request and reply findings](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#request-and-reply-boundaries-for-sidebar-stepping)
+also require keeping literal side text out of model selection and emitting a
+scoped assistant marker. Ask the operator to confirm the pre-edit assertions
+before implementing shared preview and step routing. Keep reply adoption,
+rollover, and the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
-in the acceptance coverage.
+in acceptance coverage.
 
 [Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md#read-only-draft-verification--2026-12-06)
 are available through read-only `llm-input`. Help supplies a reference index
@@ -397,6 +402,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
+- **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
 <!-- WORKBOARD:NOW:END -->
