@@ -3,7 +3,7 @@ FKA:
 AKA: add id_slot and cache_prompt support for llama-server
 Legacy index:
 
-keywords: active, feature, generation, config, llm, cache
+keywords: historical, config, generation, llm, cache, coverage
 
 # Add `id_slot` and `cache_prompt` support for `llama-server`
 

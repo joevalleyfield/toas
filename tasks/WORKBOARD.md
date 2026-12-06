@@ -402,7 +402,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
 <!-- WORKBOARD:NOW:END -->
@@ -469,11 +468,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
 - **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
 - **[T261205-task-lifecycle-elaboration-guidance]** Make `tasks/README.md` state how a task transforms from inception to exit, so elaboration refines the task file itself instead of being deferred to a ...
 - **[T261205-model-help-operator-command-seam]** Give the model an advertised way to obtain correct operator-command (slash) syntax and hand exact commands to the user, without reading source.
-- **[T261205-graph-native-channel-side-branch-storage-and-lineage]** Graph-native channel side-branch storage and lineage
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
