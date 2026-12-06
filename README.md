@@ -133,8 +133,9 @@ Step execution contract:
 | Prepare a handoff and choose when to continue from it | Step a user turn ending in `/compact`. Adopt the emitted handoff in your transcript, then run `toas session continue --name <session_name>` to create a successor. Use `/compact --verbose` to include the prompt in the output. [Compaction and continuation](docs/compaction-projections.md) |
 
 Start at `toas --help` for CLI syntax or step a user turn ending in
-`/help history` for a guide to the read-only history views. For the request
-packet when stepping a typed state transcript, use `toas step --preview-request`.
+`/help history` for a guide to the read-only history views. At an inference
+frontier in ordinary chat or a typed state episode, use
+`toas step --preview-request` to inspect the model request.
 
 Run `toas llm-input` without a selector to inspect a fresh, open channel in
 the selected working transcript. It shows the preamble and scoped turns.

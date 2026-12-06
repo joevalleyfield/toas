@@ -27,6 +27,12 @@ Describe context, motivation, and references here.
 - `src/toas/cli_usage.py`: updated `STEP_HELP` to remove the typed-state-turn restriction.
 - `tests/test_cli_session_commands_state_step.py`: replaced `test_preview_rejects_ordinary_transcript_without_state_turn` with `test_conventional_step_preview_request_and_response`.
 - Verification: `tests/test_cli_session_commands.py`, `tests/test_cli_session_commands_state_step.py`, and `tests/test_cli_dispatch.py` (187 passed, 100% coverage on all added/modified lines), `uv run ruff check src tests`, and `uv run mypy` clean.
+- PM replay at `1d3e9c50`: with a fresh ordinary USER turn containing
+  `Ordinary preview marker`, both request preview commands printed one USER
+  message with that content and left the transcript byte-identical. They
+  created an empty journal and appended no records. The README now describes
+  the verified ordinary-chat request preview. Sidebar routing remains in
+  [the subchannel frontier task](261205-subchannel-frontier-targeting-for-step-and-llm-input.md).
 
 ## Out of Scope
 
