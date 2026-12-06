@@ -371,3 +371,105 @@ parse_transcript_document(rendered)
 The final parse reports an unclosed channel at the outer assistant marker.
 Removing the explicit marker from this probe makes the reply adoptable
 and preserves the literal closer in its content.
+
+### Append, editor submission, and retry evidence
+
+At `7a925c46`, the async editor entry point consumes submitted text before
+the ordinary flat parser refuses the open sidebar. The baseline fails for
+both inner USER and inner ASSISTANT frontiers. Neither gets to model
+selection, permission checks, or generation. The selected disk transcript
+and the default disk transcript remain byte-identical. Watch emits one
+error and one terminal event, with zero output bytes. The async transport
+appends `run` records for `started` and `failed` to the existing journal.
+A fresh local preview creates an empty journal under the same refusal.
+Distinguish this transport audit from message, model-call, and tool facts.
+
+Replay the editor refusal from a temporary working directory with the
+checkout's Python environment. The bound file has a plain USER frontier,
+while the editor sends an open sidebar using CRLF.
+
+```python
+import json
+import time
+from pathlib import Path
+
+from toas.daemon import handle_request
+
+root = Path(".toas")
+root.mkdir()
+disk = root / "editor.md"
+original = b"## TOAS:USER\r\nPlain disk question\r\n"
+disk.write_bytes(original)
+binding = {"surface_id": "editor", "transcript_path": str(disk)}
+records = [
+    {"kind": "surface_bind", "payload": binding},
+    {"kind": "surface_select", "payload": {"surface_id": "editor"}},
+]
+journal = root / "events.jsonl"
+prefix = b"".join((json.dumps(record) + "\n").encode() for record in records)
+journal.write_bytes(prefix)
+
+def request(op, **payload):
+    response = handle_request({"request_id": op, "op": op, "payload": payload})
+    assert response["ok"], response
+    return response["payload"]
+
+supplied = "## TOAS:CHANNEL sidebar\r\n### TOAS:USER\r\nEditor question\r\n"
+run = request("step_async", session_text=supplied)["run_id"]
+deadline = time.monotonic() + 5
+while time.monotonic() < deadline:
+    result = request("watch", run_id=run)
+    if result["status"] == "failed":
+        break
+    time.sleep(0.02)
+assert result["status"] == "failed" and result["next_offset"] == 0
+assert "active transcript channel" in result["error"]
+assert disk.read_bytes() == original
+assert journal.read_bytes().startswith(prefix)
+suffix = [json.loads(line) for line in journal.read_bytes()[len(prefix):].splitlines()]
+assert sorted((r["kind"], r["payload"]["status"]) for r in suffix) == [
+    ("run", "failed"), ("run", "started")
+]
+```
+
+The writer replay used independent Python processes for each append with
+`write_projected_channel_turns`. With main head `n1`, the initial side
+USER `n2` attaches to `n1` and the generated ASSISTANT `n3` to `n2`.
+Resubmitting the identical projection from observed `n3` adds zero bytes.
+A winning follow-up adds `n4` under `n3`. A stale write still claiming
+`n3` refuses with `channel head changed: fixture` and leaves the file
+byte-identical. A fresh write observing `n4` can replace the authored
+assistant by branching to `n5` under `n2`. A later follow-up observing
+`n5` fails with `channel has multiple heads: fixture` even though the
+authored edit uniquely matches it. The main head remains `n1` throughout.
+
+A flat editor submission exercised the generation failure path as a
+control. The provider fixture received the edited editor question rather
+than the disk text. A rejected call appended a failure `llm_call` and no
+message or tool facts. A fresh CLI retry against an edited CRLF file
+selected with `--session` received only that file's USER turn. The new
+assistant parent was the retry's USER and all earlier journal bytes
+remained intact. A late stream callback after forced cancellation exposed
+a flat-lane terminal-state inconsistency. Sidebar dispatch remains
+unconnected to this lifecycle, so treat the flat result as a control.
+
+| Additional state | Assertion for the scoped execution path | Baseline path or gap |
+| --- | --- | --- |
+| Same sidebar submitted through file, local stdin append, or a selected editor buffer | For equivalent authored documents, `plan.messages == expected_scoped_turns` and `append_parent == expected_authored_parent`. Editing only the selected buffer leaves both disk files byte-identical. | Flat parser refusal reaches the CLI before dispatch. Direct `step_async` confirms the editor buffer takes precedence and appends only activity audit on refusal. The local stdin input appends to the file transcript, while editor text replaces it. |
+| Repeat the same matched side prefix, then use the adopted reply for a follow-up | `identical_append == []`, `new_user.parent == adopted_assistant.id`, and the durable main head stays constant. | The writer passes in the single-tip control. Dynamic occurrence and authored branch selection still need integration. |
+| Two equal openings, one edited occurrence with a longer match, or a tie across different parents | `active_occurrence == authored_occurrence`. A unique longer match yields `parent == longest_authored_prefix_tip`. For a distinct-parent tie with no defined selection, `new_messages == [] and provider_calls == 0`. | The document parser distinguishes the occurrences. The writer requires an explicit ID and rejects multiple tips before comparing authored prefixes. |
+| Another writer advances the observed tip before commit, or rollover removes it from the hot view | On refusal, `journal_after == journal_after_intervening_write` for durable message history and no assistant stdout. A fresh invocation recomputes occurrence, prefix, and source-qualified parent. | The locked writer rejects stale or unavailable selection with no new bytes. No current step spans inference and scoped append. |
+| Provider rejects, retryable call exhausts attempts, or cancellation wins before commit | `new_assistant_messages == [] and new_tool_facts == [] and assistant_stdout == ""`. Previous bytes are a prefix of the final journal. Any permitted failure audit is distinct from authored message facts. Subsequent terminal observations agree. | Flat provider failure passes the append-only and no-assistant checks. The editor can report cancelled then failed when a late provider delta reaches the worker. Scoped lifecycle and audit are unexercised. |
+| Commit wins before cancellation, or a fresh retry follows refusal, failure, or cancellation | An already committed assistant keeps its original parent and one durable occurrence. A fresh retry uses the new submitted document, with `assistant.parent == matched_authored_user.id`, and never adopts a prior unsubmitted reply. | Fresh flat retry passed with a changed session file and a clean authored parent. Scoped commit-before-cancel and the next step after an unadopted reply still require the route. |
+
+The repeatable writer probe and five direct editor/control replays are in
+`/private/tmp/toas-cycle-sidebar.VLvRCe/writer-replay.{py,log}` and
+`/private/tmp/toas-cycle-sidebar.VLvRCe/rpc-replay.{py,log}`. The probes
+use the real handler and a deterministic stand-in at the provider boundary.
+The direct handler exercises the submitted payload without opening a daemon
+socket. No local code or test changes were needed for this pass.
+
+Before editing, have the operator confirm the pre-edit assertions,
+including how distinct-parent ties and sealed-only candidates should
+refuse, and whether activity-only audit may create a journal on async
+refusal. Keep successful scoped output gated on the locked append result.
