@@ -276,3 +276,76 @@ The 11 focused graph and CLI channel tests pass. The PM ran the full
 check on the identical runtime: 4,374 passed, nine skipped, 100% coverage,
 17 acceptance scenarios, Ruff, and mypy. The full log is
 `/private/tmp/toas-cycle-01a24837-pm-check.log`.
+
+### Request and reply boundaries for sidebar stepping
+
+At `1d3e9c50`, put this draft in a clean fixture's `.toas/session.md`:
+
+~~~markdown
+## TOAS:USER
+
+Main conversation
+
+## TOAS:CHANNEL sidebar
+
+### TOAS:USER
+
+```text
+/model select fixture-missing
+```
+~~~
+
+With `TOAS_RPC_MODE=off`, `toas llm-input --envelope` shows the side USER
+and fenced text literally and creates no journal. `toas step --preview-request`
+refuses the active channel and leaves an empty journal. Both leave the
+authored file byte-identical, including CRLF. The CLI currently refuses
+before calling the generation planner.
+
+Directly supplying the ordered side turns to the ordinary
+`resolve_model_invocation` seam reproduces a second gap. With an
+`OperatorConfig()` and a fixture base model, it raises
+`active model target unavailable: fixture-missing` for the example above.
+It also does so when that line is an unfenced USER message, preamble, or
+earlier ASSISTANT message. A final USER line `/model fixture-alt` silently
+selects `fixture-alt`. Plain prose leaves the model selection unchanged.
+The ordinary planner scans turn content for runtime selection independently
+of frontier dispatch. Passing explicit projected `request_messages` and a
+separate empty selection history preserved the fixture model and every side
+message in all six cases. This isolates the seam in the fixture. Production
+still needs to thread the effective policy context and prove provider
+request parity. Explicit request messages also bypass native advertisement.
+
+A second probe built an assistant artifact with ordinary
+`GenerationRunner.build_artifacts`, inserted it into the parsed open
+document, rendered it, and reparsed. The answer contained a literal
+`## /TOAS:CHANNEL`, which the renderer escaped correctly. With compact
+or inline telemetry, the generation artifact supplied
+`## TOAS:ASSISTANT <telemetry>` as its explicit marker. The channel
+renderer kept the outer marker, and the parser refused adoption because
+the open channel was unclosed at the new outer turn. Off and comment
+styles round-tripped the answer inside the sidebar. Scoped reply rendering
+must handle telemetry when it emits an adoptable turn.
+
+Pre-edit assertions for the routing slice, in addition to the parent and
+rollover checks above:
+
+| State | Assertion | Baseline path or gap |
+| --- | --- | --- |
+| Fresh USER prose, preamble, quoted selector, or prior assistant selector | `preview.messages == provider_request.messages == expected_side_messages`; for literal selectors, `preview.model == provider_request.model == selected_fixture_model` | Draft projection passes. Step preview refuses; direct ordinary planning interprets selector text. |
+| Supported reply rendering with off, inline, compact, or comment telemetry | After appending stdout, `parsed.active_channel.turns[-1]["role"] == "assistant"` and content equals the literal reply | Ordinary decorated artifact round-trips off/comment. Compact/inline produce an outer marker. |
+| Assistant adopted, blank USER staged, then filled | The assistant step has zero provider requests. The filled USER's durable parent is the adopted assistant, even when an unadopted generated sibling exists. | Flat parse refuses. Existing channel writer accepts only one observed tip. |
+| Malformed, unsupported, or tied across distinct append parents | No provider call, output consequence, or transcript/journal writes. Preview follows the same target decision. | CLI touches the journal before parse; writer rejects multiple tips before writing. |
+| Side prefix edited, target changed after inference, or selected parent sealed | Prior segment bytes stay intact. The committed reply refers to the source-qualified parent chosen from the authored prefix, or the invocation visibly refuses append. | Earlier writer replay covers branching and sealed-only refusal. Locked occurrence selection and cross-segment carry remain open. |
+| Selected buffer supplied via local stdin or daemon/editor, including CRLF | Compare request and parent with the disk-control replay. Side-only changes leave the default main input and durable main head unchanged. | Draft inspection transport checks pass. Step routing is unexercised. |
+| Model failure, cancellation, and retry | No fabricated assistant, no history rewrite, and a fresh retry derives its parent from the submitted turns. | Ordinary generation writes failure audit separately; sidebar cancellation and retry remain unexercised. |
+
+Apply the state-assertion-fix-gate before changing dispatch or persistence.
+Complete the unexercised cases and have the operator confirm the pre-edit
+assertions. Then use the same scoped request plan for both preview and step.
+No runtime or test code changed during this replay.
+
+Six planner cases and four reply-rendering cases passed the baseline
+assertions. The 21 channel-focused cases in `tests/test_transcript.py`
+and `tests/test_cli.py` also passed. Scratch captures and fixtures are
+`/private/tmp/toas-pm-dec06.L3xDZy/sidebar-planner-replay.{py,log}` and
+`/private/tmp/toas-pm-dec06.L3xDZy/sidebar-render-replay.{py,log}`.
