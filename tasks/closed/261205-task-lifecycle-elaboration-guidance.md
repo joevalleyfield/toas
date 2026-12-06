@@ -74,3 +74,21 @@ Two omissions in the discipline layer, both of which produced wrong moves:
 
 - Edit `## Lifecycle Notes` and the Requirements Parent Pattern guidance.
 - Run the workboard sync after keyword changes.
+
+## Progress Evidence
+
+Closed: `tasks/README.md` states the stage progression (inception ->
+elaboration -> implementation-ready -> implementation progress -> exit),
+states that elaboration refines the task file by replacement rather than
+deferring to a follow-on, and defines "focused" follow-ons as a cohesive
+change request rather than one stage. A reader can now determine from the
+README alone whether a task is implementation-ready or exit-eligible, and
+the sizing norm is stated once instead of being re-derived per session.
+
+The README update and this closure land in the same change, per the
+requirement that a commit achieving a task's ends stitches progress to it.
+
+Not addressed: the broader lifecycle-keyword vocabulary pass named in Open
+Fronts. `261205-model-help-operator-command-seam` was promoted from
+`inception` to `active` during this work; whether other open tasks carry
+stale lifecycle keywords is unexamined.

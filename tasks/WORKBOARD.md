@@ -396,7 +396,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-model-help-operator-command-seam]** Give the model an advertised way to obtain correct operator-command (slash) syntax and hand exact commands to the user, without reading source.
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261205-task-lifecycle-elaboration-guidance]** Make `tasks/README.md` state how a task transforms from inception to exit, so elaboration refines the task file itself instead of being deferred to a ...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -463,9 +462,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
+- **[T261205-task-lifecycle-elaboration-guidance]** Make `tasks/README.md` state how a task transforms from inception to exit, so elaboration refines the task file itself instead of being deferred to a ...
 - **[T261205-graph-native-channel-side-branch-storage-and-lineage]** Graph-native channel side-branch storage and lineage
 - **[T261205-consolidate-pm-engineering-cycle-output]** Consolidate PM-engineering cycle output
-- **[T261203-state-episode-entry-and-exit]** Implement the minimal boundary-fluid transition between normal conversation and state-step mode: `/state [--template <name>] [--blank] [goal...]` oper...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

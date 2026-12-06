@@ -147,13 +147,33 @@ These are freeform theme keywords that can be used as needed:
 
 ## Lifecycle Notes
 
+Stages are a progression one task goes through, not a classification of
+tasks. An inception task is an implementation-ready task that is not yet
+implementation-ready.
+
 - `inception` means a task captures a known pressure or intended future work
   area before it is ready to declare an operating status, owner, sequence, or
   implementation plan.
 - Inception tasks should be light. They should explain why the pressure exists
   and what evidence would let the task leave inception.
+- Elaboration is the task's own work, not a follow-on's. Design truth,
+  rejected candidates, and confirmed facts land in this task's file by
+  refinement and replacement. An elaborated task should look visibly
+  different from the one that was filed.
+- Implementation-ready means the change request names an owner seam, has a
+  test story through a public entrypoint, and has acceptance criteria
+  describing the finished behavior rather than the design question.
+- Implementation progress is recorded in the task file as the change lands.
+- Exit means the task's acceptance criteria are met with evidence. Meeting
+  the design criteria of a task that has not yet been implemented does not
+  close it.
 - Do not pair `inception` with `active` or `parked` unless the task has been
   explicitly promoted or deferred after a real triage pass.
+
+Task files are living documents: refine and replace their sections as
+understanding sharpens, and do not preserve a filed draft for its own sake.
+A follow-on exists to close a gap in code, docs, or tests -- not to
+continue the thinking this task should be doing.
 
 ## Requirements Parent Pattern
 
@@ -186,7 +206,11 @@ Guidance:
 - open a follow-on when one seam has a clear owner, acceptance shape, and test
   story
 - prefer multiple focused follow-ons over one broad "implement the design"
-  child
+  child. "Focused" means a cohesive change request -- a feature or a
+  contiguous group of slices -- not one stage of one
+- the design work a follow-on needs belongs to the parent. A follow-on
+  refines its own shape as the gap becomes concrete, but it does not
+  re-derive the requirements it is closing
 - update the parent task with links/disposition notes as follow-ons are opened
   so it remains the dispatch point
 
