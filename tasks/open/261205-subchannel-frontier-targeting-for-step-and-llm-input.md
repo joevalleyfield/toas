@@ -20,11 +20,11 @@ Implements **R3** and **D4** (`toas llm-input` inspection parity) from `261205-i
 
 Before implementing, audit `src/toas/runtime/step_runtime.py`, `src/toas/runtime/step_context_runtime.py`, `src/toas/runtime/step_generation_runtime.py`, and the `llm-input` CLI view path so open-channel frontiers route through the existing `step` and `llm-input` pipelines rather than introducing a separate step loop.
 
-Parse the channel header with the existing transcript parser. Pass the
-ordered projection to the graph writer and use that same sequence for
-inference. For `continue=`, resolve the channel ID through
-`list_heads(events, channel=channel_id)`, then pass the observed head to
-`write_projected_channel_turns` so the writer can recheck it under lock.
+Parse the document with the existing transcript parser. Match the
+authored channel occurrence before aligning its inner turns. Share the
+ordered authored sidebar turns between reconciliation and request
+projection. Profile-specific help or main context can be added to the
+request without changing the append parent.
 
 ## In Scope
 
@@ -37,15 +37,16 @@ inference. For `continue=`, resolve the channel ID through
 ## Out of Scope
 
 - Channel-native tool calling inside `### TOAS:ASSISTANT` (deferred to a follow-on once basic inference cadence works).
+- Explicit `continue=` composition across intervening main turns.
 - Rich `help` progressive-disclosure references and `meta` projection presets (`261205-help-and-meta-subchannel-projection-profiles`).
 
 ## Acceptance Criteria
 
 1. `toas step` and `toas llm-input` transparently target an open `## TOAS:CHANNEL` frontier and ignore closed channels when on the main thread.
 2. Targeted runtime/CLI tests achieve 100% coverage on modified/added code.
-3. For an open channel, the ordered turns passed to reconciliation match
-   those supplied to inference. Check the projected turns and the resulting
-   append parent together.
+3. Preview and inference use the same request projection. Assert the
+   authored side turn order and the resulting append parent separately.
+   Adjacent USER turns can coalesce in the request.
 
 ## Closed channel source lookup
 
@@ -220,7 +221,11 @@ turns give no durable signal about whether a block is new or already in
 use. An ordinal, source position or content hash would change meaning
 when text is edited, reordered or copied.
 
-### Assertions and next decision
+### Assertions from the writer replay
+
+The ID-based calls below describe the existing public writer and its
+limits. The executable slice uses authored occurrences and side-prefix
+matching.
 
 | State | Check at the public boundary | Current result |
 | --- | --- | --- |
@@ -233,22 +238,27 @@ when text is edited, reordered or copied.
 | Absent or stale selection under interleaving | On stale selection, `journal_after == journal_before`; rejected dispatch publishes no assistant output or tool facts | The writer refuses a stale observed head. No model or editor lifecycle is wired yet. |
 | Existing main history and closed channel with duplicated `/pwd` plus `/step` | `main_views_after == main_views_control` for side work, and `closed_channel_bytes_after == closed_channel_bytes_before`; main command counts equal the no-channel control | Local CLI recheck retained the buffer but printed one extra budget RESULT and appended a second command request/result pair. Source-span repair remains separate. |
 
-Before routing execution, decide how a durable channel is selected across
-steps and after an edit creates sibling heads. One bounded option is to
-require an explicit journal-scoped `id=` to execute the first slice,
-treat deliberate reuse of that ID from another buffer as selection, and
-refuse duplicate declarations in the same buffer. Keep unnamed draft
-inspection available. Give the authored projection a way to continue an
-edited branch even when the journal preserves its sibling. Resolve the
-namespace after rollover. One bounded behavior is to refuse a name known
-only in sealed history until cross-segment continuation is specified.
-The sealed and new hot sources both allocated `n1` in the independent
-rollover replay, so an across-segment head selector needs its source. If the
-original unnamed workflow must execute from the first slice, decide how
-the durable ID is exposed or bound and how copies and reordered blocks
-behave.
+### Ready slice for unnamed channels
 
-After that decision, verify a fresh local process per action, then repeat
+Route a fresh unnamed sidebar through USER inference, reply adoption,
+blank USER staging, and follow-up. Use full transcript alignment to
+identify its occurrence and sidebar LCP to reuse its matched turns and
+branch on edits. An edited branch can continue when its prefix matches
+farther than its sibling's. A tie on the same append parent can proceed.
+Use a documented predictable choice or a visible ambiguity when tied
+candidates imply different parents.
+
+Exercise two unnamed blocks with identical openings. Edit a reply in the
+second and verify a new step follows the edited branch. Then edit an
+earlier turn that changes the attachment's graph parent and verify that an
+unchanged descendant is rebased where applicable. Force rollover and check
+the next step's parent, the old lineage's readability, and unchanged
+main-thread request content when only sidebar text changes. Carry forward the
+matched elements touched by full alignment. The old and new sources both
+allocated `n1` in the replay, so cross-source references need qualification
+or remapping. Recheck the chosen parent under the journal lock.
+
+Verify a fresh local process per action, then repeat
 with a selected daemon/editor buffer that has different text from disk.
 Include previews, refusal without journal creation, byte-prefix journal
 checks, model failure or cancellation and retry, and stale observed heads

@@ -63,40 +63,35 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 ## Open Design Decisions (Discovery Prompts)
 
 1. **D1. Transcript syntax (Settled)**: `## TOAS:CHANNEL <kind> [key=val ...]` ... `## /TOAS:CHANNEL` with scoped `### TOAS:USER` / `### TOAS:ASSISTANT` inner turns and optional unadorned initial preamble before the first `### TOAS:*` turn. (Note: `help` / `sidebar` / `meta` is an open set of channel kinds.)
-2. **D2. Durable history representation and projected prefix**: Channel turns
-   are message events. Their parent comes from LCP against the channel's
-   projected working transcript. A fresh-start channel begins with its
-   custom system message and starts under the virtual root when no prefix
-   matches. For a continuation through main history, the candidate
-   projection includes the main prefix through the continuation point as
-   ordered turns. LCP and inference use the same projected turn sequence.
-   A matched prefix supplies the branch point. Channel
-   metadata supplies scope and provenance. Default main views and alignment
-   remain scoped to main turns.
+2. **D2. Durable history and projection**: Channel turns are message events.
+   Start a fresh side lineage at the virtual root when no side prefix
+   matches. Use main-filtered LCP for ordinary main alignment, full
+   transcript LCP for channel placement and rollover, and a sidebar-local
+   LCP to align the turns on the selected side lineage. Match channel
+   structure in authored order. An edit that changes a graph parent
+   changes the affected descendants' identities, even when their text
+   can be reused.
+   A profile can include a help seed or main-thread subject in the model
+   request without making either a graph parent. Add shared ancestry when
+   a concrete workflow benefits from inheriting main-thread changes.
+   Keep the actual model request inspectable in the append-only history.
 3. **D3. Help ("down") context & skill/tool binding (Settled in principle)**: `help` starts blank (no main-thread turns) with a progressive-disclosure help reference; full progressive disclosure depends on channel-native tool calling (or future preemptive RAG). Channels should leave room in header syntax for optional `model=` / `skill:` overrides.
 4. **D4. Meta ("up") encapsulation & inspection (Settled in principle)**: `meta` selects a projection of the parent lineage and encapsulates whatever that projection produces as its subject; `toas llm-input` projects the active open channel when the frontier is inside one. Specific selectable projection presets remain to be named.
 5. **D5. Multi-channel & editing semantics**:
    - Closed stays sealed: main-thread `step` ignores closed `## TOAS:CHANNEL ...` blocks; editing/re-projecting an earlier channel requires explicitly unsealing it (dropping `## /TOAS:CHANNEL`) at the active frontier.
-   - Multiple channels in one `session.md`: each `## TOAS:CHANNEL <kind>` block starts a new channel instance by default; continuing an earlier channel across intervening main turns uses an explicit `key=val` identifier on the header (e.g., `id=<channel_id>` / `continue=<channel_id>`).
-   - **Decision before stepping:** choose how an open block declares its
-     journal channel identity. The bounded first release could require an
-     operator-authored `id=` for execution and keep anonymous blocks
-     inspectable. Keeping anonymous blocks executable would require an
-     explicit mechanism for the operator to adopt a stable generated ID
-     in the transcript. An identical prefix, buffer position, or channel
-     kind cannot by itself distinguish a new instance from a repeat step.
-     Define the journal namespace, what reusing an ID in another buffer
-     means, and how duplicate declarations are diagnosed. Include IDs whose
-     heads moved to a sealed segment. The current hot-only writer can
-     allocate a second root under the same ID after rollover. A head
-     reference used across segments must identify its source.
-   - **Decision after edits:** the authored turns must determine alignment
-     within the chosen instance. A candidate is the unique longest
-     matching prefix across that channel's heads. Confirm when a tied
-     match can use a common append parent and when an ambiguous parent
-     needs explicit selection before dispatch. The current writer's refusal of
-     every multi-head channel prevents a normal follow-up after an edit.
-     See the [frontier identity replay](261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-identity-across-steps).
+   - **Unnamed channels can step.** Each structurally distinct block is
+     a separate occurrence, including two blocks with identical text.
+     Match the authored occurrence before comparing its side turns. A
+     matching side prefix supplies the append parent after an edit. If
+     tied candidates imply different parents, use a predictable selection
+     or surface the ambiguity. An event reference can be internal.
+   - **Rollover preserves the full match.** Carry forward the matched
+     main and side elements needed for stepping and inspection. Preserve
+     their relationships through source-qualified references or remapping
+     and revalidate the append parent under the journal lock. Keep the
+     sealed journal intact. See the [frontier identity replay](261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-identity-across-steps).
+   - Explicit reuse across intervening main turns via `continue=` remains
+     a separate affordance. Define its composition when a caller needs it.
    - The first `help`, `sidebar`, and `meta` affordances determine the
      projections to implement. Leave open whether a resumed channel omits
      intervening main turns, presents them together as a block, or includes
@@ -111,8 +106,8 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 - [x] Split into bounded implementation follow-ons:
   1. `261205-transcript-channel-block-parsing-and-rendering`
   2. `261205-graph-native-channel-side-branch-storage-and-lineage` (landed)
-  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (draft inspection landed; step awaits D5)
-  4. `261205-help-and-meta-subchannel-projection-profiles` (blocked by 3)
+  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (draft inspection landed; basic step ready)
+  4. `261205-help-and-meta-subchannel-projection-profiles` (inspection can start; step parity follows 3)
   5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (parser dependency landed)
 
 ## Out of Scope
