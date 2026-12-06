@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-05
+> **Last Sync:** 2026-12-06
 
 ## 0. Manual Triage
 
@@ -393,7 +393,6 @@ Neither dated vote is a literal current queue.
 - **[T261204-state-step-repair-roundtrip]** Status: OPEN; design capture
 - **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
-- **[T261205-model-help-operator-command-seam]** Give the model an advertised way to obtain correct operator-command (slash) syntax and hand exact commands to the user, without reading source.
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
 <!-- WORKBOARD:NOW:END -->
@@ -463,8 +462,8 @@ should return only with a current timing reproduction.
 - **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
 - **[T261205-task-lifecycle-elaboration-guidance]** Make `tasks/README.md` state how a task transforms from inception to exit, so elaboration refines the task file itself instead of being deferred to a ...
+- **[T261205-model-help-operator-command-seam]** Give the model an advertised way to obtain correct operator-command (slash) syntax and hand exact commands to the user, without reading source.
 - **[T261205-graph-native-channel-side-branch-storage-and-lineage]** Graph-native channel side-branch storage and lineage
-- **[T261205-consolidate-pm-engineering-cycle-output]** Consolidate PM-engineering cycle output
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

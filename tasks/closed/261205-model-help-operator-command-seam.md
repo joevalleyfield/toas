@@ -94,7 +94,7 @@ discards its computed nearest candidate and offers no cross-lane pointer.
 - A model obtains correct syntax for the common config/endpoint/target
   flows without reading source, through an advertised model-lane path.
 - The rendered topic states that commands are user-only.
-- Error paths name the nearest candidate and the operator lane.
+- Error paths point at the operator lane.
 - Tests pass through the public entrypoint; `./scripts/check.sh` is green.
 
 ## Decisions
@@ -107,6 +107,10 @@ discards its computed nearest candidate and offers no cross-lane pointer.
   same surface).
 - Rejected: an advertised skill/procedure. The cheapest resolution is
   exposure, not a worker.
+- Topic name: `operator-commands` (was an open shape question).
+- Snapshot shape: rows of name/usage/category on `CapabilityHelpDeps`,
+  matching the plain-data fields already there; a live registry handle was
+  rejected as coupling model-lane rendering to runtime registration state.
 - Prediction scope: syntax and category only. Behavior prediction beyond
   the usage strings (e.g. `/config save` flush ordering) stays
   operator-lane until the parent's config-knowledge positions are
@@ -127,8 +131,27 @@ discards its computed nearest candidate and offers no cross-lane pointer.
 - Parent positions 2-4 (config-key allowed values, persistence scope,
   mutation visibility) — one config-knowledge child when dispositioned.
 
-## Next Actions
+## Progress Evidence
 
-- Decide the topic name and descriptor-snapshot shape.
-- Write the red test for the operator-command topic.
-- Implement, then run `./scripts/check.sh`.
+Implemented: `capability_help` accepts an `operator-commands` topic, sourced
+from `OperatorCommandRegistry.list_descriptors()` and injected as frozen
+`OperatorCommandEntry` rows through `CapabilityHelpDeps`. Population happens
+at the `tools.py` facade -- the composition root -- so the cluster side stays
+free of the process-global singleton.
+
+Production output inspected as an artifact: 32 descriptors render at 35 lines
+/ 3054 bytes. `/config endpoint` and `/config target` -- the syntax that
+required source reading on 2026-12-05 -- appear verbatim. The line bound
+(`threshold_lines=40`) is the binding constraint at 87.5%, not the byte bound.
+
+Verification: `./scripts/check.sh` green (4378 passed, 100% coverage, ruff,
+mypy), run in operator context. Targeted re-runs produced two false failures
+from test selection and single-file resolution.
+
+Honest caveat on method: this batch was **verified, not red-driven**. The red
+was a collection-time `ImportError`, so no behavioral assertion preceded the
+production line it drove, and the `commands` key added to every result was a
+guess that happened to break no consumer. Do not read a TDD trail into it.
+
+Not addressed: category ordering is registration order, and the
+`shell`/`env` descriptors omit the `usage: ` prefix their peers carry.

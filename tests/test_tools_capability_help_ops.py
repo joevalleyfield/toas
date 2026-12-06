@@ -6,6 +6,7 @@ import pytest
 
 from toas.tools_cluster.capability_help_ops import (
     CapabilityHelpDeps,
+    OperatorCommandEntry,
     resolve_capability_topic,
     run_capability_help,
     select_tools_for_topic,
@@ -32,6 +33,10 @@ def _deps() -> CapabilityHelpDeps:
         shell_allowed={"echo", "pwd"},
         assistant_timeout_s=900,
         assistant_timeout_source="session_override",
+        operator_commands=(
+            OperatorCommandEntry("config", "/config endpoint <name> <url>", "configuration"),
+            OperatorCommandEntry("model", "/model select <target>", "models"),
+        ),
     )
 
 
@@ -112,3 +117,32 @@ def test_tool_definitions_default_and_custom_registry():
     assert "default_args" not in custom_defs["dummy"]
     assert "arg_types" not in custom_defs["dummy"]
 
+
+
+def test_operator_commands_topic_lists_usage_and_marks_user_only():
+    deps = _deps()
+    assert resolve_capability_topic("operator-commands", deps=deps) == "operator-commands"
+    assert select_tools_for_topic("operator-commands", deps=deps) == ()
+
+    out = run_capability_help({"topic": "operator-commands"}, deps=deps)
+    assert out["ok"] is True
+    assert out["topic"] == "operator-commands"
+    assert out["commands"] == ["config", "model"]
+    assert out["tools"] == []
+    assert "command(s)" in out["summary"]
+
+    content = out["content"]
+    assert "/config endpoint <name> <url>" in content
+    assert "/model select <target>" in content
+    assert "configuration" in content
+    assert "user runs" in content
+    assert "do not attempt" in content
+    assert any(
+        "operator-commands" in line for line in tool_detail_lines("capability_help", deps=deps)
+    )
+
+
+def test_unknown_topic_error_points_at_operator_lane():
+    deps = _deps()
+    with pytest.raises(RuntimeError, match="user runs /help"):
+        run_capability_help({"topic": "missing"}, deps=deps)

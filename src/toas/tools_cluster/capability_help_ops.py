@@ -84,12 +84,25 @@ TOOL_EXAMPLES: dict[str, str] = {
 }
 
 
+OPERATOR_COMMAND_TOPIC = "operator-commands"
+
+
+@dataclass(frozen=True)
+class OperatorCommandEntry:
+    """One operator command as rendered for the model lane."""
+
+    name: str
+    usage: str
+    category: str
+
+
 @dataclass(frozen=True)
 class CapabilityHelpDeps:
     registry: dict
     shell_allowed: set[str]
     assistant_timeout_s: int | None = 5
     assistant_timeout_source: str = "default"
+    operator_commands: tuple[OperatorCommandEntry, ...] = ()
 
 
 def tool_summary(name: str) -> str:
@@ -186,7 +199,9 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
         )
         lines.append(f"  limits: workspace-bounded; {limit}: {allowed}")
     if name == "capability_help":
-        lines.append("  topics: core, editing, shell, debug, all, or any single tool name")
+        lines.append(
+            "  topics: core, editing, shell, debug, all, operator-commands, or any single tool name"
+        )
     if name == "apply_patch":
         lines.append("  callable shape: use `arguments.patch` with *** Begin Patch / *** End Patch envelope")
         lines.append("  behavior: fails on context mismatch; does not silently relocate edits")
@@ -212,7 +227,12 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
 
 
 def resolve_capability_topic(topic: str, *, deps: CapabilityHelpDeps) -> str:
-    if topic in CAPABILITY_TOPICS or topic == "all" or topic in deps.registry:
+    if (
+        topic in CAPABILITY_TOPICS
+        or topic == "all"
+        or topic == OPERATOR_COMMAND_TOPIC
+        or topic in deps.registry
+    ):
         return topic
     aliases = {
         "capabilities": "core",
@@ -233,10 +253,15 @@ def resolve_capability_topic(topic: str, *, deps: CapabilityHelpDeps) -> str:
             best_name = candidate
     if best_name and best_ratio >= 0.72:
         return best_name
-    raise RuntimeError(f"unknown capability_help topic: {topic}")
+    raise RuntimeError(
+        f"unknown capability_help topic: {topic}; "
+        "operator command syntax lives in the operator lane -- the user runs /help <topic>"
+    )
 
 
 def select_tools_for_topic(topic: str, *, deps: CapabilityHelpDeps) -> tuple[str, ...]:
+    if topic == OPERATOR_COMMAND_TOPIC:
+        return ()
     if topic in CAPABILITY_TOPICS:
         return tuple(name for name in CAPABILITY_TOPICS[topic] if name in deps.registry)
     if topic == "all":
@@ -246,24 +271,41 @@ def select_tools_for_topic(topic: str, *, deps: CapabilityHelpDeps) -> tuple[str
     raise RuntimeError(f"unknown capability_help topic: {topic}")
 
 
+def operator_command_lines(*, deps: CapabilityHelpDeps) -> list[str]:
+    lines = [
+        "operator commands: the user runs them, not the model.",
+        "hand the exact command over; do not attempt it.",
+    ]
+    for entry in deps.operator_commands:
+        lines.append(f"- {entry.name} [{entry.category}]: {entry.usage}")
+    return lines
+
+
 def run_capability_help(args: dict, *, deps: CapabilityHelpDeps) -> dict:
     topic = args.get("topic", "core")
     if not isinstance(topic, str) or not topic.strip():
         raise RuntimeError("invalid arguments for tool capability_help: topic must be a non-empty string")
     requested = topic.strip().lower()
     normalized = resolve_capability_topic(requested, deps=deps)
-    selected = select_tools_for_topic(normalized, deps=deps)
-    lines = [f"capability help: {normalized}"]
-    if normalized != requested:
-        lines.append(f"normalized from topic: {requested}")
-    lines.append("aliases accepted: operation/tool_name, arguments/args/params, intent/intention")
-    for name in selected:
-        lines.extend(tool_detail_lines(name, deps=deps))
+    operator_topic = normalized == OPERATOR_COMMAND_TOPIC
+    if operator_topic:
+        entries = [entry.name for entry in deps.operator_commands]
+        lines = [f"capability help: {normalized}", *operator_command_lines(deps=deps)]
+    else:
+        entries = list(select_tools_for_topic(normalized, deps=deps))
+        lines = [f"capability help: {normalized}"]
+        if normalized != requested:
+            lines.append(f"normalized from topic: {requested}")
+        lines.append("aliases accepted: operation/tool_name, arguments/args/params, intent/intention")
+        for name in entries:
+            lines.extend(tool_detail_lines(name, deps=deps))
+    label = "command(s)" if operator_topic else "tool(s)"
     return {
         "tool_name": "capability_help",
         "ok": True,
-        "summary": f"{normalized}: {len(selected)} tool(s)",
+        "summary": f"{normalized}: {len(entries)} {label}",
         "topic": normalized,
-        "tools": list(selected),
+        "tools": [] if operator_topic else entries,
+        "commands": entries if operator_topic else [],
         "content": "\n".join(lines),
     }

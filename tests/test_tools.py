@@ -2359,3 +2359,17 @@ def test_tool_definitions_exposed():
     assert defs["write_file"]["arg_types"]["content"] == "str"
     assert defs["replace_block"]["arg_types"]["ensure_trailing_newline"] == "bool"
 
+
+
+def test_capability_help_operator_commands_from_registry():
+    result = execute_call({"tool_name": "capability_help", "args": {"topic": "operator-commands"}})
+    assert result["ok"] is True
+    assert result["topic"] == "operator-commands"
+    assert result["tools"] == []
+    assert "config" in result["commands"]
+    assert "model" in result["commands"]
+    content = result["content"]
+    assert "/config" in content
+    assert "/model select <target>" in content
+    assert "do not attempt" in content
+    assert all(entry in result["content"] for entry in result["commands"])

@@ -9,6 +9,7 @@ from .config import config_from_discovered_paths
 from .procedures import load_procedure
 from .runtime.environment_policy import active_environment_policy
 from .runtime.executable_grants import ExecutableGrantDenied, ExecutableGrantPolicy
+from .runtime.operator_command_registry import get_default_operator_command_registry
 from .shell_grants import (
     normalize_shell_grants,
     shell_script_segment_commands,
@@ -19,7 +20,7 @@ from .tools_cluster.basic_ops import run_get_structure as run_cluster_get_struct
 from .tools_cluster.basic_ops import run_read_file as run_cluster_read_file
 from .tools_cluster.basic_ops import run_search as run_cluster_search
 from .tools_cluster.basic_ops import run_write_file as run_cluster_write_file
-from .tools_cluster.capability_help_ops import CapabilityHelpDeps
+from .tools_cluster.capability_help_ops import CapabilityHelpDeps, OperatorCommandEntry
 from .tools_cluster.capability_help_ops import run_capability_help as run_cluster_capability_help
 from .tools_cluster.capability_help_ops import tool_definitions as cluster_tool_definitions
 from .tools_cluster.execution import execute_plan_calls
@@ -129,6 +130,10 @@ def _run_capability_help(args: dict) -> dict:
             shell_allowed=_effective_shell_allowed(),
             assistant_timeout_s=_ASSISTANT_TIMEOUT_S,
             assistant_timeout_source=_ASSISTANT_TIMEOUT_SOURCE,
+            operator_commands=tuple(
+                OperatorCommandEntry(descriptor.name, descriptor.usage, descriptor.category)
+                for descriptor in get_default_operator_command_registry().list_descriptors()
+            ),
         ),
     )
 
