@@ -489,5 +489,8 @@ The flat cancellation control used a provider stand-in against the direct
 editor handler. Watch first returned `cancelled` with one `run_done`,
 then returned `failed` after the late callback. The journal retained
 its prefix and added a failed model-call audit with no assistant message
-or tool facts. Before opening a separate lifecycle fix, verify the
-terminal status change through the current stdio host used by the editor.
+or tool facts. The
+[Gemini REST cancellation task](261206-gemini-rest-cancellation-changes-to-failure.md)
+now owns the ordinary-chat defect. The real stdio host reproduced it using
+a gated Gemini REST stream at `36cb13c7`. Scoped cancellation and retry
+still need verification once sidebar execution is available.

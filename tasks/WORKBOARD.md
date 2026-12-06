@@ -363,7 +363,7 @@ Neither dated vote is a literal current queue.
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
   - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`)
   - 260811-activity-health-telemetry Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... (related `260602-transport-equivalence-certification`, `260530-shell-lane-spawn-semantics`)
-  - 261206-gemini-rest-cancellation-changes-to-failure Status: OPEN; reproduced through the stdio host at `36cb13c7` (related `261015-host-stream-cancellation`, `261205-subchannel-frontier-targeting-for-step-and-llm-input`)
+  - 261206-gemini-rest-cancellation-changes-to-failure (related `261015-host-stream-cancellation`, `261205-subchannel-frontier-targeting-for-step-and-llm-input`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -421,7 +421,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261206-gemini-rest-cancellation-changes-to-failure]** Status: OPEN; reproduced through the stdio host at `36cb13c7`
+- **[T261206-gemini-rest-cancellation-changes-to-failure]** 
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-state-mode-shorthand-intent-gap]** Status: OPEN; contract question, needs a recorded decision
 - **[T261206-state-stale-plan-replay]** Status: PARKED; needs reproduction. Verified observation and retraction log follow; the mechanism is not established. The source session is gone, so f...

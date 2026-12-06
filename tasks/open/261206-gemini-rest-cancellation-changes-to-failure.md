@@ -8,8 +8,6 @@ keywords: active, runtime, hardening, correctness, async, watch, cancel, stream
 Parent: `260614-architecture-follow-through-coordination`
 Related: `261015-host-stream-cancellation`; `261205-subchannel-frontier-targeting-for-step-and-llm-input`
 
-# Gemini REST cancellation changes to failure
-
 Status: OPEN; reproduced through the stdio host at `36cb13c7`
 
 ## Operator impact
@@ -24,8 +22,9 @@ Use the stdio and loopback-server setup in
 `tests/test_runtime_host_stdio_llm_standin_integration.py`. Point
 `TOAS_LLM_BASE_URL` at the loopback origin, set `TOAS_LLM_PROVIDER=gemini-rest`,
 `TOAS_LLM_MODEL=fixture`, `TOAS_LLM_API_KEY=not-needed`, and
-`TOAS_RPC_MODE=off`. Run `python -m toas host serve --stdio-json` with a
-fresh workdir. Keep a CRLF session file on disk, and submit
+`TOAS_RPC_MODE=off`. From a fresh workdir start
+`python -m toas host serve --stdio-json --owner-pid <client-pid>` while
+the client stays running. Keep a CRLF session file on disk, and submit
 `## TOAS:USER\r\nSubmitted only\r\n` via `step_async.session_text`.
 
 1. Return two SSE packets from POST
@@ -50,7 +49,9 @@ bytes and adds a started run, an LLM call error containing
 message or tool facts and leaves the disk transcript byte-identical.
 The same Gemini REST response succeeds without cancellation. The Engineer
 also verified that an OpenAI-compatible stream remained cancelled in the
-corresponding test.
+corresponding test. The replay used loopback endpoints and exercised the
+editor's wire protocol. Live Gemini and Vim's behavior after the first
+terminal notification remain unverified.
 
 The synchronous Gemini REST stream registers a no-op closer and catches
 the cancellation raised by the late delta. Shared generation also
@@ -71,7 +72,8 @@ ownership together with the provider and generation error paths.
    outcome explicit. Exercise the next fresh step with edited authored text
    to verify the cancelled reply was never adopted.
 
-Engineer wire captures and the probe are in
-`/private/tmp/toas-stdio-cancel-261206.sG2Rw7/`. The PM independently replayed
-Gemini REST cancellation and the success control. PM wire captures,
-journal and stdout are in `/private/tmp/toas-cycle-cancel.Ia4lVW/`.
+The Engineer saved the [probe](/private/tmp/toas-stdio-cancel-261206.sG2Rw7/probe.py)
+and [wire frames](/private/tmp/toas-stdio-cancel-261206.sG2Rw7/gemini-rest-cancel/frames.json).
+The PM independently replayed the
+[cancellation](/private/tmp/toas-cycle-cancel.Ia4lVW/host-cancel.log)
+and [success control](/private/tmp/toas-cycle-cancel.Ia4lVW/host-control.log).
