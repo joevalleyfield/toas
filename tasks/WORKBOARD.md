@@ -7,15 +7,17 @@
 
 ### Current focus — 2026-12-07
 
-The [state-batch recovery investigation](closed/261201-preserve-state-batch-result-identity.md#remaining-recovery-contract)
-verified that two runs from the same state retain distinct attempt IDs and
-different output. The transcript and history views show the state seed,
-and using an attempt ID as a transcript anchor returns empty output.
-Adopting captured stdout from the first run still restores its original
-observation after the second run. The next implementation can use
-`toas transcript <anchor> --attempt attempt1`. Assign ordinals when an
-execution starts and recover only recorded outcomes with verified
-source and execution identity.
+[State-batch attempt recovery](closed/261201-preserve-state-batch-result-identity.md)
+now returns the recorded USER/RESULT turns for `toas transcript <anchor>
+--attempt attempt1`. A later run and removal of the input file leave the
+original result available for explicit adoption. Interrupted runs keep
+their number. Source-qualified inspection keeps sealed and hot attempts
+separate even when both sources use the same message ID.
+
+Next, exercise the [state episode stabilization workflow](open/260926-state-step-requirements.md#state-mode-stabilization-work-plan-2026-12-06)
+through entry, approval, recovered result adoption, inference, and exit.
+Use that end-to-end trace to pick a concrete state alignment or projection
+gap before changing shared history behavior.
 
 The [inline channel parser](closed/261205-transcript-channel-block-parsing-and-rendering.md)
 and [durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)
@@ -187,9 +189,9 @@ surviving body the deleted operation's artifact metadata.
 [State-batch RESULT identity](closed/261201-preserve-state-batch-result-identity.md#implementation-evidence-2026-12-06)
 now survives edits, reordering, and deletion in the local CLI request.
 An explicitly re-exposed plan gets a new run handle for the same operation
-IDs. Both daemon watch and persistent Vim delivery are verified. A fresh
-`toas transcript` still projects only the state seed after the batch,
-even though the journal records all three outcomes.
+IDs. Both daemon watch and persistent Vim delivery are verified. Use
+`toas transcript <anchor> --attempt attempt1` to recover the original batch
+results for review and adoption.
 
 [Projection discoverability](closed/260823-projection-discoverability.md#cli-help-correction-2026-12-01)
 is verified and closed. Top-level and transcript help describe the emitted
@@ -311,10 +313,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Define explicit state-batch recovery.** Use the
-   [state-batch recovery brief](closed/261201-preserve-state-batch-result-identity.md#remaining-recovery-contract)
-   to settle how a read-only projection selects the original attempt when
-   the same state anchor has more than one run.
+2. **Verify the complete state episode.** Use the
+   [stabilization work plan](open/260926-state-step-requirements.md#state-mode-stabilization-work-plan-2026-12-06)
+   to trace approval, recovered result adoption, inference, and exit under
+   the authored transcript's current alignment.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct

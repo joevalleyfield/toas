@@ -166,6 +166,14 @@ Deleting a result removes that operation's output from the next model
 request. Unverified results from a batch are included as authored
 observation text.
 
+Recover a recorded batch with `toas transcript n1 --attempt attempt1`,
+using the durable message ID of the state that proposed it. The command
+prints adoptable USER/RESULT turns with their original execution handles.
+Review the output before appending it to the working transcript. Attempts
+are numbered by when they started, so an interrupted attempt still occupies
+its number. For a sealed journal, use a source-qualified anchor such as
+`toas transcript 000001:n1 --attempt attempt1 --sources segments`.
+
 For ordinary commands in a state episode, `step` dispatches intent from the
 latest USER or CONTROL turn. An explicit `/run` there still searches the
 preceding transcript for a plan.

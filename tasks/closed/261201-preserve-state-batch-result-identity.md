@@ -401,3 +401,16 @@ coverage, 17 acceptance scenarios, Ruff, and mypy.
 - The full gate passed with 4,456 tests, nine skips, 100% statement
   coverage, 17 acceptance scenarios, Ruff, and mypy.
   Log: `/private/tmp/toas-ordinal.RuagrC/engineer-check-closure.log`.
+
+The PM replayed the integrated checkout independently and inspected the CLI
+help, both recovered outputs, and the preview after adopting the earlier
+attempt. A bare missing journal stayed absent. A sealed gzip segment and an
+explicit source path both preserved the original attempt output. A loopback
+model proposed a separate batch at `n2`. Recovery after deleting its input
+left the transcript and journal byte-identical and sent no second request.
+The matching and previous daemon versions both produced the expected CLI
+output. Captures are under `/private/tmp/toas-ordinal.RuagrC/` and
+`/private/tmp/ord-rpc.MyoELP/` and `/private/tmp/ord-rpc.CvNNUg/`.
+The full integrated check passed with 4,456 tests, nine skips, 100% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy. Log:
+`/private/tmp/toas-ordinal.RuagrC/primary-check.log`.

@@ -237,10 +237,10 @@ capability path, not a parallel experimental harness.
    envelopes, JSON response validation, patch behavior, and phase transitions
    can be refined at their implementation seams rather than blocking the first
    integrated slice. See the ready child
-   [`260927-state-step-alpha-loop`](260927-state-step-alpha-loop.md).
+   [`260927-state-step-alpha-loop`](../closed/260927-state-step-alpha-loop.md).
 3. **Deferred follow-ons:** model-specific capability profiles, observation
    reference selector experiments, the selectable state-history projections in
-   [`260927-state-step-history-projections`](260927-state-step-history-projections.md), broader seeds and
+   [`260927-state-step-history-projections`](../closed/260927-state-step-history-projections.md), broader seeds and
    format configuration, expanded capability scope, and RPC/async support.
 
 Do not create a parallel harness or require a general SWE schema, automatic
@@ -316,7 +316,7 @@ for this requirements-only update.
 
 | Order | Owner | Acceptance and disposition |
 | --- | --- | --- |
-| 1 | [Batch result identity](../closed/261201-preserve-state-batch-result-identity.md) | Keep adopted bodies with their operations through edits, deletions, and reruns. Implemented for stdout, request preview, and inference. Daemon and persistent Vim async delivery verified. Journal-backed history reprojection remains open. |
+| 1 | [Batch result identity](../closed/261201-preserve-state-batch-result-identity.md) | Keep adopted bodies with their operations through edits, deletions, and reruns. Implemented for stdout, request preview, and inference. Daemon and persistent Vim async delivery verified. Exact attempt recovery is available on the read-only transcript command. |
 | 2 | [Approval and run friction](261204-state-batch-grant-and-run-friction.md) | Show session grants in the approval receipt. An adopted receipt leaves the old approval settled when the proposal changes. Implemented. Decide the /run batch error cadence separately. |
 | 3 | [User shell shorthand](../closed/261206-state-mode-shorthand-intent-gap.md), [stale plan replay](../closed/261206-state-stale-plan-replay.md) | Fixed and replayed. State preview and execution resolve ordinary intent at the latest USER or CONTROL turn. An active /run still searches backward for its source plan. |
 | 4 | [Failed-response repair](../closed/261204-state-step-repair-roundtrip.md), [native tool response fallback](261204-state-step-native-tool-call-fallback.md) | CLI and persistent Vim retry verified with the rejected text and diagnostic. Use captured responses to choose a fallback grammar that stages an editable plan. |
@@ -340,7 +340,7 @@ is authorized by this planning task. The harness child separately authorizes
 its bounded experimental implementation surfaces.
 
 The integrated alpha implementation is authorized and scoped by the child
-[`260927-state-step-alpha-loop`](260927-state-step-alpha-loop.md), not by this
+[`260927-state-step-alpha-loop`](../closed/260927-state-step-alpha-loop.md), not by this
 requirements parent.
 
 ## Harness Handoff Progress
@@ -393,7 +393,7 @@ requirements parent.
   independent while sharing runtime/model/capability services. Model-specific
   tool profiles, observation-reference addressing, selectable transcript
   projections (tracked by
-  [`260927-state-step-history-projections`](260927-state-step-history-projections.md)),
+  [`260927-state-step-history-projections`](../closed/260927-state-step-history-projections.md)),
   complete grammar/seed details, expanded capability scope, and transport
   support are follow-ons. See the updated
   [contract recommendation](../planning/260926-state-step-contract.md).
@@ -414,7 +414,7 @@ packet; patches apply before external consequences; and pending tools run only
 on a later explicit `step` through the existing capability executor. The alpha
 settled its minimal turn grammar, graph records, JSON response fields, seed
 command, and interrupted-run behavior in
-[`260927-state-step-alpha-loop`](260927-state-step-alpha-loop.md).
+[`260927-state-step-alpha-loop`](../closed/260927-state-step-alpha-loop.md).
 
 The child has focused local end-to-end evidence (3,299 passing tests in the
 latest suite run; 27 failures are recorded in the child, primarily sandbox
