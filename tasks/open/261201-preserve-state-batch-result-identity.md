@@ -204,13 +204,112 @@ coverage, 17 acceptance scenarios, Ruff, and mypy.
 
 ### Remaining recovery contract
 
-After running the three-operation fixture above, run `toas transcript`
-before submitting the adopted buffer. The journal already contains the
-three `state_tool_result` records, while the projection ends at the state
-seed. The PM reproduced this before the follow-up inference.
+#### Two attempts at the same state anchor
 
-Define how the operator selects an exact recorded attempt when one state
-anchor has multiple runs. Verify that read-only recovery emits the
-original heading IDs and outcome bodies, leaves the journal and authored
-transcript byte-identical, and makes no model call or tool execution.
-Adoption remains an explicit edit to the working transcript.
+Reproduced at `e3225aa7` using fresh RPC-off CLI processes. Run this
+in a disposable directory with the checkout's `toas` on PATH.
+
+```sh
+export TOAS_RPC_MODE=off
+mkdir .toas
+cat > .toas/session.md <<'EOF'
+## TOAS:STATE/1
+
+state: {goal: verify}
+continue_on_error: true
+pending_tools:
+  - tool_name: read_file
+    args: {path: sample.txt}
+    label: sample
+  - tool_name: read_file
+    args: {path: missing.txt}
+    label: missing
+EOF
+printf 'First recorded body\n' > sample.txt
+toas step > first.md
+printf 'Second recorded body\n' > sample.txt
+toas step > second.md
+attempt=$(python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+rows = [json.loads(line) for line in Path(".toas/events.jsonl").read_text().splitlines()]
+anchored = {row["transition_id"] for row in rows
+            if row.get("kind") == "state_transition" and row.get("message_id") == "n1"}
+settled = [row["transition_id"] for row in rows
+           if row.get("kind") == "state_transition"
+           and row.get("transition_id") in anchored
+           and row.get("status") in {"completed", "failed", "cancelled", "indeterminate"}]
+assert len(set(settled)) == 2
+print(settled[0])
+PYTHON
+)
+cp .toas/events.jsonl journal-before.jsonl
+cp .toas/session.md session-before.md
+toas transcript
+toas transcript n1
+toas transcript "$attempt"
+# Expect exit 1 and a projection anchor diagnostic from this variant.
+toas transcript "$attempt" --sources hot
+toas history 50 n1
+toas history 50 "$attempt"
+cmp .toas/events.jsonl journal-before.jsonl
+cmp .toas/session.md session-before.md
+rm sample.txt
+printf '\n' >> .toas/session.md
+cat first.md >> .toas/session.md
+cp .toas/session.md session-adopted.md
+toas step --preview-request
+cmp .toas/events.jsonl journal-before.jsonl
+cmp .toas/session.md session-adopted.md
+```
+
+The reproduction looks up the handle in the journal, as an operator
+would if stdout were lost. The two stdout captures share both operation IDs and original indexes.
+Each has a distinct `st_…` execution handle and its own success body
+and missing-file diagnostic. The journal has two settled attempts
+associated with `n1` and two `state_tool_result` rows per attempt. The
+second run preserves the first journal as a byte prefix. Inspection
+leaves the transcript and journal byte-identical. The preview after
+adopting the first stdout still sends the first body and failed index
+after the source file is removed and the second attempt is recorded.
+No model call was needed for this replay.
+
+Default and `n1` transcript projections both end at the seed. Passing
+an execution handle to the positional transcript selector returns
+success with empty stdout. The corresponding history selector reports
+an empty lineage. With `--sources hot`, transcript reports that an
+execution handle is an unknown projection anchor. The projection
+selectors address durable message nodes. State projection options select
+snapshot and diff geometry. Neither maps the state execution handle to
+its outcome rows. The graph is also message-only, and `index rebuild`
+rebuilds indexes.
+
+#### Decision before implementation
+
+Confirm how an operator who lost stdout discovers and selects the exact
+attempt. The smallest option is a named attempt selector on the
+existing `transcript` view, using the full recorded `st_…` handle and
+documenting how to read it from the journal. If handle discovery should
+stay inside TOAS, choose which existing read-only view should list the
+attempt handles under an explicitly selected state anchor. Keep default
+transcript and history projections and their message selectors intact.
+
+Use the same adoptable USER-turn fragment as the original batch stdout.
+After confirmation, verify that selecting either attempt emits that
+attempt's original RESULT headings and bodies in original operation
+order, even after changing or deleting the source file. Explicit adoption of
+the earlier output should produce the earlier observation in a fresh
+request preview. Unknown, ambiguous, or unsettled attempts should
+produce a diagnostic with no partial transcript output. Before
+implementation, establish behavior for older rows without operation IDs,
+interrupted or settled partial runs, and attempts in sealed sources
+that can reuse local state message IDs. Recovery must preserve authored
+and journal bytes, leave an absent journal absent, and perform no tool
+execution or model calls. The
+working transcript remains the source of truth for the next step.
+
+Probe and captures:
+`/private/tmp/toas-state-recovery-eng.rtrbNu/repro.py` and
+`/private/tmp/toas-state-recovery-eng.rtrbNu/batch-recovery-7ayp6s1v/`.
+No source changes were made.
