@@ -12,9 +12,10 @@ verified that two runs from the same state retain distinct attempt IDs and
 different output. The transcript and history views show the state seed,
 and using an attempt ID as a transcript anchor returns empty output.
 Adopting captured stdout from the first run still restores its original
-observation after the second run. Before implementation, settle how the
-existing read-only projection exposes and selects an exact attempt when
-the original output is unavailable.
+observation after the second run. The next implementation can use
+`toas transcript <anchor> --attempt attempt1`. Assign ordinals when an
+execution starts and recover only recorded outcomes with verified
+source and execution identity.
 
 The [inline channel parser](closed/261205-transcript-channel-block-parsing-and-rendering.md)
 and [durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)

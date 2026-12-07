@@ -288,29 +288,73 @@ snapshot and diff geometry. Neither maps the state execution handle to
 its outcome rows. The graph is also message-only, and `index rebuild`
 rebuilds indexes.
 
-#### Decision before implementation
+#### Recovery contract
 
-Confirm how an operator who lost stdout discovers and selects the exact
-attempt. The smallest option is a named attempt selector on the
-existing `transcript` view, using the full recorded `st_…` handle and
-documenting how to read it from the journal. If handle discovery should
-stay inside TOAS, choose which existing read-only view should list the
-attempt handles under an explicitly selected state anchor. Keep default
-transcript and history projections and their message selectors intact.
+Use `toas transcript <anchor> --attempt attempt1` to emit the first
+recorded execution of the pending batch on an explicitly selected state.
+`attempt2` selects the second. Accept positive decimal ordinals without
+leading zeros. Require an explicit state anchor even when the current
+head is a state. Preserve existing source selection and projection
+behavior on invocations without `--attempt`. Reject combining recovery
+with projection geometry or `--record`.
 
-Use the same adoptable USER-turn fragment as the original batch stdout.
-After confirmation, verify that selecting either attempt emits that
-attempt's original RESULT headings and bodies in original operation
-order, even after changing or deleting the source file. Explicit adoption of
-the earlier output should produce the earlier observation in a fresh
-request preview. Unknown, ambiguous, or unsettled attempts should
-produce a diagnostic with no partial transcript output. Before
-implementation, establish behavior for older rows without operation IDs,
-interrupted or settled partial runs, and attempts in sealed sources
-that can reuse local state message IDs. Recovery must preserve authored
-and journal bytes, leave an absent journal absent, and perform no tool
-execution or model calls. The
-working transcript remains the source of truth for the next step.
+The first implementation uses an existing message anchor such as `n1`.
+A displayed state label such as `bravo` or `STATE/2` can later serve as a
+shorthand when it resolves to one source-qualified state in the selected
+lineage. The recovery address takes the form `bravo.p1.attempt1` when
+written with state and plan. The current slice covers `p1`, the pending
+batch authored on that state. A changed batch belongs to the new authored
+state branch. If the journal associates distinct batch plans with the
+same anchor and cannot identify which is the authored batch, refuse
+recovery. Leave multi-plan selection and dotted operation selection for
+a concrete consumer. In `bravo.p1.o1.a1`, `o1` is the first operation and
+`a1` refers to the first batch attempt. An operation skipped in that
+attempt has no recorded outcome at that address.
+
+#### Numbering and source rules
+
+- Count each distinct matching execution handle once, in the order its
+  first durable `running` marker was appended. Pending-only proposals,
+  inference transitions, and separately authored user tool batches are
+  outside this sequence. A started attempt keeps its ordinal when it
+  fails, is cancelled, or loses its terminal record. Terminal updates,
+  display changes, and later runs preserve existing numbers.
+- Use the selected source and durable state message together as the
+  anchor. Match the recorded pending plan to that state and the running
+  record to that plan's execution handle. Equal state labels, local
+  message IDs, or operation text in other sources supply no match.
+  If a sealed source can be selected and read with unambiguous provenance,
+  apply the same numbering and rendering rules. Refuse when the selected
+  history view lacks the necessary source or start records, or when
+  competing records prevent reliable numbering. Never renumber from the
+  visible hot suffix or silently choose a different source.
+- Use the original execution handle, the stored operation indexes and
+  IDs, and the original part order. Reuse the batch RESULT renderer and USER-turn
+  wrapper used by step stdout. Recovery reads recorded bodies and
+  diagnostics without consulting the original tool inputs or files.
+
+#### Acceptance for the first implementation
+
+| Recorded case | Expected recovery |
+| --- | --- |
+| Two settled runs of one plan with changed source file contents | `attempt1` and `attempt2` emit their original USER/RESULT fragments, headings, and bodies. Removing the source file has no effect. |
+| A stopped, failed, cancelled, or indeterminate attempt with an unambiguous terminal record and renderable outcomes | Emit only recorded outcomes in original index and part order, including recorded failure diagnostics. Supply no synthetic outcomes for unrun operations. |
+| An interrupted running attempt followed by a settled rerun | The interrupted attempt consumes its number but returns a diagnostic with empty stdout. The rerun retains its later number. |
+| A settled attempt with no outcomes, or legacy outcomes missing operation IDs | Return a diagnostic with empty stdout. A verifiable start still consumes its number. |
+| A missing anchor, out-of-range ordinal, conflicting plan or outcome, or unavailable source | Return a diagnostic with empty stdout. A repeated local message ID in a sealed segment cannot resolve to its hot counterpart. |
+| Explicit adoption of recovered attempt 1 after attempt 2 | A fresh request preview carries attempt 1's original observation and indexes. |
+
+Exercise the acceptance cases through the CLI and inspect stdout and the
+journal together. Inspection leaves the authored transcript and journal
+byte-identical, leaves a missing journal absent, and performs no tool
+execution or model call. The next step still follows the working
+transcript, including any explicit adoption or deletion.
+
+Start at the transcript inspection entrypoint and reuse its read-only
+source selection. Resolve one state and attempt before passing outcomes
+to the existing batch renderer. The two-run shell fixture above is the
+first CLI regression to turn red. Extend it with an interrupted attempt
+and two sources reusing a local state ID before broadening source support.
 
 Probe and captures:
 `/private/tmp/toas-state-recovery-eng.rtrbNu/repro.py` and
