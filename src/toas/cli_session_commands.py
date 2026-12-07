@@ -818,6 +818,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     from .config import apply_overrides, config_from_discovered_paths
     from .graph import active_config_overrides, append_state_step_records, state_step_records
     from .runtime.state_step import (
+        StateResponseError,
         ToolOutcomeError,
         _merge_patch,
         find_lineage_state_snapshot,
@@ -1157,6 +1158,13 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     except ValueError as exc:
         diagnostic = f"[ERROR] {exc}"
         rendered_results = f"## TOAS:USER\n\n### RESULT\n\n{diagnostic}"
+        if isinstance(exc, StateResponseError) and exc.response_content:
+            from .tools_cluster.rendering import render_fenced_output
+
+            rejected = render_fenced_output(
+                content=exc.response_content, kind="rejected_response", source="model.state",
+            )
+            rendered_results += f"\n\nRejected model response\n\n{rejected}"
         transcript = normalized_transcript
         prefix = ""
         if transcript and not transcript.endswith(("\n", "\r")):

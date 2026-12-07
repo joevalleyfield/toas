@@ -4,7 +4,7 @@ keywords: state-step, repair, vim, diagnostics, recovery, transcript
 
 # State-step failed-response visibility and repair roundtrip
 
-Status: OPEN; design capture
+Status: OPEN; transcript visibility and ordinary retry verified
 
 ## Context (observed 2026-12-04 in `brlcad`)
 
@@ -28,3 +28,25 @@ Keep recovery in a state-like projection rather than forcing a cold retry:
    - the assistant's complete failed `response_content`,
    - the exact parse/validation error (line/col, `parsed keys`, `trailing=`),
    - and any operator note/head-tail context.
+
+
+## Checkpoint: visible rejected response and ordinary retry
+
+State response validation records the full rejected text and sends an
+inert rejected-response block with the existing diagnostic. The block is
+part of the projected result. The working transcript changes only when
+the operator adopts the output. Inert fences preserve literal turn
+markers and shell-shaped text in the response.
+
+A fresh RPC-off CLI run against a loopback streaming responder showed
+the complete rejected response after a preview that stopped at 240
+characters. After adopting the output, the next actual request carried
+the rejected text and validation diagnostic with the same state. The
+corrected response produced STATE/2. The public step regression checks
+the same round trip for both raw text and response envelopes and asserts
+that the rejected command-shaped text never executes.
+
+Still open: an explicit repair action that retrieves the rejected answer
+from the active state's journal context when the operator has not adopted
+the diagnostic output. That action needs a specific source-anchor and
+expiry contract.

@@ -170,6 +170,10 @@ For ordinary commands in a state episode, `step` dispatches intent from the
 latest USER or CONTROL turn. An explicit `/run` there still searches the
 preceding transcript for a plan.
 
+A rejected state proposal appears in an inert block with the validation
+error. Adopt the result and step again to include the rejection in the
+next state request.
+
 After a model proposes `outcome: complete`, a new user observation continues
 the episode. To return to conversation, add a standalone `/done` line in a
 user or control turn and step it. Adopt the emitted assistant handoff, then

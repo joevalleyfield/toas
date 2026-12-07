@@ -137,6 +137,14 @@ _StateYamlDumper.add_representer(
 )
 
 
+class StateResponseError(ValueError):
+    """A rejected proposal and the text that the operator can inspect."""
+
+    def __init__(self, message: str, response_content: str | None) -> None:
+        super().__init__(message)
+        self.response_content = response_content
+
+
 class ToolOutcomeError(RuntimeError):
     """A TOAS execution result that did not complete successfully."""
 
@@ -3396,19 +3404,16 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
     content = answer.get("content") if isinstance(answer, dict) else answer
     if not isinstance(content, str):
         error = "state-step model response must contain JSON text"
-        _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
-        raise ValueError(error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
     try:
         response, leading_prose, trailing_text = _parse_state_response_details(content)
     except (json.JSONDecodeError, ValueError) as exc:
         preview = content[:240].replace("\n", "\\n")
         error = f"invalid state-step JSON response: {exc}; response preview={preview!r}"
-        _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
-        raise ValueError(error) from exc
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error) from exc
     if not isinstance(response, dict):
         error = "state-step response must be a JSON object"
-        _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
-        raise ValueError(error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
     raw_patch = response.get("state_patch")
     raw_calls = response.get("tool_calls")
     outcome = response.get("outcome", "continue")
@@ -3416,8 +3421,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
     continue_on_error_val = response.get("continue_on_error")
     if continue_on_error_val is not None and not isinstance(continue_on_error_val, bool):
         error = "state-step response continue_on_error must be a boolean if provided"
-        _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
-        raise ValueError(error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
     continue_on_error = bool(continue_on_error_val)
     if (
         raw_patch is None
@@ -3434,24 +3438,20 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         error += ")"
         if report is not None and not isinstance(report, str):
             error = "state-step response report must be a string if provided"
-        _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
-        raise ValueError(error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
     patch = raw_patch
     calls = raw_calls
     if outcome not in {"continue", "complete"}:
         error = "state-step outcome must be 'continue' or 'complete'"
-        _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
-        raise ValueError(error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
     if outcome == "complete" and calls:
         error = "terminal state-step response cannot request tool calls"
-        _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
-        raise ValueError(error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
     try:
         calls = _normalize_tool_call_aliases(calls)
     except ValueError as exc:
         error = str(exc)
-        _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
-        raise ValueError(error) from exc
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error) from exc
     accepted = _merge_patch(state, patch)
     status = "pending" if calls else "completed"
     transition = {
@@ -3522,7 +3522,7 @@ def _record_invalid_response(
     packet: dict[str, Any],
     answer: Any,
     error: str,
-) -> None:
+) -> StateResponseError:
     """Keep enough request and response evidence to diagnose rejected generations."""
     record: dict[str, Any] = {
         "kind": "state_transition",
@@ -3534,14 +3534,17 @@ def _record_invalid_response(
         "observation": observation,
         "request_packet": packet,
     }
+    content = answer.get("content") if isinstance(answer, dict) else answer
+    response_content = content if isinstance(content, str) else None
+    if response_content is not None:
+        record["response_content"] = response_content
     if isinstance(answer, dict):
-        content = answer.get("content")
-        if isinstance(content, str):
-            record["response_content"] = content
         model_call = answer.get("_llm_call")
         if isinstance(model_call, dict):
             record["model_call"] = model_call
     append_state_step_records(path, [record])
+
+    return StateResponseError(error, response_content)
 
 
 def state_records(events_path: str | Path) -> list[dict]:
