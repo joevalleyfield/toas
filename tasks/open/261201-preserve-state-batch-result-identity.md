@@ -250,7 +250,10 @@ toas transcript
 toas transcript n1
 toas transcript "$attempt"
 # Expect exit 1 and a projection anchor diagnostic from this variant.
-toas transcript "$attempt" --sources hot
+if toas transcript "$attempt" --sources hot; then
+  echo "Expected the hot-source selector to reject a transition ID" >&2
+  exit 1
+fi
 toas history 50 n1
 toas history 50 "$attempt"
 cmp .toas/events.jsonl journal-before.jsonl
@@ -313,3 +316,12 @@ Probe and captures:
 `/private/tmp/toas-state-recovery-eng.rtrbNu/repro.py` and
 `/private/tmp/toas-state-recovery-eng.rtrbNu/batch-recovery-7ayp6s1v/`.
 No source changes were made.
+
+The PM independently replayed the two-attempt case and reran the shell
+fixture on the primary line. The first captured output still projected
+its original body after the second run and removal of the file. Both
+replays checked authored and journal bytes. Captures are in
+`/private/tmp/toas-recovery-pm.YrfnwD/` and
+`/private/tmp/toas-cycle-recovery-integrated.RYKQvS/`. The full check on
+the same runtime passed 4,419 tests with nine skips, 100% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.

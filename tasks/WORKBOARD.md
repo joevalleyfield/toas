@@ -1,17 +1,20 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-06
+> **Last Sync:** 2026-12-07
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-06
+### Current focus — 2026-12-07
 
-This cycle verified state-batch RESULT adoption through Vim's persistent
-host. A fresh CLI process kept the edited West result and the failed read
-at their original operation indexes after the East result was deleted.
-The remaining recovery question is how to explicitly select and reproject
-a recorded batch when the editor output was never adopted.
+The [state-batch recovery investigation](open/261201-preserve-state-batch-result-identity.md#remaining-recovery-contract)
+verified that two runs from the same state retain distinct attempt IDs and
+different output. The transcript and history views show the state seed,
+and using an attempt ID as a transcript anchor returns empty output.
+Adopting captured stdout from the first run still restores its original
+observation after the second run. Before implementation, settle how the
+existing read-only projection exposes and selects an exact attempt when
+the original output is unavailable.
 
 The [inline channel parser](closed/261205-transcript-channel-block-parsing-and-rendering.md)
 and [durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)
