@@ -202,7 +202,7 @@ def test_parse_history_options_errors():
 
 
 def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelope():
-    assert parse_transcript_options(["transcript"]) == (None, None, None, None, None, False)
+    assert parse_transcript_options(["transcript"]) == (None, None, None, None, None, False, None)
     assert parse_transcript_options(["transcript", "hot:n2", "--sources", "segments", "hot"]) == (
         "hot:n2",
         ["segments", "hot"],
@@ -210,6 +210,7 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         None,
         None,
         False,
+        None,
     )
     assert parse_transcript_options(["transcript", "--snapshots", "key", "--diffs", "step"]) == (
         None,
@@ -218,6 +219,7 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         "step",
         None,
         False,
+        None,
     )
     assert parse_transcript_options(["transcript", "--snapshots=anchor", "--diffs=cumulative", "--record"]) == (
         None,
@@ -226,6 +228,7 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         "cumulative",
         None,
         True,
+        None,
     )
     assert parse_transcript_options(["transcript", "redundant"]) == (
         None,
@@ -234,6 +237,7 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         None,
         "redundant",
         False,
+        None,
     )
     assert parse_transcript_options(["transcript", "head_1", "milestones"]) == (
         "head_1",
@@ -242,6 +246,7 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         None,
         "milestones",
         False,
+        None,
     )
     assert parse_transcript_options(["transcript", "--projection=delta"]) == (
         None,
@@ -250,6 +255,7 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         None,
         "delta",
         False,
+        None,
     )
     assert parse_transcript_options(["transcript", "--diffs", "step"]) == (
         None,
@@ -258,6 +264,7 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         "step",
         None,
         False,
+        None,
     )
     assert parse_transcript_options(["transcript", "--projection", "milestones"]) == (
         None,
@@ -266,6 +273,7 @@ def test_parse_transcript_and_llm_input_options_accept_anchor_sources_and_envelo
         None,
         "milestones",
         False,
+        None,
     )
     assert parse_llm_input_options(["llm-input"]) == (None, None, False)
     assert parse_llm_input_options(["llm-input", "--envelope"]) == (None, None, True)

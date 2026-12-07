@@ -146,7 +146,7 @@ def _handle_graph(argv: list[str], deps: DispatchDeps) -> None:
 
 
 def _handle_transcript(argv: list[str], deps: DispatchDeps) -> None:
-    anchor_id, source_tokens, snapshots, diffs, projection_alias, record = parse_transcript_options(argv)
+    anchor_id, source_tokens, snapshots, diffs, projection_alias, record, attempt = parse_transcript_options(argv)
     transcript_kwargs: dict[str, object] = {}
     if source_tokens is not None:
         transcript_kwargs["source_tokens"] = source_tokens
@@ -158,6 +158,8 @@ def _handle_transcript(argv: list[str], deps: DispatchDeps) -> None:
         transcript_kwargs["projection"] = projection_alias
     if record:
         transcript_kwargs["record"] = True
+    if attempt is not None:
+        transcript_kwargs["attempt"] = attempt
     deps.run_transcript(anchor_id, **transcript_kwargs)
 
 

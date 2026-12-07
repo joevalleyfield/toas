@@ -97,6 +97,7 @@ USAGE = """Usage:
   toas heads [--sources ...]
   toas graph [anchor] [-N] [+N] [--projection temporal|consequence] [--sources ...] [--stitch-diagnostics]
   toas transcript [anchor] [--sources ...]
+  toas transcript <state-anchor> --attempt attempt<N> [--sources ...]
   toas llm-input [anchor] [--sources ...] [--envelope]
   toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]
   toas prompts [prefix]
@@ -432,6 +433,7 @@ def run_transcript(
     diffs: str | None = None,
     projection: str | None = None,
     record: bool = False,
+    attempt: str | None = None,
 ):
     payload = drop_runtime_none_fields({
         "head_id": head_id,
@@ -440,8 +442,11 @@ def run_transcript(
         "diffs": diffs,
         "projection": projection,
         "record": record if record else None,
+        "attempt": attempt,
     })
-    if _rpc_stdout("transcript", payload):
+    # Older daemons must reject recovery rather than return a regular projection.
+    op = "transcript" if attempt is None else "transcript_attempt"
+    if _rpc_stdout(op, payload):
         return
     cli_commands.run_transcript(
         head_id,
@@ -450,6 +455,7 @@ def run_transcript(
         diffs=diffs,
         projection=projection,
         record=record,
+        **({"attempt": attempt} if attempt is not None else {}),
     )
 
 

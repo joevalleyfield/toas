@@ -1917,6 +1917,11 @@ def _reconcile_tool_outcomes(
     return reconciled
 
 
+def state_batch_operation_id(call: dict) -> str:
+    source_json = json.dumps(call, sort_keys=True, separators=(",", ":"))
+    return "op_" + sha256(source_json.encode("utf-8")).hexdigest()[:16]
+
+
 def state_batch_result_nodes(transition_id: str, outcomes: list[dict]) -> list[dict]:
     """Render every outcome with its execution, source operation, and part identity."""
     from .result_nodes import make_result_node
@@ -3092,8 +3097,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
                     index=index + 1,
                     total=total,
                 )
-            source_json = json.dumps(call, sort_keys=True, separators=(",", ":"))
-            outcome["operation_id"] = "op_" + sha256(source_json.encode("utf-8")).hexdigest()[:16]
+            outcome["operation_id"] = state_batch_operation_id(call)
             append_state_step_records(
                 path,
                 [

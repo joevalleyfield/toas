@@ -3,7 +3,7 @@ FKA:
 AKA: preserve state batch result identity
 Legacy index:
 
-keywords: active, bugfix, runtime, projection, contract
+keywords: closed, bugfix, runtime, projection, contract
 
 Parent: `260926-state-step-requirements`
 
@@ -16,8 +16,9 @@ Keep each adopted result bound to its original state-batch operation. Preserve u
 ## Status
 
 Implemented transcript correlation for batch output, request preview, and
-inference. Daemon and persistent Vim async delivery are verified. Keep open
-for journal-backed history reprojection.
+inference. Daemon and persistent Vim async delivery are verified. Exact
+state-batch attempt recovery is implemented and verified through transcript
+inspection.
 
 ## Operator decision (2026-12-01)
 
@@ -369,3 +370,34 @@ replays checked authored and journal bytes. Captures are in
 `/private/tmp/toas-cycle-recovery-integrated.RYKQvS/`. The full check on
 the same runtime passed 4,419 tests with nine skips, 100% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
+
+### Exact attempt recovery implementation
+
+- `toas transcript n1 --attempt attempt1` emits the recorded USER/RESULT
+  fragment for that state and ordinal. A started but unsettled attempt
+  keeps its place. Only started executions for the selected state consume
+  ordinals. Projection refuses unavailable, ambiguous,
+  and unverifiable evidence with empty stdout.
+- Fresh local CLI processes stepped the same authored plan twice, removed
+  the input file, recovered both original bodies and the mixed-batch
+  failure, and adopted the first recovery into a new request preview.
+  Heading handles and operation indexes matched the journal. Inspection
+  left the journal and authored transcript byte-identical. Captures are in
+  `/private/tmp/toas-ordinal.RuagrC/batch-recovery-n_9fendb/`.
+- Fresh CLI execution and recovery of an authored STATE-DIFF used only its
+  own attempt. Its parent retained its separate ordinal. Captures are in
+  `/private/tmp/toas-ordinal.RuagrC/state-diff-recovery-hl6shvhs/`.
+  The regression suite also covers model-origin proposals, interrupted
+  and stopped attempts, legacy and conflicting rows, absent journals, and
+  colliding state IDs in sealed and hot sources.
+- The PM verified local daemon delivery, a refusal followed by another
+  recovery, and fallback when the existing daemon does not support the
+  recovery operation. Captures are in `/private/tmp/ord-rpc.4jumkb/`
+  and `/private/tmp/ord-rpc.zQl6tE/`.
+- A separate CLI recovery from a journal fixture with a second stored
+  result part emitted operation 0's parts 0 and 1 before operation 1's
+  diagnostic. It left both the journal bytes and the absent working
+  transcript unchanged. Capture: `/private/tmp/toas-ordinal.RuagrC/ordinal-multi-4_ks7iya/`.
+- The full gate passed with 4,456 tests, nine skips, 100% statement
+  coverage, 17 acceptance scenarios, Ruff, and mypy.
+  Log: `/private/tmp/toas-ordinal.RuagrC/engineer-check-closure.log`.

@@ -7,7 +7,7 @@
 
 ### Current focus — 2026-12-07
 
-The [state-batch recovery investigation](open/261201-preserve-state-batch-result-identity.md#remaining-recovery-contract)
+The [state-batch recovery investigation](closed/261201-preserve-state-batch-result-identity.md#remaining-recovery-contract)
 verified that two runs from the same state retain distinct attempt IDs and
 different output. The transcript and history views show the state seed,
 and using an attempt ID as a transcript anchor returns empty output.
@@ -184,7 +184,7 @@ line to the last successful result, and the next request joined result
 bodies by position. Deleting one of two successful results also gave the
 surviving body the deleted operation's artifact metadata.
 
-[State-batch RESULT identity](open/261201-preserve-state-batch-result-identity.md#implementation-evidence-2026-12-06)
+[State-batch RESULT identity](closed/261201-preserve-state-batch-result-identity.md#implementation-evidence-2026-12-06)
 now survives edits, reordering, and deletion in the local CLI request.
 An explicitly re-exposed plan gets a new run handle for the same operation
 IDs. Both daemon watch and persistent Vim delivery are verified. A fresh
@@ -312,7 +312,7 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
 2. **Define explicit state-batch recovery.** Use the
-   [state-batch recovery brief](open/261201-preserve-state-batch-result-identity.md#remaining-recovery-contract)
+   [state-batch recovery brief](closed/261201-preserve-state-batch-result-identity.md#remaining-recovery-contract)
    to settle how a read-only projection selects the original attempt when
    the same state anchor has more than one run.
 3. **Handle platform reports through current reproductions.** October 30
@@ -364,7 +364,6 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260926-state-step-requirements Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... (depends on `260926-state-simulation-checkpoint`; related `260926-state-step-contract-spike`, `260926-state-experiment-harness`, `260926-state-experiment-plan-tools`, `260803-session-rotation-lifecycle`, `260927-state-step-history-projections`, `260928-state-user-control-turn-lifecycle`, `261002-state-transcript-branching-and-modification`, `261010-state-inference-response-resilience`, `261010-state-result-history-sideslip`)
   - 261010-rolling-tool-failure-memory Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends (related `261009-batch-tool-non-fatal-execution-mode`)
-  - 261201-preserve-state-batch-result-identity Preserve state batch result identity
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
@@ -422,7 +421,6 @@ Neither dated vote is a literal current queue.
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
-- **[T261201-preserve-state-batch-result-identity]** Preserve state batch result identity
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
 - **[T261204-state-batch-grant-and-run-friction]** Status: OPEN; dogfood UX observation
 - **[T261204-state-response-diagnostics-and-prose]** Surface exact JSON parse/shape diagnostics (parsed keys, missing/invalid    field, and trailing unconsumed text when `raw_decode` stops early) instead...

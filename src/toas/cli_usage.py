@@ -18,7 +18,8 @@ HISTORY_USAGE = (
 
 TRANSCRIPT_USAGE = (
     "usage: toas transcript [anchor] [--sources <hot|segments|path> ...]\n"
-    "show transcript projection for a selected lineage\n"
+    "       toas transcript <state-anchor> --attempt attempt<N> [--sources <hot|segments|path> ...]\n"
+    "show transcript projection for a selected lineage or recover an original state batch result\n"
     "zero-arg scope is hot history\n"
     "use `--sources` to select explicit event-log sources"
 )

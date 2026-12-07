@@ -295,7 +295,7 @@ existing next-inference boundary. Journal facts stay append-only. A step
 that observes adopted results does not rerun the plan. No runtime change
 in this evidence pass.
 
-The [result identity follow-on](261201-preserve-state-batch-result-identity.md)
+The [result identity follow-on](../closed/261201-preserve-state-batch-result-identity.md)
 records the proposed tag and fallback contract, the pre-edit state matrix,
 and acceptance assertions. Expanded CLI replay confirmed that reordering and
 manual or fenced RESULT text can also swap attribution. Removing every RESULT
@@ -316,7 +316,7 @@ for this requirements-only update.
 
 | Order | Owner | Acceptance and disposition |
 | --- | --- | --- |
-| 1 | [Batch result identity](261201-preserve-state-batch-result-identity.md) | Keep adopted bodies with their operations through edits, deletions, and reruns. Implemented for stdout, request preview, and inference. Daemon and persistent Vim async delivery verified. Journal-backed history reprojection remains open. |
+| 1 | [Batch result identity](../closed/261201-preserve-state-batch-result-identity.md) | Keep adopted bodies with their operations through edits, deletions, and reruns. Implemented for stdout, request preview, and inference. Daemon and persistent Vim async delivery verified. Journal-backed history reprojection remains open. |
 | 2 | [Approval and run friction](261204-state-batch-grant-and-run-friction.md) | Show session grants in the approval receipt. An adopted receipt leaves the old approval settled when the proposal changes. Implemented. Decide the /run batch error cadence separately. |
 | 3 | [User shell shorthand](../closed/261206-state-mode-shorthand-intent-gap.md), [stale plan replay](../closed/261206-state-stale-plan-replay.md) | Fixed and replayed. State preview and execution resolve ordinary intent at the latest USER or CONTROL turn. An active /run still searches backward for its source plan. |
 | 4 | [Failed-response repair](../closed/261204-state-step-repair-roundtrip.md), [native tool response fallback](261204-state-step-native-tool-call-fallback.md) | CLI and persistent Vim retry verified with the rejected text and diagnostic. Use captured responses to choose a fallback grammar that stages an editable plan. |

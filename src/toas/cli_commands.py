@@ -190,6 +190,7 @@ def run_transcript(
     diffs: str | None = None,
     projection: str | None = None,
     record: bool = False,
+    attempt: str | None = None,
 ) -> None:
     run_surface_transcript(
         ensure_file=_ensure_file,
@@ -201,6 +202,7 @@ def run_transcript(
         diffs=diffs,
         projection=projection,
         record=record,
+        attempt=attempt,
     )
 
 

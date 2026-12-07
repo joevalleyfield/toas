@@ -31,11 +31,15 @@ def run_transcript(
     diffs: str | None = None,
     projection: str | None = None,
     record: bool = False,
+    attempt: str | None = None,
     print_fn: Callable = print,
 ) -> None:
     events_path = resolve_events_path()
-    ensure_file(events_path)
     kwargs: dict[str, Any] = {}
+    if attempt is None:
+        ensure_file(events_path)
+    else:
+        kwargs["attempt"] = attempt
     if snapshots is not None:
         kwargs["snapshots"] = snapshots
     if diffs is not None:

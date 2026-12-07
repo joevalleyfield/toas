@@ -217,3 +217,27 @@ def ensure_events_have_source_local_message_integrity(events: list[dict]) -> Non
                 "fatal durable-history corruption: missing_parent: "
                 f"message id {event_id!r} references missing parent {parent_id!r}"
             )
+
+
+def exact_projection_anchor(
+    events_path: Path, *, source_tokens: list[str] | None, anchor_id: str,
+) -> tuple[list[dict], str]:
+    """Resolve a source-local anchor for records that cannot follow a stitched message."""
+    if source_tokens is None:
+        selected_sources = [("hot", read_log(str(events_path)))]
+    else:
+        try:
+            selected_sources = selected_history_sources_for_projection(events_path, source_tokens)
+        except OSError as exc:
+            raise SystemExit(f"projection source unavailable: {exc}") from exc
+    ensure_selected_source_message_integrity(selected_sources)
+    source_id, local_id = qualified_anchor_tuple(anchor_id) or (None, anchor_id)
+    eligible = [events for name, events in selected_sources if source_id is None or name == source_id]
+    if source_id is not None and not eligible:
+        raise SystemExit(f"projection anchor source not selected: {source_id}")
+    matches = [events for events in eligible if source_contains_message_id(events, local_id)]
+    if not matches:
+        raise SystemExit(f"projection anchor not found: {anchor_id}")
+    if len(matches) > 1:
+        raise SystemExit(f"projection anchor is ambiguous across selected sources: {anchor_id}; use a qualified id")
+    return matches[0], local_id

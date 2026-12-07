@@ -558,7 +558,16 @@ def transcript_text(
     diffs: str | None = None,
     projection: str | None = None,
     record: bool = False,
+    attempt: str | None = None,
 ) -> TranscriptOutcome:
+    if attempt is not None:
+        from .runtime.state_batch_recovery import recover_state_batch_attempt
+
+        if head_id is None:
+            raise SystemExit("transcript --attempt requires an explicit state anchor")
+        if record or any(value is not None for value in (snapshots, diffs, projection)):
+            raise SystemExit("transcript --attempt cannot be combined with projection options or --record")
+        return TranscriptOutcome(text=recover_state_batch_attempt(events_path, source_tokens, head_id, attempt))
     events, selected = _projection_events_and_head(
         events_path,
         source_tokens=source_tokens,

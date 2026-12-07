@@ -361,7 +361,7 @@ def parse_history_options(argv: list[str]) -> tuple[int, list[str] | None, str |
 
 def parse_transcript_options(
     argv: list[str],
-) -> tuple[str | None, list[str] | None, str | None, str | None, str | None, bool]:
+) -> tuple[str | None, list[str] | None, str | None, str | None, str | None, bool, str | None]:
     from .runtime.state_step import PROJECTION_ALIASES
 
     positionals: list[str] = []
@@ -370,6 +370,7 @@ def parse_transcript_options(
     diffs: str | None = None
     projection: str | None = None
     record = False
+    attempt: str | None = None
     i = 1
     while i < len(argv):
         token = argv[i]
@@ -414,6 +415,16 @@ def parse_transcript_options(
             projection = token.split("=", 1)[1]
             i += 1
             continue
+        if token == "--attempt":
+            if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+                raise SystemExit(TRANSCRIPT_USAGE)
+            attempt = argv[i + 1]
+            i += 2
+            continue
+        if token.startswith("--attempt="):
+            attempt = token.split("=", 1)[1]
+            i += 1
+            continue
         if token == "--record":
             record = True
             i += 1
@@ -438,7 +449,7 @@ def parse_transcript_options(
     elif len(positionals) > 2:
         raise SystemExit(TRANSCRIPT_USAGE)
 
-    return anchor_id, source_tokens, snapshots, diffs, projection, record
+    return anchor_id, source_tokens, snapshots, diffs, projection, record, attempt
 
 
 def parse_llm_input_options(argv: list[str]) -> tuple[str | None, list[str] | None, bool]:
