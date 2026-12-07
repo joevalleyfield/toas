@@ -81,12 +81,15 @@ def _build_step_kwargs(
     operator_config,
     config_sources,
     generation_fn,
+    preview: bool = False,
     stream_stdout_enabled: bool | None = None,
 ):
     step_kwargs = {
         "generate": generation_fn,
     }
     params = inspect.signature(deps.step_fn).parameters
+    if preview and "preview" in params:
+        step_kwargs["preview"] = True
     if "command_cwd" in params:
         step_kwargs["command_cwd"] = runtime_ctx["command_cwd"]
     if "previous_command_cwd" in params:
@@ -195,7 +198,9 @@ def run_step(
 ):
     deps = _build_step_cli_deps()
     events_path = deps.resolve_events_path()
-    deps.ensure_file(events_path)
+    preview_mode = preview or preview_response
+    if not preview_mode:
+        deps.ensure_file(events_path)
     events = read_log(str(events_path))
     resolved_session_path, transcript, normalized_transcript, session_newline = _prepare_session_transcript(
         deps=deps,
@@ -255,6 +260,8 @@ def run_step(
             for i in range(len(trailing))
         )
         if not episode_closed:
+            if preview_mode:
+                deps.ensure_file(events_path)
             if pause_on_grant_denial:
                 raise ValueError("pausing on an executable grant denial requires a conventional transcript")
             return _run_state_step(
@@ -350,7 +357,7 @@ def run_step(
             if generate_override is not None:
                 response_node = generate_override(working)
             else:
-                response_node = generation_runner.execute_with_retry(plan).node
+                response_node = generation_runner.execute_with_retry(plan, record_failures=False).node
             print(response_node.get("content", ""))
         return {"role": "assistant", "content": ""}
 
@@ -359,15 +366,17 @@ def run_step(
         "runtime_ctx": runtime_ctx,
         "operator_config": operator_config,
         "config_sources": config_sources,
-        "generation_fn": _preview_generation if (preview or preview_response) else (generate_override or generation_runner.generate),
+        "generation_fn": _preview_generation if preview_mode else (generate_override or generation_runner.generate),
     }
+    if preview_mode:
+        build_kwargs["preview"] = True
     if stream_stdout_enabled is not None:
         build_kwargs["stream_stdout_enabled"] = stream_stdout_enabled
     step_kwargs = _build_step_kwargs(**build_kwargs)
 
     with collect_result_spill_telemetry(), executable_grant_pause(pause_on_grant_denial):
         append_set, stdout_set = deps.step_fn(normalized_transcript, runtime_ctx["log"], **step_kwargs)
-    if preview or preview_response:
+    if preview_mode:
         if not preview_captured:
             print(
                 _preview_request_display(

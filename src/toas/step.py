@@ -924,6 +924,7 @@ def step(
     stream_stdout_enabled: bool | None = None,
     bind_index: int = 0,
     file_config: OperatorConfig | None = None,
+    preview: bool = False,
 ):
     from .runtime.step_runtime import run_step
 
@@ -943,4 +944,5 @@ def step(
         stream_stdout_enabled=stream_stdout_enabled,
         bind_index=bind_index,
         file_config=file_config,
+        preview=preview,
     )

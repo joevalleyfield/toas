@@ -27,6 +27,7 @@ from .frontier_resolution import (
 from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
+from .operator_command_registry import get_default_operator_command_registry
 from .operator_config_endpoint_ops import endpoint_declaration_update
 from .policy import session_shell_grant_edit, shell_declaration_events
 from .policy_loader import resolve_executable_grant_policy
@@ -798,6 +799,7 @@ def _execute_frontier_consequences(  # noqa: PLR0913
     config_sources: dict[str, str] | None,
     already_executed_indices,
     stream_stdout_enabled: bool | None = None,
+    preview: bool = False,
 ):
     consequences: list[dict] = []
     should_return_early = False
@@ -851,6 +853,7 @@ def _execute_frontier_consequences(  # noqa: PLR0913
             env_modifiers=env_modifiers,
             stream_stdout_enabled=stream_stdout_enabled,
             generate=generate,
+            preview=preview,
         )
     diagnostic_notice = (config_sources or {}).get("__diagnostics__")
     if diagnostic_notice and not _has_config_diagnostic(
@@ -946,7 +949,10 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
     env_modifiers,
     stream_stdout_enabled: bool,
     generate,
+    preview: bool = False,
 ) -> bool:
+    if preview and frontier["role"] not in {"user", "control"}:
+        return False
     if _should_project_assistant_single_shell(step_mod=step_mod, frontier=frontier, loose_command=loose_command, plan=plan):
         consequences.append(step_mod._assistant_loose_command_projection(loose_command, recovered=loose_command_recovered))
         return False
@@ -975,6 +981,7 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
             env_modifiers=env_modifiers,
             stream_stdout_enabled=stream_stdout_enabled,
             generate=generate,
+            preview=preview,
         )
         if _should_return_after_user_or_control(consequences):
             return should_return_early
@@ -1401,6 +1408,7 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
     env_modifiers,
     stream_stdout_enabled: bool,
     generate,
+    preview: bool = False,
 ) -> bool:
     candidates = _select_user_intent_candidates(
         content=frontier["content"],
@@ -1412,6 +1420,8 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
         include_plan_candidates=not turn_inert,
         operator_commands=operator_commands,
     )
+    if preview and not all(_allows_generation_preview(candidate) for candidate in candidates):
+        return False
     kinds = {candidate["kind"] for candidate in candidates}
     retry = (frontier.get("provenance") or {}).get("mixed_turn_retry")
     recover_on_failure = retry or (len(candidates) > 1 and kinds != {"shell"})
@@ -1481,6 +1491,14 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
         config=config,
         generate=generate,
     )
+
+
+def _allows_generation_preview(candidate: dict) -> bool:
+    if candidate["kind"] != "operator":
+        return False
+    command, _args = candidate["value"]
+    descriptor = get_default_operator_command_registry().get(command)
+    return descriptor is not None and descriptor.preview_generation
 
 
 def _handle_user_generation_fallback(*, step_mod, frontier: dict, consequences: list[dict], candidates: list[dict], working: list[dict], config, generate) -> bool:
@@ -1600,6 +1618,7 @@ def run_step(  # noqa: PLR0913
     stream_stdout_enabled: bool | None = None,
     bind_index: int = 0,
     file_config: OperatorConfig | None = None,
+    preview: bool = False,
 ):
     step_mod = importlib.import_module("toas.step")
 
@@ -1713,8 +1732,9 @@ def run_step(  # noqa: PLR0913
         config_sources=config_sources,
         already_executed_indices=already_executed_indices,
         stream_stdout_enabled=stream_stdout_enabled,
+        preview=preview,
     )
-    if callable_intent_present and not consequences:
+    if callable_intent_present and not consequences and not preview:
         _append_frontier_debug(
             {
                 "phase": "run_step_callable_guard",

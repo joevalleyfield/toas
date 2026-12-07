@@ -13,7 +13,10 @@ Remove the typed-state-turn restriction on toas step --preview-request, --previe
 
 ## Context & Motivation
 
-Describe context, motivation, and references here.
+Claimed for manual cycle 2. A fresh ordinary USER turn ending in
+`$ touch preview-marker` printed `no_inference` under
+`--preview-request` but created the marker without a durable tool audit.
+Preview must inspect inference without executing pending local actions.
 
 ## In Scope
 
@@ -34,10 +37,32 @@ Describe context, motivation, and references here.
   the verified ordinary-chat request preview. Sidebar routing remains in
   [the subchannel frontier task](261205-subchannel-frontier-targeting-for-step-and-llm-input.md).
 
-## Out of Scope
-
-- Out of scope items
-
 ## Acceptance Criteria
 
-1. Verified implementation and test coverage.
+1. Ordinary request and response previews respect the active transcript frontier.
+2. Pending shell, callable, and non-model command actions do not run in preview.
+3. Model-backed operator previews still inspect their requests and can return a response.
+4. Ordinary previews preserve transcript and journal bytes on success and model failure.
+
+## Manual cycle 2 evidence
+
+The ordinary preview route now exits before executing an assistant callable or
+a USER or CONTROL frontier with a pending non-model action. The registry
+opts in `/compact`, `/concept-graph`, and seeded `/state` because they
+prepare model requests from read-only inputs and return proposed updates for
+later adoption. A mixed command-and-action frontier stays pending as one unit.
+The ordinary response-preview retry path omits failure audit rows.
+
+A fresh CLI replay against a disposable loopback fixture returned
+`no_inference` for the direct shell with each preview flag and for an
+assistant file-write call. No marker or journal appeared. `/compact` printed
+the inferred request without calling the fixture, and response preview printed
+`Loopback handoff` from one streamed model call. `/concept-graph` and seeded
+`/state` still printed their requests. A plain USER response preview surfaced
+an HTTP 400 with exit status 1. All cases preserved the authored transcript
+and created no journal. A subsequent ordinary step still ran a direct command
+and audited it, and a fresh preview preserved that existing journal byte for
+byte. Typed-state execution and audit behavior retain their existing behavior.
+
+Full `./scripts/check.sh` passed with 4,395 tests, 9 skips, 100% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.

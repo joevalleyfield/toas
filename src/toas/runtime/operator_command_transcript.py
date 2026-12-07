@@ -277,8 +277,8 @@ def get_transcript_command_descriptors() -> tuple[OperatorCommandDescriptor, ...
     return (
         OperatorCommandDescriptor("graph", "render transcript graph projection", "usage: /graph [--projection temporal|consequence]", "transcript", handle_graph_command),
         OperatorCommandDescriptor("outline", "render high-level transcript outline", "usage: /outline", "transcript", handle_outline_command),
-        OperatorCommandDescriptor("compact", "compact transcript via semantic handoff", "usage: /compact [--verbose]", "transcript", handle_compact_command),
-        OperatorCommandDescriptor("concept-graph", "extract concept graph summary", "usage: /concept-graph", "transcript", handle_concept_graph_command),
+        OperatorCommandDescriptor("compact", "compact transcript via semantic handoff", "usage: /compact [--verbose]", "transcript", handle_compact_command, preview_generation=True),
+        OperatorCommandDescriptor("concept-graph", "extract concept graph summary", "usage: /concept-graph", "transcript", handle_concept_graph_command, preview_generation=True),
         OperatorCommandDescriptor("abridge", "collapse bulky result blocks in transcript", "usage: /abridge [--dry-run] [--threshold <n>]", "transcript", handle_abridge_command),
-        OperatorCommandDescriptor("state", "enter a structured state episode", "usage: /state [--template <name>] [--blank] [goal...]", "transcript", handle_state_command),
+        OperatorCommandDescriptor("state", "enter a structured state episode", "usage: /state [--template <name>] [--blank] [goal...]", "transcript", handle_state_command, preview_generation=True),
     )

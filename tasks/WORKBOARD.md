@@ -51,9 +51,10 @@ subject data and reflects edits on the next inspection. Fresh CLI processes
 preserved the working transcript and journal. Verify inference parity after
 frontier routing lands.
 
-[Ordinary chat request preview](open/261206-support-preview-request-and-preview-response-for-all-conversation-types.md#progress-evidence)
-is verified in fresh CLI processes. The README now covers it alongside
-typed-state preview.
+[Ordinary chat preview](closed/261206-support-preview-request-and-preview-response-for-all-conversation-types.md#manual-cycle-2-evidence)
+now leaves pending commands untouched and preserves the transcript and
+journal after a response preview. A real loopback response confirmed that
+model-backed operator requests still preview.
 
 [State batch approval](open/261204-state-batch-grant-and-run-friction.md#local-cli-verification)
 runs pending operations and records the needed session grants on the
@@ -421,7 +422,6 @@ Neither dated vote is a literal current queue.
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-state-mode-shorthand-intent-gap]** Status: OPEN; contract question, needs a recorded decision
 - **[T261206-state-stale-plan-replay]** Status: PARKED; needs reproduction. Verified observation and retraction log follow; the mechanism is not established. The source session is gone, so f...
-- **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -486,11 +486,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
 - **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
 - **[T261206-gemini-rest-cancellation-changes-to-failure]** Preserve Gemini REST cancellation after a late packet
 - **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
-- **[T261205-task-lifecycle-elaboration-guidance]** Make `tasks/README.md` state how a task transforms from inception to exit, so elaboration refines the task file itself instead of being deferred to a ...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

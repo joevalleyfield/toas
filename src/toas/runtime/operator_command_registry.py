@@ -22,6 +22,8 @@ class OperatorCommandDescriptor:
     source: str = ""
     fenced: bool = False
     help_handler: Callable[[OperatorCommandContext, Any], Any] | None = None
+    # Opt in only when the handler performs no effects beyond generation.
+    preview_generation: bool = False
 
 
 def build_command_result_node(

@@ -252,7 +252,7 @@ class GenerationRunner:
             self.on_llm_reasoning_delta = saved_reasoning
             self.on_llm_prompt_progress = saved_progress
 
-    def execute_with_retry(self, plan):
+    def execute_with_retry(self, plan, *, record_failures: bool = True):
         last_error: Exception | None = None
         last_error_context = ""
         for attempt in range(1, plan.attempts + 1):
@@ -272,24 +272,25 @@ class GenerationRunner:
                     context_bits.append(f"transport={plan.selected_settings.llm_transport_mode}")
                 context_bits.append(f"transport_source={self.settings_sources['transport']}")
                 last_error_context = ", ".join(context_bits)
-                error_with_context = f"{classified} ({last_error_context})"
-                error_class = "transient" if isinstance(classified, self.invocation_port.transient_error) else "permanent"
-                self.invocation_port.write_audit(
-                    str(self.events_path),
-                    request_messages=plan.messages,
-                    native_tool_advertisement=getattr(plan, "native_tool_advertisement", None),
-                    requested_model=self.invocation_port.model_name(plan.selected_settings),
-                    error=error_with_context,
-                    error_class=error_class,
-                    attempt=attempt,
-                    max_attempts=plan.attempts,
-                    trace_mode=plan.selected_settings.llm_trace,
-                    transport_mode=(
-                        plan.selected_settings.llm_transport_mode
-                        if plan.selected_settings.llm_transport_mode != "chat_messages"
-                        else None
-                    ),
-                )
+                if record_failures:
+                    error_with_context = f"{classified} ({last_error_context})"
+                    error_class = "transient" if isinstance(classified, self.invocation_port.transient_error) else "permanent"
+                    self.invocation_port.write_audit(
+                        str(self.events_path),
+                        request_messages=plan.messages,
+                        native_tool_advertisement=getattr(plan, "native_tool_advertisement", None),
+                        requested_model=self.invocation_port.model_name(plan.selected_settings),
+                        error=error_with_context,
+                        error_class=error_class,
+                        attempt=attempt,
+                        max_attempts=plan.attempts,
+                        trace_mode=plan.selected_settings.llm_trace,
+                        transport_mode=(
+                            plan.selected_settings.llm_transport_mode
+                            if plan.selected_settings.llm_transport_mode != "chat_messages"
+                            else None
+                        ),
+                    )
                 if isinstance(classified, self.invocation_port.permanent_error) or attempt >= plan.attempts:
                     break
                 if plan.retry_delay_s > 0:

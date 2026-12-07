@@ -1334,7 +1334,7 @@ def test_conventional_step_preview_request_and_response(monkeypatch, tmp_path, c
     monkeypatch.setattr(
         GenerationRunner,
         "execute_with_retry",
-        lambda _self, _plan: GenerationOutcome(
+        lambda _self, _plan, *, record_failures: GenerationOutcome(
             node={"role": "assistant", "content": "runner preview reply"}, attempt=1, max_attempts=1
         ),
     )
@@ -1349,6 +1349,87 @@ def test_conventional_step_preview_request_and_response(monkeypatch, tmp_path, c
     no_inf = json.loads(capsys.readouterr().out)
     assert no_inf["phase"] == "no_inference"
     assert not events.exists() or events.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize(
+    ("frontier", "preview_options"),
+    [
+        ("## TOAS:USER\n\n$ touch preview-marker\n", {"preview": True}),
+        ("## TOAS:CONTROL\n\n$ touch preview-marker\n", {"preview_response": True}),
+        (
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- operation: write_file\n  arguments: {path: preview-marker, content: test}\n"
+            "```\n",
+            {"preview": True, "preview_request_pretty": True},
+        ),
+        (
+            "## TOAS:USER\n\n/compact\n$ touch preview-marker\n",
+            {"preview_response": True},
+        ),
+        ("## TOAS:USER\n\n/unknown-preview-command\n", {"preview": True}),
+    ],
+)
+def test_ordinary_preview_skips_pending_actions(monkeypatch, tmp_path, capsys, frontier, preview_options):
+    monkeypatch.chdir(tmp_path)
+    session = tmp_path / "session.md"
+    session.write_text(frontier, encoding="utf-8")
+
+    cli_session_commands.run_step(
+        session_path=str(session),
+        generate_override=lambda _working: pytest.fail("action preview reached model generation"),
+        **preview_options,
+    )
+
+    assert json.loads(capsys.readouterr().out) == {
+        "phase": "no_inference",
+        "status": "frontier_did_not_reach_model_inference",
+    }
+    assert not (tmp_path / "preview-marker").exists()
+    assert not (tmp_path / ".toas" / "events.jsonl").exists()
+    assert session.read_text(encoding="utf-8") == frontier
+
+
+def test_ordinary_preview_preserves_generation_for_compact(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    session = tmp_path / "session.md"
+    authored = "## TOAS:USER\n\nEarlier context\n\n## TOAS:USER\n\n/compact\n"
+    session.write_text(authored, encoding="utf-8")
+
+    def generate(working):
+        assert "Earlier context" in working[-2]["content"]
+        assert "/compact" not in working[-1]["content"]
+        return {"role": "assistant", "content": "previewed handoff"}
+
+    cli_session_commands.run_step(
+        session_path=str(session), preview=True, preview_response=True, generate_override=generate,
+    )
+
+    out = capsys.readouterr().out
+    assert '"phase": "infer"' in out
+    assert "Earlier context" in out
+    assert "previewed handoff" in out
+    assert not (tmp_path / ".toas" / "events.jsonl").exists()
+    assert session.read_text(encoding="utf-8") == authored
+
+
+def test_ordinary_preview_response_does_not_journal_model_failure(monkeypatch, tmp_path):
+    from toas.llm import PermanentGenerationError
+    from toas.runtime.step_generation_runtime import GenerationRunner
+
+    monkeypatch.chdir(tmp_path)
+    session = tmp_path / "session.md"
+    authored = "## TOAS:USER\n\nInspect a model response.\n"
+    session.write_text(authored, encoding="utf-8")
+
+    def fail(_self, _plan):
+        raise PermanentGenerationError("fixture failure")
+
+    monkeypatch.setattr(GenerationRunner, "_call_model_once", fail)
+    with pytest.raises(SystemExit, match="fixture failure"):
+        cli_session_commands.run_step(session_path=str(session), preview_response=True)
+
+    assert not (tmp_path / ".toas" / "events.jsonl").exists()
+    assert session.read_text(encoding="utf-8") == authored
 
 
 def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(
