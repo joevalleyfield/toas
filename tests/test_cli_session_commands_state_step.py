@@ -81,7 +81,7 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
             }
         return {"content": '{"state_patch":{},"tool_calls":[]}'}
 
-    config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
+    config = OperatorConfig()
     monkeypatch.setattr(
         cli_session_commands,
         "_resolve_runtime_generation_context",
@@ -220,7 +220,7 @@ def test_state_step_cli_truncated_tool_result_in_transcript_takes_precedence(
             }
         return {"content": '{"state_patch":{},"tool_calls":[]}'}
 
-    config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
+    config = OperatorConfig()
     monkeypatch.setattr(
         cli_session_commands,
         "_resolve_runtime_generation_context",
@@ -401,7 +401,7 @@ def test_user_turn_after_state_is_inferred_directly_when_frontier_is_non_executa
     assert packets[0]["observation"]["user_inputs"] == [{"content": "Read the project manifest."}]
 
 
-def test_appended_user_and_control_intents_use_normal_frontier_and_embed_results(
+def test_latest_control_intent_uses_normal_frontier_and_embeds_result(
     monkeypatch, tmp_path
 ):
     from toas.runtime import step_runtime
@@ -466,16 +466,15 @@ def test_appended_user_and_control_intents_use_normal_frontier_and_embed_results
     )
 
     assert intent_resolved is True
-    assert [role for _text, role in calls] == ["user", "control"]
+    assert [role for _text, role in calls] == ["control"]
     assert "## TOAS:STATE/1" in calls[0][0]
     turns = resolved_input_turns
-    assert len(turns) == 4
+    assert len(turns) == 3
     assert turns[0]["role"] == "user" and turns[0]["content"] == "/help"
-    assert turns[1]["role"] == "user" and "result from user" in turns[1]["content"]
-    assert turns[2]["role"] == "control" and turns[2]["content"] == "/pwd"
-    assert turns[3]["role"] == "control" and "result from control" in turns[3]["content"]
+    assert turns[1]["role"] == "control" and turns[1]["content"] == "/pwd"
+    assert turns[2]["role"] == "control" and "result from control" in turns[2]["content"]
     assert session.read_text() == transcript  # session file on disk is not mutated
-    assert "## TOAS:USER\n\n/help\n\n## TOAS:USER\n\n### RESULT" in updated
+    assert "## TOAS:USER\n\n/help\n\n## TOAS:CONTROL" in updated
     assert "## TOAS:CONTROL\n\n/pwd\n\n## TOAS:CONTROL\n\n### RESULT" in updated
 
 
@@ -514,7 +513,7 @@ def test_resolved_user_intent_does_not_reexecute_on_subsequent_step(monkeypatch,
     monkeypatch.setattr(
         cli_session_commands,
         "_resolve_runtime_generation_context",
-        lambda **_kwargs: (object(), {}, SimpleNamespace(generate=lambda _messages: None), {}),
+        lambda **_kwargs: (OperatorConfig(), {}, SimpleNamespace(generate=lambda _messages: None), {}),
     )
 
     updated, resolved_input_turns, _events, intent_resolved = (
@@ -738,7 +737,7 @@ def test_state_step_progresses_ordinal_and_preserves_unfolding_history(monkeypat
             )
         }
 
-    config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
+    config = OperatorConfig()
     monkeypatch.setattr(
         cli_session_commands,
         "_resolve_runtime_generation_context",
@@ -1458,6 +1457,64 @@ def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(
         preview=True,
     )
     assert '"phase": "resolve_user_intent"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("next_turn", ["adopted_output", "new_run", "reexposed_run", "observation"])
+def test_only_active_state_user_turn_can_select_run(monkeypatch, tmp_path, capsys, next_turn):
+    monkeypatch.chdir(tmp_path)
+    session = tmp_path / "session.md"
+    counter = tmp_path / "counter.txt"
+    events = tmp_path / ".toas" / "events.jsonl"
+    declaration = "\n## TOAS:USER\n\nShell policy: add set\n"
+    run = "\n## TOAS:USER\n\n/run\n"
+    original = (
+        "## TOAS:STATE/1\n\nstate: {goal: replay}\npending_tools:\n"
+        '- tool_name: shell\n  args: {command: "echo probe >> counter.txt"}\n'
+        "\n## TOAS:USER\n\n/shell add set\n"
+        + declaration + "\n/run\n"
+    )
+    session.write_text(original)
+    cli_session_commands.run_step(session_path=str(session))
+    results = capsys.readouterr().out
+    assert counter.read_text().splitlines() == ["probe"]
+    assert "### RESULT" in results
+
+    # The original replay had an adopted declaration between /run and output.
+    transcript = original + declaration + results
+    if next_turn == "new_run":
+        transcript += run
+    elif next_turn == "reexposed_run":
+        transcript = original
+    elif next_turn == "observation":
+        transcript = original + "\n## TOAS:USER\n\nContinue from this observation.\n"
+    session.write_text(transcript)
+    prior_journal = events.read_bytes()
+    runs = next_turn in {"new_run", "reexposed_run"}
+
+    cli_session_commands.run_step(session_path=str(session), preview=True)
+    phase = json.loads(capsys.readouterr().out)["phase"]
+    assert phase == ("resolve_user_intent" if runs else "infer")
+    assert events.read_bytes() == prior_journal
+    assert counter.read_text().splitlines() == ["probe"]
+
+    packets = []
+    cli_session_commands.run_step(
+        session_path=str(session),
+        generate_override=lambda packet: (
+            packets.append(packet) or {"content": '{"state_patch": {}, "tool_calls": []}'}
+        ),
+    )
+    assert len(packets) == int(not runs)
+    assert counter.read_text().splitlines() == ["probe"] * (1 + int(runs))
+    assert session.read_text() == transcript
+    after = events.read_bytes()
+    assert after.startswith(prior_journal)
+    requests = [
+        row["payload"]["command"]
+        for line in after[len(prior_journal):].splitlines()
+        if (row := json.loads(line)).get("kind") == "command_request"
+    ]
+    assert requests == (["run"] if runs else [])
 
 
 def test_state_user_shell_tail_after_result_heading_uses_ordinary_intent_lane(
@@ -3238,7 +3295,7 @@ def test_state_step_redaction_preserves_closed_channel_later_turns_and_crlf(monk
         "## TOAS:USER\n\n"
         "/pwd\n\n"
         "## TOAS:USER\n\n"
-        "Later authored turn.\n"
+        "Later authored turn.\n\n/pwd\n"
     )
     session = events_dir / "session.md"
     session.write_bytes(before_lf.replace("\n", "\r\n").encode("utf-8"))

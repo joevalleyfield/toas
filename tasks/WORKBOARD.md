@@ -40,8 +40,9 @@ The [state-mode stabilization plan](open/260926-state-step-requirements.md#state
 covers result identity, approval receipts, and
 [explicit shell shorthand](closed/261206-state-mode-shorthand-intent-gap.md).
 The exact USER turn before STATE/4 now runs its final command through the
-ordinary user lane. The [stale state-plan report](open/261206-state-stale-plan-replay.md)
-still needs a reproduction of the repeated batch execution.
+ordinary user lane. The [stale state-plan replay](closed/261206-state-stale-plan-replay.md)
+is fixed by resolving ordinary commands at the active USER or CONTROL
+turn. An active /run still searches the preceding transcript for its plan.
 
 [Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md#read-only-draft-verification--2026-12-06)
 are available through read-only `llm-input`. Help supplies a reference index
@@ -346,7 +347,6 @@ Neither dated vote is a literal current queue.
 - 260926-state-step-requirements Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... (depends on `260926-state-simulation-checkpoint`; related `260926-state-step-contract-spike`, `260926-state-experiment-harness`, `260926-state-experiment-plan-tools`, `260803-session-rotation-lifecycle`, `260927-state-step-history-projections`, `260928-state-user-control-turn-lifecycle`, `261002-state-transcript-branching-and-modification`, `261010-state-inference-response-resilience`, `261010-state-result-history-sideslip`)
   - 261010-rolling-tool-failure-memory Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends (related `261009-batch-tool-non-fatal-execution-mode`)
   - 261201-preserve-state-batch-result-identity Preserve state batch result identity
-  - 261206-state-stale-plan-replay Status: PARKED; retained session located. The exact replay mechanism still needs reproduction. (related `261204-state-batch-grant-and-run-friction`, `261201-preserve-state-batch-result-identity`, `261111-state-transition-fluidity`)
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
@@ -415,7 +415,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
 - **[T261206-cycle-defect-fix-priority]** The scheduled TOAS cycle reads the repository runbook. Recent cycles filed the reproduced Gemini REST cancellation regression and separately routed mo...
-- **[T261206-state-stale-plan-replay]** Status: PARKED; retained session located. The exact replay mechanism still needs reproduction.
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -481,10 +480,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
+- **[T261206-state-stale-plan-replay]** Status: DONE; active-frontier replay verified.
 - **[T261206-state-mode-shorthand-intent-gap]** Status: DONE; regression, fresh CLI replay, and full check verified
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
-- **[T261206-jj-scratch-seatbelt-access]** Status: DONE
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

@@ -540,115 +540,90 @@ def _resolve_state_input_turns(
             )
 
     prefix_and_state = [*prefix_turns, state_turn] if state_turn and "role" in state_turn else list(prefix_turns)
-    authored_transcript = normalized_transcript
-    intent_resolved = False
-
-    index = 0
-    while index < len(resolved_input_turns):
-        turn = resolved_input_turns[index]
-        if _state_input_is_result_only(turn):
-            index += 1
-            continue
-        if index + 1 < len(resolved_input_turns) and resolved_input_turns[index + 1].get("content", "").lstrip().startswith(("## RESULT", "### RESULT")):
-            index += 1
-            continue
-
-        step_input_turns = [
-            t for t in resolved_input_turns[: index + 1]
-            if not _state_input_is_result_only(t)
-        ]
-        step_working = [*prefix_and_state, *step_input_turns]
-        transcript_title = extract_transcript_title(normalized_transcript)
-        ordinary_transcript = render_transcript(step_working, spaced=True, title=transcript_title)
-        events = read_current_log(str(events_path))
-        runtime_ctx = _build_runtime_context(
-            events=events,
-            normalized_transcript=ordinary_transcript,
-            session_path=session_path,
-            workdir=Path.cwd(),
-        )
-        runtime_ctx["events"] = events
-        state_lineage = runtime_ctx.get("lineage") or []
-        state_head_id = state_lineage[-1].get("id") if state_lineage else None
-        state_lineage_ids: set[str] = {
-        eid for e in state_lineage if isinstance((eid := e.get("id")), str)
+    # Earlier USER and CONTROL turns provide context. Only the active turn
+    # can select an ordinary command during this step.
+    turn = resolved_input_turns[-1]
+    step_input_turns = [
+        t for t in resolved_input_turns[:-1] if not _state_input_is_result_only(t)
+    ] + [turn]
+    step_working = [*prefix_and_state, *step_input_turns]
+    transcript_title = extract_transcript_title(normalized_transcript)
+    ordinary_transcript = render_transcript(step_working, spaced=True, title=transcript_title)
+    events = read_current_log(str(events_path))
+    runtime_ctx = _build_runtime_context(
+        events=events,
+        normalized_transcript=ordinary_transcript,
+        session_path=session_path,
+        workdir=Path.cwd(),
+    )
+    runtime_ctx["events"] = events
+    state_lineage = runtime_ctx.get("lineage") or []
+    state_head_id = state_lineage[-1].get("id") if state_lineage else None
+    state_lineage_ids: set[str] = {
+        eid for event in state_lineage if isinstance((eid := event.get("id")), str)
     }
-        operator_config, config_sources, generation_runner, stream_state = (
-            _resolve_runtime_generation_context(
-                deps=deps,
-                events_path=events_path,
-                events=events,
-                head_id=state_head_id,
-                lineage_ids=state_lineage_ids,
-            )
-        )
-        if isinstance(stream_state, dict):
-            stream_state.setdefault("enabled", False)
-            stream_state.setdefault("emitted", False)
-            stream_state.setdefault("ends_with_newline", True)
-        runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
-        step_kwargs = _build_step_kwargs(
+    operator_config, config_sources, generation_runner, stream_state = (
+        _resolve_runtime_generation_context(
             deps=deps,
-            runtime_ctx=runtime_ctx,
+            events_path=events_path,
+            events=events,
+            head_id=state_head_id,
+            lineage_ids=state_lineage_ids,
+        )
+    )
+    if not _frontier_has_callable_intent(
+        step_mod=step_mod,
+        frontier=turn,
+        working=step_working,
+        config=operator_config,
+    ):
+        return normalized_transcript, resolved_input_turns, events, False
+
+    if isinstance(stream_state, dict):
+        stream_state.setdefault("enabled", False)
+        stream_state.setdefault("emitted", False)
+        stream_state.setdefault("ends_with_newline", True)
+    runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
+    step_kwargs = _build_step_kwargs(
+        deps=deps,
+        runtime_ctx=runtime_ctx,
+        operator_config=operator_config,
+        config_sources=config_sources,
+        generation_fn=getattr(generation_runner, "generate", None),
+    )
+    with collect_result_spill_telemetry():
+        append_set, stdout_set = deps.step_fn(
+            ordinary_transcript, runtime_ctx["log"], **step_kwargs
+        )
+    result_nodes = [node for node in append_set if node.get("role") == "result"]
+
+    if append_set or stdout_set:
+        _persist_step_outputs(
+            deps=deps,
+            events_path=events_path,
+            session_path=session_path,
+            session_newline=session_newline,
+            normalized_transcript=ordinary_transcript,
+            materialized_head_id=runtime_ctx["head_id"],
+            materialized_lineage=runtime_ctx["lineage"],
             operator_config=operator_config,
-            config_sources=config_sources,
-            generation_fn=getattr(generation_runner, "generate", None),
+            append_set=append_set,
+            stdout_set=stdout_set,
+            stream_state=stream_state,
+            on_projection_nodes=on_projection_nodes,
+            on_projection_delta=on_projection_delta,
+            writeback_transcript=normalized_transcript,
         )
-        was_callable = _frontier_has_callable_intent(
-            step_mod=step_mod,
-            frontier=turn,
-            working=step_working,
-            config=operator_config,
+
+    if result_nodes:
+        resolved_input_turns.extend(parse_transcript(render_transcript_blocks(result_nodes)))
+        normalized_transcript = render_transcript(
+            [*prefix_turns, state_turn, *resolved_input_turns],
+            spaced=True,
+            title=transcript_title,
         )
-        if not was_callable:
-            index += 1
-            continue
-        with collect_result_spill_telemetry():
-            append_set, stdout_set = deps.step_fn(
-                ordinary_transcript, runtime_ctx["log"], **step_kwargs
-            )
-        result_nodes = [node for node in append_set if node.get("role") == "result"]
-        intent_resolved = intent_resolved or was_callable or bool(result_nodes) or bool(stdout_set)
 
-        if append_set or stdout_set:
-            _persist_step_outputs(
-                deps=deps,
-                events_path=events_path,
-                session_path=session_path,
-                session_newline=session_newline,
-                normalized_transcript=ordinary_transcript,
-                materialized_head_id=runtime_ctx["head_id"],
-                materialized_lineage=runtime_ctx["lineage"],
-                operator_config=operator_config,
-                append_set=append_set,
-                stdout_set=stdout_set,
-                stream_state=stream_state,
-                on_projection_nodes=on_projection_nodes,
-                on_projection_delta=on_projection_delta,
-                writeback_transcript=authored_transcript,
-            )
-            redact_fn = getattr(deps, "redact_secret_lines", None)
-            if callable(redact_fn):
-                authored_transcript = redact_fn(authored_transcript)
-
-        if result_nodes:
-            rendered_results = render_transcript_blocks(result_nodes)
-            result_turns = parse_transcript(rendered_results)
-            resolved_input_turns = (
-                resolved_input_turns[: index + 1]
-                + [dict(item) for item in result_turns]
-                + resolved_input_turns[index + 1 :]
-            )
-            normalized_transcript = render_transcript(
-                [*prefix_turns, state_turn, *resolved_input_turns],
-                spaced=True,
-                title=extract_transcript_title(normalized_transcript),
-            )
-            index += len(result_turns) + 1
-        else:
-            index += 1
-
-    return normalized_transcript, resolved_input_turns, read_current_log(str(events_path)), intent_resolved
+    return normalized_transcript, resolved_input_turns, read_current_log(str(events_path)), True
 
 
 def _preview_request_display(request: Any, *, pretty: bool) -> str:
@@ -984,21 +959,12 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
                 active_config_overrides(events, head_id=preview_head_id),
             )
             prefix_messages = [turn for turn in prefix_turns if turn.get("role") not in {"state", "state-diff"}]
-            has_unresolved = False
-            for index, turn in enumerate(cleaned_input_turns):
-                if _state_input_is_result_only(turn):
-                    continue
-                if index + 1 < len(cleaned_input_turns) and cleaned_input_turns[index + 1].get("content", "").lstrip().startswith(("## RESULT", "### RESULT")):
-                    continue
-                if _frontier_has_callable_intent(
-                    step_mod=step_mod,
-                    frontier=turn,
-                    working=[*prefix_messages, *cleaned_input_turns[: index + 1]],
-                    config=preview_config,
-                ):
-                    has_unresolved = True
-                    break
-            if has_unresolved:
+            if _frontier_has_callable_intent(
+                step_mod=step_mod,
+                frontier=cleaned_input_turns[-1],
+                working=[*prefix_messages, *cleaned_input_turns],
+                config=preview_config,
+            ):
                 print(json.dumps({
                     "phase": "resolve_user_intent",
                     "status": "input_turns_have_unresolved_executable_intent",

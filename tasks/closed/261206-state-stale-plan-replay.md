@@ -9,7 +9,7 @@ Related: `261204-state-batch-grant-and-run-friction`; `261201-preserve-state-bat
 
 # State step ran an identical tool payload four times without reaching inference
 
-Status: PARKED; retained session located. The exact replay mechanism still needs reproduction.
+Status: DONE; active-frontier replay verified.
 
 ## Observed
 
@@ -130,3 +130,37 @@ Adopting each receipt left the state tool result count unchanged. This
 replays grants against a settled plan and does not reproduce the original
 repeated executions. Use the retained session to determine how its
 frontier differs.
+
+
+## Reproduction and fix
+
+The retained transcript contains a USER turn with a shell policy
+declaration followed by /run. The next USER turn contains another policy
+declaration, and the tool RESULT turns follow it. A scratch reproduction
+using a harmless counter append emitted one result on the first step.
+Adopting that output and stepping again incremented the counter a second
+time without inference. The journal linked both /run requests to the
+same USER message ID. The active transcript had no new /run directive.
+
+The state adapter used to walk all trailing USER and CONTROL turns and
+skip a callable turn if its immediate neighbor began with RESULT. It now
+dispatches ordinary intent only from the latest USER or CONTROL turn.
+That rule is shared by preview and execution. /run still searches the
+preceding transcript for its plan. Journal history does not gate execution.
+
+The regression asserts these shapes through the public CLI:
+
+| Latest turn | Additional side effects | Inference calls |
+| --- | --- | --- |
+| Adopted output after the policy declaration | 0 | 1 |
+| Newly appended /run after adopted output | 1 | 0 |
+| Original /run exposed again by deleting later turns | 1 | 0 |
+| New observation after /run without adopted output | 0 | 1 |
+
+The scratch matrix also checks the adopted transcript with a fresh journal
+and observes zero executions and one inference. Preview leaves the counter
+and journal untouched. Live steps preserve the original journal prefix
+and issue no command request for historical intent.
+
+Full check passed with 4,402 tests, 100% statement coverage, all 17
+acceptance tests, Ruff, and mypy.

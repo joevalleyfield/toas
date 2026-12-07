@@ -166,6 +166,10 @@ Deleting a result removes that operation's output from the next model
 request. Unverified results from a batch are included as authored
 observation text.
 
+For ordinary commands in a state episode, `step` dispatches intent from the
+latest USER or CONTROL turn. An explicit `/run` there still searches the
+preceding transcript for a plan.
+
 After a model proposes `outcome: complete`, a new user observation continues
 the episode. To return to conversation, add a standalone `/done` line in a
 user or control turn and step it. Adopt the emitted assistant handoff, then
