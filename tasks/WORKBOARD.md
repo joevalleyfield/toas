@@ -14,10 +14,17 @@ original result available for explicit adoption. Interrupted runs keep
 their number. Source-qualified inspection keeps sealed and hot attempts
 separate even when both sources use the same message ID.
 
-Next, exercise the [state episode stabilization workflow](open/260926-state-step-requirements.md#state-mode-stabilization-work-plan-2026-12-06)
-through entry, approval, recovered result adoption, inference, and exit.
-Use that end-to-end trace to pick a concrete state alignment or projection
-gap before changing shared history behavior.
+The [state episode trace](open/260926-state-step-requirements.md#full-state-episode-and-exit-recovery-2026-12-07)
+verified entry, approval, exact recovery after another attempt, and adoption
+of an edited result. The preview matched the next inference request, and the
+adopted handoff carried the episode into ordinary chat.
+
+The same trace found a gap immediately after stepping `/done`. A fresh
+durable transcript omits the authored exit turn. Continuing from that
+projection re-enters state mode, and retrying before handoff adoption
+appends another assistant sibling. Complete the exit-lineage assertions
+and get confirmation before editing durable state. Verify that adoption
+reuses the closed lineage and authored edits branch at the last matching turn.
 
 The [inline channel parser](closed/261205-transcript-channel-block-parsing-and-rendering.md)
 and [durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)
@@ -313,10 +320,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Verify the complete state episode.** Use the
-   [stabilization work plan](open/260926-state-step-requirements.md#state-mode-stabilization-work-plan-2026-12-06)
-   to trace approval, recovered result adoption, inference, and exit under
-   the authored transcript's current alignment.
+2. **Resolve the state exit lineage gap.** Use the
+   [state exit trace](open/260926-state-step-requirements.md#full-state-episode-and-exit-recovery-2026-12-07)
+   to verify immediate durable projection, retry before handoff adoption,
+   and the next ordinary step against the authored transcript.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
