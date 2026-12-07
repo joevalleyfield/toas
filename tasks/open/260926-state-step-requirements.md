@@ -437,6 +437,57 @@ acceptable outcome is an exit whose authored boundary survives durable
 inspection and recovery, while keeping ordinary authored edits and prior
 journal bytes intact.
 
+### Exit boundary and retry matrix
+
+Reproduced on `38a78e32` with fresh local processes and a persistent
+stdio host. In the assertions below, `before` and `after` are journal
+bytes. `suffix` is the sequence of parsed role/body turns between the
+last state and the generated handoff. `alignment` is the matching lineage
+prefix in the journal being stepped. Count handoffs by lineage and exact
+suffix, since independent edited branches may render the same summary.
+
+| State | Assertion to verify | Baseline and handling |
+| --- | --- | --- |
+| First exit, USER or CONTROL. Prose beside directive, multiple input turns, complete or incomplete state, resolved diff, or pending plan | `roles_and_bodies(durable_tail) == suffix + [handoff]`, `durable_tail[-1].parent == durable_tail[-2].id`, `after.startswith(before)`, and `new_model_or_tool_facts == []`. | Both roles, prose, incomplete state, diff, and pending plan return the handoff without model or tool facts. The writer appends it directly to the state/diff and omits the suffix. `reconcile_state_lineage` only materializes through the current state. |
+| Exit with exact handoff already adopted, followed by one new USER. Same case after reconstructing the matching durable transcript | `next_chat_messages == pre_episode_messages + [handoff, next_user]`. `llm_input == pre_episode_messages + [handoff]` before the next step. Read-only projections preserve journal bytes. | Works for authored adoption with literal `/done` in the immediately preceding turn. For durable recovery both roles fail because the suffix is missing. The graph's closed-episode projection sees no directive. |
+| Directive has trailing spaces before later prose, or another input turn follows the directive before adoption | The first step closes. With the generated handoff adopted, `next_chat_messages == pre_episode_messages + [handoff, next_user]`, as above. | Both first steps close, but the next preview emits the handoff again. `run_step` recognizes adoption using exact line equality and immediate adjacency. `parse_done_directive` scans all USER/CONTROL turns after the last state using the inert-aware matcher. |
+| Absent, blockquoted, fenced, RESULT-contained, or ASSISTANT-only directive. Fenced literal immediately before an authored assistant reply | `new_exit_handoffs == []` and an inert token never establishes the ordinary-chat boundary. | All first previews without a following assistant remain state requests. With the fenced token immediately before an assistant, `run_step` misclassifies the input as chat and the first model message includes `/state Verify` and the fenced literal. |
+| Request preview, pretty request preview, response preview | `rendered_preview == rendered_exit`, `disk_after == disk_before`, `existing_journal_after == existing_journal_before`, `new_model_or_tool_facts == []`. | All three render the handoff, preserve an existing journal, and create an empty journal when absent. The file is created in `run_step` before the preview reaches the guarded writer. Preserve that separately observed behavior for this slice. |
+| Exact unchanged retry before adoption, or two or more processes submit the same draft | `all(outputs_match_first)`, `count_handoffs(alignment, suffix) == 1` and prior journal bytes persist. A cold run also has one materialized matching prefix. | Five warm retries added five siblings under the same state. Two cold replays produced five handoffs either under one state or across three duplicate state prefixes. Read/reconcile and write currently acquire no common lock. |
+| Same state but edited observation or changed directive role, including competing suffixes | `new_tail == authored_edit + [handoff]`, and the first changed turn has the last matching turn as parent. Both old and new paths remain readable. | Switching USER to CONTROL and editing observation added another assistant under the same state. Neither suffix had been written. Matching currently uses role and stripped body, with a longer-lineage tie break. |
+| Named hot head or explicit gzip source, including reused message IDs | `read_selected(source, head) == selected_lineage` and both sources retain their bytes. A historical projection only shows a recovered boundary if its own lineage records it. Stepping uses current authored alignment in the hot journal. | Explicit gzip selection retrieved the historical assistant but omitted the exit and leaked the entry in `llm-input`. Source bytes and hot journal were unchanged. Colliding IDs across sources, live rollover during exit, and distinct competing prefixes with equal matches need targeted acceptance fixtures. |
+| Interrupted before handoff append, or after journal append but before stdout delivery | A fresh retry returns the same handoff with `count_handoffs(alignment, suffix) == 1`; journal remains append-only. At any valid record boundary, `visible_handoff_implies_complete_parent_chain`. | In fresh CLI processes, an injected exit immediately before append left no handoff and retry wrote one. Exit immediately after the writer returned left one, no stdout, and retry wrote a second sibling. The writer uses a journal lock and appends JSONL records. An interruption inside a physical record, a process failure between prefix and close, and concurrent rollover need targeted verification. |
+| Submitted CRLF stdin or stdio editor draft differs from the disk, including reconnect or retry | `disk_after == disk_before`, submitted suffix is the persisted suffix, and retry returns identical projection with one durable handoff. Each async execution gets one terminal run fact. | CRLF stdin preserved disk. Persistent stdio preserved the unrelated CRLF disk and returned the expected projection delta, projection completion and successful run completion. Initial submission, exact retry and edited retry created n4/n5/n6 under n3. Async retries added started/succeeded audit rows alongside the duplicate assistant. Actual Vim UI, socket daemon, staleness after reconnect and interrupted stream delivery remain acceptance cases. |
+
+The smallest classifier fixtures extend the exit example above. For a
+recognized exit that fails after adoption, use `/done  ` followed by
+a blank line and prose in the same CONTROL turn, or append a second USER
+turn before running the exit step. Adopt stdout, append a new USER turn
+and run `toas step --preview-request`. Both return another handoff.
+For a false positive, replace the last turn's body with a fenced text
+block containing a line `/done`, add an authored ASSISTANT reply, then
+a new USER turn. The preview incorrectly uses ordinary chat and includes
+the state entry and literal fence in the request.
+
+Confirm the exit contract before editing under `state-assertion-fix-gate`.
+Recommended: preserve the recognized authored suffix through the handoff,
+even if it includes turns after the directive, and use the same inert-aware
+recognition for execution, adoption and durable projection. Reuse one
+durable handoff per exact aligned suffix, including retries after lost
+stdout. Preserve independent edited branches. For equal best matches
+with distinct parents where authored text cannot choose, confirm whether
+to follow the current state selector tie-break or refuse for explicit
+disambiguation (recommended when no authored turn distinguishes the parents). For legacy handoff-only entries, preserve prior bytes and
+require authored evidence before creating a complete exit lineage.
+Keep source-qualified inspection read-only. Next implementation should
+first exercise the mapped failure points using the public CLI and editor
+submission paths and keep the full repository check green.
+
+Evidence: `/private/tmp/toas-exit-matrix.rF1IRP/local.log`, `host.log`,
+`cuts.log` and corresponding fixture and capture directories.
+The independent cold replay is in
+`/private/tmp/toas-exit-gate-pm.rK8Dlu/replay.log`.
+
 The full socket-capable repository gate passed 4,456 tests, nine skips,
 100% statement coverage, 17 acceptance scenarios, Ruff, and mypy. The
 initial sandboxed check could not bind sockets. Check log:

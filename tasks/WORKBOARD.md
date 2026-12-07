@@ -19,12 +19,18 @@ verified entry, approval, exact recovery after another attempt, and adoption
 of an edited result. The preview matched the next inference request, and the
 adopted handoff carried the episode into ordinary chat.
 
-The same trace found a gap immediately after stepping `/done`. A fresh
-durable transcript omits the authored exit turn. Continuing from that
-projection re-enters state mode, and retrying before handoff adoption
-appends another assistant sibling. Complete the exit-lineage assertions
-and get confirmation before editing durable state. Verify that adoption
-reuses the closed lineage and authored edits branch at the last matching turn.
+The [exit-lineage checks](open/260926-state-step-requirements.md#exit-boundary-and-retry-matrix)
+confirmed that durable recovery omits the authored exit turn and re-enters
+state mode. Unchanged retries append assistant siblings in local CLI and
+the persistent stdio host. Overlapping first exits can also duplicate
+state prefixes. Adoption fails for some directives that stepping accepts,
+including `/done` with trailing spaces and following prose.
+
+Confirm the exit assertions before changing durable writes. The proposed
+contract preserves the full authored suffix, makes an exact retry reuse
+its handoff, and branches edited suffixes at the last matching turn.
+Use the same directive recognition for stepping, adoption, and recovered
+model input.
 
 The [inline channel parser](closed/261205-transcript-channel-block-parsing-and-rendering.md)
 and [durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)
