@@ -120,15 +120,37 @@ State and state-diff transcript turns can anchor message lineage today.
 Their transition, snapshot, and diff records are typed state facts. This
 distinction can coexist with shared alignment and explicit parentage.
 
-An abbreviated representation introduces a separate question. A compact
-projection can omit conversation or intermediate state turns. A resolver
-needs a way to distinguish that projected omission from an operator
-deleting authored content. For an explicit bind or projection, specify
-how each visible turn maps to lineage and which point is the frontier.
-For an ordinary transcript edit, compare the authored turns against the
-selected lineage and branch at the first divergence. Keep prior records
-append-only. Resolve exact projection and bind behavior before sharing
-more of the implementation.
+### Deletion In The Active Projection
+
+The operator can delete anything the active transcript projection presents.
+Conversation nodes remain present in every operator transcript projection.
+On the state side, the open presentation choice is whether the transcript
+shows states, transitions, or both. That choice determines which visible
+item represents an inference, without changing the underlying action.
+
+Suppose inference took state S and its observation to successor S′:
+
+| Projection | Operator edit | Next step |
+| --- | --- | --- |
+| States only | Delete the final state S′ produced by inference. | The active path ends before that inference. Step retries inference from S and the retained observation. |
+| Transitions only | Delete the final inference transition that produced S′. | The same inference frontier is exposed. Step retries from S and the retained observation. |
+
+The deleted item and its consequences leave the active path. Prior
+journal records remain append-only. Pending tools proposed by the
+discarded inference leave that path with it. If the operator also edits
+the preceding input, stepping resolves the new frontier from the
+remaining authored content.
+
+A local state-step replay confirmed the states-only case. Removing a
+successor with a pending write proposal sent the same preceding state and
+observation to inference again and preserved the prior journal prefix.
+The discarded proposal did not execute. The transitions-only row is a
+target contract for that projection.
+
+A projection that shows both representations needs a rule for deleting
+only one of them. Leave that case and nonterminal state deletion open
+until a concrete workflow requires a decision. An item omitted by the
+projection itself has no visible deletion for the resolver to interpret.
 
 Compare both modes with the same operator scenarios before selecting a
 runtime change:
@@ -137,9 +159,10 @@ runtime change:
   an earlier prefix picks the same parent as conversation mode.
 - Editing or deleting a shared USER or CONTROL turn branches at the same
   previous match. A sibling's grants and commands stay on that sibling.
-- A compact state projection and an authored deletion have distinct
-  evidence. Omitted turns do not supply executable intent or silently
-  select the storage tip.
+- In states-only and transitions-only views, deleting the visible final
+  inference consequence exposes the same retry frontier. A projection's
+  hidden state items do not supply executable intent or select the storage
+  tip. Conversation turns remain visible and editable in both views.
 - When sibling heads have the same visible prefix, compare which head
   each mode selects with and without an explicit bind. Extra hidden
   history is not evidence of authored intent.
