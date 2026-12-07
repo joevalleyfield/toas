@@ -3,7 +3,7 @@ FKA:
 AKA: preserve transcript result nodes across mixed_turn_retry alignment
 Legacy index:
 
-keywords: active, bugfix, transcript, lcp, mixed-turn-retry, result-nodes
+keywords: historical, bugfix, transcript, lcp, mixed-turn-retry, result-nodes
 
 # Preserve transcript RESULT nodes across mixed_turn_retry alignment
 
@@ -26,7 +26,7 @@ Existing mixed-turn recovery tests live in `tests/test_cli.py:4520-4628`.
 
 ## In Scope
 
-- [x] Stop persisting `mixed_turn_retry` as a durable message node / shadow-head ahead of unpersisted `### RESULT` blocks; keep `head` at the executed source node and persist any staged retry metadata as a non-message, non-authoritative record (`related_to` the source message) so `project_transcript` (`toas rebuild`) can project it only while the source node has no child messages.
+- [x] Stop persisting `mixed_turn_retry` as a durable message node / shadow-head ahead of unpersisted `### RESULT` blocks; keep `head` at the executed source node and persist any staged retry metadata as a non-message, non-authoritative record (`related_to` the source message) so `project_transcript` (`toas transcript`) can project it only while the source node has no child messages.
 - [x] Remove the pre-LCP `del nodes[index:end]` stripping in `src/toas/runtime/step_runtime.py:408-415` so `## RESULT` / `### RESULT` nodes in the transcript are preserved in durable lineage and `llm-input`.
 - [x] Update/replace any calcified `mixed_turn_retry` tests in `tests/test_cli.py:4514-4660` that assert the shadow-head workaround, while keeping partial mixed-turn recovery working when the user edits the staged retry block or branches off after projected results.
 - [x] Add regression coverage for a mixed turn with an initial succeeded intent and later failed intent followed by a new user turn after the projected `### RESULT` blocks, asserting both results appear in durable lineage and `llm-input`.
@@ -49,3 +49,26 @@ Existing mixed-turn recovery tests live in `tests/test_cli.py:4520-4628`.
 1. `## RESULT` / `### RESULT` blocks present in the transcript around a `mixed_turn_retry` are preserved in durable message lineage and projected into `llm-input` (including any user edits to those blocks).
 2. Existing mixed-turn recovery tests in `tests/test_cli.py` continue to pass, and a new regression test covers the `victor-4` / `whiskey-4` sequence.
 3. `./scripts/check.sh` passes with 100% coverage, ruff, and mypy clean.
+
+## Completion evidence
+
+Implementation landed in `d4f023db`. A fresh CLI replay at `1076ebab` ran
+`$ echo victor-ok` followed by an invalid shell grant. It emitted a successful
+shell RESULT, a failed grant RESULT, and the staged retry. The source was the
+only durable message, with the retry stored in a separate `staged_recovery`
+record. `toas transcript` reconstructed the retry while the source remained
+the tip.
+
+A second process adopted the two RESULT blocks, changed the successful
+body to `victor-edited`, and stepped a new `/shell list` turn. The edited
+body and the original grant error were durable messages and appeared
+together in `toas llm-input`. The current `toas transcript` projection
+stopped staging the old retry. A separate workspace adopted the retry with
+a corrected `/shell add echo` and recorded the grant. Both replays kept
+the original journal bytes as an exact prefix and recorded the initial
+shell request once.
+
+The full `./scripts/check.sh` passed with 4,395 tests, 9 skipped, 100%
+statement coverage, all 17 acceptance tests, Ruff, and mypy. The loopback
+tests ran with proxy variables unset. No additional runtime change was
+needed for closure.
