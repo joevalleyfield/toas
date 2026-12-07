@@ -104,10 +104,53 @@ within an interrupted invocation has its own contract for unknown outcomes.
 When a model packet needs operation identity, the transcript carries the ID
 or a handle that resolves to it.
 
-State and state-diff records are not message events and state-step does not use
-conversation-step's text-LCP semantics. Exact record identity and horizon
-selection are implementation details to resolve without rewriting earlier
-records.
+The preferred direction is shared operator-facing LCP behavior across
+conversation and state. The same authored USER or CONTROL turn should
+retain its identity and authority when it matches the selected lineage,
+and an edit should branch after the last matching turn. Entering or leaving
+a state episode should preserve that rule. The active authored frontier
+selects what to advance. Durable tool and model records supply evidence
+and cannot make an explicitly selected action ineligible.
+
+The current implementation already uses the same role-and-trimmed-content
+LCP comparator in both modes. State reconciliation searches heads and
+materializes through the selected state anchor. Conversation
+reconciliation applies its bind and boundary mapping before branching.
+State and state-diff transcript turns can anchor message lineage today.
+Their transition, snapshot, and diff records are typed state facts. This
+distinction can coexist with shared alignment and explicit parentage.
+
+An abbreviated representation introduces a separate question. A compact
+projection can omit conversation or intermediate state turns. A resolver
+needs a way to distinguish that projected omission from an operator
+deleting authored content. For an explicit bind or projection, specify
+how each visible turn maps to lineage and which point is the frontier.
+For an ordinary transcript edit, compare the authored turns against the
+selected lineage and branch at the first divergence. Keep prior records
+append-only. Resolve exact projection and bind behavior before sharing
+more of the implementation.
+
+Compare both modes with the same operator scenarios before selecting a
+runtime change:
+
+- An unchanged mixed prefix survives entering and leaving state. Reusing
+  an earlier prefix picks the same parent as conversation mode.
+- Editing or deleting a shared USER or CONTROL turn branches at the same
+  previous match. A sibling's grants and commands stay on that sibling.
+- A compact state projection and an authored deletion have distinct
+  evidence. Omitted turns do not supply executable intent or silently
+  select the storage tip.
+- When sibling heads have the same visible prefix, compare which head
+  each mode selects with and without an explicit bind. Extra hidden
+  history is not evidence of authored intent.
+- A new USER command takes effect at the authored frontier, even when an
+  identical command appears in the journal. Stepping an observation
+  does not reselect an earlier command. A new /run still resolves its
+  source plan in the preceding transcript.
+
+The [state transition fluidity task](261111-state-transition-fluidity.md)
+should use this comparison to identify concrete mismatches and decide
+which alignment behavior to share.
 
 ## Current Code Evidence And Candidate Owners
 
@@ -250,11 +293,11 @@ for this requirements-only update.
 
 | Order | Owner | Acceptance and disposition |
 | --- | --- | --- |
-| 1 | [Batch result identity](261201-preserve-state-batch-result-identity.md) | Keep adopted bodies with their operations through edits, deletions, and reruns. Implemented for stdout, request preview, and inference. Daemon async delivery verified. State-specific Vim and history reprojection remain open. |
+| 1 | [Batch result identity](261201-preserve-state-batch-result-identity.md) | Keep adopted bodies with their operations through edits, deletions, and reruns. Implemented for stdout, request preview, and inference. Daemon and persistent Vim async delivery verified. Journal-backed history reprojection remains open. |
 | 2 | [Approval and run friction](261204-state-batch-grant-and-run-friction.md) | Show session grants in the approval receipt. An adopted receipt leaves the old approval settled when the proposal changes. Implemented. Decide the /run batch error cadence separately. |
 | 3 | [User shell shorthand](../closed/261206-state-mode-shorthand-intent-gap.md), [stale plan replay](../closed/261206-state-stale-plan-replay.md) | Fixed and replayed. State preview and execution resolve ordinary intent at the latest USER or CONTROL turn. An active /run still searches backward for its source plan. |
 | 4 | [Failed-response repair](261204-state-step-repair-roundtrip.md), [native tool response fallback](261204-state-step-native-tool-call-fallback.md) | Rejected text is visible and an adopted result supports retry from the same state. Define explicit recovery when the diagnostic was not adopted, then use captured responses to choose a fallback grammar that stages an editable plan. |
-| 5 | [Transition fluidity](261111-state-transition-fluidity.md), [history projection](261010-state-result-history-sideslip.md) | Verify entry, approval, result adoption, inference, and exit in one episode. Use repeated operator failures to prioritize further projection work. |
+| 5 | [Transition fluidity](261111-state-transition-fluidity.md), [history projection](261010-state-result-history-sideslip.md) | Verify entry, approval, result adoption, inference, and exit in one episode. Compare shared-turn edits, explicit binds, and compact projections against conversation LCP before selecting a runtime change. |
 
 Execution follows the authored frontier. Removing all RESULTs can expose
 a settled plan for an explicit rerun. The journal identifies attempts and
