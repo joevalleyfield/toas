@@ -15,8 +15,9 @@ Keep each adopted result bound to its original state-batch operation. Preserve u
 
 ## Status
 
-The operator confirmed the design direction below and paused work after
-recording it. Resume from this decision. No runtime changes.
+Implemented transcript correlation for batch output, request preview, and
+inference. Daemon async delivery is verified. Keep open for journal-backed history
+reprojection and a state-specific Vim replay.
 
 ## Operator decision (2026-12-01)
 
@@ -146,3 +147,27 @@ attempt.
   acceptance assertions at the CLI and public state runtime seams, capture
   actual rendered stdout and the next model request, and run
   `./scripts/check.sh` before closing the task.
+
+
+## Implementation evidence (2026-12-06)
+
+- Headings carry the execution transition, content-derived operation ID,
+  original operation index, and result part. The runtime records the active
+  state anchor when the attempt starts. Failures get distinct headings and
+  use the same node projection as successes.
+- CLI tests cover every failure position, result deletion and reordering,
+  body edits, duplicate headings, a literal heading in a tilde fence,
+  explicit reruns, earlier-run adoption, expiration after the next state,
+  and packet parity between preview and inference.
+- A fresh RPC-off CLI replay showed three results. Removing East and
+  editing West retained West's original index and capture label. Exposing
+  the state plan again produced a new execution handle with the same
+  operation IDs.
+- A temporary daemon ran a mixed batch through step --async. Watch
+  delivered both tags and the intact success body. Adopting its output
+  produced the correct operation indexes and capture label in request
+  preview.
+- The transcript history command still projects only the state seed
+  after that batch. The CLI accepts an earlier rendered RESULT with its
+  original handle. Journal-backed history reprojection and a state-specific
+  Vim replay remain open.

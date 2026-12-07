@@ -7,6 +7,7 @@ import json
 import re
 import traceback
 import uuid
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
@@ -17,7 +18,7 @@ import yaml
 
 from ..graph import append_state_step_records, normalize_tool_plan, read_log, write_llm_call_record
 from ..graph import state_step_records as _state_step_records
-from ..transcript import STATE_DONE_DIRECTIVE_RE
+from ..transcript import _CODE_FENCE_CLOSE_RE, _CODE_FENCE_OPEN_RE, STATE_DONE_DIRECTIVE_RE
 from .tool_stream_context import emit_tool_done, emit_tool_start, is_tool_done_emitted
 
 STATE_MARKER = "## TOAS:STATE/1"
@@ -1727,18 +1728,45 @@ def _control_result_observations(turns: list[dict[str, str]]) -> list[dict[str, 
     return results
 
 
-def _user_result_observations(turns: list[dict[str, str]]) -> list[str]:
-    """Extract tool result contents from trailing USER turns."""
-    results: list[str] = []
-    for turn in turns:
-        if turn.get("role") != "user" or not isinstance(turn.get("content"), str):
+_RESULT_HEADING = re.compile(r"#{2,3} RESULT(?:[ \t]+(?P<suffix>[^\r\n]*))?")
+_STATE_RESULT_TAG = re.compile(r"(?:^|[ \t])state_result=(?P<key>[^ \t]+)(?=$|[ \t])")
+
+
+def _result_sections(content: str) -> list[tuple[str | None, str]]:
+    """Separate authored prose and top-level RESULTs, preserving fenced examples."""
+    sections: list[tuple[str | None, str]] = []
+    heading = None
+    body: list[str] = []
+    fence = ""
+    for line in content.splitlines():
+        if fence:
+            closing = _CODE_FENCE_CLOSE_RE.fullmatch(line)
+            if closing and closing["fence"].startswith(fence):
+                fence = ""
+        elif match := _RESULT_HEADING.fullmatch(line):
+            sections.append((heading, "\n".join(body).strip()))
+            heading = match["suffix"] or ""
+            body = []
             continue
-        blocks = re.split(r"(?m)^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?$", turn["content"])
-        for block in blocks[1:]:
-            content = block.strip()
-            if content:
-                results.append(condense_inert_blocks(content))
-    return results
+        elif opening := _CODE_FENCE_OPEN_RE.fullmatch(line):
+            if opening["fence"][0] == "~" or "`" not in opening["info"]:
+                fence = opening["fence"]
+        body.append(line)
+    sections.append((heading, "\n".join(body).strip()))
+    return sections
+
+
+def _user_result_sections(turns: list[dict[str, str]]) -> list[tuple[str, str]]:
+    return [
+        (heading, body)
+        for turn in turns if turn.get("role") == "user"
+        for heading, body in _result_sections(turn.get("content", ""))
+        if heading is not None
+    ]
+
+
+def _user_result_observations(turns: list[dict[str, str]]) -> list[str]:
+    return [condense_inert_blocks(body) for _, body in _user_result_sections(turns) if body]
 
 
 def _user_input_observations(turns: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -1747,8 +1775,7 @@ def _user_input_observations(turns: list[dict[str, str]]) -> list[dict[str, str]
     for turn in turns:
         if turn.get("role") != "user" or not isinstance(turn.get("content"), str):
             continue
-        blocks = re.split(r"(?m)^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?$", turn["content"])
-        prose = blocks[0].strip()
+        _, prose = _result_sections(turn["content"])[0]
         if prose:
             inputs.append({"content": condense_inert_blocks(prose)})
     return inputs
@@ -1881,6 +1908,95 @@ def _reconcile_tool_outcomes(
     return reconciled
 
 
+def state_batch_result_nodes(transition_id: str, outcomes: list[dict]) -> list[dict]:
+    """Render every outcome with its execution, source operation, and part identity."""
+    from .result_nodes import make_result_node
+
+    nodes = []
+    for outcome in outcomes:
+        parts = [
+            node for node in (outcome.get("result") or [])
+            if isinstance(node, dict) and node.get("role") == "result"
+        ]
+        if not parts:
+            index = outcome["index"]
+            status = outcome["status"]
+            tool = outcome["tool_name"]
+            detail = outcome.get("error") or f"status={status}"
+            parts = [make_result_node(
+                f"[{status.upper()}] tool {index} ({tool}): {detail}",
+                origin_role="assistant", origin_kind="tool_call",
+            )]
+        for part, node in enumerate(parts):
+            identity = f'{transition_id}/{outcome["operation_id"]}/{outcome["index"]}/{part}'
+            heading = node.get("result_marker") or "### RESULT"
+            nodes.append({**node, "result_marker": f"{heading} state_result={identity}"})
+    return nodes
+
+
+def _identified_batch_observation(
+    records: list[dict], prefix: list[dict], state_turn: dict, sections: list[tuple[str, str]],
+) -> tuple[list[dict], list[str]] | None:
+    """Accept only unique parts from settled attempts on the selected state."""
+    tags = [
+        [match["key"] for match in _STATE_RESULT_TAG.finditer(heading)]
+        for heading, _ in sections
+    ]
+    counts = Counter(key for keys in tags for key in keys)
+    has_tag = any("state_result=" in heading for heading, _ in sections)
+    tool_results = [row for row in records if row.get("kind") == "state_tool_result"]
+    if not has_tag and not tool_results:
+        return None
+    reconciliation = reconcile_state_lineage(
+        events=records, transcript_turns=[*prefix, state_turn], state_index=len(prefix),
+    )
+    anchor = reconciliation.parent_id if not reconciliation.unmaterialized_turns else None
+    transition_anchors = {
+        row["transition_id"]: row["message_id"] for row in records
+        if row.get("kind") == "state_transition" and "message_id" in row
+    }
+    attempts = {key for key, message_id in transition_anchors.items() if anchor is not None and message_id == anchor}
+    settled = {
+        row["transition_id"] for row in records
+        if row.get("kind") == "state_transition" and row.get("transition_id") in attempts
+        and row.get("status") in {"completed", "failed", "cancelled", "indeterminate"}
+    }
+    batch_rows = [
+        row for row in tool_results if row.get("transition_id") in settled
+    ]
+    if not batch_rows and not has_tag:
+        return None
+
+    parts = defaultdict(list)
+    for row in batch_rows:
+        if "operation_id" not in row:
+            continue
+        nodes = state_batch_result_nodes(row["transition_id"], [row])
+        for part, node in enumerate(nodes):
+            key = node["result_marker"].rsplit("state_result=", 1)[1]
+            parts[key].append((row, part, node))
+
+    matched = defaultdict(list)
+    untyped = []
+    for keys, (_, body) in zip(tags, sections, strict=True):
+        if not body:
+            continue
+        if len(keys) == 1 and counts[keys[0]] == 1 and len(parts.get(keys[0], [])) == 1:
+            row, part, node = parts[keys[0]][0]
+            matched[(row["index"], row["transition_id"])].append((part, row, {**node, "content": body}))
+        else:
+            untyped.append(condense_inert_blocks(body))
+
+    outcomes = []
+    for key in sorted(matched):
+        entries = sorted(matched[key], key=lambda entry: entry[0])
+        row = entries[0][1]
+        outcome = {k: v for k, v in row.items() if k not in {"kind", "transition_id", "result"}}
+        outcome["result"] = [node for _, _, node in entries]
+        outcomes.append(outcome)
+    return outcomes, untyped
+
+
 def _compound_observation(
     records: list[dict],
     operator_observation: Any,
@@ -1936,21 +2052,27 @@ def _compound_observation(
 
     has_transcript = False
     user_results: list[str] | None = None
+    identified = None
 
     if session_text is not None:
         try:
-            _prefix, _state, suffix_turns = partition_state_transcript(session_text)
-            user_results = _user_result_observations(suffix_turns)
-            has_transcript = True
+            prefix, state_turn, suffix_turns = partition_state_transcript(session_text)
         except Exception:
             pass
+        else:
+            sections = _user_result_sections(suffix_turns)
+            user_results = [condense_inert_blocks(body) for _, body in sections if body]
+            identified = _identified_batch_observation(records, prefix, state_turn, sections)
+            has_transcript = True
 
     if not has_transcript and isinstance(operator_observation, dict) and "user_results" in operator_observation:
         user_results = operator_observation["user_results"]
         has_transcript = True
 
-    if user_results:
-        outcomes = _reconcile_tool_outcomes(prior_outcomes, user_results)
+    if identified is not None:
+        outcomes, user_results = identified
+    elif user_results:
+        outcomes = _reconcile_tool_outcomes(prior_outcomes if not session_text else [], user_results)
     elif has_transcript:
         if isinstance(operator_observation, dict) and operator_observation.get("tool_outcomes"):
             outcomes = operator_observation["tool_outcomes"]
@@ -1965,6 +2087,8 @@ def _compound_observation(
         "operator_observation": _operator_observation(operator_observation),
         "tool_outcomes": outcomes,
     }
+    if identified is not None and user_results:
+        result["user_results"] = user_results
     if format_rejection is not None:
         result["format_rejection"] = format_rejection
     user_inputs = _user_observation_inputs(operator_observation)
@@ -2830,6 +2954,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
                     "kind": "state_transition",
                     "transition_id": pending["transition_id"],
                     "status": "running",
+                    **({"message_id": state_message_id} if state_message_id is not None else {}),
                 }
             ],
         )
@@ -2959,6 +3084,8 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
                     index=index + 1,
                     total=total,
                 )
+            source_json = json.dumps(call, sort_keys=True, separators=(",", ":"))
+            outcome["operation_id"] = "op_" + sha256(source_json.encode("utf-8")).hexdigest()[:16]
             append_state_step_records(
                 path,
                 [

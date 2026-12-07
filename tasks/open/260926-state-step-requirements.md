@@ -246,6 +246,20 @@ Each fixture retains `step-2.out`, `.toas/session.md`,
 `.toas/events.jsonl`, and `request-2.json`. The full suite was not run
 for this requirements-only update.
 
+## State-mode stabilization work plan (2026-12-06)
+
+| Order | Owner | Acceptance and disposition |
+| --- | --- | --- |
+| 1 | [Batch result identity](261201-preserve-state-batch-result-identity.md) | Keep adopted bodies with their operations through edits, deletions, and reruns. Implemented for stdout, request preview, and inference. Daemon async delivery verified. State-specific Vim and history reprojection remain open. |
+| 2 | [Approval and run friction](261204-state-batch-grant-and-run-friction.md) | Show session grants in the approval receipt. An adopted receipt leaves the old approval settled when the proposal changes. Implemented. Decide the /run batch error cadence separately. |
+| 3 | [User shell shorthand](../closed/261206-state-mode-shorthand-intent-gap.md), [stale plan replay](261206-state-stale-plan-replay.md) | Fixed the RESULT-heading skip for final USER shorthand and replayed the exact turn. Four grant steps against adopted results did not reproduce the old batch replay. Minimize the retained session to identify the differing frontier. |
+| 4 | [Failed-response repair](261204-state-step-repair-roundtrip.md), [native tool response fallback](261204-state-step-native-tool-call-fallback.md) | Make a rejected response inspectable and test repair from the same state anchor. Then use captured responses to choose a fallback grammar that stages an editable plan. |
+| 5 | [Transition fluidity](261111-state-transition-fluidity.md), [history projection](261010-state-result-history-sideslip.md) | Verify entry, approval, result adoption, inference, and exit in one episode. Use repeated operator failures to prioritize further projection work. |
+
+Execution follows the authored frontier. Removing all RESULTs can expose
+a settled plan for an explicit rerun. The journal identifies attempts and
+supplies observations for results still present.
+
 ## Parent Completion And Allowed Writes
 
 Keep this parent as the design reference while the alpha child refines and

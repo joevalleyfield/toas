@@ -261,7 +261,7 @@ def test_state_step_shell_grants_are_branch_isolated(tmp_path, monkeypatch):
 
 
 def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_path, monkeypatch):
-    _, session_path = _setup_session(tmp_path, monkeypatch)
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
     (tmp_path / "note.txt").write_text("hi\n", encoding="utf-8")
     transcript = (
         "## TOAS:STATE [[alpha]]\n\n"
@@ -279,9 +279,43 @@ def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_
         "## TOAS:CONTROL\n\n/approve\n"
     )
     session_path.write_text(transcript, encoding="utf-8")
-    out = run_step(session_path=str(session_path), session_text=transcript)
+    projected = []
+    out = run_step(
+        session_path=str(session_path), session_text=transcript, on_projection_nodes=projected.extend,
+    )
     assert "[OK] shell: exit=0" in (out.rendered_text or "")
     assert "Darwin" in (out.rendered_text or "") or "Linux" in (out.rendered_text or "")
+
+    assert out.rendered_text is not None
+    assert 'Added session shell grants: ["uname"]' in out.rendered_text
+    assert projected[0]["projection_lane"] == "control"
+    assert 'Added session shell grants: ["uname"]' in projected[0]["content"]
+
+    records = [json.loads(line) for line in events_path.read_bytes().splitlines()]
+    approval = next(record for record in records if record.get("content") == "/approve")
+    grant = next(record for record in records if record.get("kind") == "policy_override")
+    assert grant["related_to"] == approval["id"]
+    assert grant["payload"]["scope"] == "session"
+    assert grant["payload"]["value"] == ["uname"]
+
+    # Keep both the approval and its adopted output while editing the proposal.
+    # The old approval cannot add a grant for the newly proposed executable.
+    adopted = transcript.replace("uname", "whoami") + out.rendered_text
+    before = events_path.read_bytes()
+    packets = []
+    result = run_step(
+        session_path=str(session_path),
+        session_text=adopted,
+        generate_override=lambda packet: (
+            packets.append(packet) or {"content": '{"state_patch": {}, "tool_calls": []}'}
+        ),
+    )
+    assert len(packets) == 1
+    assert "## TOAS:STATE/2" in (result.rendered_text or "")
+    appended = events_path.read_bytes()
+    assert appended.startswith(before)
+    new_records = [json.loads(line) for line in appended[len(before):].splitlines()]
+    assert all(record.get("kind") not in {"state_tool_result", "policy_override"} for record in new_records)
 
 
 def test_approve_directive_grants_path_executable(tmp_path, monkeypatch):

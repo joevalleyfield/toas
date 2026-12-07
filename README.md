@@ -157,8 +157,14 @@ To approve and run a pending state batch, review its operations, then add
 a standalone `/approve` line in a USER or CONTROL turn after the pending
 state and step it. TOAS adds the missing shell command grants for that
 batch to the session policy and runs the pending operations on that step.
-Keep the approval turn in the working transcript to retain its grants on
-that lineage.
+The CONTROL RESULT reports the grants added. Keep the approval turn in
+the working transcript to retain its grants on that lineage.
+
+State batch RESULT headings include a run and operation identifier. Keep
+the heading when editing or moving a result to preserve its attribution.
+Deleting a result removes that operation's output from the next model
+request. Unverified results from a batch are included as authored
+observation text.
 
 After a model proposes `outcome: complete`, a new user observation continues
 the episode. To return to conversation, add a standalone `/done` line in a

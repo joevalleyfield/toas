@@ -36,13 +36,12 @@ is fixed for ordinary chat. After a late stream packet, stdio watch, a fresh
 subscription, and the journal keep the original cancelled outcome. A fresh
 step used the edited authored turn with the cancelled answer absent.
 
-[Explicit state-mode shell shorthand](open/261206-state-mode-shorthand-intent-gap.md)
-needs a contract decision. An operator confirmed that a final `$ …` line ran in
-ordinary chat and was silently skipped in state mode. Decide whether to execute
-it as direct user intent in state mode or report that the state frontier
-does not support it. The separate
-[stale state-plan report](open/261206-state-stale-plan-replay.md) stays parked
-until a fresh fixture reproduces the identical operation payload.
+The [state-mode stabilization plan](open/260926-state-step-requirements.md#state-mode-stabilization-work-plan-2026-12-06)
+covers result identity, approval receipts, and
+[explicit shell shorthand](closed/261206-state-mode-shorthand-intent-gap.md).
+The exact USER turn before STATE/4 now runs its final command through the
+ordinary user lane. The [stale state-plan report](open/261206-state-stale-plan-replay.md)
+still needs a reproduction of the repeated batch execution.
 
 [Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md#read-only-draft-verification--2026-12-06)
 are available through read-only `llm-input`. Help supplies a reference index
@@ -168,13 +167,11 @@ line to the last successful result, and the next request joined result
 bodies by position. Deleting one of two successful results also gave the
 surviving body the deleted operation's artifact metadata.
 
-The [state-batch repair brief](open/261201-preserve-state-batch-result-identity.md#pre-edit-verification-matrix)
-records a frontier control. Deleting every RESULT turn exposes the plan
-again. The next step ran both operations and sent no model request, as
-expected. The remaining defect is result correlation when RESULT blocks
-remain in the transcript. The task records the operator's decision to
-carry a stable source operation ID and a separate execution handle. Work
-resumes from that decision when the operator picks up the task.
+[State-batch RESULT identity](open/261201-preserve-state-batch-result-identity.md#implementation-evidence-2026-12-06)
+now survives edits, reordering, and deletion in the local CLI request.
+An explicitly re-exposed plan gets a new run handle for the same operation
+IDs. Daemon watch delivery is verified. State-specific Vim delivery and
+journal-backed reprojection remain open.
 
 [Projection discoverability](closed/260823-projection-discoverability.md#cli-help-correction-2026-12-01)
 is verified and closed. Top-level and transcript help describe the emitted
@@ -296,10 +293,9 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Preserve operation identity across RESULT edits when the operator resumes
-   the task.** Follow the
-   [repair brief](open/261201-preserve-state-batch-result-identity.md).
-   Keep unmatched or ambiguous RESULT text visible without inferred metadata.
+2. **Verify state RESULT delivery and reprojection.** Start with the
+   [state-batch repair brief](open/261201-preserve-state-batch-result-identity.md)
+   and check that each transport keeps the heading and adopted body together.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
@@ -350,8 +346,7 @@ Neither dated vote is a literal current queue.
 - 260926-state-step-requirements Develop a reviewable implementation contract for an explicitly state-shaped working surface handled by a state-step operation integrated with TOAS run... (depends on `260926-state-simulation-checkpoint`; related `260926-state-step-contract-spike`, `260926-state-experiment-harness`, `260926-state-experiment-plan-tools`, `260803-session-rotation-lifecycle`, `260927-state-step-history-projections`, `260928-state-user-control-turn-lifecycle`, `261002-state-transcript-branching-and-modification`, `261010-state-inference-response-resilience`, `261010-state-result-history-sideslip`)
   - 261010-rolling-tool-failure-memory Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends (related `261009-batch-tool-non-fatal-execution-mode`)
   - 261201-preserve-state-batch-result-identity Preserve state batch result identity
-  - 261206-state-mode-shorthand-intent-gap Status: OPEN; contract question, needs a recorded decision (related `261206-state-stale-plan-replay`, `261204-state-batch-grant-and-run-friction`, `260803-tool-intent-ingress-separation`)
-  - 261206-state-stale-plan-replay Status: PARKED; needs reproduction. Verified observation and retraction log follow; the mechanism is not established. The source session is gone, so f... (related `261204-state-batch-grant-and-run-friction`, `261201-preserve-state-batch-result-identity`, `261111-state-transition-fluidity`)
+  - 261206-state-stale-plan-replay Status: PARKED; retained session located. The exact replay mechanism still needs reproduction. (related `261204-state-batch-grant-and-run-friction`, `261201-preserve-state-batch-result-identity`, `261111-state-transition-fluidity`)
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
@@ -420,8 +415,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
 - **[T261206-cycle-defect-fix-priority]** The scheduled TOAS cycle reads the repository runbook. Recent cycles filed the reproduced Gemini REST cancellation regression and separately routed mo...
-- **[T261206-state-mode-shorthand-intent-gap]** Status: OPEN; contract question, needs a recorded decision
-- **[T261206-state-stale-plan-replay]** Status: PARKED; needs reproduction. Verified observation and retraction log follow; the mechanism is not established. The source session is gone, so f...
+- **[T261206-state-stale-plan-replay]** Status: PARKED; retained session located. The exact replay mechanism still needs reproduction.
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -487,10 +481,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
+- **[T261206-state-mode-shorthand-intent-gap]** Status: DONE; regression, fresh CLI replay, and full check verified
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
 - **[T261206-gemini-rest-cancellation-changes-to-failure]** Preserve Gemini REST cancellation after a late packet
-- **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

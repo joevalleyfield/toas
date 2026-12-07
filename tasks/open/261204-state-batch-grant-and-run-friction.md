@@ -78,13 +78,20 @@ the override is recorded on the approval turn before any RESULT adoption.
 Stdout showed the successful shell execution and `Darwin`. It omitted the
 added `uname` session grant.
 
-## Remaining approval acceptance checks
+## Approval receipt and adopted output (2026-12-06)
 
-1. Step `/approve` with a pending batch that needs a grant. Inspect the
-   RESULT for the exact grants added, session scope, and batch outcome.
-   Verify that the journal ties the grant to the approval turn immediately.
-2. Keep the receipt and remove `/approve`. A fresh step loses the grant on
-   that branch and preserves the prior journal. The sibling with the approval
-   in its matched prefix retains the grant.
-3. Edit the pending batch to require a broader grant. Verify that the prior
-   approval receipt cannot authorize the newly proposed action.
+An RPC-off CLI step with CONTROL /approve printed the exact session grant
+["uname"] in a CONTROL RESULT and Darwin in the batch RESULT. The
+regression test keeps the approval and receipt, edits the pending batch
+to request whoami, and verifies the next step sends inference and appends
+neither a shell grant nor a state tool result. The existing branch
+isolation test checks that removing approval loses the grant.
+
+Separate CLI reproduction: a STATE batch with continue_on_error set to
+true read East, failed on a missing file, and read West on an ordinary
+state step. A USER /run over that proposal read East, stopped at the
+missing file, and offered a retry plus /run p1.o3.. for West. This used
+the ordinary user lane and appended no state tool result. Decide
+whether that lane should inherit the proposal's batch error cadence.
+
+The separate stale-plan report owns the repeated batch investigation.

@@ -31,7 +31,6 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(cli_session_commands, "_build_step_cli_deps", lambda: deps)
-    monkeypatch.setattr(cli_session_commands, "read_log", lambda _path: [])
     seed_out = render_state_template("swe_v1", format="markdown")
     session.write_text(session.read_text() + "\n\n" + seed_out)
     seeded = parse_state_turn(session.read_text())
@@ -1459,6 +1458,49 @@ def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(
         preview=True,
     )
     assert '"phase": "resolve_user_intent"' in capsys.readouterr().out
+
+
+def test_state_user_shell_tail_after_result_heading_uses_ordinary_intent_lane(
+    monkeypatch, tmp_path, capsys, python_command,
+):
+    monkeypatch.chdir(tmp_path)
+    session = tmp_path / "session.md"
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    ignored = python_command("raise RuntimeError('fenced command must stay inert')")
+    command = python_command("from pathlib import Path; Path('ran').write_text('once'); print('tail-ran')")
+    state = "## TOAS:STATE/3\n\nstate: {goal: inspect}\n"
+    turn_body = (
+        "### RESULT\n\n[OK] shell_script\n"
+        "```text toas-output kind=stdout source=tool.shell_script potency=inert\n"
+        f"$ {ignored}\n"
+        "```\n\nNo crying about detached HEAD. We're in jj here.\n\n"
+        f"$ {command}\n"
+    )
+    transcript = state + "\n## TOAS:USER\n\n" + turn_body
+    session.write_text(transcript)
+
+    cli_session_commands.run_step(session_path=str(session), preview=True)
+    assert json.loads(capsys.readouterr().out)["phase"] == "resolve_user_intent"
+    assert not (tmp_path / "ran").exists()
+    assert not events_path.exists() or events_path.read_bytes() == b""
+
+    cli_session_commands.run_step(session_path=str(session))
+    output = capsys.readouterr().out
+    assert "tail-ran" in output
+    assert "fenced command must stay inert" not in output
+    assert (tmp_path / "ran").read_text() == "once"
+    assert session.read_text() == transcript
+    records = read_log(str(events_path))
+    assert any(row.get("role") == "user" and row.get("content") == turn_body.strip() for row in records)
+    assert sum(row.get("kind") == "tool_result" for row in records) == 1
+
+    session.write_text(transcript + output)
+    cli_session_commands.run_step(
+        session_path=str(session),
+        generate_override=lambda _packet: {"content": '{"state_patch": {}, "tool_calls": []}'},
+    )
+    assert "## TOAS:STATE/4" in capsys.readouterr().out
+    assert sum(row.get("kind") == "tool_result" for row in read_log(str(events_path))) == 1
 
 
 def test_state_user_command_durable_lineage_and_subsequent_inference(monkeypatch, tmp_path, capsys, python_command):
@@ -3052,47 +3094,117 @@ def test_cli_state_step_renders_report_and_terminal_message(monkeypatch, tmp_pat
     assert "Found 46 tasks in repository." in out_terminal
 
 
-def test_run_step_state_batch_continue_on_error_projects_failures_and_successes(monkeypatch, tmp_path, capsys):
-    from toas import cli
-    from toas.config import OperatorConfig
-
+@pytest.mark.parametrize("failure_index", [0, 1, 2])
+def test_state_batch_projection_keeps_operation_identity_after_result_edits(
+    monkeypatch, tmp_path, capsys, failure_index,
+):
     monkeypatch.chdir(tmp_path)
     events_dir = tmp_path / ".toas"
-    events_dir.mkdir(parents=True, exist_ok=True)
+    events_dir.mkdir()
     events = events_dir / "events.jsonl"
-    events.touch()
-
     session = events_dir / "session.md"
-    session.write_text(
-        "## TOAS:STATE/1\n\n"
-        "state:\n"
-        "  goal: survey\n\n"
-        "continue_on_error: true\n"
-        "pending_tools:\n"
-        "  - tool_name: read_file\n"
-        "    args: {path: nonexistent.txt}\n"
-        "  - tool_name: write_file\n"
-        "    args: {path: output.txt, content: 'created'}\n"
+    (tmp_path / "east.txt").write_text("East result")
+    (tmp_path / "west.txt").write_text("West result")
+    paths = ["east.txt", "west.txt"]
+    paths.insert(failure_index, "missing.txt")
+    transcript = (
+        "## TOAS:STATE/1\n\nstate: {goal: survey}\n"
+        "continue_on_error: true\npending_tools:\n"
+        + "".join(
+            f"  - tool_name: read_file\n    args: {{path: {path}}}\n    label: {path}\n"
+            for path in paths
+        )
     )
+    session.write_text(transcript)
+    projected = []
+    cli_session_commands.run_step(session_path=str(session), on_projection_nodes=projected.extend)
+    stdout = capsys.readouterr().out
+    assert len(projected) == 3
+    assert all(node["result_marker"] in stdout for node in projected)
+    assert f"[FAILED] tool {failure_index} (read_file):" in stdout
+    prefix = events.read_bytes()
 
-    class MockRunner:
-        def generate_state_packet(self, packet):
-            return {"content": "{}"}
+    def preview(body):
+        session.write_text(body)
+        cli_session_commands.run_step(session_path=str(session), preview=True)
+        request = json.loads(capsys.readouterr().out)
+        assert events.read_bytes().startswith(prefix)
+        return json.loads(request["request_messages"][0]["content"])["observation"]
 
-    with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
-        return_value=(OperatorConfig(), {}, MockRunner(), {}),
-    ):
-        cli.run_step(session_path=str(session))
+    verbatim = preview(transcript + stdout)
+    assert [item["index"] for item in verbatim["tool_outcomes"]] == [0, 1, 2]
+    assert [item["status"] for item in verbatim["tool_outcomes"]] == [
+        "failed" if path == "missing.txt" else "completed" for path in paths
+    ]
+    east_index = paths.index("east.txt")
+    west_index = paths.index("west.txt")
+    sections = ["## TOAS:USER" + block for block in stdout.split("## TOAS:USER")[1:]]
+    retained = "~~~text\n### RESULT state_result=quoted/example\n~~~"
+    west = sections[west_index].replace("West result", "Edited West result").rstrip()
+    west += f"\n\n{retained}\n"
+    authored = "## TOAS:USER\n\n### RESULT\n\nAuthored note\n"
+    adopted = transcript + "\n" + "\n".join([west, sections[failure_index], authored])
+    observation = preview(adopted)
+    outcomes = {item["index"]: item for item in observation["tool_outcomes"]}
+    assert set(outcomes) == {west_index, failure_index}
+    assert outcomes[west_index]["captured_artifact"]["label"] == "west.txt"
+    assert "Edited West result" in outcomes[west_index]["result"][0]["content"]
+    assert retained in outcomes[west_index]["result"][0]["content"]
+    assert observation["user_results"] == ["Authored note"]
+    assert events.read_bytes() == prefix
 
-    out = capsys.readouterr().out
-    # 1. output.txt was written by the second tool (not aborted)
-    assert (tmp_path / "output.txt").read_text(encoding="utf-8") == "created"
+    duplicate = preview(transcript + "\n" + west + "\n" + sections[west_index])
+    assert duplicate["tool_outcomes"] == []
+    assert len(duplicate["user_results"]) == 2
 
-    # 2. Both success block and failure outcome line are projected
-    assert "[OK] write_file" in out
-    assert "[FAILED] tool 0 (read_file):" in out
+    session.write_text(transcript)
+    cli_session_commands.run_step(session_path=str(session))
+    rerun = capsys.readouterr().out
+    new_markers = [line for line in rerun.splitlines() if "state_result=" in line]
+    old_markers = [node["result_marker"] for node in projected]
+    assert [marker.split("/", 1)[1] for marker in new_markers] == [
+        marker.split("/", 1)[1] for marker in old_markers
+    ]
+    assert new_markers != old_markers
+    assert preview(transcript + stdout) == verbatim
+
+    packets = []
+    session.write_text(adopted)
+    journal_before_inference = events.read_bytes()
+    cli_session_commands.run_step(
+        session_path=str(session),
+        generate_override=lambda packet: (
+            packets.append(packet) or {"content": '{"state_patch": {}, "tool_calls": []}'}
+        ),
+    )
+    successor = capsys.readouterr().out
+    assert packets[0]["observation"] == observation
+    appended = events.read_bytes()[len(journal_before_inference):]
+    assert not any(json.loads(line).get("kind") == "state_tool_result" for line in appended.splitlines())
+
+    expired = preview(adopted + "\n" + successor + "\n" + sections[east_index])
+    assert expired["tool_outcomes"] == []
+    assert len(expired["user_results"]) == 1
+
+    empty_west = f'## TOAS:USER\n\n{projected[west_index]["result_marker"]}\n'
+    empty = preview(transcript + "\n" + empty_west)
+    assert empty["tool_outcomes"] == []
+
+    rows = [json.loads(line) for line in prefix.splitlines()]
+    anchor = next(row["id"] for row in rows if row.get("role") == "state")
+    append_state_step_records(str(events), [
+        {
+            "kind": "state_transition", "status": "completed",
+            "transition_id": "legacy", "message_id": anchor,
+        },
+        {
+            "kind": "state_tool_result", "status": "completed",
+            "transition_id": "legacy", "index": 0,
+        },
+    ])
+    legacy = preview(transcript + "\n" + authored)
+    assert legacy["tool_outcomes"] == []
+    assert legacy["user_results"] == ["Authored note"]
 
 
 def test_state_step_redaction_preserves_closed_channel_later_turns_and_crlf(monkeypatch, tmp_path, capsys):

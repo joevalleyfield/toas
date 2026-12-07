@@ -485,6 +485,16 @@ def _can_feed_back_command_error(results: list[dict], stdout_set: list[dict]) ->
     )
 
 
+def _state_input_is_result_only(turn: dict) -> bool:
+    content = turn.get("content", "").lstrip()
+    if not content.startswith(("## RESULT", "### RESULT")):
+        return False
+    # RESULT is a heading within the USER turn. A final shell prompt is
+    # still authored intent and goes through the ordinary frontier checks.
+    tail = content.rstrip().rsplit("\n", 1)[-1]
+    return turn.get("role") != "user" or not tail.startswith("$ ")
+
+
 def _resolve_state_input_turns(
     *, deps, events_path: Path, session_path: Path, session_newline: str,
     normalized_transcript: str,
@@ -536,8 +546,7 @@ def _resolve_state_input_turns(
     index = 0
     while index < len(resolved_input_turns):
         turn = resolved_input_turns[index]
-        content_stripped = turn.get("content", "").lstrip()
-        if content_stripped.startswith(("## RESULT", "### RESULT")):
+        if _state_input_is_result_only(turn):
             index += 1
             continue
         if index + 1 < len(resolved_input_turns) and resolved_input_turns[index + 1].get("content", "").lstrip().startswith(("## RESULT", "### RESULT")):
@@ -546,7 +555,7 @@ def _resolve_state_input_turns(
 
         step_input_turns = [
             t for t in resolved_input_turns[: index + 1]
-            if not t.get("content", "").lstrip().startswith(("## RESULT", "### RESULT"))
+            if not _state_input_is_result_only(t)
         ]
         step_working = [*prefix_and_state, *step_input_turns]
         transcript_title = extract_transcript_title(normalized_transcript)
@@ -675,7 +684,7 @@ def _approve_pending_shell_commands(
     current_state_message_id: str | None,
     resolve_allowed_fn: Callable[..., tuple[str, ...]],
     pending_cmds_fn: Callable[[list[dict] | None], tuple[str, ...]],
-) -> tuple[list[dict], list[dict]]:
+) -> tuple[list[dict], list[dict], tuple[str, ...]]:
     """Materialize /approve turn and attach session shell grants to that turn."""
     from .graph import write_message_events, write_policy_override_record
 
@@ -683,7 +692,7 @@ def _approve_pending_shell_commands(
     allowed = set(resolve_allowed_fn(state_lineage, operator_config, events))
     missing = tuple(cmd for cmd in requested if cmd not in allowed)
     if not missing:
-        return events, state_lineage
+        return events, state_lineage, missing
     materialized = write_message_events(
         str(events_path),
         [
@@ -703,7 +712,7 @@ def _approve_pending_shell_commands(
         value=missing,
         source_message_id=approve_node["id"],
     )
-    return read_log(str(events_path)), [*state_lineage, approve_node]
+    return read_log(str(events_path)), [*state_lineage, approve_node], missing
 
 
 def _close_state_episode_handoff(
@@ -850,6 +859,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         preview_state_request,
         reconcile_state_lineage,
         render_state_turn,
+        state_batch_result_nodes,
         step_state,
         write_state_key_designations,
     )
@@ -976,8 +986,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             prefix_messages = [turn for turn in prefix_turns if turn.get("role") not in {"state", "state-diff"}]
             has_unresolved = False
             for index, turn in enumerate(cleaned_input_turns):
-                content_stripped = turn.get("content", "").lstrip()
-                if content_stripped.startswith(("## RESULT", "### RESULT")):
+                if _state_input_is_result_only(turn):
                     continue
                 if index + 1 < len(cleaned_input_turns) and cleaned_input_turns[index + 1].get("content", "").lstrip().startswith(("## RESULT", "### RESULT")):
                     continue
@@ -1047,8 +1056,13 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         config_from_discovered_paths(workdir=Path.cwd()),
         active_config_overrides(events, head_id=state_head_id, lineage_ids=state_lineage_ids),
     )
-    if directive_approve and approve_turn is not None and not preview and not preview_response:
-        events, state_lineage = _approve_pending_shell_commands(
+    approval_grants = None
+    if (
+        directive_approve and approve_turn is not None and not cleaned_input_turns
+        and parsed_turn.get("pending_tools") and effective_infer_from is None
+        and not preview and not preview_response
+    ):
+        events, state_lineage, approval_grants = _approve_pending_shell_commands(
             events_path=events_path,
             events=events,
             approve_turn=approve_turn,
@@ -1257,6 +1271,19 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             transcript=normalized_transcript + prefix + rendered,
         )
     elif result["phase"] == "execute_batch" or result.get("phase") == "terminal":
+        from .runtime.rendering_edges import render_transcript_blocks
+
+        approval_receipt = ""
+        if approval_grants is not None:
+            from .runtime.result_nodes import make_result_node
+
+            receipt = make_result_node(
+                f"[OK] Added session shell grants: {json.dumps(approval_grants)}",
+                origin_role="control", origin_kind="slash_command", transcript_inert=False,
+            )
+            approval_receipt = render_transcript_blocks([receipt]).rstrip()
+            if on_projection_nodes is not None:
+                on_projection_nodes([receipt])
         if result.get("phase") == "terminal":
             msg = f"[{result.get('status', 'completed').upper()}] state goal completed"
             report_text = result.get("report")
@@ -1264,43 +1291,18 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
                 msg += f"\n\n{report_text}"
             rendered_results = "## TOAS:USER\n\n### RESULT\n\n" + msg
         else:
-            result_nodes = [
-                node for outcome in result.get("outcomes", [])
-                for node in (outcome.get("result") or [])
-                if isinstance(node, dict) and node.get("role") == "result"
-            ]
-            outcome_failure_lines = []
-            for outcome in result.get("outcomes", []):
-                if outcome.get("status") != "completed":
-                    idx = outcome.get("index", 0)
-                    st = outcome.get("status", "failed")
-                    tname = outcome.get("tool_name")
-                    tool_label = f"tool {idx} ({tname})" if tname else f"tool {idx}"
-                    err = outcome.get("error")
-                    summary = err or f"status={st}"
-                    outcome_failure_lines.append(f"[{st.upper()}] {tool_label}: {summary}")
-
+            outcomes = result["outcomes"]
+            result_nodes = state_batch_result_nodes(result["transition_id"], outcomes) if outcomes else []
             if result_nodes:
-                from .runtime.rendering_edges import render_transcript_blocks
                 rendered_results = render_transcript_blocks(result_nodes).strip()
-                if outcome_failure_lines:
-                    rendered_results += "\n\n" + "\n".join(outcome_failure_lines)
                 if on_projection_nodes is not None:
                     on_projection_nodes(result_nodes)
             else:
-                outcome_lines = []
-                for outcome in result.get("outcomes", []):
-                    idx = outcome.get("index", 0)
-                    st = outcome.get("status", "failed")
-                    tname = outcome.get("tool_name")
-                    tool_label = f"tool {idx} ({tname})" if tname else f"tool {idx}"
-                    err = outcome.get("error")
-                    summary = err or f"status={st}"
-                    outcome_lines.append(f"[{st.upper()}] {tool_label}: {summary}")
-                if not outcome_lines:
-                    outcome_lines = [f"[{result.get('status', 'completed').upper()}] batch execution completed"]
-                rendered_results = "## TOAS:USER\n\n### RESULT\n\n" + "\n".join(outcome_lines)
+                outcome_line = f"[{result.get('status', 'completed').upper()}] batch execution completed"
+                rendered_results = "## TOAS:USER\n\n### RESULT\n\n" + outcome_line
 
+        if approval_receipt:
+            rendered_results = approval_receipt + "\n\n" + rendered_results
         transcript = normalized_transcript
         prefix = ""
         if transcript and not transcript.endswith(("\n", "\r")):

@@ -9,9 +9,7 @@ Related: `261204-state-batch-grant-and-run-friction`; `261201-preserve-state-bat
 
 # State step ran an identical tool payload four times without reaching inference
 
-Status: PARKED; needs reproduction. Verified observation and retraction log
-follow; the mechanism is not established. The source session is gone, so
-further source reading will not close this.
+Status: PARKED; retained session located. The exact replay mechanism still needs reproduction.
 
 ## Observed
 
@@ -108,9 +106,27 @@ the operator grant turn; it is not established that the ordinary step
 re-selects the STATE plan instead of the operator's own intent. The source
 session is gone, so this needs reproduction, not further reading.
 
-## Acceptance shape
+## Next reproduction and acceptance
 
-Given a settled plan and an operator grant or observation turn appended at
-the frontier, a state step must either advance the plan index or report the
-batch as already consumed. It must not re-execute operations whose inputs
-are unchanged. Reproduce from the `1659..2376` trace.
+Keep transcript, stdout, and journal at each step. Run the same fixture
+with earlier batch RESULTS kept verbatim, with the grant turn appended
+and its receipt omitted, and with all batch RESULTS deliberately removed.
+Compare selected intents and operation identities. A shell-policy turn or
+observation with adopted results must not re-execute the settled batch.
+Removing all results and stepping the exposed plan is an explicit rerun.
+Fresh reruns have distinct execution handles for unchanged operation IDs.
+
+The approval receipt fix verifies a related case. With an adopted
+approval receipt present, editing the proposal then stepping appends
+neither a new grant nor a new execution. The original sequence of
+repeated shell-policy turns remains unreproduced.
+
+
+## CLI control replay (2026-12-06)
+
+With mixed-batch RESULTS adopted verbatim, four successive USER turns
+with /shell add set each returned their ordinary shell policy receipt.
+Adopting each receipt left the state tool result count unchanged. This
+replays grants against a settled plan and does not reproduce the original
+repeated executions. Use the retained session to determine how its
+frontier differs.
