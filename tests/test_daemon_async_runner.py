@@ -1332,6 +1332,7 @@ def test_start_async_step_projection_emits_canonical_projection_on_projection_la
 
     def _step_once(**kwargs):
         kwargs["on_llm_answer_delta"]("```yaml\noperation: pwd\n```")
+        kwargs["on_projection_nodes"]([{"role": "assistant", "projection_replaces_answer": True}])
         kwargs["on_projection_delta"](assistant_projection)
 
     cli_mod.step_once = _step_once
@@ -1373,6 +1374,7 @@ def test_start_async_step_projection_emits_canonical_projection_on_projection_la
     ]
     assert len(projection_events) == 1
     assert projection_events[0]["payload"]["text"] == assistant_projection
+    assert projection_events[0]["payload"]["projection"]["replaces_answer"] is True
     assert run.output == assistant_projection
 
 

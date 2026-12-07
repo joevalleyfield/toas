@@ -427,14 +427,18 @@ def test_rejected_state_response_remains_inspectable_and_inert(tmp_path, monkeyp
     )
     answer = {"content": response} if wrapped else response
     projection = []
+    projected_turns = []
     with pytest.raises(ValueError, match="invalid state-step JSON response"):
         run_step(
             session_path=str(session_path),
             session_text=transcript,
             generate_override=lambda _packet: answer,
             on_projection_delta=projection.append,
+            on_projection_nodes=projected_turns.extend,
         )
     assert len(projection) == 1
+    assert projected_turns[0]["role"] == "user"
+    assert projected_turns[0]["projection_replaces_answer"] is True
     visible = projection[0]
     assert "Rejected model response" in visible
     assert "kind=rejected_response source=model.state potency=inert" in visible
@@ -457,7 +461,10 @@ def test_rejected_state_response_remains_inspectable_and_inert(tmp_path, monkeyp
     session_path.write_text(adopted)
     outcome = run_step(
         session_path=str(session_path), session_text=adopted, generate_override=correct,
+        on_projection_nodes=projected_turns.extend,
     )
+    assert projected_turns[-1]["role"] == "state"
+    assert projected_turns[-1]["projection_replaces_answer"] is True
     assert len(recovered) == 1
     assert recovered[0]["state"] == {"goal": "Repair the proposal"}
     observed = recovered[0]["observation"]["tool_outcomes"]

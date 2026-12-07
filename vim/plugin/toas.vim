@@ -26,6 +26,7 @@ let s:toas_watch_seq = {}
 let s:toas_run_text = {}
 let s:toas_run_projection_text = {}
 let s:toas_run_answer_projected = {}
+let s:toas_run_replacement_projection = {}
 let s:toas_run_tool_text = {}
 let s:toas_run_progress = {}
 let s:toas_run_status = {}
@@ -1097,6 +1098,11 @@ function! s:toas_ensure_run_text_state(run_id) abort
   endif
 endfunction
 
+function! s:toas_projection_replaces_answer(event) abort
+  let l:projection = get(get(a:event, 'payload', {}), 'projection', {})
+  return get(a:event, 'lane', '') ==# 'projection' && get(l:projection, 'replaces_answer', v:false)
+endfunction
+
 function! s:toas_apply_watch_events(run_id, events) abort
   call s:toas_ensure_run_text_state(a:run_id)
   let l:event_text_appended = 0
@@ -1133,6 +1139,7 @@ function! s:toas_apply_watch_events(run_id, events) abort
       let l:phase = get(l:event, 'phase', '')
       if l:lane ==# 'llm_answer' && l:phase ==# 'start'
         let s:toas_run_answer_projected[a:run_id] = 0
+        let s:toas_run_replacement_projection[a:run_id] = 0
       elseif get(s:toas_run_answer_projected, a:run_id, 0)
             \ && l:phase ==# 'delta' && (l:lane ==# 'llm_answer' || l:lane ==# 'llm_reasoning')
         continue
@@ -1147,7 +1154,12 @@ function! s:toas_apply_watch_events(run_id, events) abort
         let l:event_lane = get(l:event, 'lane', '')
         if l:event_lane ==# 'projection'
           let l:projection_chunk .= l:event_text
-          if l:event_text =~# '\%(^\|\n\)## TOAS:ASSISTANT\%([/ \t]\|\n\|$\)'
+          let l:replaces_answer = s:toas_projection_replaces_answer(l:event)
+          if l:replaces_answer
+            let s:toas_run_replacement_projection[a:run_id] = 1
+          endif
+          if l:replaces_answer
+                \ || l:event_text =~# '\%(^\|\n\)## TOAS:ASSISTANT\%([/ \t]\|\n\|$\)'
             " The next LLM start opens a new turn. Until then, this answer
             " is complete and any remaining streamed text is provisional.
             let s:toas_run_answer_projected[a:run_id] = 1
@@ -1917,6 +1929,9 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
     else
       call s:toas_replace_run_region(a:run_id, a:status, l:canonical_final_text, 0, 1)
     endif
+  elseif a:status ==# 'failed' && get(s:toas_run_replacement_projection, a:run_id, 0)
+    let l:projection = get(s:toas_run_projection_text, a:run_id, '')
+    call s:toas_replace_run_region(a:run_id, a:status, l:projection, 0)
   else
     let l:render_text = s:toas_run_display_text(a:run_id)
     if (a:status ==# 'failed' || a:status ==# 'cancelled') && a:error_summary !=# ''
@@ -2070,6 +2085,9 @@ function! s:toas_stop_run_watcher(run_id) abort
   endif
   if has_key(s:toas_run_answer_projected, a:run_id)
     call remove(s:toas_run_answer_projected, a:run_id)
+  endif
+  if has_key(s:toas_run_replacement_projection, a:run_id)
+    call remove(s:toas_run_replacement_projection, a:run_id)
   endif
   if has_key(s:toas_run_tool_text, a:run_id)
     call remove(s:toas_run_tool_text, a:run_id)
@@ -3860,6 +3878,7 @@ function! ToasWatch(...) abort
   let l:local_offset = l:use_local_cursor ? 0 : get(s:toas_watch_offset, l:run_id, 0)
   let l:local_seq = l:use_local_cursor ? 0 : get(s:toas_watch_seq, l:run_id, 0)
 
+  let l:provisional = []
   while 1
     if s:toas_transport_mode() ==# 'local_host' && l:follow
       try
@@ -3923,8 +3942,24 @@ function! ToasWatch(...) abort
                 let l:render_text = 'progress: ' . l:progress_text . "\n"
               endif
             endif
+            let l:lane = get(l:event, 'lane', '')
+            if l:lane ==# 'projection'
+              if s:toas_projection_replaces_answer(l:event)
+                call filter(l:provisional, '!v:val.is_answer')
+              endif
+              for l:chunk in l:provisional
+                call s:toas_append_watch_lines(l:chunk.lines)
+              endfor
+              let l:provisional = []
+            endif
             if l:render_text !=# ''
-              call s:toas_append_watch_lines(split(substitute(l:render_text, '\r', '', 'g'), "\n"))
+              let l:lines = split(substitute(l:render_text, '\r', '', 'g'), "\n")
+              let l:is_answer = l:lane ==# 'llm_answer' || l:lane ==# 'llm_reasoning'
+              if l:is_answer || !empty(l:provisional)
+                call add(l:provisional, {'lines': l:lines, 'is_answer': l:is_answer})
+              else
+                call s:toas_append_watch_lines(l:lines)
+              endif
             endif
             if get(l:event, 'lane', '') ==# 'llm_answer' && get(l:event, 'phase', '') ==# 'end'
               let l:status = s:toas_normalize_run_status(get(get(l:event, 'payload', {}), 'status', ''))
@@ -3958,6 +3993,12 @@ function! ToasWatch(...) abort
           endif
         endfor
         let g:toas_active_run_id = l:run_id
+        if l:terminal_seen
+          for l:chunk in l:provisional
+            call s:toas_append_watch_lines(l:chunk.lines)
+          endfor
+          let l:provisional = []
+        endif
         if g:toas_last_run_status ==# 'failed' || g:toas_last_run_status ==# 'cancelled'
           let l:summary = get(s:toas_run_error_summary, l:run_id, '')
           if l:summary !=# ''
@@ -4217,6 +4258,7 @@ function! s:toas_reset_runtime_state() abort
   let s:toas_run_text = {}
   let s:toas_run_projection_text = {}
   let s:toas_run_answer_projected = {}
+  let s:toas_run_replacement_projection = {}
   let s:toas_run_tool_text = {}
   let s:toas_run_progress = {}
   let s:toas_run_status = {}

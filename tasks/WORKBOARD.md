@@ -50,11 +50,10 @@ ordinary user lane. The [stale state-plan replay](closed/261206-state-stale-plan
 is fixed by resolving ordinary commands at the active USER or CONTROL
 turn. An active /run still searches the preceding transcript for its plan.
 
-[Rejected state responses](open/261204-state-step-repair-roundtrip.md#checkpoint-visible-rejected-response-and-ordinary-retry)
-now appear in full in an inert block with the validation error. A fresh
-CLI replay adopted the output and sent the same state, full response and
-diagnostic on the next request, which produced STATE/2. A separate repair
-action for an unadopted response still needs a source anchor and expiry rule.
+[Rejected state responses](open/261204-state-step-repair-roundtrip.md)
+remain visible and inert in CLI and persistent Vim. A real Vim retry sent
+the same state, complete rejected response, and diagnostic on the next
+request. The corrected reply produced a single STATE/2 turn.
 
 [Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md#read-only-draft-verification--2026-12-06)
 are available through read-only `llm-input`. Help supplies a reference index
@@ -423,7 +422,7 @@ Neither dated vote is a literal current queue.
 - **[T261204-state-batch-grant-and-run-friction]** Status: OPEN; dogfood UX observation
 - **[T261204-state-response-diagnostics-and-prose]** Surface exact JSON parse/shape diagnostics (parsed keys, missing/invalid    field, and trailing unconsumed text when `raw_decode` stops early) instead...
 - **[T261204-state-step-native-tool-call-fallback]** Status: OPEN; design capture
-- **[T261204-state-step-repair-roundtrip]** Status: OPEN; transcript visibility and ordinary retry verified
+- **[T261204-state-step-repair-roundtrip]** Status: OPEN; CLI and persistent Vim recovery verified, fenced state directives need coverage
 - **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)

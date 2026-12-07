@@ -1157,14 +1157,20 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         )
     except ValueError as exc:
         diagnostic = f"[ERROR] {exc}"
-        rendered_results = f"## TOAS:USER\n\n### RESULT\n\n{diagnostic}"
         if isinstance(exc, StateResponseError) and exc.response_content:
             from .tools_cluster.rendering import render_fenced_output
 
             rejected = render_fenced_output(
                 content=exc.response_content, kind="rejected_response", source="model.state",
             )
-            rendered_results += f"\n\nRejected model response\n\n{rejected}"
+            diagnostic += f"\n\nRejected model response\n\n{rejected}"
+            if on_projection_nodes is not None:
+                on_projection_nodes([{
+                    "role": "user",
+                    "content": f"### RESULT\n\n{diagnostic}",
+                    "projection_replaces_answer": True,
+                }])
+        rendered_results = f"## TOAS:USER\n\n### RESULT\n\n{diagnostic}"
         transcript = normalized_transcript
         prefix = ""
         if transcript and not transcript.endswith(("\n", "\r")):
@@ -1225,6 +1231,10 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             prefix += "\n"
         if transcript and not (transcript + prefix).endswith("\n\n"):
             prefix += "\n"
+        if on_projection_nodes is not None:
+            projected_turns = parse_transcript(rendered)
+            projected_turns[-1]["projection_replaces_answer"] = True
+            on_projection_nodes(projected_turns)
         output_chunk = prefix + rendered
         if on_projection_delta is not None:
             on_projection_delta(output_chunk)

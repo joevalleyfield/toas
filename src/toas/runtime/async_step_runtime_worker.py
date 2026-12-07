@@ -367,7 +367,7 @@ def _reconcile_typed_projection_nodes(run: AsyncRun, nodes: list[dict]) -> None:
         _emit_answer_text(run, reasoning_text)
 
 
-def _emit_projection_delta_event(run: AsyncRun, text: str) -> dict | None:
+def _emit_projection_delta_event(run: AsyncRun, text: str, *, replaces_answer: bool = False) -> dict | None:
     if not isinstance(text, str) or not text:
         return None
     with run.lock:
@@ -384,6 +384,7 @@ def _emit_projection_delta_event(run: AsyncRun, text: str) -> dict | None:
                     "source": "runtime_step",
                     "format": "rendered_transcript",
                     "mode": "append",
+                    **({"replaces_answer": True} if replaces_answer else {}),
                 },
             },
             lane="projection",
@@ -590,6 +591,9 @@ def start_async_step(
         def _on_projection_nodes(nodes: list[dict]) -> None:
             _raise_if_cancel_requested(run)
             _reconcile_typed_projection_nodes(run, nodes)
+            if any(node.get("projection_replaces_answer") for node in nodes):
+                with run.lock:
+                    run.meta["projection_replaces_answer"] = True
 
         def _on_projection_delta(text: str) -> None:
             if not isinstance(text, str) or not text:
@@ -599,6 +603,7 @@ def start_async_step(
                     run.meta.pop("suppress_next_assistant_projection", False)
                 )
                 completion_note = run.meta.pop("pending_completion_note", None)
+                replaces_answer = bool(run.meta.pop("projection_replaces_answer", False))
             if suppress:
                 if isinstance(completion_note, str) and completion_note:
                     _emit_projection_delta_event(run, completion_note)
@@ -606,7 +611,7 @@ def start_async_step(
             if isinstance(completion_note, str) and completion_note:
                 text += completion_note
             _raise_if_cancel_requested(run)
-            _emit_projection_delta_event(run, text)
+            _emit_projection_delta_event(run, text, replaces_answer=replaces_answer)
 
         def _on_llm_stream_open(closer) -> None:
             _raise_if_cancel_requested(run)

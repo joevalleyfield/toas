@@ -4,7 +4,7 @@ keywords: state-step, repair, vim, diagnostics, recovery, transcript
 
 # State-step failed-response visibility and repair roundtrip
 
-Status: OPEN; transcript visibility and ordinary retry verified
+Status: OPEN; CLI and persistent Vim recovery verified, fenced state directives need coverage
 
 ## Context (observed 2026-12-04 in `brlcad`)
 
@@ -46,7 +46,28 @@ corrected response produced STATE/2. The public step regression checks
 the same round trip for both raw text and response envelopes and asserts
 that the rejected command-shaped text never executes.
 
-Still open: an explicit repair action that retrieves the rejected answer
-from the active state's journal context when the operator has not adopted
-the diagnostic output. That action needs a specific source-anchor and
-expiry contract.
+## Persistent Vim recovery
+
+A failed streaming run originally left the raw model answer next to the
+STATE YAML as well as the rendered rejection in a RESULT. The next state
+step failed to parse before contacting the model.
+
+The state runtime now labels the authoritative projection as replacing
+the provisional streamed answer. Vim uses that information both for the
+owned run corridor and for local-host follow. A valid result from a
+rejected state proposal replaces the failed run corridor and retains the
+validation diagnostic and inert body. The run status remains failed.
+A corrected proposal becomes a single state turn.
+
+Headless Vim against a loopback SSE responder verified both paths. The
+first saved buffer contained one copy of the rejected body and still
+parsed. The second wire request contained the same state, full failed
+response, and error. The corrected reply produced STATE/2 without a
+duplicate raw answer. The CLI verification above covered explicit
+adoption. A separate journal recovery command can be considered if
+operators need to retrieve output they did not save.
+
+
+Review found that state-specific slash directives use raw line matching.
+Verify a rejected answer with literal /done, /approve, /sync, and
+/infer-from lines before closing the recovery task.
