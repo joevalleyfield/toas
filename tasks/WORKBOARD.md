@@ -7,6 +7,12 @@
 
 ### Current focus — 2026-12-06
 
+This cycle verified state-batch RESULT adoption through Vim's persistent
+host. A fresh CLI process kept the edited West result and the failed read
+at their original operation indexes after the East result was deleted.
+The remaining recovery question is how to explicitly select and reproject
+a recorded batch when the editor output was never adopted.
+
 The [inline channel parser](closed/261205-transcript-channel-block-parsing-and-rendering.md)
 and [durable channel lineage](closed/261205-graph-native-channel-side-branch-storage-and-lineage.md)
 are in place. State-step redaction uses the authored working buffer and
@@ -43,6 +49,12 @@ The exact USER turn before STATE/4 now runs its final command through the
 ordinary user lane. The [stale state-plan replay](closed/261206-state-stale-plan-replay.md)
 is fixed by resolving ordinary commands at the active USER or CONTROL
 turn. An active /run still searches the preceding transcript for its plan.
+
+[Rejected state responses](open/261204-state-step-repair-roundtrip.md#checkpoint-visible-rejected-response-and-ordinary-retry)
+now appear in full in an inert block with the validation error. A fresh
+CLI replay adopted the output and sent the same state, full response and
+diagnostic on the next request, which produced STATE/2. A separate repair
+action for an unadopted response still needs a source anchor and expiry rule.
 
 [Help and meta draft profiles](open/261205-help-and-meta-subchannel-projection-profiles.md#read-only-draft-verification--2026-12-06)
 are available through read-only `llm-input`. Help supplies a reference index
@@ -171,8 +183,9 @@ surviving body the deleted operation's artifact metadata.
 [State-batch RESULT identity](open/261201-preserve-state-batch-result-identity.md#implementation-evidence-2026-12-06)
 now survives edits, reordering, and deletion in the local CLI request.
 An explicitly re-exposed plan gets a new run handle for the same operation
-IDs. Daemon watch delivery is verified. State-specific Vim delivery and
-journal-backed reprojection remain open.
+IDs. Both daemon watch and persistent Vim delivery are verified. A fresh
+`toas transcript` still projects only the state seed after the batch,
+even though the journal records all three outcomes.
 
 [Projection discoverability](closed/260823-projection-discoverability.md#cli-help-correction-2026-12-01)
 is verified and closed. Top-level and transcript help describe the emitted
@@ -294,9 +307,10 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Verify state RESULT delivery and reprojection.** Start with the
-   [state-batch repair brief](open/261201-preserve-state-batch-result-identity.md)
-   and check that each transport keeps the heading and adopted body together.
+2. **Define explicit state-batch recovery.** Use the
+   [state-batch recovery brief](open/261201-preserve-state-batch-result-identity.md#remaining-recovery-contract)
+   to settle how a read-only projection selects the original attempt when
+   the same state anchor has more than one run.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct

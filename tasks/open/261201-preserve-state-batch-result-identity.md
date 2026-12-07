@@ -16,8 +16,8 @@ Keep each adopted result bound to its original state-batch operation. Preserve u
 ## Status
 
 Implemented transcript correlation for batch output, request preview, and
-inference. Daemon async delivery is verified. Keep open for journal-backed history
-reprojection and a state-specific Vim replay.
+inference. Daemon and persistent Vim async delivery are verified. Keep open
+for journal-backed history reprojection.
 
 ## Operator decision (2026-12-01)
 
@@ -169,5 +169,48 @@ attempt.
   preview.
 - The transcript history command still projects only the state seed
   after that batch. The CLI accepts an earlier rendered RESULT with its
-  original handle. Journal-backed history reprojection and a state-specific
-  Vim replay remain open.
+  original handle. Journal-backed history reprojection remains open.
+
+### Persistent Vim delivery and adoption
+
+At `ff27d803`, opened the same three-operation state fixture in headless
+Vim 9.2 with the repository plugin and `local_host` transport. The fixture
+sets `continue_on_error: true` and reads `east.txt`, a missing file, and
+`west.txt` in that order. `ToasStepAsync()` followed by
+`ToasWatch(run_id, '--follow')` succeeded through `local_host_async`.
+The editor buffer had three separate USER/RESULT turns with intact
+success bodies and the missing-file diagnostic. Each heading's transition,
+operation ID, and original index matched the corresponding
+`state_tool_result` row.
+
+Saved the Vim buffer and ran fresh RPC-off CLI request previews. The
+verbatim packet contained completed, failed, and completed outcomes.
+After deleting East, moving West before the diagnostic, and editing
+West's body, the packet retained the failed operation at index 1 and West
+at index 2 with its original capture label and edited content. Both
+previews left the journal byte-identical.
+
+A fresh CLI step sent the same observation to a loopback streaming model,
+returned `STATE/2`, and appended one model call while preserving the
+journal prefix and recording no new tool rows. Reproduction and captured
+Vim buffer, preview packets, and wire request are under
+`/private/tmp/toas-state-vim.8GNFRi/`.
+
+The PM independently replayed Vim delivery, both CLI previews, and the
+fresh inference request on the primary line. Evidence is under
+`/private/tmp/toas-cycle-dec07-vim-pm.bp5Uwe/`.
+The full check passed with 4,404 tests, nine skips, 100% statement
+coverage, 17 acceptance scenarios, Ruff, and mypy.
+
+### Remaining recovery contract
+
+After running the three-operation fixture above, run `toas transcript`
+before submitting the adopted buffer. The journal already contains the
+three `state_tool_result` records, while the projection ends at the state
+seed. The PM reproduced this before the follow-up inference.
+
+Define how the operator selects an exact recorded attempt when one state
+anchor has multiple runs. Verify that read-only recovery emits the
+original heading IDs and outcome bodies, leaves the journal and authored
+transcript byte-identical, and makes no model call or tool execution.
+Adoption remains an explicit edit to the working transcript.
