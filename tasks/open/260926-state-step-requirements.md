@@ -326,6 +326,122 @@ Execution follows the authored frontier. Removing all RESULTs can expose
 a settled plan for an explicit rerun. The journal identifies attempts and
 supplies observations for results still present.
 
+## Full state episode and exit recovery (2026-12-07)
+
+On `5c6a1330`, eleven fresh local CLI processes exercised one episode
+against a loopback OpenAI-compatible model. Inference-assisted `/state`
+seeded the episode. The next request proposed `uname -s` and
+`read_file sample.txt`. A standalone CONTROL `/approve` ran both operations
+and recorded the session grant against the approval turn. A second attempt
+read changed file contents. After the file was removed, ordinal recovery
+returned each original USER/RESULT fragment and its handles without
+changing the journal or working buffer. With the approval receipt and
+attempt1 adopted, preview and actual state inference used the same packet.
+It contained the two original indexed outcomes and excluded the later
+body. The model completed the episode. Authoring USER `/done`, adopting
+the rendered assistant handoff, and adding a fresh USER turn gave ordinary
+chat only the pre-state conversation, handoff, and new turn. Each command
+preserved the prior journal byte prefix and left the authored buffer intact.
+Captures: `/private/tmp/toas-state-episode-eng.sE8S6t/episode-rjqf2ynj`.
+The loopback fixture is `episode.py` in the same evidence directory.
+
+### Exit recovery before adoption
+
+A completed `/done` step immediately persists the assistant handoff, but
+omits the authored suffix that caused it. Before adoption, `toas transcript`
+reconstructs a handoff without its `/done`; the reconstructed buffer then
+starts a state request instead of ordinary chat. The default `llm-input`
+also contains the USER `/state` directive. In an episode with adopted
+results those results can also reach that read-only projection because
+it cannot see the close boundary. Repeating the unchanged authored exit
+returns the same handoff and appends another assistant sibling.
+
+Minimal reproduction in an empty scratch directory, using
+`TOAS_RPC_MODE=off` and a `toas` executable from this checkout. The entry
+and state are supplied directly so the reproduction needs no model and
+never runs a tool. Repeat with a CONTROL marker for the last turn.
+
+```sh
+export TOAS_RPC_MODE=off
+mkdir .toas
+cat > .toas/session.md <<'EOF'
+## TOAS:USER
+
+Before episode.
+
+## TOAS:USER
+
+/state Verify
+
+## TOAS:STATE [[alpha]]
+
+state: {goal: Verify}
+outcome: complete
+report: Handoff.
+
+## TOAS:USER
+
+Private state observation.
+
+## TOAS:USER
+
+/done
+EOF
+toas step > handoff.md
+cp .toas/events.jsonl after-exit.jsonl
+toas transcript > recovered.md
+toas llm-input > projected.md
+cmp after-exit.jsonl .toas/events.jsonl
+toas step > repeat.md
+cmp handoff.md repeat.md
+cp recovered.md .toas/session.md
+printf '\n## TOAS:USER\n\nContinue ordinary chat.\n' >> .toas/session.md
+toas step --preview-request > request.json
+```
+
+The first step renders `## TOAS:ASSISTANT` with `Handoff.`.
+`recovered.md` includes the state and handoff but omits the observation and
+`/done`. `projected.md` includes `/state Verify`. In the first journal,
+the assistant n4 has parent n3 (state). The unchanged second step adds n5
+with the same content and parent. The recovered buffer request has
+`phase: infer` and a state packet with `schema` and `observation`.
+The operator's original buffer with the output adopted routes to chat.
+Capture: `/private/tmp/toas-state-episode-eng.sE8S6t/repro-exit.log`.
+
+### State and assertions before an exit fix
+
+Evaluate the following against parsed outputs, durable message parent IDs,
+and request messages from fresh public processes. The expected close path
+must carry the authored suffix once and reproduce the same transition
+after inspecting the exact durable lineage. Preserve the original parsed
+suffix roles, directive spelling, and accompanying prose under ordinary
+transcript normalization. Verify trailing whitespace and surrounding blank
+lines as separate fixtures. Resolve retry and concurrent writer expectations
+before changing write ownership.
+
+| Case | Assertion and expected result | Baseline handling |
+| --- | --- | --- |
+| Active USER or CONTROL `/done`, with authored observation in its own turn | `roles_and_bodies(after_state) == authored_suffix + [handoff]` on the selected durable lineage. `projected_messages == pre_episode_messages + [handoff]`. | Fails. State reconciliation materializes only through the state; `_close_state_episode_handoff` writes only the assistant child. The graph's closed-episode projection therefore does not see the boundary. |
+| Exact durable transcript loaded as working input with one new USER turn | `next_request_kind == "chat"` and `next_messages == pre_episode_messages + [handoff, next_user]`. | Fails before adoption for both roles. Passes on the authored and adopted combined episode. |
+| Current input left unchanged after a successful exit | `rendered_retry == rendered_first` and `count_exact_exit_handoff(lineage_key) == 1` across the journal. | First assertion passes; second fails with sibling assistant nodes. |
+| Prose in the active directive turn, multiple USER/CONTROL turns, incomplete state, and resolved state-diff | `durable_suffix == original_authored_suffix + [handoff]` and `model_inputs_close_count == 0` for each recognized exit. | Code path reaches the same handoff writer after state parsing; fixture variants remain to be run. |
+| Absent, quoted, fenced, RESULT-contained, or already settled `/done` | `new_close_handoffs == 0`, and input continues on its existing path. | Directive recognition and state-frontier detection own this boundary. Quoted/fenced parsing and settled authored route have existing coverage; exercise the other variants with any change. |
+| Request preview and response preview, with valid exit input | `journal_after == journal_before`, `session_after == session_before`, and `provider_call_count == 0`. | Existing writer guard covers preview flags; fresh preview variants remain to be run. |
+| Edited observation or exit role after an earlier successful exit, with competing leaves or explicit historic selection | `new_handoff_parent == last_event_of_selected_authored_suffix` and `old_journal_is_byte_prefix`. No new event may attach to an unrelated tip selected by append order. | Current reconciliation aligns through state; suffix identity is unhandled by the close writer. Check source selection and ties before changing it. |
+| Repeated or stale request over CLI, daemon RPC, or persistent editor; partial or competing writer | One close is reachable for an identical authored suffix, and a changed suffix either branches from its aligned prefix or returns the defined stale-selection error. No orphan handoff may appear. | Direct CLI duplicate verified. The close writer uses the message append lock, while its earlier state alignment is outside that writer. Transport, retry interleavings and interrupted append behavior remain to be mapped. |
+
+Next action: settle the exact retry/locking assertions, run the remaining
+matrix, and obtain explicit confirmation under `state-assertion-fix-gate`
+before changing persistence. No source change in this investigation. The
+acceptable outcome is an exit whose authored boundary survives durable
+inspection and recovery, while keeping ordinary authored edits and prior
+journal bytes intact.
+
+The full socket-capable repository gate passed 4,456 tests, nine skips,
+100% statement coverage, 17 acceptance scenarios, Ruff, and mypy. The
+initial sandboxed check could not bind sockets. Check log:
+`/private/tmp/toas-state-episode-eng.sE8S6t/check-socket.log`.
+
 ## Parent Completion And Allowed Writes
 
 Keep this parent as the design reference while the alpha child refines and
