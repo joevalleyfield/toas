@@ -1795,7 +1795,8 @@ def test_run_in_process_worker_terminal_event_ordering_no_post_terminal_delta(tm
     assert sum(1 for e in run.events if e["type"] == "llm_done") == 0
 
 
-def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypatch, tmp_path):
+@pytest.mark.parametrize("late_failure", [False, True])
+def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypatch, tmp_path, late_failure):
     import toas.runtime.async_activity_store_impl as store
 
     class _InlineThread:
@@ -1811,6 +1812,7 @@ def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypat
     monkeypatch.setattr(dar, "asyncio_runtime_enabled", lambda: False)
 
     created = {}
+    writes = []
     real_create = dar.create_and_register_run
 
     def _capture_create(**kwargs):
@@ -1827,6 +1829,10 @@ def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypat
     def _step_once(**kwargs):
         kwargs["on_llm_answer_delta"]("partial-1")
         run = created["run"]
+        if late_failure:
+            assert store.cancel_async_step({"run_id": run.run_id})["status"] == "cancelling"
+            assert store.cancel_async_step({"run_id": run.run_id})["status"] == "cancelled"
+            raise RuntimeError("provider failed after terminal cancellation")
         with run.lock:
             run.cancel_requested = True
             run.status = "cancelling"
@@ -1856,7 +1862,7 @@ def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypat
         prompt_progress_stream_enabled_fn=lambda _wd: True,
         stream_process_output_fn=lambda _run: None,
         wait_for_process_fn=lambda _run: None,
-        write_run_event_fn=lambda *_args: None,
+        write_run_event_fn=lambda *_args: writes.append(_args),
     )
     run = created["run"]
     assert run.status == "cancelled"
@@ -1865,6 +1871,9 @@ def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypat
     done = [e for e in run.events if e["type"] == "llm_done"]
     assert done
     assert done[-1]["payload"]["status"] == "cancelled"
+    assert [e["payload"]["status"] for e in run.events if e["type"] == "run_done"] == ["cancelled"]
+    assert not any(e["type"] == "error" for e in run.events)
+    assert [write[2] for write in writes if write[2] != "started"] == ["cancelled"]
     # Exercise the real run-store cancel/watch shape on the finalized run.
     out_cancel = store.cancel_async_step({"run_id": run.run_id})
     assert out_cancel["status"] == "cancelled"

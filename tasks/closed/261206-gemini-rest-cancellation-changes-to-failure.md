@@ -3,12 +3,18 @@ FKA:
 AKA: gemini rest cancellation changes to failure
 Legacy index:
 
-keywords: active, runtime, hardening, correctness, async, watch, cancel, stream
+keywords: historical, runtime, hardening, correctness, async, watch, cancel, stream
 
 Parent: `260614-architecture-follow-through-coordination`
 Related: `261015-host-stream-cancellation`; `261205-subchannel-frontier-targeting-for-step-and-llm-input`
 
-Status: OPEN; reproduced through the stdio host at `36cb13c7`
+Status: CLOSED 2026-12-06; fixed and verified through the stdio host
+
+# Preserve Gemini REST cancellation after a late packet
+
+## Intent
+
+Preserve the cancelled run outcome across stdio watch, subscription, and the journal when a late provider packet arrives.
 
 ## Operator impact
 
@@ -77,3 +83,25 @@ and [wire frames](/private/tmp/toas-stdio-cancel-261206.sG2Rw7/gemini-rest-cance
 The PM independently replayed the
 [cancellation](/private/tmp/toas-cycle-cancel.Ia4lVW/host-cancel.log)
 and [success control](/private/tmp/toas-cycle-cancel.Ia4lVW/host-control.log).
+
+## Completion evidence
+
+The stdio worker now preserves the terminal outcome when a late exception
+arrives after publication and persists that same outcome if its audit was
+still pending. The LLM call diagnostic remains separately visible.
+
+The gated Gemini regression failed on the baseline with
+`["started", "failed"]` in the run audit. With the fix, the stdio regression
+requires a single `run_done:cancelled`, matching post-release watch and fresh
+subscription statuses, a cancelled audit, no late error event, and no
+assistant or tool facts. The real host also passed a normal two-packet
+control and reported failure for an HTTP 400 before cancellation.
+
+A fresh CLI step against the same journal submitted only the edited authored
+turn, returned both new answer chunks, and preserved the pre-retry journal
+prefix. The cancelled answer did not appear in that request. The stand-in
+exercised Gemini REST wire behavior over loopback.
+
+`./scripts/check.sh` passed with 4,388 tests, 100% coverage, 17 acceptance
+tests, Ruff, and mypy. The stdio regression also passed with
+`TOAS_DAEMON_ASYNCIO=1`.

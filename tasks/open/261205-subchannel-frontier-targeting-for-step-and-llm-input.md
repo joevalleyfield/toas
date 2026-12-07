@@ -490,7 +490,8 @@ editor handler. Watch first returned `cancelled` with one `run_done`,
 then returned `failed` after the late callback. The journal retained
 its prefix and added a failed model-call audit with no assistant message
 or tool facts. The
-[Gemini REST cancellation task](261206-gemini-rest-cancellation-changes-to-failure.md)
-now owns the ordinary-chat defect. The real stdio host reproduced it using
-a gated Gemini REST stream at `36cb13c7`. Scoped cancellation and retry
-still need verification once sidebar execution is available.
+[Gemini REST cancellation task](../closed/261206-gemini-rest-cancellation-changes-to-failure.md)
+records the verified ordinary-chat fix. The real stdio host reproduced the
+original defect using a gated Gemini REST stream at `36cb13c7`. Scoped
+cancellation and retry still need verification once sidebar execution is
+available.

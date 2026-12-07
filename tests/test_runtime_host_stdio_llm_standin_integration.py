@@ -135,7 +135,8 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path != "/v1/chat/completions":
+        gemini = self.path == "/v1beta/models/fake-model:streamGenerateContent?alt=sse"
+        if self.path != "/v1/chat/completions" and not gemini:
             self.send_response(404)
             self.end_headers()
             return
@@ -189,6 +190,9 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
                     "model": "fake-model",
                     "choices": [{"index": 0, "delta": action.get("delta") or {}, "finish_reason": None}],
                 }
+                if gemini:
+                    delta = action.get("delta") or {}
+                    payload = {"candidates": [{"content": {"parts": [{"text": delta["content"]}]}}]}
                 self.wfile.write(f"data: {json.dumps(payload)}\n\n".encode())
                 self.wfile.flush()
                 if not first_chunk_sent:
@@ -199,6 +203,9 @@ class _FakeLlmHandler(BaseHTTPRequestHandler):
                     time.sleep(delay_s)
                 continue
             if kind == "done":
+                if gemini:
+                    self.close_connection = True
+                    return
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
                 return
@@ -225,11 +232,17 @@ def _start_fake_llm_server() -> tuple[ThreadingHTTPServer, threading.Thread, str
     return server, thread, f"http://{host}:{port}/v1"
 
 
-async def _run_scenario(tmp_path: Path) -> None:
+async def _run_scenario(tmp_path: Path, *, provider: str = "openai") -> None:
     global _STREAM_TOKEN_COUNT, _STREAM_DELAY_S, _STREAM_SCRIPT
     _STREAM_TOKEN_COUNT = 60
     _STREAM_DELAY_S = 0.03
     _STREAM_SCRIPT = None
+    if provider == "gemini-rest":
+        _STREAM_SCRIPT = [
+            _stream_chunk(content="First chunk."),
+            _stream_chunk(content=" Released chunk.", wait_for_gate=True),
+            {"kind": "done"},
+        ]
     _STREAM_GATE.clear()
     _FIRST_CHUNK_SENT.clear()
     (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
@@ -239,7 +252,8 @@ async def _run_scenario(tmp_path: Path) -> None:
     env["TOAS_HOST_STDIO_JSON"] = "1"
     env["TOAS_HOST_IGNORE_OWNER_CHECK"] = "1"
     env["TOAS_RPC_MODE"] = "off"
-    env["TOAS_LLM_BASE_URL"] = llm_base_url
+    env["TOAS_LLM_PROVIDER"] = provider
+    env["TOAS_LLM_BASE_URL"] = llm_base_url.removesuffix("/v1") if provider == "gemini-rest" else llm_base_url
     env["TOAS_LLM_MODEL"] = "fake-model"
     env["TOAS_LLM_API_KEY"] = "not-needed"
     proc = await asyncio.create_subprocess_exec(
@@ -294,6 +308,11 @@ async def _run_scenario(tmp_path: Path) -> None:
             request_id="llm-cancel-force",
         )
         assert (forced_cancel.get("payload") or {}).get("status") == "cancelled"
+        if provider == "gemini-rest":
+            # The worker is still blocked in the provider, even though the host
+            # has published the terminal cancellation.
+            early_watch = await client.request("watch", {"run_id": run_id}, request_id="early-watch")
+            assert early_watch["payload"]["status"] == "cancelled"
         _STREAM_GATE.set()
 
         terminal_statuses: list[str] = []
@@ -325,7 +344,49 @@ async def _run_scenario(tmp_path: Path) -> None:
         assert "succeeded" not in terminal_statuses
         # Evidence of truncation: full stream would emit 60 deltas.
         assert delta_count < 60
+        if provider == "gemini-rest":
+            journal = tmp_path / ".toas" / "events.jsonl"
+
+            def read_records():
+                if not journal.exists():
+                    return []
+                return [json.loads(line) for line in journal.read_text().splitlines()]
+
+            async def wait_for_run_audit():
+                while True:
+                    records = read_records()
+                    run_statuses = [
+                        record["payload"]["status"]
+                        for record in records
+                        if record.get("kind") == "run" and record["payload"]["run_id"] == run_id
+                    ]
+                    if any(status != "started" for status in run_statuses):
+                        return records, run_statuses
+                    await asyncio.sleep(0.02)
+
+            records, run_statuses = await asyncio.wait_for(wait_for_run_audit(), timeout=5)
+            assert run_statuses == ["started", "cancelled"]
+            assert any(
+                record.get("kind") == "llm_call" and "run cancelled by user" in record["payload"].get("error", "")
+                for record in records
+            )
+            assert all(record.get("role") != "assistant" for record in records)
+            assert all(record.get("kind") not in {"tool_request", "tool_result"} for record in records)
+            settled_watch = await client.request("watch", {"run_id": run_id}, request_id="settled-watch")
+            assert settled_watch["payload"]["status"] == "cancelled"
+            events = settled_watch["payload"]["events"]
+            assert [event["payload"]["status"] for event in events if event["type"] == "run_done"] == ["cancelled"]
+            assert all(event["type"] != "error" for event in events)
+
+            late = await _subscribe(client, {"run_id": run_id, "timeout_s": 3.0}, request_id="late-subscribe")
+            while True:
+                payload = (await asyncio.wait_for(late.get(), timeout=8.0))["payload"]
+                if payload["kind"] == "push_complete":
+                    assert payload["complete"] is True
+                    assert payload["status"] == "cancelled"
+                    break
     finally:
+        _STREAM_GATE.set()
         await client.close()
         if proc.returncode is None:
             proc.terminate()
@@ -338,6 +399,10 @@ async def _run_scenario(tmp_path: Path) -> None:
 
 def test_host_stdio_with_llm_standin_cancel_stream_shape(tmp_path: Path) -> None:
     asyncio.run(_run_scenario(tmp_path))
+
+
+def test_host_stdio_gemini_late_packet_preserves_terminal_cancel(tmp_path: Path) -> None:
+    asyncio.run(_run_scenario(tmp_path, provider="gemini-rest"))
 
 
 async def _run_scenario_time_ally(tmp_path: Path) -> None:

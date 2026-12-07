@@ -467,6 +467,10 @@ def _run_in_process_worker(
             finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
     except BaseException as exc:
         with run.lock:
+            if run.terminal_event_emitted:
+                # Cancellation can publish before the worker records the outcome.
+                finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
+                return
             run.returncode = 1
             run.status = "failed"
             tb = traceback.format_exc().strip()

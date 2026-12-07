@@ -31,12 +31,10 @@ rollover, and the
 [closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 in acceptance coverage.
 
-[Gemini REST cancellation](open/261206-gemini-rest-cancellation-changes-to-failure.md)
-is ready for an independent lifecycle fix. The stdio host first published
-`cancelled`, then reported `failed` in both watch and a fresh subscription
-after a late stream packet. The journal agreed with the later failure while
-the sole terminal event retained the original cancellation. Keep terminal
-run status consistent across all three surfaces.
+[Gemini REST cancellation](closed/261206-gemini-rest-cancellation-changes-to-failure.md)
+is fixed for ordinary chat. After a late stream packet, stdio watch, a fresh
+subscription, and the journal keep the original cancelled outcome. A fresh
+step used the edited authored turn with the cancelled answer absent.
 
 [Explicit state-mode shell shorthand](open/261206-state-mode-shorthand-intent-gap.md)
 needs a contract decision. An operator confirmed that a final `$ …` line ran in
@@ -363,7 +361,6 @@ Neither dated vote is a literal current queue.
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
   - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`)
   - 260811-activity-health-telemetry Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... (related `260602-transport-equivalence-certification`, `260530-shell-lane-spawn-semantics`)
-  - 261206-gemini-rest-cancellation-changes-to-failure (related `261015-host-stream-cancellation`, `261205-subchannel-frontier-targeting-for-step-and-llm-input`)
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -421,7 +418,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261206-gemini-rest-cancellation-changes-to-failure]** 
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-state-mode-shorthand-intent-gap]** Status: OPEN; contract question, needs a recorded decision
 - **[T261206-state-stale-plan-replay]** Status: PARKED; needs reproduction. Verified observation and retraction log follow; the mechanism is not established. The source session is gone, so f...
@@ -491,10 +487,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
+- **[T261206-gemini-rest-cancellation-changes-to-failure]** Preserve Gemini REST cancellation after a late packet
 - **[T261205-vim-syntax-and-folding-for-transcript-subchannels]** Vim syntax and folding for transcript subchannels
 - **[T261205-transcript-channel-block-parsing-and-rendering]** Transcript channel block parsing and rendering
 - **[T261205-task-lifecycle-elaboration-guidance]** Make `tasks/README.md` state how a task transforms from inception to exit, so elaboration refines the task file itself instead of being deferred to a ...
-- **[T261205-model-help-operator-command-seam]** Give the model an advertised way to obtain correct operator-command (slash) syntax and hand exact commands to the user, without reading source.
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
