@@ -4,7 +4,7 @@ keywords: state-step, repair, vim, diagnostics, recovery, transcript
 
 # State-step failed-response visibility and repair roundtrip
 
-Status: OPEN; CLI and persistent Vim recovery verified, fenced state directives need coverage
+Status: DONE; CLI and persistent Vim recovery verified
 
 ## Context (observed 2026-12-04 in `brlcad`)
 
@@ -68,6 +68,15 @@ adoption. A separate journal recovery command can be considered if
 operators need to retrieve output they did not save.
 
 
-Review found that state-specific slash directives use raw line matching.
-Verify a rejected answer with literal /done, /approve, /sync, and
-/infer-from lines before closing the recovery task.
+## Fenced directives in rejected output
+
+The regression reproduced three consequences of matching raw transcript
+lines. A quoted /done closed the episode, /sync intercepted the step,
+and /infer-from rejected an absent state label. The state resolver and
+conversation episode projection now match those directives outside
+Markdown fences and explicit inert regions. Coverage includes /approve
+and also verifies that top-level directives retain their normal behavior.
+
+The real Vim retry fixture contains all four literal directives inside
+the rejected answer. Vim kept them in the inert response block and the
+next step made exactly one new inference from the same state.

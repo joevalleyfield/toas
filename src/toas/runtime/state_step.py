@@ -18,7 +18,12 @@ import yaml
 
 from ..graph import append_state_step_records, normalize_tool_plan, read_log, write_llm_call_record
 from ..graph import state_step_records as _state_step_records
-from ..transcript import _CODE_FENCE_CLOSE_RE, _CODE_FENCE_OPEN_RE, STATE_DONE_DIRECTIVE_RE
+from ..transcript import (
+    _CODE_FENCE_CLOSE_RE,
+    _CODE_FENCE_OPEN_RE,
+    STATE_DONE_DIRECTIVE_RE,
+    transcript_directive_matches,
+)
 from .tool_stream_context import emit_tool_done, emit_tool_start, is_tool_done_emitted
 
 STATE_MARKER = "## TOAS:STATE/1"
@@ -977,18 +982,32 @@ _SYNC_DIRECTIVE_RE = re.compile(r"(?m)^/sync\s*$")
 _APPROVE_DIRECTIVE_RE = re.compile(r"(?m)^/approve\s*$")
 
 
+def _strip_directive_lines(
+    content: str, pattern: re.Pattern[str],
+) -> tuple[list[re.Match[str]], str]:
+    matches = list(transcript_directive_matches(content, pattern))
+    for offset, match in reversed(matches):
+        end = offset + match.end()
+        end += len(content[end:]) - len(content[end:].lstrip("\r\n"))
+        content = content[:offset] + content[end:]
+    return [match for _, match in matches], content.strip()
+
+
 def _parse_line_directive(
     turns: list[dict[str, Any]],
     pattern: re.Pattern[str],
 ) -> tuple[bool, list[dict[str, Any]]]:
-    """Strip a standalone slash-directive from trailing user/control turns."""
+    """Strip authored slash directives from trailing user/control turns."""
     found = False
     modified_turns: list[dict[str, Any]] = []
     for turn in turns:
-        content = str(turn.get("content", ""))
-        if pattern.search(content) is not None:
+        content = turn.get("content")
+        if turn.get("role") not in {"user", "control"} or not isinstance(content, str):
+            modified_turns.append(turn)
+            continue
+        matches, new_content = _strip_directive_lines(content, pattern)
+        if matches:
             found = True
-            new_content = pattern.sub("", content).strip()
             if new_content:
                 modified_turns.append({**turn, "content": new_content})
         else:
@@ -1033,25 +1052,7 @@ def pending_shell_commands(pending_tools: list[dict[str, Any]] | None) -> tuple[
 
 def parse_sync_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
     """Inspect trailing user/control turns for /sync, stripping directive from prose."""
-    found = False
-    modified_turns: list[dict[str, Any]] = []
-
-    for turn in turns:
-        if turn.get("role") not in {"user", "control"} or not isinstance(turn.get("content"), str):
-            modified_turns.append(turn)
-            continue
-        content = turn["content"]
-        match = _SYNC_DIRECTIVE_RE.search(content)
-        if match is not None:
-            found = True
-            new_content = _SYNC_DIRECTIVE_RE.sub("", content).strip()
-            new_turn = dict(turn)
-            new_turn["content"] = new_content
-            modified_turns.append(new_turn)
-        else:
-            modified_turns.append(turn)
-
-    return found, modified_turns
+    return _parse_line_directive(turns, _SYNC_DIRECTIVE_RE)
 
 
 @dataclass
@@ -2408,10 +2409,9 @@ def parse_infer_from_directive(turns: list[dict[str, Any]]) -> tuple[str | None,
             modified_turns.append(turn)
             continue
         content = turn["content"]
-        match = _INFER_FROM_DIRECTIVE_RE.search(content)
-        if match is not None:
-            found_label = match.group(1).strip()
-            new_content = _INFER_FROM_DIRECTIVE_RE.sub("", content).strip()
+        matches, new_content = _strip_directive_lines(content, _INFER_FROM_DIRECTIVE_RE)
+        if matches:
+            found_label = matches[0].group(1)
             new_turn = dict(turn)
             new_turn["content"] = new_content
             modified_turns.append(new_turn)

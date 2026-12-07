@@ -1,5 +1,6 @@
 import re
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 _MAIN_ROLES = "SYSTEM|USER|ASSISTANT|CONTROL|STATE|STATE-DIFF"
@@ -26,6 +27,34 @@ _CODE_FENCE_OPEN_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 _CODE_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})[ \t]*$")
 _TITLE_LINE_RE = re.compile(r"^#\s+(.+?)\s*$")
 STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
+
+
+def transcript_directive_matches(
+    content: str, pattern: re.Pattern[str],
+) -> Iterator[tuple[int, re.Match[str]]]:
+    """Match authored directive lines outside Markdown fences and inert regions."""
+    from .shell_intent import _INERT_END, _INERT_START
+
+    fence = ""
+    inert_depth = 0
+    offset = 0
+    for raw in content.splitlines(keepends=True):
+        line = raw.rstrip("\r\n")
+        if fence:
+            closing = _CODE_FENCE_CLOSE_RE.fullmatch(line)
+            if closing and closing["fence"].startswith(fence):
+                fence = ""
+        elif line.strip() == _INERT_START:
+            inert_depth += 1
+        elif line.strip() == _INERT_END:
+            inert_depth = max(0, inert_depth - 1)
+        elif not inert_depth:
+            if opening := _CODE_FENCE_OPEN_RE.fullmatch(line):
+                if opening["fence"][0] == "~" or "`" not in opening["info"]:
+                    fence = opening["fence"]
+            elif match := pattern.fullmatch(line):
+                yield offset, match
+        offset += len(raw)
 
 
 class TranscriptChannelError(ValueError):

@@ -1,6 +1,6 @@
 import re
 
-from .transcript import STATE_DONE_DIRECTIVE_RE
+from .transcript import STATE_DONE_DIRECTIVE_RE, transcript_directive_matches
 
 POLICY_OVERLAY_START = "<!-- TOAS:POLICY -->"
 POLICY_OVERLAY_END = "<!-- /TOAS:POLICY -->"
@@ -68,7 +68,7 @@ def _closed_state_episode_skip_indices(messages: list[dict]) -> set[int]:
             content = str(msg.get("content", ""))
             if episode_start is None and _STATE_ENTRY_TAIL_RE.search(content):
                 entry_index = idx
-            saw_done = saw_done or STATE_DONE_DIRECTIVE_RE.search(content) is not None
+            saw_done = saw_done or next(transcript_directive_matches(content, STATE_DONE_DIRECTIVE_RE), None) is not None
         else:
             if role == "assistant" and episode_start is not None and saw_done:
                 skip_indices.update(range(episode_start, idx))

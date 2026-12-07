@@ -41,7 +41,10 @@ def test_vim_state_rejection_projects_an_editable_retry(tmp_path, manual_watch):
     root = Path(__file__).resolve().parents[1]
     session = tmp_path / "session.md"
     session.write_text("## TOAS:STATE/1\n\nstate: {goal: Repair the response}\n")
-    rejected = ("Invalid response. " * 20) + "\nRejected response ends here."
+    rejected = (
+        "Invalid response. " * 20
+        + "\n/done\n/approve\n/sync\n/infer-from missing\nRejected response ends here."
+    )
     corrected = '{"state_patch":{"repaired":true},"tool_calls":[]}'
     packets = []
 

@@ -394,6 +394,20 @@ def test_projection_preserves_conversation_before_state_and_after_close():
     ]
 
 
+def test_conversation_projection_keeps_episode_open_for_quoted_done():
+    observation = "Keep this observation.\n\n~~~text\n/done\n~~~"
+    messages = [
+        {"role": "state", "content": "state: {goal: Inspect}"},
+        {"role": "user", "content": observation},
+        {"role": "assistant", "content": "I saw the example."},
+    ]
+    projected = project_llm_input_from_messages(messages)
+    assert projected == [
+        {"role": "user", "content": observation},
+        {"role": "assistant", "content": "I saw the example."},
+    ]
+
+
 def test_state_step_reports_exact_parse_diagnostics_on_extra_brace(tmp_path, monkeypatch):
     _, session_path = _setup_session(tmp_path, monkeypatch)
     transcript = "## TOAS:STATE [[alpha]]\n\nstate:\n  goal: Recover\n"
@@ -473,6 +487,38 @@ def test_rejected_state_response_remains_inspectable_and_inert(tmp_path, monkeyp
     assert "repaired: true" in (outcome.rendered_text or "")
     assert not (tmp_path / "rejected-command-ran").exists()
     assert events_path.read_bytes().startswith(before)
+
+
+@pytest.mark.parametrize("opening, closing", [
+    ("```text toas-output kind=rejected_response source=model.state potency=inert", "```"),
+    ("~~~text", "~~~"),
+    ("[[inert]]", "[[/inert]]"),
+])
+@pytest.mark.parametrize("directive", ["/done", "/approve", "/sync", "/infer-from missing"])
+def test_fenced_state_directives_remain_observation_text(
+    tmp_path, monkeypatch, directive, opening, closing,
+):
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
+    transcript = (
+        "## TOAS:STATE/1\n\nstate: {goal: Observe without executing}\n"
+        "pending_tools:\n- tool_name: read_file\n  args: {path: pending.txt}\n"
+        "## TOAS:USER\n\n### RESULT\n\n"
+        f"{opening}\n{directive}\n{closing}\n"
+    )
+    (tmp_path / "pending.txt").write_text("pending tool must not run")
+    packets = []
+    outcome = run_step(
+        session_path=str(session_path),
+        session_text=transcript,
+        generate_override=lambda packet: (
+            packets.append(packet) or {"content": '{"state_patch": {}, "tool_calls": []}'}
+        ),
+    )
+    assert len(packets) == 1
+    assert "## TOAS:STATE/2" in (outcome.rendered_text or "")
+    assert directive in json.dumps(packets[0]["observation"])
+    rows = [json.loads(line) for line in events_path.read_bytes().splitlines()]
+    assert not any(row.get("kind") in {"state_tool_result", "policy_override", "state_key_designation"} for row in rows)
 
 
 def test_state_step_retains_leading_prose_in_transcript_but_not_pure_packet(tmp_path, monkeypatch):
