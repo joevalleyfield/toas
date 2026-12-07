@@ -52,6 +52,24 @@ If running `jj` directly:
 jj workspace add "<scratch-path>" --name <name> -r @-
 ```
 
+
+### Filesystem sandbox access on macOS
+
+A jj workspace shares repository metadata with the source checkout. In a
+colocated Git repository, creation can write to both `.jj/repo` and
+`.git/worktrees/` even when the destination is in a writable scratch
+directory. Codex, Claude, and Antigravity can encounter this when a Seatbelt
+profile protects those paths.
+
+If the helper or `jj workspace add` reports `Operation not permitted` on
+repository metadata, use the host's approval mechanism to retry the workspace
+operation with write access to that metadata. In Codex, retry with
+`sandbox_permissions: "require_escalated"`. Scope the request to that
+operation. Check `jj workspace list` and the scratch destination first in
+case the failed attempt left a directory or a registered workspace. Verify
+the workspace is registered before using it. A plain copy provides file
+isolation and has no shared jj workspace history.
+
 ---
 
 ## 3. Working in the Scratch Workspace

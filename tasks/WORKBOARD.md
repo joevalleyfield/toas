@@ -484,7 +484,7 @@ should return only with a current timing reproduction.
 - **[T261206-state-mode-shorthand-intent-gap]** Status: DONE; regression, fresh CLI replay, and full check verified
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 - **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
-- **[T261206-gemini-rest-cancellation-changes-to-failure]** Preserve Gemini REST cancellation after a late packet
+- **[T261206-jj-scratch-seatbelt-access]** Status: DONE
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
