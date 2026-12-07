@@ -34,22 +34,29 @@ operator.
 
 ### Decide
 
-Choose the single most valuable issue to advance. Favor concrete operator
-impact, a dependency worth unlocking, or an uncertainty whose resolution
-would change what TOAS builds. Check existing tasks and landed work before
-filing a gap. Name the operator scenario, the suspected gap, and what evidence
-would justify a change.
+Choose one issue to advance. After checking for urgent operator direction,
+resume an unfinished, unblocked fix from the previous handoff, or select a
+ready defect from the existing queue. Rank ready defects by operator impact
+and what they unblock.
 
-A useful next step may be triage or requirements refinement. If a strategic
-decision needs operator input, identify it and proceed with a worthwhile
-independent issue when one exists. If no issue warrants a handoff, report why.
+A defect is ready when the task identifies a reproducible operator failure,
+the expected behavior follows from an established contract, and a bounded fix
+and its acceptance checks fit the authorized scope. The Engineer can locate
+the exact code seam and choose the implementation. A new task can carry a
+ready defect found during intake. Reuse the owning task when one exists.
+
+If a higher-priority issue awaits an operator decision, record the specific
+decision on its task and continue with an independent ready defect. When no
+ready fix is available, choose one investigation or requirements question whose
+answer would make implementation possible. Record why the cycle took that path.
 
 ### Return
 
 Spawn one engineering subagent. Give it the issue, why it matters now, the
 baseline revision, relevant task and evidence links, strategic constraints,
-authorized write scope, and the expected acceptance evidence. Delegate from
-the issue's current state through verified implementation where feasible.
+authorized write scope, and the expected acceptance evidence. For a ready
+defect, explicitly authorize reproduction, implementation, verification,
+and task closure in one handoff.
 
 ## Engineer
 
@@ -61,8 +68,11 @@ task closure where feasible.
 ### Do
 
 Check the claim against current behavior, existing tasks, and recent changes.
-Find its task or open one if warranted. Refine testable acceptance criteria,
-claim a ready slice, and implement when the evidence supports a change.
+Use the owning task or open one if warranted. Claim the ready slice, reproduce
+the failure, and implement and verify the fix in the same handoff. If an
+investigation establishes a ready fix inside the brief, continue through
+implementation. Task creation and reproduction are intermediate steps in
+both cases.
 
 For operator-facing changes, inspect actual command output or the rendered
 artifact alongside the checks required by AGENTS.md. For side effects, pauses,
@@ -99,7 +109,11 @@ proposals to change the authority boundary to the operator.
 - **Ready to land.** Review verified implementation and its task update
   together. Integrate the reviewed changes into the primary line and check the
   integrated result there.
-- **Actionable finding.** Update the task that owns the behavior. Open a
+- **Actionable finding.** When the finding meets the ready criteria and fits
+  the brief, return it to the Engineer to finish the fix in this cycle. If
+  work must carry over, leave the owning task ready with the next engineering
+  action and record why verification or integration could not finish.
+  Update the task that owns the behavior. Open a
   follow-on only when it has a distinct outcome and can be executed
   independently or has a named prerequisite. Record the operator scenario,
   baseline and relevant setup, the smallest reproducible input and commands,
@@ -136,7 +150,8 @@ needed.
 - Keep commits local.
 
 Update manual triage if the outcome changes focus, sequencing, or blockers.
-Report the chosen issue and rationale, the resulting task and its next action,
-integrated commit IDs, verification,
-any intentionally separate heads, and any operator decision. Carry forward
-the baseline revision and remaining gap through the owning task.
+Lead with whether the cycle landed a fix, made implementation progress, or
+stopped on a specific blocker or decision. Include the chosen task, verification
+evidence, integrated commit IDs, and any intentionally separate heads. When
+the cycle ends before integration, record the baseline and the exact next
+engineering action on the owning task for the next cycle.

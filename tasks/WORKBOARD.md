@@ -419,6 +419,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
+- **[T261206-cycle-defect-fix-priority]** The scheduled TOAS cycle reads the repository runbook. Recent cycles filed the reproduced Gemini REST cancellation regression and separately routed mo...
 - **[T261206-state-mode-shorthand-intent-gap]** Status: OPEN; contract question, needs a recorded decision
 - **[T261206-state-stale-plan-replay]** Status: PARKED; needs reproduction. Verified observation and retraction log follow; the mechanism is not established. The source session is gone, so f...
 <!-- WORKBOARD:NOW:END -->
