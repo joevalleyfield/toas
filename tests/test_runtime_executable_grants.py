@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import io
+import json
 import os
+import sys
 
 import pytest
 
@@ -163,6 +166,7 @@ def test_tools_execute_plan_passes_execution_request_to_payload_hook(tmp_path, m
                 req.workspace_roots,
                 req.context_accessor.read_file("note.txt"),
                 req.context_accessor.recent_turns(5),
+                req.session_path,
             )
         )
         if req.script and "forbidden" in req.script:
@@ -198,10 +202,74 @@ def test_tools_execute_plan_passes_execution_request_to_payload_hook(tmp_path, m
     assert seen[0][8] == (tmp_path.resolve(),)
     assert seen[0][9] == "context-body"
     assert seen[0][10] == ()
+    assert seen[0][11] is None
     assert seen[2][0] == "shell_script"
     assert seen[2][2] == "echo hi"
     assert seen[3][0] == "shell"
     assert seen[3][1] == ("echo", "ok")
+
+
+def test_step_hook_reads_recent_submitted_turns_from_selected_session(tmp_path, monkeypatch, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "policy.py").write_text(
+        """import json
+from pathlib import Path
+
+from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+def inspect(request):
+    recent = request.context_accessor.recent_turns
+    last = recent(1)
+    if last:
+        last[0]["content"] = "mutated hook copy"
+    Path("seen.json").write_text(json.dumps({
+        "path": str(request.session_path),
+        "tail": recent(1),
+        "all": recent(20),
+        "empty": [recent(0), recent(-1)],
+    }))
+    return True
+
+policy = ExecutableGrantPolicy(default=False, payload_hook=inspect)
+""",
+        encoding="utf-8",
+    )
+    session = tmp_path / "draft.md"
+    session.write_text("## TOAS:ASSISTANT\n\nstale durable turn\n", encoding="utf-8")
+    cli.run_step(session_path="draft.md")
+    capsys.readouterr()
+    journal = workspace / "events.jsonl"
+    previous_journal = journal.read_bytes()
+    authored = (
+        b"## TOAS:USER\r\n\r\nauthored replacement\r\n\r\n"
+        b"## TOAS:CHANNEL sidebar\r\n### TOAS:USER\r\nsecret pane\r\n## /TOAS:CHANNEL\r\n"
+    )
+    session.write_bytes(authored)
+    plan = "```yaml\n- tool_name: shell\n  args: {argv: [echo, context-fixture]}\n```"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"\n## TOAS:ASSISTANT\n\n{plan}\n"))
+    cli.run_step(session_path="draft.md", stdin_mode=True)
+
+    assistant_turn = {"role": "assistant", "content": plan}
+    assert json.loads((tmp_path / "seen.json").read_text(encoding="utf-8")) == {
+        "path": str(tmp_path.resolve() / "draft.md"),
+        "tail": [assistant_turn],
+        "all": [{"role": "user", "content": "authored replacement"}, assistant_turn],
+        "empty": [[], []],
+    }
+    assert "context-fixture" in capsys.readouterr().out
+    assert session.read_bytes() == authored
+    updated_journal = journal.read_bytes()
+    assert updated_journal.startswith(previous_journal)
+    added = [json.loads(line) for line in updated_journal[len(previous_journal):].splitlines()]
+    request, result = [event for event in added if event.get("kind") in {"tool_request", "tool_result"}]
+    assert request["kind"] == "tool_request"
+    assert result["kind"] == "tool_result"
+    assert request["related_to"] == result["related_to"]
 
 
 def test_shell_script_payload_hook_abstain_and_deny(tmp_path, monkeypatch):

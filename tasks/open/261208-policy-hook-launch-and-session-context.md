@@ -64,8 +64,62 @@ exact operand the hook saw. Denied inline and file-backed launches
 returned editable retries without child output or a file artifact.
 Each step preserved the authored transcript and the journal prefix.
 
-The task stays open. Next wire `session_path` to the selected session and
-`recent_turns` to the submitted transcript through ordinary and state plan
-dispatch. Define behavior for stateless callers and source-reference
-execution. The `require_workspace_paths()` preset still needs its separate
-unbounded-mode decision.
+## Ordinary-step hook session context implemented (2026-12-08)
+
+On baseline `a322cf9f`, a fresh step over a selected transcript executed
+the assistant's shell call through the workspace hook, but the hook saw
+`session_path=None` and `recent_turns(3) == ()`.
+
+To reproduce, create a disposable workspace and save this policy as
+`.toas/policy.py`:
+
+```python
+import json
+from pathlib import Path
+
+from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+def inspect(request):
+    Path("seen.json").write_text(json.dumps({
+        "path": str(request.session_path),
+        "turns": request.context_accessor.recent_turns(3),
+    }))
+    return True
+
+policy = ExecutableGrantPolicy(default=False, payload_hook=inspect)
+```
+
+Set `draft.md` to a USER turn with the body `Check my current draft.` and
+run this command from the workspace:
+
+````sh
+TOAS_RPC_MODE=off toas step --session draft.md --stdin <<'EOF'
+
+## TOAS:ASSISTANT
+
+```yaml
+- tool_name: shell
+  args: {argv: [echo, context-fixture]}
+```
+EOF
+````
+
+`seen.json` now contains the absolute selected path and both submitted
+turns in authored order. The accessor returns only `role` and `content`,
+with the assistant frontier included. A limit of zero or less returns an
+empty tuple. Changes to returned dictionaries leave later reads and the
+submitted transcript intact. A direct plan without a session context
+still supplies `None` and an empty tuple.
+
+Fresh CLI runs exercised a relative selected path, CRLF disk bytes, an
+assistant plan submitted on stdin, earlier journal history superseded by
+authored edits, and a closed sidebar. The hook saw the authored main
+turns and omitted the closed sidebar and superseded journal content.
+The echoed result had paired journal facts and the authored file and
+prior journal bytes were preserved. The public regression lives in
+`tests/test_runtime_executable_grants.py`. The full check passed with
+4,488 tests, nine skips, 100.00% statement coverage, 17 acceptance scenarios,
+Ruff, and mypy.
+
+The task stays open for the state and source-reference authorization
+decision and the separate unbounded-mode path-validator decision.

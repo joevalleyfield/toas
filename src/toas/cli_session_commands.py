@@ -109,6 +109,8 @@ def _build_step_kwargs(
         step_kwargs["events"] = runtime_ctx["events"]
     if "bind_index" in params:
         step_kwargs["bind_index"] = runtime_ctx["bind_index"]
+    if "session_path" in params:
+        step_kwargs["session_path"] = runtime_ctx.get("session_path")
     if stream_stdout_enabled is not None and "stream_stdout_enabled" in params:
         step_kwargs["stream_stdout_enabled"] = stream_stdout_enabled
     return step_kwargs

@@ -18,6 +18,7 @@ from ..transcript import (
     _normalize_bind_index,
 )
 from .action_plan import ActionPlan
+from .executable_grants import ExecutionSessionContext
 from .frontier_resolution import (
     extract_plan_source,
     extract_staged_plan,
@@ -57,6 +58,7 @@ def _resolve_execution_dependencies(
     generate,
     execute,
     events,
+    session_context: ExecutionSessionContext | None = None,
     config_sources: dict[str, str] | None = None,
     stream_stdout_enabled: bool | None = None,
 ):
@@ -78,6 +80,7 @@ def _resolve_execution_dependencies(
             env_modifiers=step_mod.resolve_effective_env_modifiers(_working),
             shell_allowed_commands=step_mod.resolve_effective_shell_allowed(_working, config, events),
             executable_grant_policy=executable_policy,
+            session_context=session_context,
             assistant_timeout_s=config.shell.assistant_timeout_s,
             assistant_timeout_source=(config_sources or {}).get("shell.assistant_timeout_s", "default"),
             stream_stdout_enabled=(
@@ -1559,6 +1562,7 @@ def _build_run_step_frontier_context(*, step_mod, transcript: str, log: list[dic
     frontier = working_for_frontier[-1] if working_for_frontier else None
     handoff = ReconciliationHandoff(
         working_for_frontier=working_for_frontier,
+        submitted_turns=transcript_nodes,
         new_from_transcript=new_from_transcript,
         frontier=frontier if isinstance(frontier, dict) else None,
         divergence_parent=divergence_parent,
@@ -1619,6 +1623,7 @@ def run_step(  # noqa: PLR0913
     bind_index: int = 0,
     file_config: OperatorConfig | None = None,
     preview: bool = False,
+    session_path: Path | None = None,
 ):
     step_mod = importlib.import_module("toas.step")
 
@@ -1633,6 +1638,12 @@ def run_step(  # noqa: PLR0913
         log=log,
         bind_index=bind_index,
     )
+    session_context = None
+    if session_path is not None:
+        session_context = ExecutionSessionContext(
+            path=session_path.absolute(),
+            turns=tuple((turn["role"], turn["content"]) for turn in handoff.submitted_turns),
+        )
 
     is_rewrite = handoff.lcp_index < len(log) - handoff.bind_index
     branch_source_ids = {
@@ -1682,6 +1693,7 @@ def run_step(  # noqa: PLR0913
         generate=generate,
         execute=execute,
         events=durable_events,
+        session_context=session_context,
         config_sources=config_sources,
         stream_stdout_enabled=stream_stdout_enabled,
     )

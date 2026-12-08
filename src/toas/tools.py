@@ -1,6 +1,7 @@
 import os
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -15,6 +16,7 @@ from .runtime.executable_grants import (
     ExecutableGrantPolicy,
     ExecutionContextAccessor,
     ExecutionRequest,
+    ExecutionSessionContext,
 )
 from .runtime.operator_command_registry import get_default_operator_command_registry
 from .shell_grants import (
@@ -219,6 +221,9 @@ _ASSISTANT_TIMEOUT_S: int | None = 5
 _ASSISTANT_TIMEOUT_SOURCE = "default"
 _EXECUTABLE_GRANT_POLICY: ExecutableGrantPolicy | None = None
 _EXECUTION_AUTHORITY = "assistant"
+_EXECUTION_SESSION_CONTEXT: ContextVar[ExecutionSessionContext | None] = ContextVar(
+    "execution_session_context", default=None
+)
 _ACTIVE_CALL_INTENT: str | None = None
 
 
@@ -285,10 +290,13 @@ def assistant_execution_policy(*, timeout_s: int | None, timeout_source: str):
 
 
 @contextmanager
-def _executable_grant_policy(*, policy: ExecutableGrantPolicy | None, authority: str):
+def _executable_grant_policy(
+    *, policy: ExecutableGrantPolicy | None, authority: str, session_context: ExecutionSessionContext | None
+):
     global _EXECUTABLE_GRANT_POLICY, _EXECUTION_AUTHORITY
     previous_policy = _EXECUTABLE_GRANT_POLICY
     previous_authority = _EXECUTION_AUTHORITY
+    context_token = _EXECUTION_SESSION_CONTEXT.set(session_context)
     try:
         _EXECUTABLE_GRANT_POLICY = policy
         _EXECUTION_AUTHORITY = authority
@@ -296,6 +304,7 @@ def _executable_grant_policy(*, policy: ExecutableGrantPolicy | None, authority:
     finally:
         _EXECUTABLE_GRANT_POLICY = previous_policy
         _EXECUTION_AUTHORITY = previous_authority
+        _EXECUTION_SESSION_CONTEXT.reset(context_token)
 
 
 def _assistant_grant_policy() -> ExecutableGrantPolicy | None:
@@ -318,9 +327,10 @@ def _build_execution_request(
         for key in sorted(os.environ.keys() | launch.env.keys())
         if launch.env.get(key) != os.environ.get(key)
     }
+    session = _EXECUTION_SESSION_CONTEXT.get()
     accessor = ExecutionContextAccessor(
         read_file=lambda p: _resolve_workspace_path(p, base=base, roots=roots).read_text(encoding="utf-8"),
-        recent_turns=lambda _limit: (),
+        recent_turns=session.recent_turns if session is not None else lambda _limit: (),
     )
     return ExecutionRequest(
         tool_name=tool_name,
@@ -334,6 +344,7 @@ def _build_execution_request(
         stdin=stdin,
         resolved_executable=launch.argv[0] if os.path.isabs(launch.argv[0]) else None,
         runtime_source=runtime_source,
+        session_path=session.path if session is not None else None,
         launch_argv=launch.argv,
         env=MappingProxyType(launch.env),
     )
@@ -896,6 +907,7 @@ def execute_plan(
     assistant_timeout_s: int | None = 5,
     assistant_timeout_source: str = "default",
     executable_grant_policy: ExecutableGrantPolicy | None = None,
+    session_context: ExecutionSessionContext | None = None,
     authority: str = "assistant",
     continue_on_error: bool = False,
     stream_stdout_enabled: bool | None = None,
@@ -904,7 +916,7 @@ def execute_plan(
         workspace_policy(roots=workspace_roots, mode=workspace_mode, base=default_shell_cwd),
         shell_allow_policy(allowed_commands=shell_allowed_commands),
         assistant_execution_policy(timeout_s=assistant_timeout_s, timeout_source=assistant_timeout_source),
-        _executable_grant_policy(policy=executable_grant_policy, authority=authority),
+        _executable_grant_policy(policy=executable_grant_policy, authority=authority, session_context=session_context),
         active_environment_policy(_workspace_config().shell.environment),
     ):
         return execute_plan_calls(
