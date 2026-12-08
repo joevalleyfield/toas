@@ -6,6 +6,7 @@ import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -83,11 +84,15 @@ def current_stream_stdout() -> bool:
     return _STREAM_STDOUT.get()
 
 
-def resolve_executable(argv0: str, *, env: dict[str, str]) -> str:
-    """Resolve a bare outer executable using the effective PATH."""
+def resolve_executable(argv0: str, *, env: dict[str, str], cwd: Path | None = None) -> str:
+    """Resolve the outer executable using the effective PATH and child cwd."""
     if not argv0 or os.path.dirname(argv0):
-        return argv0
-    return shutil.which(argv0, path=env.get("PATH")) or argv0
+        return str(cwd / argv0) if argv0 and cwd is not None else argv0
+    if cwd is None:
+        return shutil.which(argv0, path=env.get("PATH")) or argv0
+    path = os.pathsep.join(str(cwd / entry) for entry in os.get_exec_path(env))
+    resolved = shutil.which(argv0, path=path)
+    return str(Path.cwd() / resolved) if resolved is not None else argv0
 
 
 def _selector_matches(selector: str, executable: str) -> tuple[int, str]:
@@ -124,10 +129,11 @@ def apply_environment_policy(
     argv: list[str],
     *,
     policy: EnvironmentPolicy | None = None,
+    cwd: Path | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     policy = policy or current_environment_policy()
     effective = dict(env)
-    resolved = resolve_executable(argv[0], env=effective)
+    resolved = resolve_executable(argv[0], env=effective, cwd=cwd)
     if policy is None:
         return [resolved, *argv[1:]], effective
 
@@ -158,4 +164,6 @@ def apply_environment_policy(
                 windows=windows,
             )
         )
+    if cwd is not None and not os.path.isabs(resolved):
+        resolved = resolve_executable(resolved, env=effective, cwd=cwd)
     return [resolved, *argv[1:]], effective

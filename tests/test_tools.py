@@ -155,24 +155,26 @@ def test_interpreter_script_registry_runner_delegates(monkeypatch):
     assert seen[0][0]["language"] == "bc"
 
 
-def test_execute_plan_applies_runtime_grants_only_to_assistant_calls(monkeypatch):
-    seen = []
-
-    def fake_runner(args, **kwargs):
-        seen.append(args)
-        return {"tool_name": "interpreter_script", "ok": True, "summary": "ok"}
-
-    monkeypatch.setattr(tools_module, "run_interpreter_script_cluster", fake_runner)
+def test_execute_plan_applies_runtime_grants_only_to_assistant_calls(tmp_path):
     deny_policy = ExecutableGrantPolicy(default=False)
-    call = {"tool_name": "interpreter_script", "args": {"language": "bc", "runtime": ["bc"], "script": "1/3"}}
+    call = {
+        "tool_name": "interpreter_script",
+        "args": {"language": "probe", "runtime": [sys.executable], "script": "print('fixture')"},
+    }
 
-    denied = execute_plan([call], executable_grant_policy=deny_policy, authority="assistant")
-    allowed = execute_plan([call], executable_grant_policy=deny_policy, authority="user")
-
+    denied = execute_plan(
+        [call], default_shell_cwd=str(tmp_path), executable_grant_policy=deny_policy, authority="assistant",
+    )
     assert denied[0]["ok"] is False
-    assert "disallows runtime: bc" in denied[0]["error"]
-    assert _without_execution_timing(allowed) == [{"tool_name": "interpreter_script", "ok": True, "summary": "ok"}]
-    assert seen == [call["args"]]
+    assert f"disallows runtime: {sys.executable}" in denied[0]["error"]
+    assert list(tmp_path.iterdir()) == []
+
+    allowed = execute_plan(
+        [call], default_shell_cwd=str(tmp_path), executable_grant_policy=deny_policy, authority="user",
+    )
+    assert allowed[0]["ok"] is True
+    assert allowed[0]["stdout"] == "fixture"
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_execute_plan_applies_executable_grant_policy_to_shell_calls(fake_shell_subprocess):
@@ -203,7 +205,7 @@ def test_execute_plan_applies_executable_grant_policy_to_shell_calls(fake_shell_
         shell_allowed_commands=["uv"],
     )
     assert allowed[0]["ok"] is True
-    assert fake_shell_subprocess.call_args.args[0] == ["uv", "run", "pytest"]
+    assert allowed[0]["argv"] == ["uv", "run", "pytest"]
 
     user_run = execute_plan(
         [{"tool_name": "shell", "args": {"argv": ["uv", "run", "pytest", "--network"]}}],
@@ -226,7 +228,7 @@ def test_shell_policy_receives_normalized_argv(fake_shell_subprocess):
     )
 
     assert results[0]["ok"] is True
-    assert fake_shell_subprocess.call_args.args[0] == expected
+    assert results[0]["argv"] == expected
 
 
 def test_execute_plan_with_standard_matchers_library(fake_shell_subprocess):

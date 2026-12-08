@@ -1,11 +1,10 @@
 """PowerShell source execution through the shared subprocess runner."""
 from __future__ import annotations
 
-import os
-import tempfile
 from pathlib import Path
 
-from .shell_ops import run_subprocess
+from .script_artifact import prepare_script_launch, script_artifact
+from .shell_ops import ScriptLaunchAuthorizer, run_subprocess
 
 
 def validate_powershell_script_args(
@@ -60,29 +59,20 @@ def run_powershell_script(
     workspace_path_fn,
     stream_stdout_override: bool | None = None,
     runtime_source: str = "explicit",
+    authorize_launch: ScriptLaunchAuthorizer | None = None,
 ) -> dict:
     script, cwd, timeout_s, runtime, persist, target, overwrite = validate_powershell_script_args(
         args, workspace_path_fn=workspace_path_fn
     )
-    path: Path | None = None
-    try:
-        if "###" in str(target.name):
-            prefix, suffix = target.name.split("###", 1)
-            fd, generated = tempfile.mkstemp(prefix=prefix, suffix=suffix, dir=target.parent)
-            path = Path(generated)
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(script)
-        else:
-            mode = "w" if overwrite else "x"
-            with target.open(mode, encoding="utf-8") as handle:
-                handle.write(script)
-            path = target
+    path, launch = prepare_script_launch(
+        runtime, target=target, cwd=cwd, script=script, stdin=args.get("input"), authorize_launch=authorize_launch,
+    )
+    with script_artifact(path, target=target, script=script, persist=persist, overwrite=overwrite):
         try:
             result = run_subprocess(
-                [*runtime, str(path)],
+                launch,
                 cwd=cwd,
                 timeout_s=timeout_s,
-                env=dict(os.environ),
                 stream_stdout_override=stream_stdout_override,
                 tool_name="powershell_script",
                 input=args.get("input"),
@@ -97,9 +87,3 @@ def run_powershell_script(
         result["persist"] = persist
         result["runtime_source"] = runtime_source
         return result
-    finally:
-        if path is not None and not persist:
-            try:
-                path.unlink()
-            except FileNotFoundError:
-                pass

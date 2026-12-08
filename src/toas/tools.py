@@ -1,10 +1,9 @@
 import os
-import shutil
-import sys
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 
 from .config import config_from_discovered_paths
@@ -48,6 +47,7 @@ from .tools_cluster.registry import (
     validate_call as validate_registered_call,
 )
 from .tools_cluster.rendering import shape_result_content as shape_tool_result_content
+from .tools_cluster.shell_ops import PreparedLaunch, ScriptLaunchAuthorizer, prepare_launch
 from .tools_cluster.shell_ops import apply_shell_spill_options as apply_shell_spill_options_cluster
 from .tools_cluster.shell_ops import execute_shell_call as execute_shell_call_cluster
 from .tools_cluster.shell_ops import run_subprocess as run_subprocess_cluster
@@ -297,76 +297,61 @@ def _executable_grant_policy(*, policy: ExecutableGrantPolicy | None, authority:
         _EXECUTION_AUTHORITY = previous_authority
 
 
+def _assistant_grant_policy() -> ExecutableGrantPolicy | None:
+    return _EXECUTABLE_GRANT_POLICY if _EXECUTION_AUTHORITY == "assistant" else None
+
+
 def _build_execution_request(
-    runtime: list[str],
+    launch: PreparedLaunch,
     *,
     tool_name: str,
-    args: Mapping[str, Any] | None = None,
-    cwd: Path | None = None,
     script: str | None = None,
     stdin: str | None = None,
     runtime_source: str | None = None,
+    script_operand: bool = False,
 ) -> ExecutionRequest:
     base = (_WORKSPACE_BASE or Path.cwd()).resolve()
     roots = tuple(Path(r).resolve() for r in (_WORKSPACE_ROOTS or [base]))
-    resolved_cwd = cwd if cwd is not None else _workspace_path(
-        str(args["cwd"]) if isinstance(args, Mapping) and isinstance(args.get("cwd"), str) else "."
-    )
-    raw_env = args.get("env") if isinstance(args, Mapping) else None
-    env_overrides: dict[str, str | None] = (
-        {str(k): (None if v is None else str(v)) for k, v in raw_env.items()}
-        if isinstance(raw_env, Mapping)
-        else {}
-    )
-    path_env = env_overrides.get("PATH") or os.environ.get("PATH")
+    env_overrides = {
+        key: launch.env.get(key)
+        for key in sorted(os.environ.keys() | launch.env.keys())
+        if launch.env.get(key) != os.environ.get(key)
+    }
     accessor = ExecutionContextAccessor(
         read_file=lambda p: _resolve_workspace_path(p, base=base, roots=roots).read_text(encoding="utf-8"),
         recent_turns=lambda _limit: (),
     )
     return ExecutionRequest(
         tool_name=tool_name,
-        argv=tuple(runtime),
-        cwd=resolved_cwd,
-        env_overrides=env_overrides,
+        argv=launch.requested_argv[:-1] if script_operand else launch.requested_argv,
+        cwd=launch.cwd,
+        env_overrides=MappingProxyType(env_overrides),
         workspace_roots=roots,
         context_accessor=accessor,
         intent=_ACTIVE_CALL_INTENT,
         script=script,
         stdin=stdin,
-        resolved_executable=shutil.which(runtime[0], path=path_env),
+        resolved_executable=launch.argv[0] if os.path.isabs(launch.argv[0]) else None,
         runtime_source=runtime_source,
-        session_path=None,
+        launch_argv=launch.argv,
+        env=MappingProxyType(launch.env),
     )
 
 
-def _authorize_resolved_runtime(
-    runtime: list[str],
-    *,
-    tool_name: str,
-    args: Mapping[str, Any] | None = None,
-    cwd: Path | None = None,
-    script: str | None = None,
-    stdin: str | None = None,
-    runtime_source: str | None = None,
-    skip_payload_hook: bool = False,
-) -> None:
-    if _EXECUTION_AUTHORITY != "assistant" or _EXECUTABLE_GRANT_POLICY is None or not runtime:
-        return
-    if skip_payload_hook:
-        decision = _EXECUTABLE_GRANT_POLICY.evaluate(runtime)
-    else:
+def _script_launch_authorizer(tool_name: str, runtime_source: str) -> ScriptLaunchAuthorizer | None:
+    policy = _assistant_grant_policy()
+    if policy is None:
+        return None
+
+    def authorize(launch: PreparedLaunch, script: str, stdin: str | None) -> None:
         request = _build_execution_request(
-            runtime,
-            tool_name=tool_name,
-            args=args,
-            cwd=cwd,
-            script=script,
-            stdin=stdin,
-            runtime_source=runtime_source,
+            launch, tool_name=tool_name, script=script, stdin=stdin, runtime_source=runtime_source, script_operand=True,
         )
-        decision = _EXECUTABLE_GRANT_POLICY.evaluate_request(request)
-    if not decision.allowed:
-        raise ExecutableGrantDenied(tool_name, runtime, decision)
+        decision = policy.evaluate_request(request)
+        if not decision.allowed:
+            raise ExecutableGrantDenied(tool_name, request.argv, decision)
+
+    return authorize
 
 
 def _effective_shell_allowed() -> set[str]:
@@ -418,32 +403,34 @@ def _run_shell_script(args: dict) -> dict:
     argv = shell_launcher_argv_cluster(script, runtime=runtime, workdir=cwd)
     runtime_source = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
     stdin = args.get("input") if isinstance(args.get("input"), str) else None
+    policy = _assistant_grant_policy()
     hook_decision: ExecutableGrantDecision | None = None
-    if _EXECUTION_AUTHORITY == "assistant" and _EXECUTABLE_GRANT_POLICY is not None and _EXECUTABLE_GRANT_POLICY.payload_hook is not None:
-        request = _build_execution_request(
-            argv[:-1],
-            tool_name="shell_script",
-            args=args,
-            cwd=cwd,
-            script=script,
-            stdin=stdin,
-            runtime_source=runtime_source,
-        )
-        hook_decision = _EXECUTABLE_GRANT_POLICY.evaluate_payload_hook(request)
-        if hook_decision is not None and not hook_decision.allowed:
-            raise ExecutableGrantDenied("shell_script", argv[:-1], hook_decision)
-    if hook_decision is None:
-        for cmd in shell_script_segment_commands(script):
-            _authorize_resolved_runtime([cmd], tool_name="shell_script", skip_payload_hook=True)
-        if runtime is not None:
-            _authorize_resolved_runtime(argv[:-1], tool_name="shell_script", skip_payload_hook=True)
+    launch: list[str] | PreparedLaunch = argv
+    if policy is not None:
+        if policy.payload_hook is not None:
+            launch = prepare_launch(argv, cwd=cwd, env=env)
+            request = _build_execution_request(
+                launch, tool_name="shell_script", script=script, stdin=stdin,
+                runtime_source=runtime_source, script_operand=True,
+            )
+            hook_decision = policy.evaluate_payload_hook(request)
+            if hook_decision is not None and not hook_decision.allowed:
+                raise ExecutableGrantDenied("shell_script", request.argv, hook_decision)
+        if hook_decision is None:
+            invocations = [[cmd] for cmd in shell_script_segment_commands(script)]
+            if runtime is not None:
+                invocations.append(argv[:-1])
+            for invocation in invocations:
+                decision = policy.evaluate(invocation)
+                if not decision.allowed:
+                    raise ExecutableGrantDenied("shell_script", invocation, decision)
     result = run_subprocess_cluster(
-        argv,
+        launch,
         cwd=cwd,
         timeout_s=timeout_s,
         env=env,
         tool_name="shell_script",
-        input=args.get("input"),
+        input=stdin,
     )
     result["tool_name"] = "shell_script"
     result["script"] = script
@@ -452,66 +439,34 @@ def _run_shell_script(args: dict) -> dict:
     return result
 
 
-def _script_auth_kwargs(args: dict, *, runtime_source: str | None) -> dict[str, Any]:
-    return {
-        "args": args,
-        "script": args.get("script") if isinstance(args.get("script"), str) else None,
-        "stdin": args.get("input") if isinstance(args.get("input"), str) else None,
-        "runtime_source": runtime_source,
-    }
-
-
 def _run_python_script(args: dict) -> dict:
-    if "runtime" in args:
-        _authorize_resolved_runtime(list(args["runtime"]), tool_name="python_script", **_script_auth_kwargs(args, runtime_source="explicit"))
-        return run_python_script_cluster(
-            args,
-            workspace_path_fn=_workspace_path,
-            runtime_source="explicit",
-        )
-    configured = list(_workspace_config().runtime.python_runtime)
-    if configured:
-        _authorize_resolved_runtime(configured, tool_name="python_script", **_script_auth_kwargs(args, runtime_source="configured"))
-        return run_python_script_cluster(
-            {**args, "runtime": configured},
-            workspace_path_fn=_workspace_path,
-            runtime_source="configured",
-        )
-    _authorize_resolved_runtime([sys.executable], tool_name="python_script", **_script_auth_kwargs(args, runtime_source="system-default"))
+    configured = () if "runtime" in args else _workspace_config().runtime.python_runtime
+    source = "explicit" if "runtime" in args else "configured" if configured else "system-default"
     return run_python_script_cluster(
-        args,
+        {**args, "runtime": list(configured)} if configured else args,
         workspace_path_fn=_workspace_path,
-        runtime_source="system-default",
+        runtime_source=source,
+        authorize_launch=_script_launch_authorizer("python_script", source),
     )
 
 
 def _run_powershell_script(args: dict) -> dict:
-    if "runtime" in args:
-        _authorize_resolved_runtime(list(args["runtime"]), tool_name="powershell_script", **_script_auth_kwargs(args, runtime_source="explicit"))
-        return run_powershell_script_cluster(
-            args,
-            workspace_path_fn=_workspace_path,
-            runtime_source="explicit",
-        )
-    configured = list(_workspace_config().runtime.powershell_runtime)
-    if configured:
-        _authorize_resolved_runtime(configured, tool_name="powershell_script", **_script_auth_kwargs(args, runtime_source="configured"))
-        return run_powershell_script_cluster(
-            {**args, "runtime": configured},
-            workspace_path_fn=_workspace_path,
-            runtime_source="configured",
-        )
-    _authorize_resolved_runtime(["pwsh"], tool_name="powershell_script", **_script_auth_kwargs(args, runtime_source="system-default"))
+    configured = () if "runtime" in args else _workspace_config().runtime.powershell_runtime
+    source = "explicit" if "runtime" in args else "configured" if configured else "system-default"
     return run_powershell_script_cluster(
-        {**args, "runtime": ["pwsh"]},
+        args if source == "explicit" else {**args, "runtime": list(configured or ("pwsh",))},
         workspace_path_fn=_workspace_path,
-        runtime_source="system-default",
+        runtime_source=source,
+        authorize_launch=_script_launch_authorizer("powershell_script", source),
     )
 
 
 def _run_interpreter_script(args: dict) -> dict:
-    _authorize_resolved_runtime(list(args.get("runtime", ())), tool_name="interpreter_script", **_script_auth_kwargs(args, runtime_source="explicit"))
-    return run_interpreter_script_cluster(args, workspace_path_fn=_workspace_path)
+    return run_interpreter_script_cluster(
+        args,
+        workspace_path_fn=_workspace_path,
+        authorize_launch=_script_launch_authorizer("interpreter_script", "explicit"),
+    )
 
 
 def _shell_launcher_argv(command: str) -> list[str]:
@@ -548,17 +503,21 @@ def execute_shell_call(
     base_cwd: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
 ) -> dict:
+    policy = _assistant_grant_policy()
+
+    def authorize(launch: PreparedLaunch) -> None:
+        assert policy is not None
+        request = _build_execution_request(launch, tool_name="shell")
+        decision = policy.evaluate_request(request)
+        if not decision.allowed:
+            raise ExecutableGrantDenied("shell", request.argv, decision)
+
     return execute_shell_call_cluster(
         args,
         context=context,
         workspace_path_fn=_workspace_path,
         effective_shell_allowed=_legacy_shell_allowed_for_authority(),
-        authorize_argv=lambda argv: _authorize_resolved_runtime(
-            argv,
-            tool_name="shell",
-            args=args,
-            stdin=args.get("input") if isinstance(args.get("input"), str) else None,
-        ),
+        authorize_launch=authorize if policy is not None else None,
         base_cwd=base_cwd,
         env_overrides=env_overrides,
     )

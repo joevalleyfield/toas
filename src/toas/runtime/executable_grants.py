@@ -36,6 +36,8 @@ class ExecutionRequest:
     resolved_executable: str | None = None
     runtime_source: str | None = None
     session_path: Path | None = None
+    launch_argv: tuple[str, ...] = ()
+    env: Mapping[str, str] | None = None
 
 
 @dataclass(frozen=True)

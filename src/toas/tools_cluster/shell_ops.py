@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import os
 import shlex
 import shutil
@@ -8,6 +9,7 @@ import sys
 import time
 import traceback
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -112,12 +114,8 @@ def validate_shell_args(
     *,
     workspace_path_fn,
     effective_shell_allowed,
-    authorize_argv: Callable[[list[str]], None] | None = None,
 ) -> tuple[list[str], Path, int, dict[str, str] | None]:
     argv = normalize_shell_argv(args.get("argv"), tool_name="shell")
-    if authorize_argv is not None:
-        authorize_argv(argv)
-
     if effective_shell_allowed is not None and not shell_command_decision(argv[0], effective_shell_allowed).allowed:
         raise RuntimeError(
             f"tool shell disallows command: {argv[0]} "
@@ -168,17 +166,24 @@ def validate_shell_script_args(
     return script, cwd, timeout_s, env
 
 
-def run_subprocess(
+@dataclass(frozen=True)
+class PreparedLaunch:
+    requested_argv: tuple[str, ...]
+    argv: tuple[str, ...]
+    cwd: Path
+    env: dict[str, str]
+
+
+ScriptLaunchAuthorizer = Callable[[PreparedLaunch, str, str | None], None]
+
+
+def prepare_launch(
     argv: list[str],
     *,
     cwd: Path,
-    timeout_s: int | None,
     env: dict[str, str] | None = None,
-    stream_stdout_override: bool | None = None,
-    tool_name: str = "shell",
-    input: str | None = None,
-) -> dict:
-    requested_argv = list(argv)
+    resolve_from_cwd: bool = True,
+) -> PreparedLaunch:
     # Callers commonly pass a small set of environment overrides (for
     # example, the streaming flag).  Keep the process environment as the
     # baseline so an override cannot accidentally drop PATH or other
@@ -198,35 +203,56 @@ def run_subprocess(
         if value is not None:
             inherited_env[key] = value
     effective_env = _normalize_windows_shell_env(inherited_env, argv=argv)
-    argv, effective_env = apply_environment_policy(
+    effective_argv, effective_env = apply_environment_policy(
         effective_env,
         argv,
         policy=current_environment_policy(),
+        cwd=cwd if resolve_from_cwd else None,
     )
+    return PreparedLaunch(tuple(argv), tuple(effective_argv), cwd, effective_env)
+
+
+def run_subprocess(
+    argv: list[str] | PreparedLaunch,
+    *,
+    cwd: Path,
+    timeout_s: int | None,
+    env: dict[str, str] | None = None,
+    stream_stdout_override: bool | None = None,
+    tool_name: str = "shell",
+    input: str | None = None,
+) -> dict:
+    if isinstance(argv, PreparedLaunch):
+        launch = argv
+        if not os.path.isabs(launch.argv[0]):
+            executable = launch.requested_argv[0]
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), executable)
+    else:
+        launch = prepare_launch(argv, cwd=cwd, env=env, resolve_from_cwd=False)
     stream_stdout = bool(current_stream_stdout())
     if stream_stdout_override is not None:
         stream_stdout = bool(stream_stdout_override)
     try:
         if stream_stdout:
             completed = run_streaming_subprocess(
-                argv=argv,
-                cwd=cwd,
+                argv=list(launch.argv),
+                cwd=launch.cwd,
                 timeout_s=timeout_s,
-                env=effective_env,
+                env=launch.env,
                 input=input,
             )
         else:
             completed = _run_subprocess_with_timeout_diagnostics(
-                argv=argv,
-                cwd=cwd,
+                argv=list(launch.argv),
+                cwd=launch.cwd,
                 timeout_s=timeout_s,
-                env=effective_env,
+                env=launch.env,
                 input=input,
             )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"tool shell timed out after {timeout_s}s") from exc
 
-    result = _shape_subprocess_result(argv=requested_argv, cwd=cwd, completed=completed)
+    result = _shape_subprocess_result(argv=list(launch.requested_argv), cwd=launch.cwd, completed=completed)
     emit_tool_done(
         operation=tool_name,
         ok=bool(result.get("ok")),
@@ -430,7 +456,7 @@ def execute_shell_call(
     context: str,
     workspace_path_fn,
     effective_shell_allowed,
-    authorize_argv: Callable[[list[str]], None] | None = None,
+    authorize_launch: Callable[[PreparedLaunch], None] | None = None,
     base_cwd: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
 ) -> dict:
@@ -448,10 +474,15 @@ def execute_shell_call(
             args,
             workspace_path_fn=workspace_path_fn,
             effective_shell_allowed=effective_shell_allowed,
-            authorize_argv=authorize_argv,
         )
+        launch: list[str] | PreparedLaunch
+        if authorize_launch is not None:
+            launch = prepare_launch(argv, cwd=cwd, env=env)
+            authorize_launch(launch)
+        else:
+            launch = argv
         try:
-            result = run_subprocess(argv, cwd=cwd, timeout_s=timeout_s, env=env)
+            result = run_subprocess(launch, cwd=cwd, timeout_s=timeout_s, env=env)
             _append_shell_diag(
                 {
                     "kind": "assistant_shell_ok",
