@@ -477,6 +477,57 @@ def _capture_fence_io_artifacts(
     return current_state, modified, captured
 
 
+def _coerce_tool_param(raw_val: str) -> Any:
+    stripped = raw_val.strip()
+    try:
+        return json.loads(stripped)
+    except json.JSONDecodeError:
+        return stripped
+
+
+def _parse_native_tool_calls(candidate: str) -> tuple[list[dict[str, Any]], int, int] | None:
+    """Extract `<tool_call>` blocks (`<function=...>` or JSON) from model text."""
+    calls: list[dict[str, Any]] = []
+    first_start: int | None = None
+    last_end = 0
+    for block in re.finditer(r"<tool_call>\s*([\s\S]*?)\s*</tool_call>", candidate):
+        inner = block.group(1).strip()
+        fn_match = re.fullmatch(r"<function=([^>\s]+)>([\s\S]*?)</function>", inner)
+        if fn_match is not None:
+            args = {
+                pm.group(1): _coerce_tool_param(pm.group(2))
+                for pm in re.finditer(r"<parameter=([^>\s]+)>([\s\S]*?)</parameter>", fn_match.group(2))
+            }
+            calls.append({"tool_name": fn_match.group(1), "args": args})
+        else:
+            try:
+                parsed = json.loads(inner)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(parsed, dict):
+                continue
+            name = parsed.get("tool_name") or parsed.get("name")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            raw_args = parsed.get("args") if "args" in parsed else parsed.get("arguments")
+            calls.append({"tool_name": name.strip(), "args": raw_args if isinstance(raw_args, dict) else {}})
+        if first_start is None:
+            first_start = block.start()
+        last_end = block.end()
+    if not calls or first_start is None:
+        return None
+    return calls, first_start, last_end
+
+
+def _format_response_preview(content: str) -> str:
+    if len(content) <= 240:
+        return content.replace("\n", "\\n")
+    head = content[:120].replace("\n", "\\n")
+    tail = content[-120:].replace("\n", "\\n")
+    marker = " [contains <tool_call>]" if "<tool_call" in content else ""
+    return f"{head} ... {tail}{marker}"
+
+
 def _parse_state_response_details(content: str) -> tuple[Any, str, str]:
     """Parse JSON proposal plus (leading_prose, trailing_text) from model response."""
     candidate = content.strip()
@@ -533,7 +584,22 @@ def _parse_state_response_details(content: str) -> tuple[Any, str, str]:
         except json.JSONDecodeError:
             idx = brace_pos + 1
 
+    native_calls = _parse_native_tool_calls(candidate)
     candidates = fences + raw_proposals
+    if native_calls is not None:
+        extracted_calls, tc_start, tc_end = native_calls
+        state_patch: dict[str, Any] = {}
+        leading_end = tc_start
+        if len(candidates) == 1 and "tool_calls" not in candidates[0][2] and isinstance(candidates[0][2].get("state_patch"), dict):
+            c_start, _c_end, c_payload = candidates[0]
+            state_patch = c_payload["state_patch"]
+            leading_end = min(leading_end, c_start)
+        return (
+            {"state_patch": state_patch, "tool_calls": extracted_calls},
+            candidate[:leading_end].strip(),
+            candidate[tc_end:].strip(),
+        )
+
     if len(candidates) == 1:
         start, end, parsed = candidates[0]
         return parsed, candidate[:start].strip(), candidate[end:].strip()
@@ -3420,7 +3486,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
     try:
         response, leading_prose, trailing_text = _parse_state_response_details(content)
     except (json.JSONDecodeError, ValueError) as exc:
-        preview = content[:240].replace("\n", "\\n")
+        preview = _format_response_preview(content)
         error = f"invalid state-step JSON response: {exc}; response preview={preview!r}"
         raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error) from exc
     if not isinstance(response, dict):

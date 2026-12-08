@@ -3600,8 +3600,8 @@ def test_parse_state_response_rejects_ambiguity_and_missing_fields(tmp_path):
     with pytest.raises(ValueError, match="multiple candidate state-step JSON proposals"):
         _parse_state_response(content_mixed_ambiguous)
 
-    # XML-only failure without JSON proposal
-    content_xml_only = "<tool_call><function=read_file></function></tool_call>"
+    # Unrecognized XML-only failure without JSON proposal or valid <tool_call>
+    content_xml_only = "<thought>just thinking</thought>"
     with pytest.raises(json.JSONDecodeError, match="no valid state-step JSON proposal"):
         _parse_state_response(content_xml_only)
 
@@ -3685,7 +3685,7 @@ def test_step_state_rejection_recovery_feedback_and_outcome_preservation(tmp_pat
             state=res1["state"],
             observation=None,
             generate=lambda _p: {
-                "content": "I am thinking...\n<tool_call><function=read_file></function></tool_call>"
+                "content": "I am thinking...\n<thought>read_file</thought>"
             },
             execute_call=mock_executor,
         )
@@ -4626,6 +4626,58 @@ def test_consolidate_user_resolves_stdin_and_fails_closed(tmp_path):
     )
     assert fail_res["status"] == "failed"
     assert "could not resolve stdin source" in fail_res["outcomes"][0]["error"]
+
+
+def test_parse_state_response_native_tool_call_fallback(tmp_path):
+    from toas.runtime.state_step import _parse_state_response_details
+
+    # XML <function=...> + leading prose -> state_patch={} and tool_calls staged
+    xml_response = (
+        "Let me inspect that file first.\n\n"
+        "<tool_call>\n"
+        "<function=read_file>\n"
+        "<parameter=path>east.txt</parameter>\n"
+        "<parameter=start_line>1</parameter>\n"
+        "</function>\n"
+        "</tool_call>"
+    )
+    parsed_xml, leading_xml, trailing_xml = _parse_state_response_details(xml_response)
+    assert parsed_xml == {
+        "state_patch": {},
+        "tool_calls": [{"tool_name": "read_file", "args": {"path": "east.txt", "start_line": 1}}],
+    }
+    assert leading_xml == "Let me inspect that file first."
+    assert trailing_xml == ""
+
+    # JSON <tool_call> + companion state_patch
+    json_response = (
+        'Prose before patch.\n{"state_patch": {"step": 2}}\n'
+        '<tool_call>{"name": "shell", "arguments": {"argv": ["echo", "hi"]}}</tool_call>'
+    )
+    parsed_json, leading_json, _ = _parse_state_response_details(json_response)
+    assert parsed_json == {
+        "state_patch": {"step": 2},
+        "tool_calls": [{"tool_name": "shell", "args": {"argv": ["echo", "hi"]}}],
+    }
+    assert leading_json == "Prose before patch."
+
+    # Invalid <tool_call> blocks fall through and trigger >240-char preview with tail + marker
+    events = tmp_path / "events.jsonl"
+    long_bad = (
+        "A" * 250
+        + "\n<tool_call>not-json</tool_call>"
+        + "\n<tool_call>[1, 2]</tool_call>"
+        + '\n<tool_call>{"arguments": {}}</tool_call>'
+    )
+    with pytest.raises(ValueError, match=r"\.\.\..*\[contains <tool_call>\]"):
+        step_state(
+            events_path=events,
+            state={},
+            observation="go",
+            generate=lambda _p: {"content": long_bad},
+            execute_call=lambda _c: None,
+        )
+
 
 
 
