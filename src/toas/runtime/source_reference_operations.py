@@ -29,6 +29,7 @@ class SourceSelection:
     source_operation_end: int
     operation_sources: tuple[str, ...] = ()
     operation_forms: tuple[str, ...] = ()
+    continue_on_error: bool = False
 
 
 def _latest_assistant_message(working: list[dict]) -> tuple[dict, int]:
@@ -108,6 +109,11 @@ def resolve_source_selections(
 ) -> tuple[list[SourceSelection], dict]:
     source, source_index = _latest_assistant_message(context.working)
     source_content = str(source.get("content", ""))
+    source_continue_on_error = False
+    if source.get("role") in {"state", "state-diff"}:
+        from .state_step import parse_state_turn
+
+        source_continue_on_error = bool(parse_state_turn(source).get("continue_on_error", False))
     plan_index, operation_index, tail = _parse_selector(args, command=command)
     candidates = _assistant_candidates(step_mod=step_mod, content=source_content, context=context)
     if not candidates:
@@ -146,6 +152,7 @@ def resolve_source_selections(
                 source_operation_end=operation_end,
                 operation_sources=operation_sources[operation_start - 1 : operation_end],
                 operation_forms=operation_forms[operation_start - 1 : operation_end],
+                continue_on_error=source_continue_on_error,
             )
         )
 
@@ -168,6 +175,7 @@ def resolve_source_selections(
                         source_operation_end=len(plan),
                         operation_sources=operation_sources,
                         operation_forms=operation_forms,
+                        continue_on_error=source_continue_on_error,
                     )
                 )
 
@@ -206,6 +214,7 @@ def _stage(selections: list[SourceSelection], provenance: dict) -> list[dict]:
 
 def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, context: OperatorCommandContext) -> list[dict]:
     plan = [call for selection in selections for call in selection.plan]
+    batch_continue_on_error = any(selection.continue_on_error for selection in selections)
     env_modifiers = step_mod.resolve_effective_env_modifiers(context.working)
     run_context = {
         "command_cwd": context.command_cwd,
@@ -221,12 +230,17 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
             origin_role="assistant",
             assistant_timeout_s=context.config.shell.assistant_timeout_s,
             shell_allowed_commands=step_mod.resolve_effective_shell_allowed(context.working, context.config, context.events),
+            continue_on_error=batch_continue_on_error,
             **run_context,
         )
 
     if context.frontier_role == "user" and any(call.get("tool_name") in {"shell", "shell_script"} for call in plan):
         nodes = step_mod._execute_plan_user_context(
-            plan, origin_role="user", execute_non_shell=execute_bounded, **run_context,
+            plan,
+            origin_role="user",
+            execute_non_shell=execute_bounded,
+            continue_on_error=batch_continue_on_error,
+            **run_context,
         )
     else:
         nodes = execute_bounded(plan)
@@ -277,6 +291,7 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
         retry_note=retry_note,
         remainder_reference=_tail_reference(selections=selections, results=nodes),
         recovery_provenance={"source_reference": provenance},
+        allow_failure_recovery=not batch_continue_on_error,
     )
     return nodes
 

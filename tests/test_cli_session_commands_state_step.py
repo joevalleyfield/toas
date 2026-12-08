@@ -3347,6 +3347,49 @@ def test_state_step_without_secret_leaves_closed_channel_session_byte_identical(
     assert session.read_bytes() == before_bytes
 
 
+def test_user_run_over_state_proposal_inherits_continue_on_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_dir = tmp_path / ".toas"
+    events_dir.mkdir()
+    (events_dir / "events.jsonl").touch()
+    session = events_dir / "session.md"
+    (tmp_path / "east.txt").write_text("East result")
+    (tmp_path / "west.txt").write_text("West result")
+
+    read_transcript = (
+        "## TOAS:STATE/1\n\nstate: {goal: survey}\n"
+        "continue_on_error: true\npending_tools:\n"
+        "  - tool_name: read_file\n    args: {path: east.txt}\n"
+        "  - tool_name: read_file\n    args: {path: missing.txt}\n"
+        "  - tool_name: read_file\n    args: {path: west.txt}\n\n"
+        "## TOAS:USER\n\n/run\n"
+    )
+    session.write_text(read_transcript)
+    cli_session_commands.run_step(session_path=str(session))
+    read_out = capsys.readouterr().out
+    assert "East result" in read_out
+    assert "missing.txt" in read_out
+    assert "West result" in read_out
+    assert "/run p1.o3.." not in read_out
+
+    shell_transcript = (
+        "## TOAS:STATE/1\n\nstate: {goal: survey}\n"
+        "continue_on_error: true\npending_tools:\n"
+        "  - tool_name: shell\n    args: {command: echo East}\n"
+        "  - tool_name: shell\n    args: {command: 'false'}\n"
+        "  - tool_name: shell\n    args: {command: echo West}\n\n"
+        "## TOAS:USER\n\n/run\n"
+    )
+    session.write_text(shell_transcript)
+    cli_session_commands.run_step(session_path=str(session))
+    shell_out = capsys.readouterr().out
+    assert "East" in shell_out
+    assert "exit=1" in shell_out
+    assert "West" in shell_out
+    assert "/run p1.o3.." not in shell_out
+
+
+
 
 
 

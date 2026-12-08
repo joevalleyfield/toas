@@ -95,3 +95,14 @@ the ordinary user lane and appended no state tool result. Decide
 whether that lane should inherit the proposal's batch error cadence.
 
 The separate stale-plan report owns the repeated batch investigation.
+
+## `USER /run` batch error cadence (2026-12-07)
+
+Decision: `USER /run` over a `STATE` proposal inherits the proposal's
+`continue_on_error: true` cadence in the ordinary user lane.
+
+Implemented in `source_reference_operations.py` and `step.py`
+(`_execute_plan_user_context(..., continue_on_error=...)`), skipping
+failure-recovery prompt generation when `continue_on_error` is true.
+Verified by `test_user_run_over_state_proposal_inherits_continue_on_error`
+for both `read_file` and `shell` batches.

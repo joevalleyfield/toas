@@ -674,54 +674,68 @@ def _execute_plan_user_context(
     env_modifiers: dict[str, str | None] | None = None,
     stream_stdout_enabled: bool | None = None,
     execute_non_shell: Callable[[list[dict]], list[dict]] | None = None,
+    continue_on_error: bool = False,
 ) -> list[dict]:
     nodes: list[dict] = []
     for call in plan:
+        call_continue_on_error = bool(
+            call.get("continue_on_error") if "continue_on_error" in call else continue_on_error
+        )
         if call.get("tool_name") in {"shell", "shell_script"}:
             args = call.get("args")
             if not isinstance(args, dict):
-                result = {
-                    "tool_name": str(call.get("tool_name") or "shell"),
-                    "ok": False,
-                    "summary": "invalid arguments",
-                    "error": "invalid arguments",
-                }
-                nodes.append(_render_executed_result(result, origin_role=origin_role))
-                break
-            shell_args = dict(args)
-            if call.get("tool_name") == "shell_script":
-                script = args.get("script")
-                if not isinstance(script, str) or not script.strip():
-                    result = {
-                        "tool_name": "shell_script",
-                        "ok": False,
-                        "summary": "invalid arguments for tool shell_script: script must be a non-empty string",
-                        "error": "invalid arguments for tool shell_script: script must be a non-empty string",
-                    }
-                    nodes.append(_render_executed_result(result, origin_role=origin_role))
-                    break
-                from .tools_cluster.shell_ops import shell_launcher_argv
-
-                shell_args["argv"] = shell_launcher_argv(script, runtime=args.get("runtime"), workdir=Path(command_cwd))
-                shell_args.pop("command", None)
-            else:
-                command = args.get("command")
-                if not isinstance(command, str) or not command.strip():
-                    argv = args.get("argv")
-                    if isinstance(argv, list) and argv and all(isinstance(part, str) and part for part in argv):
-                        command = shlex.join(argv)
-                if isinstance(command, str) and command.strip():
-                    shell_args["command"] = command
-            nodes.extend(
-                _execute_user_shell(
-                    shell_args,
-                    origin_role=origin_role,
-                    base_cwd=command_cwd,
-                    env_modifiers=env_modifiers,
-                    stream_stdout_enabled=stream_stdout_enabled,
+                nodes.append(
+                    _render_executed_result(
+                        {
+                            "tool_name": str(call.get("tool_name") or "shell"),
+                            "ok": False,
+                            "summary": "invalid arguments",
+                            "error": "invalid arguments",
+                        },
+                        origin_role=origin_role,
+                    )
                 )
-            )
-            if _result_node_failed(nodes[-1]):
+            elif call.get("tool_name") == "shell_script" and (
+                not isinstance(args.get("script"), str) or not str(args.get("script")).strip()
+            ):
+                nodes.append(
+                    _render_executed_result(
+                        {
+                            "tool_name": "shell_script",
+                            "ok": False,
+                            "summary": "invalid arguments for tool shell_script: script must be a non-empty string",
+                            "error": "invalid arguments for tool shell_script: script must be a non-empty string",
+                        },
+                        origin_role=origin_role,
+                    )
+                )
+            else:
+                shell_args = dict(args)
+                if call.get("tool_name") == "shell_script":
+                    from .tools_cluster.shell_ops import shell_launcher_argv
+
+                    shell_args["argv"] = shell_launcher_argv(
+                        args["script"], runtime=args.get("runtime"), workdir=Path(command_cwd)
+                    )
+                    shell_args.pop("command", None)
+                else:
+                    command = args.get("command")
+                    if not isinstance(command, str) or not command.strip():
+                        argv = args.get("argv")
+                        if isinstance(argv, list) and argv and all(isinstance(part, str) and part for part in argv):
+                            command = shlex.join(argv)
+                    if isinstance(command, str) and command.strip():
+                        shell_args["command"] = command
+                nodes.extend(
+                    _execute_user_shell(
+                        shell_args,
+                        origin_role=origin_role,
+                        base_cwd=command_cwd,
+                        env_modifiers=env_modifiers,
+                        stream_stdout_enabled=stream_stdout_enabled,
+                    )
+                )
+            if _result_node_failed(nodes[-1]) and not call_continue_on_error:
                 break
             continue
 
@@ -742,7 +756,7 @@ def _execute_plan_user_context(
             assistant_timeout_source="direct-user",
         )
         nodes.extend(plan_results)
-        if plan_results and _result_node_failed(plan_results[-1]):
+        if plan_results and _result_node_failed(plan_results[-1]) and not call_continue_on_error:
             break
     return nodes
 
