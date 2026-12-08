@@ -274,8 +274,8 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
         raise RuntimeError("invalid arguments for tool search: path must be a string")
 
     limit = args.get("limit", 20)
-    if not isinstance(limit, int) or limit <= 0 or limit > 200:
-        raise RuntimeError("invalid arguments for tool search: limit must be an int between 1 and 200")
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
+        raise RuntimeError("invalid arguments for tool search: limit must be a positive int")
     regex = args.get("regex", False)
     if not isinstance(regex, bool):
         raise RuntimeError("invalid arguments for tool search: regex must be a bool")
@@ -284,7 +284,9 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
         raise RuntimeError("invalid arguments for tool search: timeout_s must be a positive int")
 
     path = workspace_path_fn(path_arg)
-    command = ["rg", "-n", "--color=never", "--max-count", str(limit)]
+    command = ["rg", "-n", "--color=never"]
+    if limit is not None:
+        command.extend(["--max-count", str(limit)])
     if not regex:
         command.append("-F")
     command.extend([query, str(path)])
@@ -358,7 +360,7 @@ def _captured_text(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _fallback_search_matches(*, path: Path, query: str, regex: bool, limit: int) -> list[str]:
+def _fallback_search_matches(*, path: Path, query: str, regex: bool, limit: int | None) -> list[str]:
     pattern: re.Pattern[str] | None = None
     if regex:
         try:
@@ -387,7 +389,7 @@ def _fallback_search_matches(*, path: Path, query: str, regex: bool, limit: int)
             matched = bool(pattern.search(line)) if pattern is not None else query in line
             if matched:
                 results.append(f"{candidate}:{line_no}:{line}")
-                if len(results) >= limit:
+                if limit is not None and len(results) >= limit:
                     return results
     return results
 

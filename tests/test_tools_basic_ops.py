@@ -459,8 +459,10 @@ def test_run_search_validates_and_runs(tmp_path):
 
     with pytest.raises(RuntimeError, match="query must be a non-empty string"):
         run_search({"query": "", "path": str(path)}, workspace_path_fn=lambda p: Path(p))
-    with pytest.raises(RuntimeError, match="limit must be an int between 1 and 200"):
+    with pytest.raises(RuntimeError, match="limit must be a positive int"):
         run_search({"query": "a", "path": str(path), "limit": 0}, workspace_path_fn=lambda p: Path(p))
+    with pytest.raises(RuntimeError, match="limit must be a positive int"):
+        run_search({"query": "a", "path": str(path), "limit": False}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="path must be a string"):
         run_search({"query": "a", "path": 1}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="regex must be a bool"):
@@ -598,6 +600,10 @@ def test_run_search_fallback_when_rg_missing(monkeypatch, tmp_path):
     assert out["ok"] is True
     assert out["summary"] == "1 matches"
     assert len(out["matches"]) == 1
+
+    unbounded = run_search({"query": "alpha", "path": str(path), "regex": False, "limit": None}, workspace_path_fn=lambda p: Path(p))
+    assert unbounded["ok"] is True
+    assert len(unbounded["matches"]) == 2
 
 
 def test_fallback_search_handles_nonexistent_path_and_read_errors(monkeypatch, tmp_path):
