@@ -85,6 +85,11 @@ def load_executable_policy(
                 )
             return policy
 
+    payload_hook = getattr(module, "payload_hook", getattr(module, "PAYLOAD_HOOK", None))
+    if payload_hook is not None and not callable(payload_hook):
+        raise TypeError(f"'payload_hook' in {file_path} must be callable")
+    default = getattr(module, "default", getattr(module, "DEFAULT", False))
+
     # 3. Prefix matchers mapping: prefix_matchers / PREFIX_MATCHERS
     for attr in ("prefix_matchers", "PREFIX_MATCHERS"):
         if hasattr(module, attr):
@@ -93,11 +98,14 @@ def load_executable_policy(
                 raise TypeError(
                     f"'{attr}' in {file_path} must be a Mapping[str, Sequence[Matcher]], got {type(matchers).__name__}"
                 )
-            default = getattr(module, "default", getattr(module, "DEFAULT", False))
-            return ExecutableGrantPolicy(default=default, prefix_matchers=matchers)
+            return ExecutableGrantPolicy(default=default, prefix_matchers=matchers, payload_hook=payload_hook)
+
+    # 4. Standalone payload_hook / PAYLOAD_HOOK
+    if payload_hook is not None:
+        return ExecutableGrantPolicy(default=default, payload_hook=payload_hook)
 
     raise RuntimeError(
-        f"executable policy module {file_path} must export 'policy', 'get_policy', or 'prefix_matchers'"
+        f"executable policy module {file_path} must export 'policy', 'get_policy', 'prefix_matchers', or 'payload_hook'"
     )
 
 

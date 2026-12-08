@@ -118,7 +118,7 @@ def validate_shell_args(
     if authorize_argv is not None:
         authorize_argv(argv)
 
-    if not shell_command_decision(argv[0], effective_shell_allowed).allowed:
+    if effective_shell_allowed is not None and not shell_command_decision(argv[0], effective_shell_allowed).allowed:
         raise RuntimeError(
             f"tool shell disallows command: {argv[0]} "
             "(override needed; stage in user context to run unbounded)"
@@ -142,18 +142,19 @@ def validate_shell_script_args(
     if not isinstance(script, str) or not script.strip():
         raise RuntimeError("invalid arguments for tool shell_script: script must be a non-empty string")
 
-    segment_commands = shell_script_segment_commands(script)
-    if not segment_commands:
-        raise RuntimeError("invalid arguments for tool shell_script: could not parse command segments from script")
-    blocked = next(
-        (cmd for cmd in segment_commands if not shell_command_decision(cmd, effective_shell_allowed).allowed),
-        None,
-    )
-    if blocked is not None:
-        raise RuntimeError(
-            f"tool shell_script disallows command: {blocked} "
-            "(override needed; stage in user context to run unbounded)"
+    if effective_shell_allowed is not None:
+        segment_commands = shell_script_segment_commands(script)
+        if not segment_commands:
+            raise RuntimeError("invalid arguments for tool shell_script: could not parse command segments from script")
+        blocked = next(
+            (cmd for cmd in segment_commands if not shell_command_decision(cmd, effective_shell_allowed).allowed),
+            None,
         )
+        if blocked is not None:
+            raise RuntimeError(
+                f"tool shell_script disallows command: {blocked} "
+                "(override needed; stage in user context to run unbounded)"
+            )
 
     input_val = args.get("input")
     if input_val is not None and not isinstance(input_val, str):

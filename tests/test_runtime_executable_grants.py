@@ -231,6 +231,29 @@ def test_shell_script_payload_hook_abstain_and_deny(tmp_path, monkeypatch):
     assert "payload_hook" in deny_res[0]["error"]
 
 
+def test_executable_policy_authority_supersedes_legacy_allowlist(tmp_path, monkeypatch):
+    from toas import tools
+    from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+    monkeypatch.chdir(tmp_path)
+    policy = ExecutableGrantPolicy(
+        default=False,
+        prefix_matchers={"echo": (lambda _argv: True,)},
+        payload_hook=lambda req: True if req.tool_name == "shell_script" and "echo" in (req.script or "") else None,
+    )
+    results = tools.execute_plan(
+        [
+            {"tool_name": "shell", "args": {"argv": ["echo", "no-glob-needed"]}},
+            {"tool_name": "shell_script", "args": {"script": "{ echo grouped; }"}},
+        ],
+        default_shell_cwd=str(tmp_path),
+        shell_allowed_commands=[],
+        executable_grant_policy=policy,
+    )
+    assert results[0]["ok"] is True
+    assert results[1]["ok"] is True
+
+
 def test_shell_script_payload_hook_rejects_an_invalid_decision(tmp_path):
     from toas import tools
     from toas.runtime.executable_grants import ExecutableGrantPolicy

@@ -67,6 +67,7 @@ class ShellScriptCommandSegmenter:
 
     _OPERATORS = frozenset({"|", "||", "&&", ";"})
     _CONTROL_WORDS = frozenset({"if", "then", "elif", "else", "fi", "while", "until", "do", "done"})
+    _GROUPING_TOKENS = frozenset({"{", "}", "(", ")"})
 
     def __call__(self, script: str) -> list[str]:
         stripped = script.strip()
@@ -92,10 +93,12 @@ class ShellScriptCommandSegmenter:
                 if expect_command and token == "for":
                     in_for_header = True
                     continue
-                if expect_command and (token in self._CONTROL_WORDS or _is_assignment_word(token)):
+                if expect_command and (
+                    token in self._CONTROL_WORDS or token in self._GROUPING_TOKENS or _is_assignment_word(token)
+                ):
                     continue
                 if expect_command:
-                    commands.append(token)
+                    commands.append(shlex.split(token)[0] if token[0] in {"'", '"'} else token)
                     expect_command = False
         return commands
 
@@ -120,7 +123,7 @@ def _iter_logical_shell_spans(script: str) -> list[str]:
 
 
 def _shell_tokens(script: str) -> list[str]:
-    lexer = shlex.shlex(script, posix=True, punctuation_chars="|&;")
+    lexer = shlex.shlex(script, posix=False, punctuation_chars="|&;()")
     lexer.whitespace_split = True
     lexer.commenters = "#"
     return list(lexer)

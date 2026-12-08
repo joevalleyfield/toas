@@ -96,3 +96,10 @@ def test_shell_grant_parser_functor_matches_existing_parse_behavior():
 def test_shell_script_command_segmenter_functor_extracts_pipeline_leaders():
     segmenter = ShellScriptCommandSegmenter()
     assert segmenter("echo hi | head -1 && wc -c") == ["echo", "head", "wc"]
+
+
+def test_shell_script_segmenter_ignores_unquoted_posix_grouping():
+    segmenter = ShellScriptCommandSegmenter()
+    assert segmenter("{ echo hi; ls; }") == ["echo", "ls"]
+    assert segmenter("(echo hi && pwd)") == ["echo", "pwd"]
+    assert segmenter('"{" arg') == ["{"]

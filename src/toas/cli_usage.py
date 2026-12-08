@@ -160,9 +160,10 @@ DEBUG_USAGE = "usage: toas debug cancel-latency <jsonl_path>"
 
 
 POLICY_USAGE = (
-    "usage: toas policy harvest [events_path]\n"
+    "usage: toas policy init [--output <path>] [--force] [--dry-run]\n"
+    "       toas policy harvest [events_path]\n"
     "       toas policy scaffold [events_path] [--output <path>] [--force] [--dry-run]\n\n"
-    "harvest observed commands from event logs and scaffold executable grant policies"
+    "preseed, harvest, and scaffold executable grant policies"
 )
 
 SPILL_TELEMETRY_USAGE = (
