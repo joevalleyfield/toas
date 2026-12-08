@@ -4,7 +4,17 @@ keywords: state-step, tool-calls, xml, priors, llm, ergonomics
 
 # Accept `<tool_call>` (and native tool-call priors) in state-step responses
 
-Status: OPEN; design capture
+Status: DONE
+
+## Implementation (2026-12-08)
+
+- `_parse_native_tool_calls` in `src/toas/runtime/state_step.py` extracts XML
+  `<tool_call><function=...><parameter=...>` and JSON `<tool_call>{...}` blocks,
+  defaults `state_patch={}` (or merges a companion `state_patch` object), and
+  retains leading prose as `## TOAS:ASSISTANT`.
+- `_format_response_preview` shows head + tail (`120 + ... + 120`) and
+  `[contains <tool_call>]` when unparseable responses exceed 240 chars.
+- Verified in `tests/test_state_step.py::test_parse_state_response_native_tool_call_fallback`.
 
 ## Context (observed 2026-12-04 in `brlcad`)
 

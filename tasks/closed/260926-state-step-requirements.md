@@ -9,7 +9,7 @@ Related: `260926-state-step-contract-spike`; `260926-state-experiment-harness`; 
 
 # State-Transition Step: Requirements And Implementation Straw Man
 
-Status: ACTIVE requirements parent; integrated alpha direction and runtime
+Status: DONE; integrated alpha and stabilization work plan complete
 ownership map recorded; focused implementation child is ready
 
 ## Objective
@@ -317,9 +317,9 @@ for this requirements-only update.
 | Order | Owner | Acceptance and disposition |
 | --- | --- | --- |
 | 1 | [Batch result identity](../closed/261201-preserve-state-batch-result-identity.md) | Keep adopted bodies with their operations through edits, deletions, and reruns. Implemented for stdout, request preview, and inference. Daemon and persistent Vim async delivery verified. Exact attempt recovery is available on the read-only transcript command. |
-| 2 | [Approval and run friction](261204-state-batch-grant-and-run-friction.md) | Show session grants in the approval receipt. An adopted receipt leaves the old approval settled when the proposal changes. Implemented. Decide the /run batch error cadence separately. |
+| 2 | [Approval and run friction](../closed/261204-state-batch-grant-and-run-friction.md) | Show session grants in the approval receipt. An adopted receipt leaves the old approval settled when the proposal changes. `USER /run` inherits `continue_on_error: true`. |
 | 3 | [User shell shorthand](../closed/261206-state-mode-shorthand-intent-gap.md), [stale plan replay](../closed/261206-state-stale-plan-replay.md) | Fixed and replayed. State preview and execution resolve ordinary intent at the latest USER or CONTROL turn. An active /run still searches backward for its source plan. |
-| 4 | [Failed-response repair](../closed/261204-state-step-repair-roundtrip.md), [native tool response fallback](261204-state-step-native-tool-call-fallback.md) | CLI and persistent Vim retry verified with the rejected text and diagnostic. Use captured responses to choose a fallback grammar that stages an editable plan. |
+| 4 | [Failed-response repair](../closed/261204-state-step-repair-roundtrip.md), [native tool response fallback](../closed/261204-state-step-native-tool-call-fallback.md) | CLI and persistent Vim retry verified with the rejected text and diagnostic. `<tool_call>` fallback and >240-char tail/marker previews implemented and verified. |
 | 5 | [Transition fluidity](261111-state-transition-fluidity.md), [history projection](261010-state-result-history-sideslip.md) | Verify entry, approval, result adoption, inference, and exit in one episode. Compare shared-turn edits, explicit binds, and compact projections against conversation LCP before selecting a runtime change. |
 
 Execution follows the authored frontier. Removing all RESULTs can expose
