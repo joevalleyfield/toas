@@ -508,11 +508,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261208-remove-search-limit-cap]** Allow `search` `limit` to accept any positive integer (or `null` for unbounded) while keeping the `limit=20` default when omitted.
 - **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
 - **[T261206-state-stale-plan-replay]** Status: DONE; active-frontier replay verified.
 - **[T261206-state-mode-shorthand-intent-gap]** Status: DONE; regression, fresh CLI replay, and full check verified
 - **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
-- **[T261206-llama-server-cache-hints]** Add `id_slot` and `cache_prompt` support for `llama-server`
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

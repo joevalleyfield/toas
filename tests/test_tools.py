@@ -1320,8 +1320,21 @@ def test_search_tool_regex_mode_reports_hint_on_invalid_regex(tmp_path, monkeypa
 
 
 def test_search_tool_rejects_bad_limit():
-    with pytest.raises(RuntimeError, match="limit must be an int between 1 and 200"):
+    with pytest.raises(RuntimeError, match="limit must be a positive int"):
         execute_call({"tool_name": "search", "args": {"query": "x", "limit": 0}})
+    with pytest.raises(RuntimeError, match="limit must be a positive int"):
+        execute_call({"tool_name": "search", "args": {"query": "x", "limit": True}})
+
+
+def test_search_tool_allows_large_and_unbounded_limit(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.txt").write_text("\n".join(f"hit {i}" for i in range(250)) + "\n", encoding="utf-8")
+
+    res_250 = execute_call({"tool_name": "search", "args": {"query": "hit", "limit": 250}})
+    assert len(res_250["matches"]) == 250
+
+    res_unbounded = execute_call({"tool_name": "search", "args": {"query": "hit", "limit": None}})
+    assert len(res_unbounded["matches"]) == 250
 
 
 def test_search_tool_rejects_non_bool_regex_flag():
