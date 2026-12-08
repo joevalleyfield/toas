@@ -37,5 +37,16 @@ revised runbook on 2026-12-06:
   [mixed-turn RESULT alignment](../closed/261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment.md).
 
 Each cycle passed the full check and integrated locally. No cycle opened
-a follow-on. The first scheduler-triggered cycle under this runbook has
-still to be observed.
+a follow-on.
+
+Subsequent scheduler-triggered cycles on 2026-12-06 and 2026-12-07
+demonstrated the prioritized path:
+
+- `2026-12-06T23:03`: resumed and verified persistent Vim state-batch result
+  attribution (`947e1ed1`).
+- `2026-12-07T08:58`: picked up the ready
+  [state-batch recovery task](../closed/261201-preserve-state-batch-result-identity.md),
+  implemented and verified `9fe06a76` (`feat(state): recover recorded batch attempts by ordinal`),
+  and closed the owning task in one handoff.
+- `2026-12-07T18:55`: followed up on the reproduced `/done` recovery defect and
+  landed `8729c9a4` (`fix(state): persist and reuse episode exit handoffs`).
