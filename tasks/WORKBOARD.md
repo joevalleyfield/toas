@@ -7,11 +7,13 @@
 
 ### Current focus — 2026-12-08
 
-[Payload-bound execution policy](open/261109-payload-bound-execution-safety-hooks.md#shell-script-hook-return-validation-2026-12-08)
-now rejects invalid shell-script hook decisions before launch and records a
-failed result. Allow, deny, and abstain retain their existing behavior.
-The policy task stays open for the migration and authority cutover. Verify
-the bound execution context against actual CLI launches before that cutover.
+[Payload-bound execution policy](open/261109-payload-bound-execution-safety-hooks.md#context-accessor-bounds-and-launch-fidelity-2026-12-08)
+now confines request file reads to the declared roots in both bounded and
+unbounded tool workspace modes. Live CLI verification also found that an
+adopted USER PATH declaration can select a different script launcher from
+the one the hook reports. Before authority cutover, make the hook and
+subprocess consume the same prepared launch and verify the transcript-backed
+context fields tracked on the task.
 
 [State-batch attempt recovery](closed/261201-preserve-state-batch-result-identity.md)
 now returns the recorded USER/RESULT turns for `toas transcript <anchor>

@@ -7,12 +7,20 @@ Applies to: Assistant execution of `shell`, `shell_script`, `python_script`, `po
 
 ## 1. Overview
 
-TOAS provides a centralized, post-resolution authorization seam for all assistant-directed code and process execution. Rather than relying on rigid string allowlists or ad-hoc shell parsing, TOAS evaluates resolved executable invocations against an **ordered, prefix-indexed policy of Python matchers**.
+TOAS evaluates assistant process requests with an optional payload hook and an
+ordered, prefix-indexed policy of Python matchers.
 
 ### Key Principles
 
-1. **Post-Resolution Authorization**:
-   Policy evaluates the actual command line that the runtime resolved to execute (e.g. `['git', 'status']` or `['/usr/bin/python3', '-c', '...']`), not ambiguous pre-expansion transcript text.
+1. **Request evaluation**  
+   The payload hook can inspect normalized arguments, the script body when
+   present, and request context. Prefix matchers use the requested executable
+   token. A subprocess can select a different executable through the effective
+   PATH, so the current request's launcher field is advisory. The request's
+   environment overrides can differ from the child environment. Transcript
+   steps currently leave `session_path` unset and return no recent turns.
+   The request's `context_accessor.read_file` stays within its declared
+   workspace roots even in unbounded tool workspace mode.
 2. **Tri-State Decision Model**:
    Matchers return `True` (allow), `False` (deny), or `None` (abstain).
 3. **Fail-Closed by Default**:
@@ -41,7 +49,9 @@ You may override this location in your project's `toas.toml` (or user config):
 policy_module = "scripts/security_policy.py"
 ```
 
-If the policy file does not exist, TOAS falls back to the legacy string grant policy defined in `shell.allowed_commands`.
+Shell and shell-script calls still require the legacy string grants defined
+in `shell.allowed_commands`. A payload hook's allow decision satisfies the
+module's check for that call.
 
 ### Export Contracts
 
@@ -101,7 +111,11 @@ prefix_matchers = {
 
 ## 3. Tri-State Evaluation
 
-When a tool prepares to invoke a command with `argv: Sequence[str]` (where `argv[0]` is the executable prefix):
+On an `ExecutableGrantPolicy` instance, an optional
+`payload_hook(request)` returns `True` to allow, `False` to deny, or `None`
+to abstain. Invalid return values fail the operation. When the hook is absent
+or abstains, the policy evaluates `argv: Sequence[str]`. For shell scripts
+this fallback checks command segments and any explicit or configured launcher.
 
 1. The policy looks up the tuple of matchers registered for `argv[0]`.
 2. Matchers are executed in left-to-right order.
@@ -184,7 +198,6 @@ from toas.runtime.matchers import (
     allow_pattern,
     allow_subcommands,
     deny_flags,
-    deny_pattern,
     deny_subcommands,
 )
 
@@ -217,10 +230,9 @@ policy = ExecutableGrantPolicy(
             allow_all(),
         ),
 
-        # Shell scripts: forbid interactive or network calls
+        # Deny interactive mode on this shell launcher
         "/bin/sh": (
-            deny_pattern("*curl*"),
-            deny_pattern("*wget*"),
+            deny_flags("-i"),
             allow_all(),
         ),
     },
