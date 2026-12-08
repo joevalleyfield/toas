@@ -331,3 +331,14 @@ environment. Then wire recent turns to the submitted transcript and
 session path to the actual selected session, with explicit stateless
 behavior and coverage of state and source-reference dispatch. The policy
 authority cutover follows those checks.
+
+The PM independently repeated the two-step accessor fixture and the absolute
+USER PATH overlay on the primary line. Both script lanes ran the launcher
+from the transcript PATH while reporting the executable from the inherited
+PATH. The selected transcript stayed byte-identical, and each operation's
+request and result shared its assistant turn. The
+[executable policy guide](../../docs/executable-policy.md) now describes the
+current request fields and the legacy shell gate.
+
+The integrated macOS `scripts/check.sh` passed with 4,469 tests, nine
+skips, 100.00% statement coverage, 17 acceptance scenarios, Ruff, and mypy.
