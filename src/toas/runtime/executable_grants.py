@@ -5,9 +5,37 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import TypedDict
+from pathlib import Path
+from typing import Any, TypedDict
 
 Matcher = Callable[[Sequence[str]], bool | None]
+PayloadHook = Callable[["ExecutionRequest"], bool | None]
+
+
+@dataclass(frozen=True)
+class ExecutionContextAccessor:
+    """Bounded read-only context lookup for inference-based deciders."""
+
+    read_file: Callable[[str], str]
+    recent_turns: Callable[[int], tuple[dict[str, Any], ...]]
+
+
+@dataclass(frozen=True)
+class ExecutionRequest:
+    """Normalized execution payload and ambient context for authorization."""
+
+    tool_name: str
+    argv: tuple[str, ...]
+    cwd: Path
+    env_overrides: Mapping[str, str | None]
+    workspace_roots: tuple[Path, ...]
+    context_accessor: ExecutionContextAccessor
+    intent: str | None
+    script: str | None = None
+    stdin: str | None = None
+    resolved_executable: str | None = None
+    runtime_source: str | None = None
+    session_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -71,10 +99,53 @@ class ExecutableGrantPolicy:
 
     default: bool = False
     prefix_matchers: Mapping[str, Sequence[Matcher]] | None = None
+    payload_hook: PayloadHook | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.default, bool):
             raise TypeError("executable grant default must be bool")
+
+    def evaluate_request(self, request: ExecutionRequest) -> ExecutableGrantDecision:
+        """Evaluate payload hook first, then fall back to prefix_matchers/default."""
+        if self.payload_hook is not None:
+            decision = self.payload_hook(request)
+            if decision is not None:
+                if not isinstance(decision, bool):
+                    raise TypeError("executable grant payload_hook must return bool or None")
+                return ExecutableGrantDecision(
+                    allowed=decision,
+                    source="payload_hook",
+                    prefix=request.argv[0] if request.argv else None,
+                )
+        return self.evaluate(list(request.argv))
+
+    def merge(self, other: ExecutableGrantPolicy) -> ExecutableGrantPolicy:
+        """Combine two policies, letting other's matchers and hook take precedence."""
+        merged: dict[str, tuple[Matcher, ...]] = {
+            prefix: tuple(matchers)
+            for prefix, matchers in (self.prefix_matchers or {}).items()
+        }
+        for prefix, matchers in (other.prefix_matchers or {}).items():
+            existing = merged.get(prefix, ())
+            merged[prefix] = (*tuple(matchers), *existing)
+
+        self_hook = self.payload_hook
+        other_hook = other.payload_hook
+        if self_hook is not None and other_hook is not None:
+            def combined_hook(request: ExecutionRequest) -> bool | None:
+                result = other_hook(request)
+                if result is not None:
+                    return result
+                return self_hook(request)
+            hook: PayloadHook | None = combined_hook
+        else:
+            hook = other_hook or self_hook
+
+        return ExecutableGrantPolicy(
+            default=other.default,
+            prefix_matchers=merged or None,
+            payload_hook=hook,
+        )
 
     def evaluate(self, argv: Sequence[str]) -> ExecutableGrantDecision:
         """Evaluate matchers in order, stopping at the first decision."""

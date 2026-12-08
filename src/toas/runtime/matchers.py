@@ -4,7 +4,7 @@ from __future__ import annotations
 import fnmatch
 from collections.abc import Sequence
 
-from .executable_grants import Matcher
+from .executable_grants import ExecutableGrantPolicy, ExecutionRequest, Matcher, PayloadHook
 
 
 def extract_subcommand(
@@ -170,3 +170,55 @@ def not_matcher(matcher: Matcher) -> Matcher:
         return not decision
 
     return _matcher
+
+
+def legacy_shell_grants(allowed_commands: Sequence[str] | None = None) -> PayloadHook:
+    """Delegate shell/shell_script authorization to active legacy string grants, abstaining otherwise."""
+    from ..shell_grants import normalize_shell_grants, shell_command_decision
+
+    explicit_allowed = set(normalize_shell_grants(list(allowed_commands))) if allowed_commands is not None else None
+
+    def _hook(request: ExecutionRequest) -> bool | None:
+        if explicit_allowed is not None:
+            allowed = explicit_allowed
+        else:
+            from .. import tools as tools_mod
+
+            allowed = tools_mod._effective_shell_allowed()
+
+        if request.tool_name == "shell" and request.argv:
+            return True if shell_command_decision(request.argv[0], allowed).allowed else None
+        if request.tool_name == "shell_script" and request.script:
+            from ..tools_cluster.shell_ops import shell_script_segment_commands
+
+            segments = shell_script_segment_commands(request.script)
+            if segments and all(shell_command_decision(cmd, allowed).allowed for cmd in segments):
+                return True
+        return None
+
+    return _hook
+
+
+def base_read_only_policy(
+    *, default: bool = False, payload_hook: PayloadHook | None = None,
+) -> ExecutableGrantPolicy:
+    """Return a starter ExecutableGrantPolicy for common read-only inspection commands."""
+    read_only = (allow_all(),)
+    return ExecutableGrantPolicy(
+        default=default,
+        payload_hook=payload_hook,
+        prefix_matchers={
+            "ls": read_only,
+            "cat": read_only,
+            "head": read_only,
+            "tail": read_only,
+            "wc": read_only,
+            "pwd": read_only,
+            "which": read_only,
+            "rg": read_only,
+            "git": (
+                deny_flags("--force", "-f"),
+                allow_subcommands("status", "diff", "log", "show", "branch"),
+            ),
+        },
+    )

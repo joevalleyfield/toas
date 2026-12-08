@@ -1,3 +1,5 @@
+import os
+import shutil
 import sys
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
@@ -8,7 +10,13 @@ from typing import Any, cast
 from .config import config_from_discovered_paths
 from .procedures import load_procedure
 from .runtime.environment_policy import active_environment_policy
-from .runtime.executable_grants import ExecutableGrantDenied, ExecutableGrantPolicy
+from .runtime.executable_grants import (
+    ExecutableGrantDecision,
+    ExecutableGrantDenied,
+    ExecutableGrantPolicy,
+    ExecutionContextAccessor,
+    ExecutionRequest,
+)
 from .runtime.operator_command_registry import get_default_operator_command_registry
 from .shell_grants import (
     normalize_shell_grants,
@@ -210,6 +218,7 @@ _ASSISTANT_TIMEOUT_S: int | None = 5
 _ASSISTANT_TIMEOUT_SOURCE = "default"
 _EXECUTABLE_GRANT_POLICY: ExecutableGrantPolicy | None = None
 _EXECUTION_AUTHORITY = "assistant"
+_ACTIVE_CALL_INTENT: str | None = None
 
 
 def _resolve_workspace_roots(roots: list[str] | None, *, base: Path | None = None) -> list[Path]:
@@ -288,10 +297,74 @@ def _executable_grant_policy(*, policy: ExecutableGrantPolicy | None, authority:
         _EXECUTION_AUTHORITY = previous_authority
 
 
-def _authorize_resolved_runtime(runtime: list[str], *, tool_name: str) -> None:
+def _build_execution_request(
+    runtime: list[str],
+    *,
+    tool_name: str,
+    args: Mapping[str, Any] | None = None,
+    cwd: Path | None = None,
+    script: str | None = None,
+    stdin: str | None = None,
+    runtime_source: str | None = None,
+) -> ExecutionRequest:
+    base = (_WORKSPACE_BASE or Path.cwd()).resolve()
+    roots = tuple(Path(r).resolve() for r in (_WORKSPACE_ROOTS or [base]))
+    resolved_cwd = cwd if cwd is not None else _workspace_path(
+        str(args["cwd"]) if isinstance(args, Mapping) and isinstance(args.get("cwd"), str) else "."
+    )
+    raw_env = args.get("env") if isinstance(args, Mapping) else None
+    env_overrides: dict[str, str | None] = (
+        {str(k): (None if v is None else str(v)) for k, v in raw_env.items()}
+        if isinstance(raw_env, Mapping)
+        else {}
+    )
+    path_env = env_overrides.get("PATH") or os.environ.get("PATH")
+    accessor = ExecutionContextAccessor(
+        read_file=lambda p: _workspace_path(p).read_text(encoding="utf-8"),
+        recent_turns=lambda _limit: (),
+    )
+    return ExecutionRequest(
+        tool_name=tool_name,
+        argv=tuple(runtime),
+        cwd=resolved_cwd,
+        env_overrides=env_overrides,
+        workspace_roots=roots,
+        context_accessor=accessor,
+        intent=_ACTIVE_CALL_INTENT,
+        script=script,
+        stdin=stdin,
+        resolved_executable=shutil.which(runtime[0], path=path_env),
+        runtime_source=runtime_source,
+        session_path=None,
+    )
+
+
+def _authorize_resolved_runtime(
+    runtime: list[str],
+    *,
+    tool_name: str,
+    args: Mapping[str, Any] | None = None,
+    cwd: Path | None = None,
+    script: str | None = None,
+    stdin: str | None = None,
+    runtime_source: str | None = None,
+    skip_payload_hook: bool = False,
+) -> None:
     if _EXECUTION_AUTHORITY != "assistant" or _EXECUTABLE_GRANT_POLICY is None or not runtime:
         return
-    decision = _EXECUTABLE_GRANT_POLICY.evaluate(runtime)
+    if skip_payload_hook:
+        decision = _EXECUTABLE_GRANT_POLICY.evaluate(runtime)
+    else:
+        request = _build_execution_request(
+            runtime,
+            tool_name=tool_name,
+            args=args,
+            cwd=cwd,
+            script=script,
+            stdin=stdin,
+            runtime_source=runtime_source,
+        )
+        decision = _EXECUTABLE_GRANT_POLICY.evaluate_request(request)
     if not decision.allowed:
         raise ExecutableGrantDenied(tool_name, runtime, decision)
 
@@ -331,16 +404,37 @@ def _run_shell_script(args: dict) -> dict:
         workspace_path_fn=_workspace_path,
         effective_shell_allowed=_effective_shell_allowed(),
     )
-    for cmd in shell_script_segment_commands(script):
-        _authorize_resolved_runtime([cmd], tool_name="shell_script")
     from .runtime.shell_runtime import configured_shell_runtime
 
     runtime = args.get("runtime") if "runtime" in args else list(configured_shell_runtime(_WORKSPACE_BASE or Path.cwd())) or None
     if "runtime" in args and runtime is None:
         raise RuntimeError("shell runtime must be a non-empty list[str]")
     argv = shell_launcher_argv_cluster(script, runtime=runtime, workdir=cwd)
-    if runtime is not None:
-        _authorize_resolved_runtime(argv[:-1], tool_name="shell_script")
+    runtime_source = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
+    stdin = args.get("input") if isinstance(args.get("input"), str) else None
+    hook_decision: bool | None = None
+    if _EXECUTION_AUTHORITY == "assistant" and _EXECUTABLE_GRANT_POLICY is not None and _EXECUTABLE_GRANT_POLICY.payload_hook is not None:
+        request = _build_execution_request(
+            argv[:-1],
+            tool_name="shell_script",
+            args=args,
+            cwd=cwd,
+            script=script,
+            stdin=stdin,
+            runtime_source=runtime_source,
+        )
+        hook_decision = _EXECUTABLE_GRANT_POLICY.payload_hook(request)
+        if hook_decision is False:
+            raise ExecutableGrantDenied(
+                "shell_script",
+                argv[:-1],
+                ExecutableGrantDecision(allowed=False, source="payload_hook", prefix=argv[0] if argv[:-1] else None),
+            )
+    if hook_decision is not True:
+        for cmd in shell_script_segment_commands(script):
+            _authorize_resolved_runtime([cmd], tool_name="shell_script", skip_payload_hook=True)
+        if runtime is not None:
+            _authorize_resolved_runtime(argv[:-1], tool_name="shell_script", skip_payload_hook=True)
     result = run_subprocess_cluster(
         argv,
         cwd=cwd,
@@ -351,14 +445,23 @@ def _run_shell_script(args: dict) -> dict:
     )
     result["tool_name"] = "shell_script"
     result["script"] = script
-    result["runtime_source"] = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
+    result["runtime_source"] = runtime_source
     apply_shell_spill_options_cluster(result, args, tool_name="shell_script", script=script)
     return result
 
 
+def _script_auth_kwargs(args: dict, *, runtime_source: str | None) -> dict[str, Any]:
+    return {
+        "args": args,
+        "script": args.get("script") if isinstance(args.get("script"), str) else None,
+        "stdin": args.get("input") if isinstance(args.get("input"), str) else None,
+        "runtime_source": runtime_source,
+    }
+
+
 def _run_python_script(args: dict) -> dict:
     if "runtime" in args:
-        _authorize_resolved_runtime(list(args["runtime"]), tool_name="python_script")
+        _authorize_resolved_runtime(list(args["runtime"]), tool_name="python_script", **_script_auth_kwargs(args, runtime_source="explicit"))
         return run_python_script_cluster(
             args,
             workspace_path_fn=_workspace_path,
@@ -366,13 +469,13 @@ def _run_python_script(args: dict) -> dict:
         )
     configured = list(_workspace_config().runtime.python_runtime)
     if configured:
-        _authorize_resolved_runtime(configured, tool_name="python_script")
+        _authorize_resolved_runtime(configured, tool_name="python_script", **_script_auth_kwargs(args, runtime_source="configured"))
         return run_python_script_cluster(
             {**args, "runtime": configured},
             workspace_path_fn=_workspace_path,
             runtime_source="configured",
         )
-    _authorize_resolved_runtime([sys.executable], tool_name="python_script")
+    _authorize_resolved_runtime([sys.executable], tool_name="python_script", **_script_auth_kwargs(args, runtime_source="system-default"))
     return run_python_script_cluster(
         args,
         workspace_path_fn=_workspace_path,
@@ -382,7 +485,7 @@ def _run_python_script(args: dict) -> dict:
 
 def _run_powershell_script(args: dict) -> dict:
     if "runtime" in args:
-        _authorize_resolved_runtime(list(args["runtime"]), tool_name="powershell_script")
+        _authorize_resolved_runtime(list(args["runtime"]), tool_name="powershell_script", **_script_auth_kwargs(args, runtime_source="explicit"))
         return run_powershell_script_cluster(
             args,
             workspace_path_fn=_workspace_path,
@@ -390,13 +493,13 @@ def _run_powershell_script(args: dict) -> dict:
         )
     configured = list(_workspace_config().runtime.powershell_runtime)
     if configured:
-        _authorize_resolved_runtime(configured, tool_name="powershell_script")
+        _authorize_resolved_runtime(configured, tool_name="powershell_script", **_script_auth_kwargs(args, runtime_source="configured"))
         return run_powershell_script_cluster(
             {**args, "runtime": configured},
             workspace_path_fn=_workspace_path,
             runtime_source="configured",
         )
-    _authorize_resolved_runtime(["pwsh"], tool_name="powershell_script")
+    _authorize_resolved_runtime(["pwsh"], tool_name="powershell_script", **_script_auth_kwargs(args, runtime_source="system-default"))
     return run_powershell_script_cluster(
         {**args, "runtime": ["pwsh"]},
         workspace_path_fn=_workspace_path,
@@ -405,7 +508,7 @@ def _run_powershell_script(args: dict) -> dict:
 
 
 def _run_interpreter_script(args: dict) -> dict:
-    _authorize_resolved_runtime(list(args.get("runtime", ())), tool_name="interpreter_script")
+    _authorize_resolved_runtime(list(args.get("runtime", ())), tool_name="interpreter_script", **_script_auth_kwargs(args, runtime_source="explicit"))
     return run_interpreter_script_cluster(args, workspace_path_fn=_workspace_path)
 
 
@@ -448,7 +551,12 @@ def execute_shell_call(
         context=context,
         workspace_path_fn=_workspace_path,
         effective_shell_allowed=_effective_shell_allowed(),
-        authorize_argv=lambda argv: _authorize_resolved_runtime(argv, tool_name="shell"),
+        authorize_argv=lambda argv: _authorize_resolved_runtime(
+            argv,
+            tool_name="shell",
+            args=args,
+            stdin=args.get("input") if isinstance(args.get("input"), str) else None,
+        ),
         base_cwd=base_cwd,
         env_overrides=env_overrides,
     )
@@ -780,8 +888,17 @@ def validate_call(call: dict) -> tuple[Tool, dict[str, Any]]:
 
 
 def execute_call(call: dict) -> dict:
-    registry = cast(Mapping[str, ToolSpec], REGISTRY)
-    return cast(dict[str, Any], execute_registered_call(registry, call))
+    global _ACTIVE_CALL_INTENT
+    previous_intent = _ACTIVE_CALL_INTENT
+    raw_intent = call.get("intent")
+    if not isinstance(raw_intent, str) or not raw_intent.strip():
+        raw_intent = call.get("intention")
+    _ACTIVE_CALL_INTENT = raw_intent.strip() if isinstance(raw_intent, str) and raw_intent.strip() else None
+    try:
+        registry = cast(Mapping[str, ToolSpec], REGISTRY)
+        return cast(dict[str, Any], execute_registered_call(registry, call))
+    finally:
+        _ACTIVE_CALL_INTENT = previous_intent
 
 
 def execute_plan(

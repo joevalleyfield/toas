@@ -79,3 +79,153 @@ def test_evaluator_rejects_invalid_argv(argv):
 def test_evaluator_rejects_invalid_matcher_decision():
     with pytest.raises(TypeError, match="must return bool or None"):
         ExecutableGrantPolicy(prefix_matchers={"uv": (lambda argv: "allow",)}).evaluate(("uv",))
+
+
+def _make_request(tmp_path, **overrides):
+    from toas.runtime.executable_grants import ExecutionContextAccessor, ExecutionRequest
+
+    defaults = {
+        "tool_name": "shell",
+        "argv": ("ls",),
+        "cwd": tmp_path,
+        "env_overrides": {},
+        "workspace_roots": (tmp_path,),
+        "context_accessor": ExecutionContextAccessor(read_file=lambda _p: "", recent_turns=lambda _n: ()),
+        "intent": "inspect files",
+    }
+    defaults.update(overrides)
+    return ExecutionRequest(**defaults)
+
+
+def test_evaluate_request_payload_hook_precedence_and_validation(tmp_path):
+    from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+    policy = ExecutableGrantPolicy(
+        default=False,
+        prefix_matchers={"ls": (lambda argv: True,)},
+        payload_hook=lambda req: False if req.script and "danger" in req.script else None,
+    )
+    assert policy.evaluate_request(_make_request(tmp_path)).allowed is True
+    denied = policy.evaluate_request(_make_request(tmp_path, tool_name="python_script", argv=("python3",), script="danger()"))
+    assert denied.allowed is False
+    assert denied.source == "payload_hook"
+
+    bad_policy = ExecutableGrantPolicy(payload_hook=lambda _req: "nope")  # type: ignore[arg-type, return-value]
+    with pytest.raises(TypeError, match="payload_hook must return bool or None"):
+        bad_policy.evaluate_request(_make_request(tmp_path))
+
+
+def test_executable_grant_policy_merge(tmp_path):
+    from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+    base = ExecutableGrantPolicy(
+        default=False,
+        prefix_matchers={"ls": (lambda _argv: True,)},
+        payload_hook=lambda req: True if req.intent == "base-allow" else None,
+    )
+    override = ExecutableGrantPolicy(
+        default=False,
+        prefix_matchers={"ls": (lambda argv: False if "-R" in argv else None,)},
+        payload_hook=lambda req: False if req.intent == "override-deny" else None,
+    )
+    merged = base.merge(override)
+    assert merged.evaluate(("ls",)).allowed is True
+    assert merged.evaluate(("ls", "-R")).allowed is False
+    assert merged.evaluate_request(_make_request(tmp_path, intent="override-deny")).allowed is False
+    assert merged.evaluate_request(_make_request(tmp_path, intent="base-allow")).allowed is True
+
+    hookless = ExecutableGrantPolicy(default=True).merge(ExecutableGrantPolicy(default=False))
+    assert hookless.payload_hook is None
+    assert hookless.default is False
+
+
+def test_tools_execute_plan_passes_execution_request_to_payload_hook(tmp_path, monkeypatch):
+    from toas import tools
+    from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "note.txt").write_text("context-body", encoding="utf-8")
+    seen = []
+
+    def hook(req):
+        seen.append(
+            (
+                req.tool_name,
+                req.argv,
+                req.script,
+                req.intent,
+                req.runtime_source,
+                req.cwd,
+                req.env_overrides,
+                req.resolved_executable,
+                req.workspace_roots,
+                req.context_accessor.read_file("note.txt"),
+                req.context_accessor.recent_turns(5),
+            )
+        )
+        if req.script and "forbidden" in req.script:
+            return False
+        return True
+
+    policy = ExecutableGrantPolicy(default=False, payload_hook=hook)
+    results = tools.execute_plan(
+        [
+            {"tool_name": "python_script", "intent": "print hello", "args": {"script": "print('hello')", "env": {"FOO": "bar"}}},
+            {"tool_name": "python_script", "intent": "bad script", "args": {"script": "forbidden()"}},
+            {"tool_name": "shell_script", "intent": "run echo", "args": {"script": "echo hi"}},
+            {"tool_name": "shell", "intent": "say hi", "args": {"argv": ["echo", "ok"]}},
+        ],
+        default_shell_cwd=str(tmp_path),
+        workspace_roots=[str(tmp_path)],
+        shell_allowed_commands=["echo"],
+        executable_grant_policy=policy,
+        continue_on_error=True,
+    )
+    assert results[0]["ok"] is True
+    assert results[1]["ok"] is False
+    assert results[2]["ok"] is True
+    assert results[3]["ok"] is True
+    assert not (tmp_path / ".toas" / "artifacts").exists()
+    assert seen[0][0] == "python_script"
+    assert seen[0][2] == "print('hello')"
+    assert seen[0][3] == "print hello"
+    assert seen[0][4] == "system-default"
+    assert seen[0][5] == tmp_path.resolve()
+    assert seen[0][6] == {"FOO": "bar"}
+    assert seen[0][7] is not None
+    assert seen[0][8] == (tmp_path.resolve(),)
+    assert seen[0][9] == "context-body"
+    assert seen[0][10] == ()
+    assert seen[2][0] == "shell_script"
+    assert seen[2][2] == "echo hi"
+    assert seen[3][0] == "shell"
+    assert seen[3][1] == ("echo", "ok")
+
+
+def test_shell_script_payload_hook_abstain_and_deny(tmp_path, monkeypatch):
+    from toas import tools
+    from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+    monkeypatch.chdir(tmp_path)
+    abstain_then_match = ExecutableGrantPolicy(
+        default=False,
+        prefix_matchers={"echo": (lambda _argv: True,)},
+        payload_hook=lambda _req: None,
+    )
+    ok_res = tools.execute_plan(
+        [{"tool_name": "shell_script", "args": {"script": "echo ok"}}],
+        default_shell_cwd=str(tmp_path),
+        shell_allowed_commands=["echo"],
+        executable_grant_policy=abstain_then_match,
+    )
+    assert ok_res[0]["ok"] is True
+
+    deny_policy = ExecutableGrantPolicy(default=True, payload_hook=lambda _req: False)
+    deny_res = tools.execute_plan(
+        [{"tool_name": "shell_script", "args": {"script": "echo blocked"}}],
+        default_shell_cwd=str(tmp_path),
+        shell_allowed_commands=["echo"],
+        executable_grant_policy=deny_policy,
+    )
+    assert deny_res[0]["ok"] is False
+    assert "payload_hook" in deny_res[0]["error"]

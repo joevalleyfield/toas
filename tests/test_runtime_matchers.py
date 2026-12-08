@@ -133,3 +133,47 @@ def test_policy_composition_with_standard_matchers():
     d3 = policy.evaluate(["git", "diff", "--force"])
     assert d3.allowed is False
     assert d3.source == "matcher"
+
+
+def test_base_read_only_policy_and_legacy_shell_grants(tmp_path):
+    from toas import tools
+    from toas.runtime.executable_grants import ExecutionContextAccessor, ExecutionRequest
+    from toas.runtime.matchers import base_read_only_policy, legacy_shell_grants
+
+    base = base_read_only_policy()
+    assert base.evaluate(["ls", "-la"]).allowed is True
+    assert base.evaluate(["git", "status"]).allowed is True
+    assert base.evaluate(["git", "diff", "--force"]).allowed is False
+    assert base.evaluate(["rm", "-rf", "/"]).allowed is False
+
+    accessor = ExecutionContextAccessor(read_file=lambda _p: "", recent_turns=lambda _n: ())
+    explicit_hook = legacy_shell_grants(["echo"])
+    assert explicit_hook(
+        ExecutionRequest(
+            tool_name="shell", argv=("echo", "hi"), cwd=tmp_path,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+        )
+    ) is True
+    assert explicit_hook(
+        ExecutionRequest(
+            tool_name="shell_script", argv=("sh", "-lc"), cwd=tmp_path,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            script="echo hi",
+        )
+    ) is True
+    assert explicit_hook(
+        ExecutionRequest(
+            tool_name="python_script", argv=("python3",), cwd=tmp_path,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            script="print(1)",
+        )
+    ) is None
+
+    dynamic_hook = legacy_shell_grants()
+    with tools.shell_allow_policy(allowed_commands=["pwd"]):
+        assert dynamic_hook(
+            ExecutionRequest(
+                tool_name="shell", argv=("pwd",), cwd=tmp_path,
+                env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            )
+        ) is True

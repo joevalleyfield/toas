@@ -175,6 +175,14 @@ precedence or transcript grant behavior is changed.
 - **Policy evaluation order on `ExecutableGrantPolicy`:**
   `payload_hook(request)` -> `prefix_matchers(argv)` -> `default` (tri-state
   `True` / `False` / `None` abstain).
-- **Pre-cutover convenience:** ship `.toas/policy.py` base/merge helpers and an
+- **Migration path:** pre-cutover `.toas/policy.py` base/merge helpers and an
   explicit `legacy_shell_grants()` matcher before cutting over authority so
   workspaces can migrate off the temporary `glob:*` bridge cleanly.
+
+### Slice 1 (2026-12-07)
+
+Implemented `ExecutionRequest`, `ExecutionContextAccessor`,
+`ExecutableGrantPolicy.evaluate_request` / `merge`, `legacy_shell_grants()`,
+`base_read_only_policy()`, and `tools.py` wiring across `shell`,
+`shell_script`, `python_script`, `powershell_script`, and `interpreter_script`.
+Authority remains unchanged (intersection with legacy grants) until Slice 2.
