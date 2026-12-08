@@ -43,6 +43,8 @@ class ReconciliationHandoff:
     # --- Reconciled state ---
     working_for_frontier: list[dict]
     """Working message list for operator consequence selection."""
+    submitted_turns: list[dict]
+    """Parsed main-thread turns from the submitted transcript."""
     new_from_transcript: list[dict]
     """New nodes extracted from transcript, to be recorded as durable history."""
     frontier: dict | None

@@ -21,6 +21,19 @@ class ExecutionContextAccessor:
 
 
 @dataclass(frozen=True)
+class ExecutionSessionContext:
+    """Selected session path and a snapshot of submitted main-thread turns."""
+
+    path: Path
+    turns: tuple[tuple[str, str], ...]
+
+    def recent_turns(self, limit: int) -> tuple[dict[str, Any], ...]:
+        if limit <= 0:
+            return ()
+        return tuple({"role": role, "content": content} for role, content in self.turns[-limit:])
+
+
+@dataclass(frozen=True)
 class ExecutionRequest:
     """Normalized execution payload and ambient context for authorization."""
 

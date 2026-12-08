@@ -253,6 +253,7 @@ def build_runtime_context(
     )
     return {
         "head_id": head_id,
+        "session_path": Path(session_path) if session_path is not None else None,
         "log": log,
         "lineage": lineage,
         "command_cwd": command_cwd,
