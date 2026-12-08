@@ -7,13 +7,14 @@
 
 ### Current focus — 2026-12-08
 
-[Payload-bound execution policy](open/261109-payload-bound-execution-safety-hooks.md#context-accessor-bounds-and-launch-fidelity-2026-12-08)
-now confines request file reads to the declared roots in both bounded and
-unbounded tool workspace modes. Live CLI verification also found that an
-adopted USER PATH declaration can select a different script launcher from
-the one the hook reports. Before authority cutover, make the hook and
-subprocess consume the same prepared launch and verify the transcript-backed
-context fields tracked on the task.
+[Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md)
+is the active follow-on after the
+[payload-bound policy cutover](closed/261109-payload-bound-execution-safety-hooks.md#slice-2-2026-12-08).
+Hooks now inspect the prepared invocation across all five execution lanes.
+The same launcher, working directory, script operand, and effective
+environment reach the subprocess after authorization. Next, bind the
+selected session path and recent turns from the submitted transcript.
+The unbounded-mode path-validator contract also remains open.
 
 [State-batch attempt recovery](closed/261201-preserve-state-batch-result-identity.md)
 now returns the recorded USER/RESULT turns for `toas transcript <anchor>
@@ -22,12 +23,12 @@ original result available for explicit adoption. Interrupted runs keep
 their number. Source-qualified inspection keeps sealed and hot attempts
 separate even when both sources use the same message ID.
 
-The [state episode trace](open/260926-state-step-requirements.md#full-state-episode-and-exit-recovery-2026-12-07)
+The [state episode trace](closed/260926-state-step-requirements.md#full-state-episode-and-exit-recovery-2026-12-07)
 verified entry, approval, exact recovery after another attempt, and adoption
 of an edited result. The preview matched the next inference request, and the
 adopted handoff carried the episode into ordinary chat.
 
-[Durable state episode exit](open/260926-state-step-requirements.md#durable-exit-implementation-2026-12-07)
+[Durable state episode exit](closed/260926-state-step-requirements.md#durable-exit-implementation-2026-12-07)
 preserves the authored `/done` suffix and its handoff. An exact retry
 reuses its journal entry, edits branch at their last matching turn, and
 equally matching distinct parents produce a diagnostic. Fresh CLI and
@@ -63,7 +64,7 @@ is fixed for ordinary chat. After a late stream packet, stdio watch, a fresh
 subscription, and the journal keep the original cancelled outcome. A fresh
 step used the edited authored turn with the cancelled answer absent.
 
-The [state-mode stabilization plan](open/260926-state-step-requirements.md#state-mode-stabilization-work-plan-2026-12-06)
+The [state-mode stabilization plan](closed/260926-state-step-requirements.md#state-mode-stabilization-work-plan-2026-12-06)
 covers result identity, approval receipts, and
 [explicit shell shorthand](closed/261206-state-mode-shorthand-intent-gap.md).
 The exact USER turn before STATE/4 now runs its final command through the
@@ -196,7 +197,7 @@ retry occurred while the failure was still visible. Wait for an operator
 trace of a repeat after both the outcome and its note are absent before
 testing a rolling hint.
 
-The [deterministic state-batch replay](open/260926-state-step-requirements.md#mixed-state-batch-outcome-correlation)
+The [deterministic state-batch replay](closed/260926-state-step-requirements.md#mixed-state-batch-outcome-correlation)
 confirmed the live mismatch with the failed operation first, middle, and
 last. The journal retained all three outcomes. Stdout attached the failure
 line to the last successful result, and the next request joined result
@@ -330,10 +331,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Resolve the state exit lineage gap.** Use the
-   [state exit trace](open/260926-state-step-requirements.md#full-state-episode-and-exit-recovery-2026-12-07)
-   to verify immediate durable projection, retry before handoff adoption,
-   and the next ordinary step against the authored transcript.
+2. **Bind selected session context to policy requests.** Use the
+   [launch and session follow-on](open/261208-policy-hook-launch-and-session-context.md)
+   to verify the selected session and transcript-backed recent turns.
+   The [state-step parent](closed/260926-state-step-requirements.md) is
+   closed after durable exit, recovery, and native tool fallback landed.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
@@ -441,7 +443,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261208-policy-hook-launch-and-session-context]** Follow-on from [the closed payload-bound safety hooks task](../closed/261109-payload-bound-execution-safety-hooks.md) and overnight findings in `6d920...
+- **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
