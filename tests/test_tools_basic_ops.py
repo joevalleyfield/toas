@@ -12,6 +12,7 @@ from toas.tools_cluster.basic_ops import (
     _jj_captures_current_file_text,
     collect_python_structure,
     run_echo_block,
+    run_find,
     run_get_structure,
     run_read_file,
     run_search,
@@ -677,5 +678,77 @@ def test_get_structure_read_error_surfaces_file_path(tmp_path):
 
     with pytest.raises(RuntimeError, match=re.escape(f"failed reading {bad}")):
         run_get_structure({"path": str(tmp_path)}, workspace_path_fn=lambda p: Path(p))
+
+
+def test_run_find_validates_and_filters(tmp_path):
+    sub = tmp_path / "pkg"
+    sub.mkdir()
+    deep = sub / "deep"
+    deep.mkdir()
+    (tmp_path / "top.py").write_text("x", encoding="utf-8")
+    (sub / "mod.py").write_text("x", encoding="utf-8")
+    (sub / "notes.txt").write_text("x", encoding="utf-8")
+    (deep / "leaf.py").write_text("x", encoding="utf-8")
+
+    out_files = run_find({"path": str(tmp_path), "pattern": "*.py"}, workspace_path_fn=lambda p: Path(p))
+    assert out_files["ok"] is True
+    assert len(out_files["paths"]) == 3
+
+    out_depth = run_find({"path": str(tmp_path), "pattern": "*.py", "max_depth": 2}, workspace_path_fn=lambda p: Path(p))
+    assert len(out_depth["paths"]) == 2
+
+    out_dirs = run_find({"path": str(tmp_path), "kind": "dir"}, workspace_path_fn=lambda p: Path(p))
+    assert len(out_dirs["paths"]) == 2
+
+    out_any_depth = run_find(
+        {"path": str(tmp_path), "kind": "any", "max_depth": 1, "limit": None},
+        workspace_path_fn=lambda p: Path(p),
+    )
+    assert len(out_any_depth["paths"]) == 2
+
+    with pytest.raises(RuntimeError, match="path must be a string"):
+        run_find({"path": 1}, workspace_path_fn=lambda p: Path(p))
+    with pytest.raises(RuntimeError, match="pattern must be a non-empty string"):
+        run_find({"pattern": ""}, workspace_path_fn=lambda p: Path(p))
+    with pytest.raises(RuntimeError, match="kind must be 'file', 'dir', or 'any'"):
+        run_find({"kind": "symlink"}, workspace_path_fn=lambda p: Path(p))
+    with pytest.raises(RuntimeError, match="limit must be a positive int"):
+        run_find({"limit": 0}, workspace_path_fn=lambda p: Path(p))
+    with pytest.raises(RuntimeError, match="max_depth must be a positive int"):
+        run_find({"max_depth": True}, workspace_path_fn=lambda p: Path(p))
+
+
+def test_run_find_timeout_and_error_and_fallback(monkeypatch, tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    single = sub / "a.py"
+    single.write_text("x", encoding="utf-8")
+
+    def raise_timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="rg", timeout=1, output=b"a.py\n")
+
+    monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", raise_timeout)
+    timed = run_find({"path": str(tmp_path), "timeout_s": 1}, workspace_path_fn=lambda p: Path(p))
+    assert timed["ok"] is False
+    assert timed["timed_out"] is True
+    assert timed["paths"] == ["a.py"]
+
+    monkeypatch.setattr(
+        "toas.tools_cluster.basic_ops.subprocess.run",
+        lambda *a, **k: subprocess.CompletedProcess(args=a[0], returncode=2, stdout="", stderr="bad glob"),
+    )
+    with pytest.raises(RuntimeError, match="tool find failed: bad glob"):
+        run_find({"path": str(tmp_path)}, workspace_path_fn=lambda p: Path(p))
+
+    monkeypatch.setattr(
+        "toas.tools_cluster.basic_ops.subprocess.run",
+        lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("rg missing")),
+    )
+    fallback_dir = run_find({"path": str(tmp_path), "pattern": "sub/*.py"}, workspace_path_fn=lambda p: Path(p))
+    assert fallback_dir["paths"] == [str(single)]
+    fallback_file = run_find({"path": str(single), "pattern": "*.py"}, workspace_path_fn=lambda p: Path(p))
+    assert fallback_file["paths"] == [str(single)]
+    fallback_missing = run_find({"path": str(tmp_path / "missing")}, workspace_path_fn=lambda p: Path(p))
+    assert fallback_missing["paths"] == []
 
 

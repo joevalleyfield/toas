@@ -118,6 +118,7 @@ def adapt_call_for_execution(
                 "powershell_script",
                 "interpreter_script",
                 "search",
+                "find",
             }:
                 args["timeout_s"] = default_timeout_s
 
@@ -135,6 +136,7 @@ def adapt_call_for_execution(
         if base is not None and raw_call.get("tool_name") in {
             "read_file",
             "search",
+            "find",
             "write_file",
             "get_structure",
             "code_survey",

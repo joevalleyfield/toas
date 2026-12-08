@@ -1342,6 +1342,16 @@ def test_search_tool_rejects_non_bool_regex_flag():
         execute_call({"tool_name": "search", "args": {"query": "x", "regex": "yes"}})
 
 
+def test_find_tool_lists_workspace_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.py").write_text("x\n", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("y\n", encoding="utf-8")
+
+    res = execute_call({"tool_name": "find", "args": {"pattern": "*.py"}})
+    assert res["ok"] is True
+    assert res["paths"] == [str(tmp_path / "a.py")]
+
+
 def test_execute_plan_allows_shell_cwd_under_added_workspace_root(tmp_path, monkeypatch):
     root_a = tmp_path / "a"
     root_b = tmp_path / "b"

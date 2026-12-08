@@ -43,7 +43,7 @@ def test_spill_json_command_exports_only_fixed_aggregate_fields(tmp_path):
     assert set(report["coverage"]) == {"result_records", "observed_result_records", "unobserved_result_records"}
     assert set(report["tools"]) == {
         "activate_skill", "apply_patch", "capability_help", "capture_task_thread", "code_survey", "echo",
-        "echo_block", "get_structure", "interpreter_script", "powershell_script", "procedure", "python_script",
+        "echo_block", "find", "get_structure", "interpreter_script", "powershell_script", "procedure", "python_script",
         "read_file", "replace_block", "replace_range", "search", "shell", "shell_script", "skill", "write_file", "other",
     }
     exported = output[0]

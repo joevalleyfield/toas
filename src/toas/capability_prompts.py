@@ -6,6 +6,7 @@ from .tools import REGISTRY, SHELL_ALLOWED
 _CORE_TOOLS = (
     "read_file",
     "search",
+    "find",
     "write_file",
     "replace_block",
     "apply_patch",
@@ -25,6 +26,8 @@ def tool_summary(name: str) -> str:
         return "read UTF-8 files inside the workspace, optionally by line range"
     if name == "search":
         return "search workspace text with rg"
+    if name == "find":
+        return "find workspace files or directories by glob pattern"
     if name == "write_file":
         return "create, append, or overwrite a workspace file with explicit content; writes obey tool_writes.newline_style"
     if name == "echo_block":
@@ -85,6 +88,8 @@ def _tool_shape_hint(name: str) -> str:
         )
     if name == "search":
         return "- operation: search\n  arguments:\n    query: TODO\n    path: ."
+    if name == "find":
+        return "- operation: find\n  arguments:\n    pattern: \"*.py\"\n    path: ."
     if name == "shell":
         return "- operation: shell\n  arguments:\n    argv: [\"pwd\"]"
     if name == "shell_script":
@@ -290,6 +295,8 @@ def render_capability_repo_work(
         lines.append("- `read_file` for reading workspace files (`arguments.path`), optionally bounded by `arguments.start_line`/`arguments.end_line` or `arguments.max_lines`, and optionally numbered with `arguments.show_line_numbers`.")
     if "search" in visible:
         lines.append("- `search` for searching workspace text (`arguments.query`, optional `arguments.path`) when explicit structured matches/limits are needed.")
+    if "find" in visible:
+        lines.append("- `find` for listing workspace files or directories (`arguments.path`, optional `arguments.pattern`, `arguments.kind`, `arguments.max_depth`, `arguments.limit`).")
     if "shell" in visible:
         lines.append("- `shell` for bounded workspace-local commands (`arguments.argv` list[str], not `command`).")
         lines.append("- for fast first-pass repo discovery, prefer `$ rg ...` via user-shell shorthand before switching to structured `search`.")

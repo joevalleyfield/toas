@@ -10,7 +10,7 @@ SCHEMA = "spill_telemetry.v0"
 _OBSERVATION_SCHEMA = "spill_observation.v0"
 _TOOL_BUCKETS = (
     "activate_skill", "apply_patch", "capability_help", "capture_task_thread", "code_survey",
-    "echo", "echo_block", "get_structure", "interpreter_script", "powershell_script",
+    "echo", "echo_block", "find", "get_structure", "interpreter_script", "powershell_script",
     "procedure", "python_script", "read_file", "replace_block", "replace_range", "search",
     "shell", "shell_script", "skill", "write_file", "other",
 )

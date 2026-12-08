@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ast
+import fnmatch
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -459,3 +461,128 @@ def run_get_structure(args: dict, *, workspace_path_fn) -> dict:
         "path": path_arg,
         "structure": all_structure,
     }
+
+
+def _validate_find_pos_int(value: object, *, name: str) -> int | None:
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value <= 0):
+        raise RuntimeError(f"invalid arguments for tool find: {name} must be a positive int")
+    return value
+
+
+def _find_ok_result(*, path_arg: str, pattern: str, kind: str, paths: list[str]) -> dict:
+    return {
+        "tool_name": "find",
+        "ok": True,
+        "summary": f"{len(paths)} matches",
+        "path": path_arg,
+        "pattern": pattern,
+        "kind": kind,
+        "paths": paths,
+        "content": "\n".join(paths),
+    }
+
+
+def run_find(args: dict, *, workspace_path_fn) -> dict:
+    path_arg = args.get("path", ".")
+    if not isinstance(path_arg, str):
+        raise RuntimeError("invalid arguments for tool find: path must be a string")
+
+    pattern = args.get("pattern", "*")
+    if not isinstance(pattern, str) or not pattern:
+        raise RuntimeError("invalid arguments for tool find: pattern must be a non-empty string")
+
+    kind = args.get("kind", "file")
+    if kind not in {"file", "dir", "any"}:
+        raise RuntimeError("invalid arguments for tool find: kind must be 'file', 'dir', or 'any'")
+
+    max_depth = _validate_find_pos_int(args.get("max_depth"), name="max_depth")
+    limit = _validate_find_pos_int(args.get("limit", 100), name="limit")
+    timeout_s = _validate_find_pos_int(args.get("timeout_s", 5), name="timeout_s")
+
+    path = workspace_path_fn(path_arg)
+    if kind != "file":
+        paths = _fallback_find_paths(path=path, pattern=pattern, kind=kind, max_depth=max_depth, limit=limit)
+        return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths)
+
+    command = ["rg", "--files", "--color=never"]
+    if pattern != "*":
+        command.extend(["-g", pattern])
+    if max_depth is not None:
+        command.extend(["--max-depth", str(max_depth)])
+    command.append(str(path))
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raw_lines = [line for line in _captured_text(getattr(exc, "stdout", None)).splitlines() if line]
+        paths = raw_lines[:limit] if limit is not None else raw_lines
+        return {
+            "tool_name": "find",
+            "ok": False,
+            "summary": f"timed out after {timeout_s}s ({len(paths)} partial matches)",
+            "error": f"find timed out after {timeout_s}s",
+            "failure_kind": "timeout",
+            "outcome": "indeterminate",
+            "timed_out": True,
+            "partial": bool(paths),
+            "path": path_arg,
+            "pattern": pattern,
+            "kind": kind,
+            "paths": paths,
+            "stderr": _captured_text(getattr(exc, "stderr", None)).strip(),
+            "content": "\n".join(paths),
+        }
+    except FileNotFoundError:
+        paths = _fallback_find_paths(path=path, pattern=pattern, kind=kind, max_depth=max_depth, limit=limit)
+        return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths)
+
+    if completed.returncode not in (0, 1):
+        stderr = _captured_text(completed.stderr).strip() or "rg failed"
+        raise RuntimeError(f"tool find failed: {stderr}")
+
+    raw_lines = sorted(line for line in _captured_text(completed.stdout).splitlines() if line)
+    paths = raw_lines[:limit] if limit is not None else raw_lines
+    return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths)
+
+
+def _fallback_find_paths(
+    *,
+    path: Path,
+    pattern: str,
+    kind: str,
+    max_depth: int | None,
+    limit: int | None,
+) -> list[str]:
+    def _matches(rel_posix: str, name: str) -> bool:
+        return fnmatch.fnmatch(rel_posix, pattern) if "/" in pattern else fnmatch.fnmatch(name, pattern)
+
+    if not path.exists():
+        return []
+    if path.is_file():
+        return [str(path)] if kind in {"file", "any"} and _matches(path.name, path.name) else []
+
+    results: list[str] = []
+    for root, dirnames, filenames in os.walk(path):
+        rel_root = Path(root).relative_to(path)
+        depth = 0 if rel_root == Path(".") else len(rel_root.parts)
+        dirnames[:] = sorted(d for d in dirnames if d not in {".git", ".jj", "__pycache__"})
+        if max_depth is not None and depth >= max_depth:
+            dirnames[:] = []
+            continue
+        if kind in {"dir", "any"}:
+            for d in dirnames:
+                rel = (rel_root / d).as_posix() if rel_root != Path(".") else d
+                if _matches(rel, d):
+                    results.append(str(Path(root) / d))
+        if kind in {"file", "any"}:
+            for f in sorted(filenames):
+                rel = (rel_root / f).as_posix() if rel_root != Path(".") else f
+                if _matches(rel, f):
+                    results.append(str(Path(root) / f))
+    results.sort()
+    return results[:limit] if limit is not None else results
