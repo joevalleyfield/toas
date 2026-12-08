@@ -49,13 +49,19 @@ You may override this location in your project's `toas.toml` (or user config):
 policy_module = "scripts/security_policy.py"
 ```
 
-Shell and shell-script calls still require the legacy string grants defined
-in `shell.allowed_commands`. A payload hook's allow decision satisfies the
-module's check for that call.
+When a policy module is active, it decides assistant executable grants.
+Without a module, shell and shell-script calls use the legacy
+`shell.allowed_commands` grants. A module can explicitly consult those grants
+with `legacy_shell_grants()`.
+
+Run `toas policy init --dry-run` to preview the starter policy, or run
+`toas policy init` to write it to `.toas/policy.py`. The starter combines
+read-only command matchers, workspace path checks, Python AST validation, and
+the legacy shell grant adapter.
 
 ### Export Contracts
 
-A policy module must export one of three supported interfaces:
+A policy module can export any of the following interfaces:
 
 #### Option A: Explicit `policy` Instance (Recommended)
 
@@ -106,6 +112,10 @@ prefix_matchers = {
     "pytest": (allow_subcommands(),),
 }
 ```
+
+The mapping may include a module-level `payload_hook(request)` (or
+`PAYLOAD_HOOK`). A module can also export the hook alone with an optional
+`default` decision. The default is deny when omitted.
 
 ---
 

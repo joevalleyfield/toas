@@ -300,6 +300,12 @@ An explicit user `/run` selection executes shell operations with the same
 authority as a user `$` command. Assistant shell execution uses the effective
 grant policy.
 
+To manage assistant executable grants in Python, preview the starter with
+`toas policy init --dry-run` and write it with `toas policy init`. An active
+`.toas/policy.py` decides assistant executable grants and can opt into the
+transcript and configuration grants above via `legacy_shell_grants()`.
+See [executable grant policy](docs/executable-policy.md).
+
 Examples:
 
 ```text
