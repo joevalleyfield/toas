@@ -13,6 +13,7 @@ from .graph import (
     read_log,
     write_llm_call_record,  # noqa: F401
 )
+from .graph_message_edges import closed_state_episode_ranges
 from .runtime.executable_grants import ExecutableGrantDenial, executable_grant_pause
 from .runtime.model_invocation_contracts import GenerationCompletion
 from .runtime.session_file_edges import (
@@ -249,16 +250,10 @@ def run_step(
         index for index, turn in enumerate(turns)
         if turn.get("role") in {"state", "state-diff"}
     ]
+    episode_closed = False
     if state_turn_indices:
         last_state_idx = state_turn_indices[-1]
-        trailing = turns[last_state_idx + 1 :]
-        episode_closed = any(
-            trailing[i].get("role") == "assistant"
-            and i >= 1
-            and trailing[i - 1].get("role") in {"control", "user"}
-            and "/done" in str(trailing[i - 1].get("content", "")).splitlines()
-            for i in range(len(trailing))
-        )
+        episode_closed = any(last_state_idx in episode for episode in closed_state_episode_ranges(turns))
         if not episode_closed:
             if preview_mode:
                 deps.ensure_file(events_path)
@@ -299,6 +294,10 @@ def run_step(
         normalized_transcript=normalized_transcript,
         session_path=resolved_session_path,
         workdir=Path.cwd(),
+        selected_head=(
+            _derive_best_prefix_head_id(events=events, normalized_transcript=normalized_transcript)
+            if episode_closed else None
+        ),
     )
     runtime_ctx["events"] = events
     step_lineage = runtime_ctx.get("lineage") or []
@@ -694,32 +693,21 @@ def _close_state_episode_handoff(
     *,
     events_path: Path,
     normalized_transcript: str,
+    turns: list[dict[str, Any]],
+    state_index: int,
     parsed_turn: dict,
-    current_state: dict,
-    current_state_message_id: str | None,
     preview: bool,
-    preview_response: bool,
     on_projection_delta: Callable[[str], None] | None,
 ) -> Any:
-    """Emit the assistant handoff turn for /done and close the state episode."""
-    from .graph import write_message_events
+    """Emit the state runtime's handoff through the step projection."""
     from .operator_api import StepOutcome
+    from .runtime.state_step import close_state_episode
 
-    summary_lines = []
-    if parsed_turn.get("report"):
-        summary_lines.append(str(parsed_turn["report"]).strip())
-    else:
-        if goal := current_state.get("goal"):
-            summary_lines.append(f"Goal: {goal}")
-        if progress := current_state.get("progress"):
-            summary_lines.append(f"Progress: {progress}")
-    handoff_body = "\n".join(summary_lines) if summary_lines else "[State episode closed]"
+    handoff_body = close_state_episode(
+        events_path=events_path, turns=turns, state_index=state_index,
+        parsed_turn=parsed_turn, preview=preview,
+    )
     rendered_handoff = f"## TOAS:ASSISTANT\n\n{handoff_body}\n"
-    if not preview and not preview_response:
-        write_message_events(
-            str(events_path),
-            [{"role": "assistant", "content": handoff_body, "parent": current_state_message_id}],
-        )
     prefix = "" if not normalized_transcript or normalized_transcript.endswith("\n\n") else "\n"
     output_chunk = prefix + rendered_handoff
     if on_projection_delta is not None:
@@ -816,11 +804,12 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     """Adapt a typed state transcript to the independent state-step runtime."""
     from . import step as step_mod
     from .config import apply_overrides, config_from_discovered_paths
-    from .graph import active_config_overrides, append_state_step_records, state_step_records
+    from .graph import active_config_overrides
     from .runtime.state_step import (
         StateResponseError,
         ToolOutcomeError,
         _merge_patch,
+        ensure_initial_state_snapshot,
         find_lineage_state_snapshot,
         find_state_turn_index_by_label,
         materialize_state_turns,
@@ -852,6 +841,18 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     if parsed_turn is None:
         parsed_turn = parse_state_turn(state_turn)
 
+    directive_done, _ = parse_done_directive(suffix_turns)
+    if directive_done:
+        return _close_state_episode_handoff(
+            events_path=events_path,
+            normalized_transcript=normalized_transcript,
+            turns=turns,
+            state_index=state_index,
+            parsed_turn=parsed_turn,
+            preview=preview or preview_response,
+            on_projection_delta=on_projection_delta,
+        )
+
     current_events = read_log(str(events_path)) if events_path.exists() else events
     reconciliation = reconcile_state_lineage(
         events=current_events,
@@ -880,18 +881,8 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
 
     if parsed_turn["turn_type"] == "state":
         current_state = parsed_turn["state"]
-        if parsed_turn.get("state_number", 1) == 1:
-            snapshots = [s for s in state_step_records(str(events_path)) if s.get("kind") == "state_snapshot"]
-            has_snapshot = any(
-                s.get("message_id") == current_state_message_id
-                or (s.get("message_id") is None and s.get("state") == current_state)
-                for s in snapshots
-            )
-            if not has_snapshot and current_state_message_id and not preview and not preview_response:
-                append_state_step_records(
-                    str(events_path),
-                    [{"kind": "state_snapshot", "transition_id": f"seed_{current_state_message_id}", "state": current_state, "message_id": current_state_message_id}],
-                )
+        if not preview and not preview_response:
+            ensure_initial_state_snapshot(events_path, parsed_turn, current_state_message_id)
     else:
         snapshot = find_lineage_state_snapshot(
             events_path=events_path,
@@ -908,9 +899,6 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     directive_sync, cleaned_input_turns = (
         parse_sync_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
     )
-    directive_done, cleaned_input_turns = (
-        parse_done_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
-    )
     approve_turn = next(
         (t for t in input_turns if parse_approve_directive([t])[0]),
         None,
@@ -918,17 +906,6 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
     directive_approve, cleaned_input_turns = (
         parse_approve_directive(cleaned_input_turns) if cleaned_input_turns else (False, cleaned_input_turns)
     )
-    if directive_done:
-        return _close_state_episode_handoff(
-            events_path=events_path,
-            normalized_transcript=normalized_transcript,
-            parsed_turn=parsed_turn,
-            current_state=current_state,
-            current_state_message_id=current_state_message_id,
-            preview=preview,
-            preview_response=preview_response,
-            on_projection_delta=on_projection_delta,
-        )
     if directive_sync:
         all_state_turns = [t for t in [*prefix_turns, state_turn] if t.get("role") in {"state", "state-diff"}]
         key_designations = {}

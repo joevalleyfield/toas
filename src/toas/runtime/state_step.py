@@ -9,6 +9,7 @@ import traceback
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -18,6 +19,7 @@ import yaml
 
 from ..graph import append_state_step_records, normalize_tool_plan, read_log, write_llm_call_record
 from ..graph import state_step_records as _state_step_records
+from ..graph_message_edges import closed_state_episode_ranges, message_channel
 from ..transcript import (
     _CODE_FENCE_CLOSE_RE,
     _CODE_FENCE_OPEN_RE,
@@ -1285,6 +1287,12 @@ def project_state_turns(
         recorded = read_state_projection_selection(events_path)
         if recorded:
             snapshots, diffs = recorded
+
+    if snapshots is None and diffs is None and alias is None:
+        last_closed = max((episode.stop for episode in closed_state_episode_ranges(turns)), default=-1)
+        state_indices = [index for index in state_indices if index > last_closed]
+        if not state_indices:
+            return list(turns)
 
     norm_snapshots, norm_diffs = normalize_projection_spec(snapshots, diffs, alias)
     first_idx = state_indices[0]
@@ -3569,6 +3577,7 @@ def reconcile_state_lineage(
     events: list[dict[str, Any]],
     transcript_turns: list[dict[str, Any]],
     state_index: int,
+    require_unique_prefix: bool = False,
 ) -> StateLineageReconciliation:
     """Reconcile parsed transcript turns against heads and message lineage."""
     from ..graph import list_heads, message_lineage
@@ -3584,16 +3593,26 @@ def reconcile_state_lineage(
     best_lcp = -1
     best_len = -1
     best_lineage: list[dict[str, Any]] = []
+    best_parents: set[str] = set()
 
     for head_id in candidates:
         lineage = message_lineage(events, head_id=head_id)
         log = [{"role": event["role"], "content": event["content"], "id": event.get("id")} for event in lineage]
         lcp = _lcp(transcript_turns, log)
+        if require_unique_prefix and lcp:
+            if lcp > best_lcp:
+                best_parents.clear()
+            if lcp >= best_lcp:
+                best_parents.add(lineage[lcp - 1]["id"])
         if lcp > best_lcp or (lcp == best_lcp and len(log) > best_len):
             best_head = head_id
             best_lcp = lcp
             best_len = len(log)
             best_lineage = lineage
+
+    if len(best_parents) > 1:
+        candidates_text = ", ".join(sorted(best_parents))
+        raise ValueError(f"ambiguous /done lineage ({candidates_text}); submit a transcript that distinguishes the branches")
 
     effective_lcp = max(0, best_lcp)
     if effective_lcp <= state_index:
@@ -3636,7 +3655,7 @@ def materialize_state_turns(
         if first:
             node["parent"] = parent_id
             first = False
-        metadata: dict[str, Any] = {}
+        metadata = dict(turn.get("metadata", {}))
         if turn.get("marker"):
             metadata["marker"] = turn["marker"]
         if metadata:
@@ -3644,6 +3663,101 @@ def materialize_state_turns(
         to_persist.append(node)
 
     return write_message_events(str(events_path), to_persist)
+
+
+def ensure_initial_state_snapshot(
+    events_path: Path, parsed_turn: dict[str, Any], message_id: str | None,
+) -> None:
+    if parsed_turn.get("state_number", 1) != 1 or not message_id:
+        return
+    state = parsed_turn["state"]
+    snapshots = [row for row in _state_step_records(str(events_path)) if row.get("kind") == "state_snapshot"]
+    if any(
+        row.get("message_id") == message_id
+        or (row.get("message_id") is None and row.get("state") == state)
+        for row in snapshots
+    ):
+        return
+    append_state_step_records(str(events_path), [{
+        "kind": "state_snapshot",
+        "transition_id": f"seed_{message_id}",
+        "state": state,
+        "message_id": message_id,
+    }])
+
+
+def close_state_episode(
+    *,
+    events_path: Path,
+    turns: list[dict[str, Any]],
+    state_index: int,
+    parsed_turn: dict[str, Any],
+    preview: bool,
+) -> str:
+    """Align the authored exit and reuse its handoff under the journal lock."""
+    from ..graph import journal_write_lock
+
+    with nullcontext() if preview else journal_write_lock(events_path):
+        events = read_log(str(events_path))
+        alignment = reconcile_state_lineage(
+            events=events, transcript_turns=turns, state_index=len(turns) - 1,
+            require_unique_prefix=True,
+        )
+        remaining = alignment.unmaterialized_turns
+        parent = alignment.parent_id
+        if not remaining:
+            for event in events:
+                if (
+                    event.get("parent") == parent
+                    and event.get("role") == "assistant"
+                    and message_channel(event) is None
+                    and isinstance(metadata := event.get("metadata"), dict)
+                    and metadata.get("state_episode_handoff") is True
+                ):
+                    return event["content"]
+
+        if parsed_turn["turn_type"] == "state":
+            current_state = parsed_turn["state"]
+        else:
+            snapshot = find_lineage_state_snapshot(
+                events_path=events_path, events=events, lineage=alignment.lineage[:min(state_index, alignment.lcp)],
+            )
+            if snapshot is None:
+                raise ValueError("state-diff turn has no earlier accepted state snapshot")
+            current_state = _merge_patch(snapshot["state"], parsed_turn["state_patch"])
+        summary = [
+            f"{label}: {current_state[key]}"
+            for key, label in (("goal", "Goal"), ("progress", "Progress"))
+            if current_state.get(key)
+        ]
+        report = parsed_turn.get("report")
+        handoff = str(report).strip() if report else "\n".join(summary)
+        handoff = handoff or "[State episode closed]"
+        if preview:
+            return handoff
+
+        if parsed_turn["turn_type"] == "state":
+            prefix_length = max(0, state_index + 1 - alignment.lcp)
+            if prefix_length:
+                prefix = materialize_state_turns(
+                    events_path=events_path, unmaterialized_turns=remaining[:prefix_length], parent_id=parent,
+                )
+                parent = message_id = prefix[-1]["id"]
+                remaining = remaining[prefix_length:]
+            else:
+                message_id = alignment.lineage[state_index]["id"]
+            ensure_initial_state_snapshot(events_path, parsed_turn, message_id)
+
+        materialize_state_turns(
+            events_path=events_path,
+            parent_id=parent,
+            unmaterialized_turns=[*remaining, {
+                "role": "assistant",
+                "content": handoff,
+                "metadata": {"state_episode_handoff": True},
+            }],
+        )
+        return handoff
 
 
 def find_lineage_state_snapshot(

@@ -191,10 +191,11 @@ def build_runtime_context(
     normalized_transcript: str,
     session_path: str | Path | None = None,
     workdir: str | Path | None = None,
+    selected_head: str | None = None,
 ):
     from ..graph import message_lineage
 
-    lineage = message_lineage(events, head_id=None)
+    lineage = message_lineage(events, head_id=selected_head)
     log = [
         {
             "role": event["role"], "content": event["content"], "id": event.get("id"),

@@ -52,9 +52,9 @@ def lineage_or_message_events(
     return events_only
 
 
-def _closed_state_episode_skip_indices(messages: list[dict]) -> set[int]:
-    """Return indices of closed [/state ... state/state-diff ... /done] episodes."""
-    skip_indices: set[int] = set()
+def closed_state_episode_ranges(messages: list[dict]) -> list[range]:
+    """Find closed state episodes, excluding each closing assistant turn."""
+    episodes: list[range] = []
     episode_start: int | None = None
     entry_index: int | None = None
     saw_done = False
@@ -69,16 +69,15 @@ def _closed_state_episode_skip_indices(messages: list[dict]) -> set[int]:
             if episode_start is None and _STATE_ENTRY_TAIL_RE.search(content):
                 entry_index = idx
             saw_done = saw_done or next(transcript_directive_matches(content, STATE_DONE_DIRECTIVE_RE), None) is not None
-        else:
-            if role == "assistant" and episode_start is not None and saw_done:
-                skip_indices.update(range(episode_start, idx))
+        elif role == "assistant" and episode_start is not None and saw_done:
+            episodes.append(range(episode_start, idx))
             episode_start = None
             saw_done = False
-    return skip_indices
+    return episodes
 
 
 def project_llm_input_from_messages(messages: list[dict]) -> list[dict]:
-    skip_indices = _closed_state_episode_skip_indices(messages)
+    skip_indices = {index for episode in closed_state_episode_ranges(messages) for index in episode}
     projected: list[dict[str, str]] = []
     for idx, message in enumerate(messages):
         if idx in skip_indices or message["role"] in {"control", "state", "state-diff"}:

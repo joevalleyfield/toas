@@ -186,7 +186,9 @@ After a model proposes `outcome: complete`, a new user observation continues
 the episode. To return to conversation, add a standalone `/done` line in a
 user or control turn and step it. Adopt the emitted assistant handoff, then
 add your next user turn. The conversation model input carries the handoff in
-place of the closed episode's state turns.
+place of the closed episode's state turns. If you lose the handoff output,
+rerun the same exit against the current journal or recover the completed
+episode with `toas transcript <anchor>` using the default projection.
 
 ## Operating Modes
 

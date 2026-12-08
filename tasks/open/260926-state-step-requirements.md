@@ -430,12 +430,8 @@ before changing write ownership.
 | Edited observation or exit role after an earlier successful exit, with competing leaves or explicit historic selection | `new_handoff_parent == last_event_of_selected_authored_suffix` and `old_journal_is_byte_prefix`. No new event may attach to an unrelated tip selected by append order. | Current reconciliation aligns through state; suffix identity is unhandled by the close writer. Check source selection and ties before changing it. |
 | Repeated or stale request over CLI, daemon RPC, or persistent editor; partial or competing writer | One close is reachable for an identical authored suffix, and a changed suffix either branches from its aligned prefix or returns the defined stale-selection error. No orphan handoff may appear. | Direct CLI duplicate verified. The close writer uses the message append lock, while its earlier state alignment is outside that writer. Transport, retry interleavings and interrupted append behavior remain to be mapped. |
 
-Next action: settle the exact retry/locking assertions, run the remaining
-matrix, and obtain explicit confirmation under `state-assertion-fix-gate`
-before changing persistence. No source change in this investigation. The
-acceptable outcome is an exit whose authored boundary survives durable
-inspection and recovery, while keeping ordinary authored edits and prior
-journal bytes intact.
+The exit and retry matrix below expands these initial checks. The
+implementation and verification are recorded after it.
 
 ### Exit boundary and retry matrix
 
@@ -469,26 +465,52 @@ block containing a line `/done`, add an authored ASSISTANT reply, then
 a new USER turn. The preview incorrectly uses ordinary chat and includes
 the state entry and literal fence in the request.
 
-Confirm the exit contract before editing under `state-assertion-fix-gate`.
-Recommended: preserve the recognized authored suffix through the handoff,
-even if it includes turns after the directive, and use the same inert-aware
-recognition for execution, adoption and durable projection. Reuse one
+The selected contract preserves the recognized authored suffix through
+the handoff, including turns after the directive. Use inert-aware
+recognition for execution, adoption, and durable projection. Reuse one
 durable handoff per exact aligned suffix, including retries after lost
-stdout. Preserve independent edited branches. For equal best matches
-with distinct parents where authored text cannot choose, confirm whether
-to follow the current state selector tie-break or refuse for explicit
-disambiguation (recommended when no authored turn distinguishes the parents). For legacy handoff-only entries, preserve prior bytes and
-require authored evidence before creating a complete exit lineage.
-Keep source-qualified inspection read-only. Next implementation should
-first exercise the mapped failure points using the public CLI and editor
-submission paths and keep the full repository check green.
+stdout. Branch edits at the last matching turn. When best matches have
+distinct parents that authored text cannot distinguish, fail with the
+candidate IDs. Legacy handoff-only entries remain in place, and a new
+complete exit requires authored evidence. Source-qualified inspection
+stays read-only.
 
 Evidence: `/private/tmp/toas-exit-matrix.rF1IRP/local.log`, `host.log`,
 `cuts.log` and corresponding fixture and capture directories.
 The independent cold replay is in
 `/private/tmp/toas-exit-gate-pm.rK8Dlu/replay.log`.
 
-The full socket-capable repository gate passed 4,456 tests, nine skips,
+### Durable exit implementation (2026-12-07)
+
+The state runtime now aligns and writes an exit under the hot-journal
+lock. It preserves the authored suffix and reuses an existing exact
+handoff. Default transcript recovery retains closed episode turns in
+durable order and with their original bodies. An ordinary step from a
+recovered older branch aligns with that branch's handoff. Explicit
+state geometry views still apply their chosen transformation.
+
+Regression coverage includes USER and CONTROL exit, trailing spaces and
+prose, a turn after the directive, fenced lookalikes, state-diff recovery
+and missing snapshots, older-branch adoption, and ambiguous parents.
+Fresh CLI checks verified five overlapping first exits, before/after
+append interruption with no stdout, exact retry, CRLF stdio retry, and
+read-only gzip recovery. An actual `/pwd` from a reconstructed older
+branch attached directly to the original handoff. A new stdio request
+added its audit rows while an unchanged retry reused the handoff.
+Captures: `/private/tmp/toas-done-final.q4jBEp/`.
+
+Headless Vim adopted the handoff through the persistent host, and direct
+Unix-socket RPC verified exact retry and transcript recovery. Captures:
+`/private/tmp/toas-done-vim.hKmTG0/` and
+`/private/tmp/toas-done-direct.gnehcp/`. Retry matching uses the current hot
+journal. Cross-segment retry and recovery from a torn physical JSONL row
+remain separate storage cases.
+
+The full implementation gate passed 4,461 tests, nine skips, 100%
+statement coverage, 17 acceptance scenarios, Ruff, and mypy. Check log:
+`/private/tmp/toas-done-implementation-final-check.log`.
+
+The pre-change socket-capable repository gate passed 4,456 tests, nine skips,
 100% statement coverage, 17 acceptance scenarios, Ruff, and mypy. The
 initial sandboxed check could not bind sockets. Check log:
 `/private/tmp/toas-state-episode-eng.sE8S6t/check-socket.log`.

@@ -565,3 +565,131 @@ def test_build_state_step_packet_skips_multiline_ref_without_oserror(tmp_path):
     )
     obs_dump = json.dumps(packet["observation"])
     assert "x" * 300 in obs_dump
+
+
+@pytest.mark.parametrize("exit_role", ["USER", "CONTROL"])
+def test_durable_episode_exit_retries_and_recovers_original_lineage(tmp_path, monkeypatch, exit_role):
+    from toas.graph import read_log
+    from toas.operator_api import transcript_text
+
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
+    before_episode = "## TOAS:USER\n\nBefore episode.\n\n"
+    authored = (
+        before_episode + "## TOAS:USER\n\n/state Verify\n\n"
+        "## TOAS:STATE [[alpha]]\n\nstate: {goal: Verify}\n"
+        "outcome: complete\nreport: Ready.\n\n"
+        f"## TOAS:{exit_role}\n\nAuthored observation.\n/done  \nExtra prose.\n\n"
+        "## TOAS:USER\n\nLast note before handoff.\n"
+    )
+    session_path.write_text(authored, encoding="utf-8")
+    first = run_step(session_path=str(session_path), session_text=authored)
+    assert first.rendered_text == "\n## TOAS:ASSISTANT\n\nReady.\n"
+    original = events_path.read_bytes()
+    repeated = run_step(session_path=str(session_path), session_text=authored)
+    assert repeated.rendered_text == first.rendered_text
+    assert events_path.read_bytes() == original
+
+    original_handoff = read_log(str(events_path))[-1]
+    edited = authored.replace("Last note before handoff.", "Edited final note.")
+    assert run_step(session_path=str(session_path), session_text=edited).rendered_text == first.rendered_text
+    rows = read_log(str(events_path))
+    assert events_path.read_bytes().startswith(original)
+    original_final_note = next(row for row in rows if row.get("id") == original_handoff["parent"])
+    assert rows[-2]["parent"] == original_final_note["parent"]
+    assert rows[-2]["content"] == "Edited final note."
+    assert rows[-1]["parent"] == rows[-2]["id"]
+
+    recovered = transcript_text(events_path=events_path, head_id=original_handoff["id"]).text
+    assert recovered == authored + first.rendered_text
+    assert session_path.read_text(encoding="utf-8") == authored
+    requests = []
+
+    def generate(messages, **kwargs):
+        requests.append(project_llm_input_from_messages(messages))
+        return {"role": "assistant", "content": "Continuing ordinary chat."}
+
+    continued = recovered + "\n## TOAS:USER\n\nNext question.\n"
+    run_step(session_path=str(session_path), session_text=continued, generate_override=generate)
+    assert requests == [[
+        {"role": "user", "content": "Before episode."},
+        {"role": "assistant", "content": "Ready."},
+        {"role": "user", "content": "Next question."},
+    ]]
+    new_rows = read_log(str(events_path))[len(rows):]
+    assert [(row["content"], row["parent"]) for row in new_rows if row.get("role") == "user"] == [
+        ("Next question.", original_handoff["id"]),
+    ]
+
+
+def test_ambiguous_done_does_not_choose_between_identical_state_parents(tmp_path, monkeypatch):
+    state = {"role": "state", "content": "state: {goal: Verify}"}
+    events_path, session_path = _setup_session(tmp_path, monkeypatch, [
+        {**state, "parent": None},
+        {**state, "parent": None},
+    ])
+    before = events_path.read_bytes()
+    with pytest.raises(ValueError, match="ambiguous /done lineage"):
+        run_step(
+            session_path=str(session_path),
+            session_text="## TOAS:STATE/1\n\nstate: {goal: Verify}\n\n## TOAS:USER\n\n/done\n",
+        )
+    assert events_path.read_bytes() == before
+
+
+def test_state_close_ignores_fenced_done_before_assistant(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    authored = (
+        "## TOAS:STATE/1\n\nstate: {goal: Verify}\n\n"
+        "## TOAS:USER\n\n~~~text\n/done\n~~~\n\n"
+        "## TOAS:ASSISTANT\n\nI saw the example.\n\n"
+        "## TOAS:USER\n\nContinue.\n"
+    )
+
+    def generate(packet):
+        assert packet["state"] == {"goal": "Verify"}
+        return {"content": '{"state_patch": {}, "tool_calls": []}'}
+
+    assert "## TOAS:STATE/2" in run_step(
+        session_path=str(session_path), session_text=authored, generate_override=generate,
+    ).rendered_text
+
+
+def test_preview_and_exit_resolve_state_diff_without_running_a_model(tmp_path, monkeypatch, capsys):
+    from toas.graph import append_state_step_records, read_log
+
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
+    base = "## TOAS:STATE [[alpha]]\n\nstate: {goal: Original}\n"
+    diff = (
+        base + "\n## TOAS:STATE-DIFF [[alpha->beta]]\n\nstate_patch: {goal: Revised}\n\n"
+        "## TOAS:CONTROL\n\n/done\n"
+    )
+
+    def step(text, **options):
+        return run_step(
+            session_path=str(session_path), session_text=text,
+            generate_override=lambda *args, **kwargs: pytest.fail("exit must not call the model"),
+            **options,
+        )
+
+    with pytest.raises(ValueError, match="state-diff turn has no earlier accepted state snapshot"):
+        step(diff, preview=True)
+    assert not events_path.read_bytes()
+
+    step(base + "\n## TOAS:USER\n\n/done\n")
+    capsys.readouterr()
+    before = events_path.read_bytes()
+    prior_count = len(before.splitlines())
+    preview = step(diff, preview_response=True)
+    assert events_path.read_bytes() == before
+    result = step(diff)
+    assert result.rendered_text == preview.rendered_text == "\n## TOAS:ASSISTANT\n\nGoal: Revised\n"
+    assert events_path.read_bytes().startswith(before)
+    new_messages = [row for row in read_log(str(events_path))[prior_count:] if row.get("role")]
+    assert [row["role"] for row in new_messages] == ["state-diff", "control", "assistant"]
+    assert new_messages[-1]["parent"] == new_messages[-2]["id"]
+
+    seed = next(row for row in read_log(str(events_path)) if row.get("kind") == "state_snapshot")
+    append_state_step_records(str(events_path), [{**seed, "state": {"progress": "Changed later"}}])
+    after_new_snapshot = events_path.read_bytes()
+    assert step(diff).rendered_text == result.rendered_text
+    assert events_path.read_bytes() == after_new_snapshot
