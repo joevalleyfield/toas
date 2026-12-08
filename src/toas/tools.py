@@ -23,6 +23,7 @@ from .shell_grants import (
 )
 from .tools_cluster.apply_patch_ops import run_apply_patch as run_cluster_apply_patch
 from .tools_cluster.basic_ops import run_echo_block as run_cluster_echo_block
+from .tools_cluster.basic_ops import run_find as run_cluster_find
 from .tools_cluster.basic_ops import run_get_structure as run_cluster_get_structure
 from .tools_cluster.basic_ops import run_read_file as run_cluster_read_file
 from .tools_cluster.basic_ops import run_search as run_cluster_search
@@ -533,6 +534,12 @@ def _run_search(args: dict) -> dict:
     return run_cluster_search(args, workspace_path_fn=_workspace_path)
 
 
+def _run_find(args: dict) -> dict:
+    if "timeout_s" not in args:
+        args = {**args, "timeout_s": _ASSISTANT_TIMEOUT_S}
+    return run_cluster_find(args, workspace_path_fn=_workspace_path)
+
+
 def _run_get_structure(args: dict) -> dict:
     return run_cluster_get_structure(args, workspace_path_fn=_workspace_path)
 
@@ -696,6 +703,21 @@ REGISTRY = {
             "limit": "int",
             "regex": "bool",
             "timeout_s": "float",
+        },
+    ),
+    "find": Tool(
+        name="find",
+        required_args=(),
+        runner=_run_find,
+        optional_args=("path", "pattern", "kind", "max_depth", "limit", "timeout_s"),
+        default_args=("path=.", "pattern=*", "kind=file", "limit=100", "timeout_s=shell.assistant_timeout_s"),
+        arg_types={
+            "path": "str",
+            "pattern": "str",
+            "kind": "str",
+            "max_depth": "int",
+            "limit": "int",
+            "timeout_s": "int",
         },
     ),
     "write_file": Tool(

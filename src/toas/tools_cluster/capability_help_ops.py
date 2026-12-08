@@ -6,8 +6,8 @@ from difflib import SequenceMatcher
 from typing import Any
 
 CAPABILITY_TOPICS: dict[str, tuple[str, ...]] = {
-    "core": ("read_file", "search", "replace_block", "apply_patch", "shell", "shell_script", "procedure"),
-    "editing": ("read_file", "search", "replace_block", "apply_patch", "replace_range", "write_file"),
+    "core": ("read_file", "search", "find", "replace_block", "apply_patch", "shell", "shell_script", "procedure"),
+    "editing": ("read_file", "search", "find", "replace_block", "apply_patch", "replace_range", "write_file"),
     "shell": ("shell", "shell_script"),
     "debug": ("capability_help", "echo_block", "get_structure", "code_survey", "replace_range"),
 }
@@ -22,6 +22,7 @@ TOOL_EXAMPLES: dict[str, str] = {
         "    show_line_numbers: true"
     ),
     "search": '- operation: search\n  arguments:\n    query: TODO\n    path: .',
+    "find": '- operation: find\n  arguments:\n    pattern: "*.py"\n    path: .',
     "replace_block": (
         "- operation: replace_block\n"
         "  arguments:\n"
@@ -112,6 +113,8 @@ def tool_summary(name: str) -> str:
         return "read UTF-8 files inside the workspace, optionally by line range"
     if name == "search":
         return "search workspace text with rg"
+    if name == "find":
+        return "find workspace files or directories by glob pattern"
     if name == "write_file":
         return "create, append, or overwrite a workspace file with explicit content"
     if name == "echo_block":

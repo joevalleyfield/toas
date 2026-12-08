@@ -509,10 +509,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261208-remove-search-limit-cap]** Allow `search` `limit` to accept any positive integer (or `null` for unbounded) while keeping the `limit=20` default when omitted.
+- **[T261208-add-find-tool]** Add a `find` tool for listing workspace files and directories by glob pattern, type, and depth, reducing model tool-name hallucinations.
 - **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
 - **[T261206-state-stale-plan-replay]** Status: DONE; active-frontier replay verified.
 - **[T261206-state-mode-shorthand-intent-gap]** Status: DONE; regression, fresh CLI replay, and full check verified
-- **[T261206-preserve-transcript-result-nodes-across-mixed-turn-retry-alignment]** Preserve transcript RESULT nodes across mixed_turn_retry alignment
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
