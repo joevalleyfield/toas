@@ -105,19 +105,24 @@ class ExecutableGrantPolicy:
         if not isinstance(self.default, bool):
             raise TypeError("executable grant default must be bool")
 
+    def evaluate_payload_hook(self, request: ExecutionRequest) -> ExecutableGrantDecision | None:
+        """Evaluate and validate an explicit payload decision."""
+        if self.payload_hook is None:
+            return None
+        decision = self.payload_hook(request)
+        if decision is None:
+            return None
+        if not isinstance(decision, bool):
+            raise TypeError("executable grant payload_hook must return bool or None")
+        return ExecutableGrantDecision(
+            allowed=decision,
+            source="payload_hook",
+            prefix=request.argv[0] if request.argv else None,
+        )
+
     def evaluate_request(self, request: ExecutionRequest) -> ExecutableGrantDecision:
         """Evaluate payload hook first, then fall back to prefix_matchers/default."""
-        if self.payload_hook is not None:
-            decision = self.payload_hook(request)
-            if decision is not None:
-                if not isinstance(decision, bool):
-                    raise TypeError("executable grant payload_hook must return bool or None")
-                return ExecutableGrantDecision(
-                    allowed=decision,
-                    source="payload_hook",
-                    prefix=request.argv[0] if request.argv else None,
-                )
-        return self.evaluate(list(request.argv))
+        return self.evaluate_payload_hook(request) or self.evaluate(list(request.argv))
 
     def merge(self, other: ExecutableGrantPolicy) -> ExecutableGrantPolicy:
         """Combine two policies, letting other's matchers and hook take precedence."""

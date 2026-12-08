@@ -229,3 +229,22 @@ def test_shell_script_payload_hook_abstain_and_deny(tmp_path, monkeypatch):
     )
     assert deny_res[0]["ok"] is False
     assert "payload_hook" in deny_res[0]["error"]
+
+
+def test_shell_script_payload_hook_rejects_an_invalid_decision(tmp_path):
+    from toas import tools
+    from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+    def invalid_hook(_request):
+        return "invalid"
+
+    result = tools.execute_plan(
+        [{"tool_name": "shell_script", "args": {"script": "touch unexpected-marker"}}],
+        default_shell_cwd=str(tmp_path),
+        shell_allowed_commands=["touch"],
+        executable_grant_policy=ExecutableGrantPolicy(default=True, payload_hook=invalid_hook),
+    )
+
+    assert not result[0]["ok"]
+    assert "executable grant payload_hook must return bool or None" in result[0]["error"]
+    assert not (tmp_path / "unexpected-marker").exists()

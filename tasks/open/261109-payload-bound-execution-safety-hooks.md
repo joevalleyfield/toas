@@ -186,3 +186,56 @@ Implemented `ExecutionRequest`, `ExecutionContextAccessor`,
 `base_read_only_policy()`, and `tools.py` wiring across `shell`,
 `shell_script`, `python_script`, `powershell_script`, and `interpreter_script`.
 Authority remains unchanged (intersection with legacy grants) until Slice 2.
+
+### Shell script hook return validation (2026-12-08)
+
+At baseline `b84f9f6f`, a shell-script payload hook returning a string
+fell through to the segment policy. With that policy and the legacy grant
+allowing the command, `toas step` ran it and recorded a successful
+`tool_result`. The shell-script runner now shares the request evaluator's
+hook return validation. Explicit allow, explicit deny, and abstention keep
+their existing behavior, including the legacy gate and segment checks.
+
+To reproduce in a fresh workspace, set `[shell]` and
+`allowed_commands = ["touch"]` in `.toas/config.toml`. Use this
+`.toas/policy.py`:
+
+```python
+from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+policy = ExecutableGrantPolicy(
+    default=True,
+    payload_hook=lambda _request: "invalid",
+)
+```
+
+Set `.toas/session.md` to the following and run
+`TOAS_RPC_MODE=off toas step`:
+
+~~~markdown
+## TOAS:ASSISTANT
+
+```yaml
+- tool_name: shell_script
+  args:
+    script: touch unexpected-marker
+```
+~~~
+
+The fixed CLI printed `executable grant payload_hook must return bool or
+None` and an editable retry. The workspace marker stayed absent and the
+authored transcript stayed byte-identical. The journal recorded a request
+and a failed result related to the assistant message. A fresh control
+returning `True` printed success and created the marker. The public plan
+regression additionally asserts the missing side effect on invalid return.
+
+Independent CLI controls used a fresh assistant-authored `echo` script for
+each decision. Allow and abstain produced successful results. Deny and
+invalid return produced failed results without command stdout. Each
+request/result pair pointed to the authored assistant turn, and all four
+transcript files stayed byte-identical.
+
+Next, compare the request's resolved launcher, effective environment, and
+context against what the CLI actually executes before changing authority.
+The current request builder supplies empty recent turns and an unset session
+path, so include a transcript-backed fixture in that validation.

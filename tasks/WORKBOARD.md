@@ -1,11 +1,17 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-07
+> **Last Sync:** 2026-12-08
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-07
+### Current focus — 2026-12-08
+
+[Payload-bound execution policy](open/261109-payload-bound-execution-safety-hooks.md#shell-script-hook-return-validation-2026-12-08)
+now rejects invalid shell-script hook decisions before launch and records a
+failed result. Allow, deny, and abstain retain their existing behavior.
+The policy task stays open for the migration and authority cutover. Verify
+the bound execution context against actual CLI launches before that cutover.
 
 [State-batch attempt recovery](closed/261201-preserve-state-batch-result-identity.md)
 now returns the recorded USER/RESULT turns for `toas transcript <anchor>
@@ -81,11 +87,13 @@ now leaves pending commands untouched and preserves the transcript and
 journal after a response preview. A real loopback response confirmed that
 model-backed operator requests still preview.
 
-[State batch approval](open/261204-state-batch-grant-and-run-friction.md#local-cli-verification)
+[State batch approval](closed/261204-state-batch-grant-and-run-friction.md#local-cli-verification)
 runs pending operations and records the needed session grants on the
 approval turn. A fresh CLI step refused the command after the approval
 turn was removed. It retained the original journal records. The README
-now documents the shipped approval path.
+now documents the shipped approval path. A
+[USER /run over a state proposal](closed/261204-state-batch-grant-and-run-friction.md#user-run-batch-error-cadence-2026-12-07)
+now inherits the proposal's `continue_on_error: true` cadence.
 
 The [state episode round trip](closed/261203-state-episode-entry-and-exit.md)
 is verified and closed. A fresh user observation after model completion reaches

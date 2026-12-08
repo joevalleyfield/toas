@@ -412,7 +412,7 @@ def _run_shell_script(args: dict) -> dict:
     argv = shell_launcher_argv_cluster(script, runtime=runtime, workdir=cwd)
     runtime_source = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
     stdin = args.get("input") if isinstance(args.get("input"), str) else None
-    hook_decision: bool | None = None
+    hook_decision: ExecutableGrantDecision | None = None
     if _EXECUTION_AUTHORITY == "assistant" and _EXECUTABLE_GRANT_POLICY is not None and _EXECUTABLE_GRANT_POLICY.payload_hook is not None:
         request = _build_execution_request(
             argv[:-1],
@@ -423,14 +423,10 @@ def _run_shell_script(args: dict) -> dict:
             stdin=stdin,
             runtime_source=runtime_source,
         )
-        hook_decision = _EXECUTABLE_GRANT_POLICY.payload_hook(request)
-        if hook_decision is False:
-            raise ExecutableGrantDenied(
-                "shell_script",
-                argv[:-1],
-                ExecutableGrantDecision(allowed=False, source="payload_hook", prefix=argv[0] if argv[:-1] else None),
-            )
-    if hook_decision is not True:
+        hook_decision = _EXECUTABLE_GRANT_POLICY.evaluate_payload_hook(request)
+        if hook_decision is not None and not hook_decision.allowed:
+            raise ExecutableGrantDenied("shell_script", argv[:-1], hook_decision)
+    if hook_decision is None:
         for cmd in shell_script_segment_commands(script):
             _authorize_resolved_runtime([cmd], tool_name="shell_script", skip_payload_hook=True)
         if runtime is not None:
