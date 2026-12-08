@@ -57,6 +57,13 @@ used an explicit harmless POSIX launcher in this verification. The full
 check passed with 4,483 tests, nine skips, 100.00% statement coverage,
 17 acceptance scenarios, Ruff, and mypy.
 
+PM repeated the CLI checks on the integrated revision. All five allowed
+launches agreed with their hooks on the selected executable and
+replacement-profile values. For script launches, the child echoed the
+exact operand the hook saw. Denied inline and file-backed launches
+returned editable retries without child output or a file artifact.
+Each step preserved the authored transcript and the journal prefix.
+
 The task stays open. Next wire `session_path` to the selected session and
 `recent_turns` to the submitted transcript through ordinary and state plan
 dispatch. Define behavior for stateless callers and source-reference

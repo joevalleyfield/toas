@@ -13,14 +13,15 @@ ordered, prefix-indexed policy of Python matchers.
 ### Key Principles
 
 1. **Request evaluation**  
-   The payload hook can inspect normalized arguments, the script body when
-   present, and request context. Prefix matchers use the requested executable
-   token. A subprocess can select a different executable through the effective
-   PATH, so the current request's launcher field is advisory. The request's
-   environment overrides can differ from the child environment. Transcript
-   steps currently leave `session_path` unset and return no recent turns.
-   The request's `context_accessor.read_file` stays within its declared
-   workspace roots even in unbounded tool workspace mode.
+   The payload hook sees the requested launcher and flags in `argv`. Prefix
+   matchers continue to use that requested token. `launch_argv`, `cwd`, and
+   the read-only `env` mapping describe the prepared subprocess invocation.
+   `env_overrides` reports changes relative to the process environment, with
+   `None` for removed values. For script requests, `launch_argv` includes the
+   inline script or the planned file operand. TOAS writes a script file only
+   after authorization. Transcript steps currently leave `session_path` unset
+   and return no recent turns. The request's `context_accessor.read_file` stays
+   within its declared workspace roots even in unbounded tool workspace mode.
 2. **Tri-State Decision Model**:
    Matchers return `True` (allow), `False` (deny), or `None` (abstain).
 3. **Fail-Closed by Default**:
