@@ -248,3 +248,42 @@ def test_shell_script_payload_hook_rejects_an_invalid_decision(tmp_path):
     assert not result[0]["ok"]
     assert "executable grant payload_hook must return bool or None" in result[0]["error"]
     assert not (tmp_path / "unexpected-marker").exists()
+
+
+def test_payload_accessor_stays_within_request_roots_in_unbounded_tool_mode(tmp_path):
+    from toas import tools
+    from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    other_root = tmp_path / "additional"
+    other_root.mkdir()
+    (root / "inside.txt").write_text("inside", encoding="utf-8")
+    (other_root / "inside.txt").write_text("additional", encoding="utf-8")
+    (tmp_path / "outside.txt").write_text("outside", encoding="utf-8")
+    requests = []
+
+    def hook(request):
+        requests.append(request)
+        read_file = request.context_accessor.read_file
+        assert read_file("inside.txt") == "inside"
+        assert read_file("../additional/inside.txt") == "additional"
+        for path in ("../outside.txt", str(tmp_path / "outside.txt")):
+            with pytest.raises(RuntimeError, match="outside workspace"):
+                read_file(path)
+        return True
+
+    [result] = tools.execute_plan(
+        [{"tool_name": "shell", "args": {"argv": ["echo", "ok"]}}],
+        default_shell_cwd=str(root),
+        workspace_roots=[str(root), str(other_root)],
+        workspace_mode="unbounded",
+        shell_allowed_commands=["echo"],
+        executable_grant_policy=ExecutableGrantPolicy(payload_hook=hook),
+    )
+
+    assert result["ok"] is True
+    [request] = requests
+    assert request.context_accessor.read_file("inside.txt") == "inside"
+    with pytest.raises(RuntimeError, match="outside workspace"):
+        request.context_accessor.read_file("../outside.txt")

@@ -235,7 +235,99 @@ invalid return produced failed results without command stdout. Each
 request/result pair pointed to the authored assistant turn, and all four
 transcript files stayed byte-identical.
 
-Next, compare the request's resolved launcher, effective environment, and
-context against what the CLI actually executes before changing authority.
-The current request builder supplies empty recent turns and an unset session
-path, so include a transcript-backed fixture in that validation.
+## Context accessor bounds and launch fidelity (2026-12-08)
+
+At baseline `300171e8`, a policy hook could read outside its request roots
+through `context_accessor.read_file` in unbounded tool mode. The accessor
+now resolves paths against the request's captured base and roots. Reads
+through `..`, absolute paths, or symlinks are refused when the resolved
+path is outside every root. Relative reads into another admitted root still
+work, and the accessor retains those same bounds after the plan returns.
+
+To reproduce, create an `outside.txt` fixture immediately above a fresh
+workspace, an `inside.txt` fixture within it, and an `outside-link.txt`
+symlink in it pointing to the outside fixture. Set `[shell]` and
+`allowed_commands = ["echo"]` in `.toas/config.toml`. Install the following
+`.toas/policy.py`:
+
+```python
+from pathlib import Path
+from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+def inspect(request):
+    read_file = request.context_accessor.read_file
+    outcomes = [read_file("inside.txt")]
+    for name in ("../outside.txt", "outside-link.txt"):
+        try:
+            outcomes.append(read_file(name))
+        except RuntimeError as exc:
+            outcomes.append(str(exc))
+    Path("seen.txt").write_text(repr(outcomes))
+    return True
+
+policy = ExecutableGrantPolicy(default=True, payload_hook=inspect)
+```
+
+Start with a USER turn containing `/workspace mode unbounded`, then run
+`TOAS_RPC_MODE=off toas step`. Append the emitted mode confirmation and
+an ASSISTANT turn with the following callable fence. Step again in a new
+process.
+
+```yaml
+- tool_name: shell_script
+  args:
+    script: echo fixture
+```
+
+The baseline hook reads all three paths. The fixed hook reads the inner
+fixture and gets `tool disallows path outside workspace` twice. The
+second step prints a successful shell-script result with `fixture`.
+The authored transcript stays byte-identical across that step. The
+journal retains its previous bytes and appends one request/result pair
+related to the assistant turn without inference. Fresh runs also checked
+that an explicit policy denial returns a failed result without launch
+stdout.
+
+The public plan regression reproduced the accessor failure at baseline
+and passed with the fix. The full check passed with 4,469 tests, nine
+skips, 100.00% statement coverage, 17 acceptance scenarios, Ruff and mypy.
+The local verification log is `/private/tmp/toas-context-eng-check-final.log`.
+
+### Remaining launch and transcript-context gaps
+
+A fresh CLI step with an assistant script saw a different launcher in
+the hook than actually ran. To reproduce, create executable
+`parent-bin/cycle-probe` and `active-bin/cycle-probe` scripts, each with
+`#!/bin/sh` followed by a `printf` of its directory label and
+`"${CYCLE_PROBE_TAG-unset}"` and `"${CYCLE_PROBE_DROP-unset}"`. Start the
+CLI with the absolute parent bin prepended to the inherited PATH and
+`CYCLE_PROBE_DROP=host`. In a preceding USER turn, use `/env set PATH
+<absolute-active-bin>`, `/env set CYCLE_PROBE_TAG transcript`, and
+`/env unset CYCLE_PROBE_DROP` on separate lines. In the assistant fence,
+set `runtime: [cycle-probe]` and an `env` map with `PATH` set to the
+absolute parent bin and `CYCLE_PROBE_TAG: arg`. Use `script: echo fixture`
+with `shell_script` or `script: print('fixture')` with `python_script`.
+Extend the hook to record `resolved_executable`, `env_overrides`,
+`session_path`, and `context_accessor.recent_turns(3)`.
+
+Both script hooks reported the parent launcher and argument values,
+while both processes printed the active label, `transcript`, and
+`unset`. The plain shell control reported the active launcher but still
+omitted the transcript unset from `env_overrides`. An exact
+`shell.environment.bindings` selector for the active executable, bound
+in `replace` mode to a profile setting `CYCLE_PROBE_TAG = "profile"`,
+made all three child processes print `profile` while the hook still
+reported the pre-profile value. With an explicitly selected
+`toas step --session <path>`, all hooks reported `session_path` as
+`None` and recent turns as empty despite the authored USER turn.
+
+Next, prepare one invocation from lane-specific validated inputs,
+effective process environment and child working directory. Reuse its
+resolved launcher for both policy and actual launch, before script
+artifact creation. Keep the requested token for prefix matchers. Verify
+relative and empty PATH entries, transcript set/unset, environment
+profile replacement, and script lanes that do not accept an argument
+environment. Then wire recent turns to the submitted transcript and
+session path to the actual selected session, with explicit stateless
+behavior and coverage of state and source-reference dispatch. The policy
+authority cutover follows those checks.
