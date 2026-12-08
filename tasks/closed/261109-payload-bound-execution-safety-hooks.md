@@ -35,18 +35,18 @@ A unified **payload safety hook** resolves these issues by elevating authorizati
 
 ## In Scope
 
-- [ ] **Payload Safety Seam**: Define an execution safety evaluation contract in `src/toas/runtime/` that accepts the full runtime-bound payload:
+- [x] **Payload Safety Seam**: Define an execution safety evaluation contract in `src/toas/runtime/` that accepts the full runtime-bound payload:
   ```python
   evaluate_payload_safety(tool_name: str, payload: str | Sequence[str], context: ExecutionContext) -> ExecutableGrantDecision
   ```
   with tri-state semantics (`allow`, `deny`, `abstain` / `default`).
-- [ ] **Script Body Inspection**: Wire `shell_script`, `python_script`, `powershell_script`, and `interpreter_script` in `src/toas/tools.py` so their entire script body is passed to the safety evaluator prior to subprocess launching.
-- [ ] **Full Command Line Inspection**: Wire `shell` calls so both the structured `argv` and the resolved command line are available to safety hooks.
-- [ ] **Policy Module Integration**: Extend `.toas/policy.py` discovery (`src/toas/runtime/policy_loader.py`) to support payload evaluators / global safety callables alongside or superseding prefix matchers (e.g. `safety_evaluator` or `payload_matchers`).
-- [ ] **Grammar & Syntax Normalization**: Update `ShellScriptCommandSegmenter` in `src/toas/shell_grants.py` to handle POSIX compound grouping (`{`, `}`, `(`, `)`) as syntax rather than command candidates, eliminating false-positive command blocking.
-- [ ] **Legacy Seam Convergence**: Resolve the dual-gate sequencing in `src/toas/tools.py` so that an active executable policy / payload hook supersedes the legacy string allowlist rather than being trapped behind it. Implement a legacy grant validator that runs legacy string grants as a standard payload validator for backwards compatibility.
-- [ ] **Standard Payload Validators**: Provide built-in payload safety primitives in `src/toas/runtime/matchers.py` (e.g. `deny_script_pattern`, `ast_validate_python`, `require_workspace_paths`).
-- [ ] **Unit & Acceptance Coverage**: Add comprehensive tests covering payload evaluation across all script and shell tools while maintaining 100.00% statement coverage under `./scripts/check.sh`.
+- [x] **Script Body Inspection**: Wire `shell_script`, `python_script`, `powershell_script`, and `interpreter_script` in `src/toas/tools.py` so their entire script body is passed to the safety evaluator prior to subprocess launching.
+- [x] **Full Command Line Inspection**: Wire `shell` calls so both the structured `argv` and the resolved command line are available to safety hooks.
+- [x] **Policy Module Integration**: Extend `.toas/policy.py` discovery (`src/toas/runtime/policy_loader.py`) to support payload evaluators / global safety callables alongside or superseding prefix matchers (e.g. `safety_evaluator` or `payload_matchers`).
+- [x] **Grammar & Syntax Normalization**: Update `ShellScriptCommandSegmenter` in `src/toas/shell_grants.py` to handle POSIX compound grouping (`{`, `}`, `(`, `)`) as syntax rather than command candidates, eliminating false-positive command blocking.
+- [x] **Legacy Seam Convergence**: Resolve the dual-gate sequencing in `src/toas/tools.py` so that an active executable policy / payload hook supersedes the legacy string allowlist rather than being trapped behind it. Implement a legacy grant validator that runs legacy string grants as a standard payload validator for backwards compatibility.
+- [x] **Standard Payload Validators**: Provide built-in payload safety primitives in `src/toas/runtime/matchers.py` (e.g. `deny_script_pattern`, `ast_validate_python`, `require_workspace_paths`).
+- [x] **Unit & Acceptance Coverage**: Add comprehensive tests covering payload evaluation across all script and shell tools while maintaining 100.00% statement coverage under `./scripts/check.sh`.
 
 ## Out of Scope
 
@@ -186,6 +186,21 @@ Implemented `ExecutionRequest`, `ExecutionContextAccessor`,
 `base_read_only_policy()`, and `tools.py` wiring across `shell`,
 `shell_script`, `python_script`, `powershell_script`, and `interpreter_script`.
 Authority remains unchanged (intersection with legacy grants) until Slice 2.
+
+### Slice 2 (2026-12-08)
+
+- Direct authority cutover in `tools.py` / `shell_ops.py`: active
+  `ExecutableGrantPolicy` supersedes legacy `shell.allowed_commands` without
+  requiring `glob:*`.
+- `policy_loader.py`: supports `payload_hook` / `PAYLOAD_HOOK` standalone or
+  alongside `prefix_matchers`.
+- `matchers.py`: added `deny_script_pattern`, `ast_validate_python`, and
+  `require_workspace_paths`.
+- `shell_grants.py`: quote-aware POSIX grouping (`{`, `}`, `(`, `)`) in
+  `ShellScriptCommandSegmenter`.
+- `cli_policy_commands.py`: added `toas policy init` to preseed `.toas/policy.py`
+  with `base_read_only_policy()`, `require_workspace_paths()`,
+  `ast_validate_python()`, and `legacy_shell_grants()`.
 
 ### Shell script hook return validation (2026-12-08)
 

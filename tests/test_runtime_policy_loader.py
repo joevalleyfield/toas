@@ -156,7 +156,7 @@ def test_load_executable_policy_missing_exports(tmp_path):
     p = tmp_path / "empty.py"
     p.write_text("x = 42\n", encoding="utf-8")
     with pytest.raises(
-        RuntimeError, match="must export 'policy', 'get_policy', or 'prefix_matchers'"
+        RuntimeError, match="must export 'policy', 'get_policy', 'prefix_matchers', or 'payload_hook'"
     ):
         load_executable_policy(p)
 
@@ -199,6 +199,32 @@ def test_resolve_executable_grant_policy_integration(tmp_path):
     resolved_custom = resolve_executable_grant_policy(tmp_path, config=cfg)
     assert resolved_custom is not None
     assert resolved_custom.default is False
+
+
+def test_load_executable_policy_with_payload_hook_exports(tmp_path):
+    standalone = tmp_path / "hook_only.py"
+    standalone.write_text(
+        "def payload_hook(req):\n"
+        "    return req.tool_name == 'shell'\n",
+        encoding="utf-8",
+    )
+    loaded = load_executable_policy(standalone)
+    assert loaded.payload_hook is not None
+
+    combined = tmp_path / "hook_and_matchers.py"
+    combined.write_text(
+        "prefix_matchers = {'ls': ()}\n"
+        "PAYLOAD_HOOK = lambda req: None\n",
+        encoding="utf-8",
+    )
+    loaded_combined = load_executable_policy(combined)
+    assert loaded_combined.payload_hook is not None
+    assert "ls" in (loaded_combined.prefix_matchers or {})
+
+    bad = tmp_path / "bad_hook.py"
+    bad.write_text("payload_hook = 123\n", encoding="utf-8")
+    with pytest.raises(TypeError, match="'payload_hook'.*must be callable"):
+        load_executable_policy(bad)
 
 
 def test_policy_default_rejects_truthy_non_boolean_values(tmp_path):

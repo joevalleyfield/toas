@@ -90,7 +90,7 @@ def test_run_cli_policy_scaffold_write_and_force(tmp_path):
         print_fn=output.append,
     )
     assert out_file.is_file()
-    assert "Scaffolded executable policy written to" in output[0]
+    assert "Executable policy written to" in output[0]
     assert '"cat": (allow_all(),)' in out_file.read_text(encoding="utf-8")
 
     # Second write without --force raises SystemExit
@@ -106,7 +106,7 @@ def test_run_cli_policy_scaffold_write_and_force(tmp_path):
         ["scaffold", str(log), "--output", str(out_file), "--force"],
         print_fn=output_force.append,
     )
-    assert "Scaffolded executable policy written to" in output_force[0]
+    assert "Executable policy written to" in output_force[0]
 
 
 def test_run_cli_policy_errors(tmp_path):
@@ -119,8 +119,26 @@ def test_run_cli_policy_errors(tmp_path):
         run_cli_policy(["scaffold", "--output"])
 
     # Unknown option for scaffold
-    with pytest.raises(SystemExit, match="unknown option for policy scaffold: --bad"):
+    with pytest.raises(SystemExit, match="unknown option: --bad"):
         run_cli_policy(["scaffold", "--bad"])
+
+
+def test_run_cli_policy_init(tmp_path):
+    from toas.runtime.policy_loader import load_executable_policy
+
+    out_file = tmp_path / ".toas" / "policy.py"
+    dry_out = []
+    run_cli_policy(["init", "--output", str(out_file), "--dry-run"], print_fn=dry_out.append)
+    assert not out_file.exists()
+    assert "[dry-run] init" in dry_out[0]
+
+    init_out = []
+    run_cli_policy(["init", "--output", str(out_file)], print_fn=init_out.append)
+    assert out_file.is_file()
+    assert "Executable policy written to" in init_out[0]
+    loaded = load_executable_policy(out_file)
+    assert loaded.payload_hook is not None
+    assert loaded.evaluate(["ls"]).allowed is True
 
 
 def test_dispatch_main_policy(tmp_path):

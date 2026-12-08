@@ -398,11 +398,17 @@ def _run_shell(args: dict) -> dict:
     return execute_shell_call(args, context="assistant")
 
 
+def _legacy_shell_allowed_for_authority() -> set[str] | None:
+    if _EXECUTION_AUTHORITY == "assistant" and _EXECUTABLE_GRANT_POLICY is not None:
+        return None
+    return _effective_shell_allowed()
+
+
 def _run_shell_script(args: dict) -> dict:
     script, cwd, timeout_s, env = validate_shell_script_args_cluster(
         args,
         workspace_path_fn=_workspace_path,
-        effective_shell_allowed=_effective_shell_allowed(),
+        effective_shell_allowed=_legacy_shell_allowed_for_authority(),
     )
     from .runtime.shell_runtime import configured_shell_runtime
 
@@ -546,7 +552,7 @@ def execute_shell_call(
         args,
         context=context,
         workspace_path_fn=_workspace_path,
-        effective_shell_allowed=_effective_shell_allowed(),
+        effective_shell_allowed=_legacy_shell_allowed_for_authority(),
         authorize_argv=lambda argv: _authorize_resolved_runtime(
             argv,
             tool_name="shell",

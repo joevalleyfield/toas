@@ -177,3 +177,59 @@ def test_base_read_only_policy_and_legacy_shell_grants(tmp_path):
                 env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
             )
         ) is True
+
+
+def test_payload_validators(tmp_path):
+    from toas.runtime.executable_grants import ExecutionContextAccessor, ExecutionRequest
+    from toas.runtime.matchers import (
+        ast_validate_python,
+        deny_script_pattern,
+        require_workspace_paths,
+    )
+
+    accessor = ExecutionContextAccessor(read_file=lambda _p: "", recent_turns=lambda _n: ())
+    deny_rm = deny_script_pattern(r"\brm\s+-rf\b")
+    assert deny_rm(
+        ExecutionRequest(
+            tool_name="shell_script", argv=("sh", "-lc"), cwd=tmp_path,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            script="rm -rf /",
+        )
+    ) is False
+    assert deny_rm(
+        ExecutionRequest(
+            tool_name="shell_script", argv=("sh", "-lc"), cwd=tmp_path,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            script="echo safe",
+        )
+    ) is None
+
+    ast_check = ast_validate_python()
+    assert ast_check(
+        ExecutionRequest(
+            tool_name="python_script", argv=("python3",), cwd=tmp_path,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            script="def broken(:\n",
+        )
+    ) is False
+    assert ast_check(
+        ExecutionRequest(
+            tool_name="python_script", argv=("python3",), cwd=tmp_path,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            script="print(1)",
+        )
+    ) is None
+
+    ws_check = require_workspace_paths()
+    assert ws_check(
+        ExecutionRequest(
+            tool_name="shell", argv=("ls",), cwd=tmp_path.parent,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+        )
+    ) is False
+    assert ws_check(
+        ExecutionRequest(
+            tool_name="shell", argv=("ls",), cwd=tmp_path,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+        )
+    ) is None

@@ -1,7 +1,9 @@
 """Standard matcher library for executable grant policies."""
 from __future__ import annotations
 
+import ast
 import fnmatch
+import re
 from collections.abc import Sequence
 
 from .executable_grants import ExecutableGrantPolicy, ExecutionRequest, Matcher, PayloadHook
@@ -222,3 +224,39 @@ def base_read_only_policy(
             ),
         },
     )
+
+
+def deny_script_pattern(pattern: str) -> PayloadHook:
+    """Deny if request.script matches regex pattern; abstain otherwise."""
+    compiled = re.compile(pattern)
+
+    def _hook(request: ExecutionRequest) -> bool | None:
+        if request.script is not None and compiled.search(request.script):
+            return False
+        return None
+
+    return _hook
+
+
+def ast_validate_python() -> PayloadHook:
+    """Deny python_script requests with syntax errors; abstain otherwise."""
+    def _hook(request: ExecutionRequest) -> bool | None:
+        if request.tool_name == "python_script" and request.script is not None:
+            try:
+                ast.parse(request.script)
+            except SyntaxError:
+                return False
+        return None
+
+    return _hook
+
+
+def require_workspace_paths() -> PayloadHook:
+    """Deny requests whose cwd is outside workspace_roots; abstain otherwise."""
+    def _hook(request: ExecutionRequest) -> bool | None:
+        resolved_cwd = request.cwd.resolve()
+        if not any(resolved_cwd == root or root in resolved_cwd.parents for root in request.workspace_roots):
+            return False
+        return None
+
+    return _hook
