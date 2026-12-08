@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from toas.runtime.executable_grants import ExecutableGrantPolicy, evaluate_executable_grant
@@ -191,7 +193,7 @@ def test_tools_execute_plan_passes_execution_request_to_payload_hook(tmp_path, m
     assert seen[0][3] == "print hello"
     assert seen[0][4] == "system-default"
     assert seen[0][5] == tmp_path.resolve()
-    assert seen[0][6] == {"FOO": "bar"}
+    assert "FOO" not in seen[0][6]
     assert seen[0][7] is not None
     assert seen[0][8] == (tmp_path.resolve(),)
     assert seen[0][9] == "context-body"
@@ -310,3 +312,142 @@ def test_payload_accessor_stays_within_request_roots_in_unbounded_tool_mode(tmp_
     assert request.context_accessor.read_file("inside.txt") == "inside"
     with pytest.raises(RuntimeError, match="outside workspace"):
         request.context_accessor.read_file("../outside.txt")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shebang launcher")
+@pytest.mark.parametrize("tool_name", ["shell", "shell_script", "python_script", "powershell_script", "interpreter_script"])
+def test_payload_hook_observes_prepared_child_launch(tmp_path, monkeypatch, tool_name):
+    from pathlib import Path
+
+    from toas import tools
+    from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+    tmp_path = tmp_path.resolve()
+    child = tmp_path / "child"
+    child.mkdir()
+    bin_dir = child / "bin"
+    bin_dir.mkdir()
+    launcher = bin_dir / "cycle-probe"
+    launcher.write_text(
+        "#!/bin/sh\nprintf '%s|%s|%s|%s|%s\\n' \"$0\" \"$PWD\" \"$1\" \"$CYCLE_TAG\" \"${CYCLE_DROP-unset}\"\n",
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CYCLE_DROP", "host")
+    requests = []
+    matched = []
+    def hook(request):
+        requests.append(request)
+        if tool_name in {"python_script", "powershell_script", "interpreter_script"}:
+            assert not Path(request.launch_argv[-1]).exists()
+        with pytest.raises(TypeError):
+            request.env["CYCLE_TAG"] = "unexpected"
+
+    policy = ExecutableGrantPolicy(
+        payload_hook=hook,
+        prefix_matchers={"cycle-probe": (lambda argv: matched.append(tuple(argv)) or True,), "echo": (lambda _: True,)},
+    )
+    (tmp_path / "toas.toml").write_text(
+        f"""
+[[shell.environment.profiles]]
+name = "fixture"
+variables = {{ CYCLE_TAG = "profile" }}
+
+[[shell.environment.bindings]]
+selector = "exact:{launcher.as_posix()}"
+profile = "fixture"
+mode = "replace"
+""",
+        encoding="utf-8",
+    )
+    argv = ["cycle-probe", "original-argument"]
+    args = {"cwd": "child"}
+    if tool_name == "shell":
+        args["argv"] = argv
+    else:
+        args.update(script="echo fixture", runtime=argv)
+    if tool_name == "interpreter_script":
+        args["language"] = "example"
+    if tool_name in {"shell", "shell_script"}:
+        args["env"] = {"CYCLE_TAG": "tool"}
+    [result] = tools.execute_plan(
+        [{"tool_name": tool_name, "args": args}],
+        default_shell_cwd=str(tmp_path),
+        workspace_roots=[str(tmp_path)],
+        executable_grant_policy=policy,
+        default_process_env={"PATH": os.pathsep.join(("missing", "bin")), "CYCLE_DROP": None},
+    )
+
+    assert result["ok"], result
+    [request] = requests
+    assert request.resolved_executable == str(launcher)
+    assert request.cwd == child
+    assert request.env == {"CYCLE_TAG": "profile", "PATH": ""}
+    assert request.env_overrides["CYCLE_DROP"] is None
+    assert request.launch_argv[:2] == (str(launcher), "original-argument")
+    if tool_name == "shell_script":
+        assert request.launch_argv[2:] == ("echo fixture",)
+    elif tool_name != "shell":
+        assert request.launch_argv[2:] == (result["script_path"],)
+        assert not Path(result["script_path"]).exists()
+    assert matched == [tuple(argv)]
+    assert result["stdout"] == f"{launcher}|{child}|original-argument|profile|unset"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shebang launcher")
+@pytest.mark.parametrize("overlay", ["", None])
+def test_shell_hook_resolves_empty_or_unset_path(tmp_path, monkeypatch, overlay):
+    from toas import tools
+
+    monkeypatch.chdir(tmp_path)
+    child = tmp_path / "child"
+    child.mkdir()
+    launcher = child / "cycle-child-only"
+    launcher.write_text("#!/bin/sh\nprintf fixture\n", encoding="utf-8")
+    launcher.chmod(0o755)
+    requests = []
+    policy = ExecutableGrantPolicy(default=True, payload_hook=requests.append)
+
+    [result] = tools.execute_plan(
+        [{"tool_name": "shell", "args": {"argv": [launcher.name], "cwd": "child"}}],
+        default_shell_cwd=str(tmp_path),
+        executable_grant_policy=policy,
+        default_process_env={"PATH": overlay},
+    )
+
+    [request] = requests
+    if overlay is None:
+        assert not result["ok"]
+        assert "No such file or directory" in result["error"]
+        assert request.resolved_executable is None
+        assert "PATH" not in request.env
+    else:
+        assert result["stdout"] == "fixture"
+        assert request.resolved_executable == str(launcher)
+        assert request.env["PATH"] == ""
+
+
+def test_denied_file_script_does_not_create_prepared_artifact(tmp_path):
+    from pathlib import Path
+
+    from toas import tools
+
+    paths = []
+
+    def deny(request):
+        path = Path(request.launch_argv[-1])
+        assert not path.exists()
+        paths.append(path)
+        return False
+
+    [result] = tools.execute_plan(
+        [{"tool_name": "python_script", "args": {"script": "print('fixture')", "persist": True}}],
+        default_shell_cwd=str(tmp_path),
+        executable_grant_policy=ExecutableGrantPolicy(payload_hook=deny),
+    )
+    assert not result["ok"]
+    assert "payload_hook" in result["error"]
+    [path] = paths
+    assert path.parent == tmp_path
+    assert not path.exists()

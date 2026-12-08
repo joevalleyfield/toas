@@ -1,14 +1,15 @@
 """Explicit-runtime execution for unregistered language fences."""
 from __future__ import annotations
 
-import os
-import tempfile
 from pathlib import Path
 
-from .shell_ops import run_subprocess
+from .script_artifact import prepare_script_launch, script_artifact
+from .shell_ops import ScriptLaunchAuthorizer, run_subprocess
 
 
-def run_interpreter_script(args: dict, *, workspace_path_fn) -> dict:
+def run_interpreter_script(
+    args: dict, *, workspace_path_fn, authorize_launch: ScriptLaunchAuthorizer | None = None
+) -> dict:
     language = args.get("language")
     script = args.get("script")
     runtime = args.get("runtime")
@@ -52,25 +53,15 @@ def run_interpreter_script(args: dict, *, workspace_path_fn) -> dict:
     input_val = args.get("input")
     if input_val is not None and not isinstance(input_val, str):
         raise RuntimeError("invalid arguments for tool interpreter_script: input must be a string")
-    artifact: Path | None = None
-    try:
-        if "###" in target.name:
-            prefix, suffix = target.name.split("###", 1)
-            fd, generated = tempfile.mkstemp(prefix=prefix, suffix=suffix, dir=target.parent)
-            artifact = Path(generated)
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(script)
-        else:
-            mode = "w" if overwrite else "x"
-            with target.open(mode, encoding="utf-8") as handle:
-                handle.write(script)
-            artifact = target
+    path, launch = prepare_script_launch(
+        runtime, target=target, cwd=cwd, script=script, stdin=input_val, authorize_launch=authorize_launch,
+    )
+    with script_artifact(path, target=target, script=script, persist=persist, overwrite=overwrite):
         try:
             result = run_subprocess(
-                [*runtime, str(artifact)],
+                launch,
                 cwd=cwd,
                 timeout_s=timeout_s,
-                env=dict(os.environ),
                 tool_name="interpreter_script",
                 input=input_val,
             )
@@ -81,13 +72,7 @@ def run_interpreter_script(args: dict, *, workspace_path_fn) -> dict:
             language=language,
             runtime=runtime,
             cwd=str(cwd),
-            script_path=str(artifact),
+            script_path=str(path),
             persist=persist,
         )
         return result
-    finally:
-        if artifact is not None and not persist:
-            try:
-                artifact.unlink()
-            except FileNotFoundError:
-                pass
