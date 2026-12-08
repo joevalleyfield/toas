@@ -432,7 +432,6 @@ Neither dated vote is a literal current queue.
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
 - **[T261204-state-batch-grant-and-run-friction]** Status: OPEN; dogfood UX observation
-- **[T261204-state-response-diagnostics-and-prose]** Surface exact JSON parse/shape diagnostics (parsed keys, missing/invalid    field, and trailing unconsumed text when `raw_decode` stops early) instead...
 - **[T261204-state-step-native-tool-call-fallback]** Status: OPEN; design capture
 - **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
