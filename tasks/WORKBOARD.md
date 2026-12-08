@@ -12,9 +12,13 @@ is the active follow-on after the
 [payload-bound policy cutover](closed/261109-payload-bound-execution-safety-hooks.md#slice-2-2026-12-08).
 Hooks now inspect the prepared invocation across all five execution lanes.
 The same launcher, working directory, script operand, and effective
-environment reach the subprocess after authorization. Next, bind the
-selected session path and recent turns from the submitted transcript.
-The unbounded-mode path-validator contract also remains open.
+environment reach the subprocess after authorization. Ordinary assistant
+payload hooks now see the selected session path and recent turns from the
+submitted transcript (914f8776). Fresh file, stdin, and editor submissions
+verified the snapshot and preserved the authored file and prior history.
+Decide how workspace policy should interact with state batches, state
+`/approve`, and CONTROL source references before extending the hook to those
+paths. The unbounded-mode path-validator contract also remains open.
 
 [State-batch attempt recovery](closed/261201-preserve-state-batch-result-identity.md)
 now returns the recorded USER/RESULT turns for `toas transcript <anchor>
