@@ -320,7 +320,7 @@ def _build_execution_request(
     )
     path_env = env_overrides.get("PATH") or os.environ.get("PATH")
     accessor = ExecutionContextAccessor(
-        read_file=lambda p: _workspace_path(p).read_text(encoding="utf-8"),
+        read_file=lambda p: _resolve_workspace_path(p, base=base, roots=roots).read_text(encoding="utf-8"),
         recent_turns=lambda _limit: (),
     )
     return ExecutionRequest(
@@ -380,18 +380,18 @@ def _workspace_config():
     return config_from_discovered_paths(workdir=workdir)
 
 
-def _workspace_path(path_arg: str) -> Path:
-    base = _WORKSPACE_BASE or Path.cwd().resolve()
-    roots = _WORKSPACE_ROOTS or [base]
+def _resolve_workspace_path(path_arg: str, *, base: Path, roots: tuple[Path, ...] | None) -> Path:
     candidate = Path(path_arg).expanduser()
     path = candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
-    if _WORKSPACE_MODE == "unbounded":
-        return path
-
-    allowed = any(path == root or root in path.parents for root in roots)
-    if not allowed:
+    if roots is not None and not any(path == root or root in path.parents for root in roots):
         raise RuntimeError("tool disallows path outside workspace")
     return path
+
+
+def _workspace_path(path_arg: str) -> Path:
+    base = _WORKSPACE_BASE or Path.cwd().resolve()
+    roots = None if _WORKSPACE_MODE == "unbounded" else tuple(_WORKSPACE_ROOTS or [base])
+    return _resolve_workspace_path(path_arg, base=base, roots=roots)
 
 
 def _run_shell(args: dict) -> dict:
