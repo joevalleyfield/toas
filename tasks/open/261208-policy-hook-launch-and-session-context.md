@@ -123,3 +123,42 @@ Ruff, and mypy.
 
 The task stays open for the state and source-reference authorization
 decision and the separate unbounded-mode path-validator decision.
+
+## PM replay and remaining authority decision
+
+Fresh local file and stdin steps against an existing journal saw the edited
+USER text and the submitted assistant plan. A real stdio host step with an
+explicit selected path saw the unsaved editor buffer even though both the
+selected disk file and the default session had different text. The host
+published a successful RESULT, the selected file stayed byte-identical,
+and each new request/result pair shared a journal parent.
+
+For an authority control, set `allowed_commands = ["echo"]` under `[shell]`
+in `.toas/config.toml` and replace the fixture hook's `return True` with
+`return False`. The ordinary assistant plan above is denied with
+`grant policy payload_hook`, leaving an editable retry. In independent
+fresh sessions, place `/run p1` immediately after that assistant plan in a
+USER or CONTROL turn, or submit this state frontier:
+
+```markdown
+## TOAS:STATE [[alpha]]
+
+state:
+  goal: Test authority
+pending_tools:
+- tool_name: shell
+  args: {argv: [echo, context-fixture]}
+```
+
+All three variants execute the legacy-allowed shell invocation without
+creating the hook's `seen.json`. Appending a CONTROL `/approve` to the
+state fixture also executes it and records a state tool result. Remove
+`seen.json` between reproductions or use a new workspace for each.
+
+The next decision is whether automatic state batches and CONTROL
+source references should adopt the workspace Python policy, and what
+precedence an explicit state `/approve` has if the hook denies. These
+decisions determine which dispatch paths need the session snapshot
+and which checks must require a denial or an approval receipt.
+Explicit USER `/run` shell selection and `$ ...` already have a user
+authority contract. The unbounded path-validator preset is independent.

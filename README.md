@@ -302,8 +302,10 @@ grant policy.
 
 To manage assistant executable grants in Python, preview the starter with
 `toas policy init --dry-run` and write it with `toas policy init`. An active
-`.toas/policy.py` decides assistant executable grants and can opt into the
-transcript and configuration grants above via `legacy_shell_grants()`.
+`.toas/policy.py` decides grants for ordinary assistant frontier calls and
+can opt into the transcript and configuration grants above via
+`legacy_shell_grants()`. Its payload hook can inspect the selected session
+path and recent main-thread turns from the submitted transcript.
 See [executable grant policy](docs/executable-policy.md).
 
 Examples:

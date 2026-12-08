@@ -1,7 +1,7 @@
 # Executable Grant Policy And Matcher Development
 
 Status: CURRENT  
-Applies to: Assistant execution of `shell`, `shell_script`, `python_script`, `powershell_script`, and `interpreter_script`.
+Applies to: Ordinary assistant frontier execution of `shell`, `shell_script`, `python_script`, `powershell_script`, and `interpreter_script`.
 
 ---
 
@@ -19,9 +19,16 @@ ordered, prefix-indexed policy of Python matchers.
    `env_overrides` reports changes relative to the process environment, with
    `None` for removed values. For script requests, `launch_argv` includes the
    inline script or the planned file operand. TOAS writes a script file only
-   after authorization. Transcript steps currently leave `session_path` unset
-   and return no recent turns. The request's `context_accessor.read_file` stays
-   within its declared workspace roots even in unbounded tool workspace mode.
+   after authorization. In a selected session, `session_path` is the absolute
+   transcript path. `context_accessor.recent_turns(n)` reads the last `n` parsed
+   main-thread turns from the submitted transcript, including the callable
+   frontier, in transcript order. It returns fresh dictionaries containing
+   `role` and `content`. A nonpositive limit returns an empty tuple. This
+   snapshot reflects submitted stdin and editor text and excludes closed
+   channel turns and durable history absent from the submission. Without a
+   supplied session context, the path is `None` and the turn tuple is empty.
+   The request's `context_accessor.read_file` stays within its declared
+   workspace roots even in unbounded tool workspace mode.
 2. **Tri-State Decision Model**:
    Matchers return `True` (allow), `False` (deny), or `None` (abstain).
 3. **Fail-Closed by Default**:
@@ -50,10 +57,12 @@ You may override this location in your project's `toas.toml` (or user config):
 policy_module = "scripts/security_policy.py"
 ```
 
-When a policy module is active, it decides assistant executable grants.
-Without a module, shell and shell-script calls use the legacy
+When a policy module is active, it decides grants for ordinary assistant
+frontier calls. Without a module, shell and shell-script calls use the legacy
 `shell.allowed_commands` grants. A module can explicitly consult those grants
-with `legacy_shell_grants()`.
+with `legacy_shell_grants()`. State pending shell batches and CONTROL `/run`
+source references currently use the effective shell grants directly.
+Shell operations selected by an explicit USER `/run` use user authority.
 
 Run `toas policy init --dry-run` to preview the starter policy, or run
 `toas policy init` to write it to `.toas/policy.py`. The starter combines
