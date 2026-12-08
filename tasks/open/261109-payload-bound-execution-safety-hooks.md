@@ -161,3 +161,20 @@ name with shell punctuation and weaken the legacy gate.
 This slice rejects non-boolean executable policy defaults, including truthy
 strings such as `"false"`, rather than coercing them to allow. No authorization
 precedence or transcript grant behavior is changed.
+
+## Settled decider interface and migration contract (2026-12-07)
+
+- **Typed request (`ExecutionRequest`):**
+  - Required (no defaults, forcing every runtime call site to wire them):
+    `tool_name`, `argv`, `cwd`, `env_overrides`, `workspace_roots`,
+    `context_accessor` (read-only `read_file` bounded to `workspace_roots` and
+    `recent_turns`), and `intent` (active user prompt, `STATE` goal, or
+    tool-call intent).
+  - Explicitly `| None = None` when N/A for a tool or stateless caller:
+    `script`, `stdin`, `resolved_executable`, `runtime_source`, `session_path`.
+- **Policy evaluation order on `ExecutableGrantPolicy`:**
+  `payload_hook(request)` -> `prefix_matchers(argv)` -> `default` (tri-state
+  `True` / `False` / `None` abstain).
+- **Pre-cutover convenience:** ship `.toas/policy.py` base/merge helpers and an
+  explicit `legacy_shell_grants()` matcher before cutting over authority so
+  workspaces can migrate off the temporary `glob:*` bridge cleanly.
