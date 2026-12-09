@@ -1135,6 +1135,10 @@ function! s:toas_apply_watch_events(run_id, events) abort
       if s:toas_note_tool_event_meta(a:run_id, l:event)
         let l:tool_meta_changed = 1
       endif
+      if get(l:event, 'type', '') ==# 'marker_decorations'
+        call s:toas_patch_user_markers(a:run_id, get(get(l:event, 'payload', {}), 'markers', []))
+        continue
+      endif
       let l:lane = get(l:event, 'lane', '')
       let l:phase = get(l:event, 'phase', '')
       if l:lane ==# 'llm_answer' && l:phase ==# 'start'
@@ -1759,6 +1763,48 @@ function! s:toas_replace_buffer_region(bufnr, start, end, lines, ...) abort
     endfor
   endif
   call winrestview(l:view)
+endfunction
+
+function! s:toas_patch_user_markers(run_id, markers) abort
+  if type(a:markers) != type([]) || empty(a:markers)
+    return
+  endif
+  if !has_key(s:toas_run_buffers, a:run_id)
+    return
+  endif
+  let l:bufnr = s:toas_run_buffers[a:run_id]
+  if !bufexists(l:bufnr)
+    return
+  endif
+  let l:region = s:toas_find_run_region(l:bufnr, a:run_id)
+  let l:limit = empty(l:region) ? len(getbufline(l:bufnr, 1, '$')) : l:region[0] - 1
+  if l:limit < 1
+    return
+  endif
+  let l:lines = getbufline(l:bufnr, 1, l:limit)
+  let l:header_lines = []
+  let l:i = 0
+  while l:i < len(l:lines)
+    if l:lines[l:i] =~# '^## TOAS:USER\s*$'
+      call add(l:header_lines, l:i + 1)
+    endif
+    let l:i += 1
+  endwhile
+  if empty(l:header_lines)
+    return
+  endif
+  let l:count = min([len(a:markers), len(l:header_lines)])
+  let l:offset = len(l:header_lines) - l:count
+  let l:k = 0
+  while l:k < l:count
+    let l:item = a:markers[len(a:markers) - l:count + l:k]
+    let l:marker = type(l:item) == type({}) ? get(l:item, 'marker', '') : ''
+    if l:marker !=# '' && l:marker =~# '^## TOAS:USER '
+      let l:lnum = l:header_lines[l:offset + l:k]
+      call s:toas_replace_buffer_region(l:bufnr, l:lnum, l:lnum, [l:marker], 1)
+    endif
+    let l:k += 1
+  endwhile
 endfunction
 
 function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abort

@@ -3726,3 +3726,33 @@ def test_run_step_new_session_starts_phonetic_sequence_at_alpha_despite_prior_ev
     assert u2["tokens"] < 30
 
 
+def test_run_step_emits_user_marker_decorations_before_generation(tmp_path):
+    from toas.config import OperatorConfig, SessionPolicy
+
+    events_seen: list[str] = []
+    decorated_batches: list[list[dict]] = []
+
+    def _on_markers(markers: list[dict]) -> None:
+        events_seen.append("markers")
+        decorated_batches.append(markers)
+
+    def _generate(_messages):
+        events_seen.append("generate")
+        return {"role": "assistant", "content": "Done."}
+
+    config = OperatorConfig(session=SessionPolicy(telemetry_decorations="compact"))
+    new_nodes, _ = run_step(
+        transcript="## TOAS:USER\n\nhello early\n",
+        log=[],
+        generate=_generate,
+        config=config,
+        on_marker_decorations=_on_markers,
+    )
+    assert events_seen == ["markers", "generate"]
+    assert len(decorated_batches) == 1
+    assert decorated_batches[0][0]["marker"].startswith("## TOAS:USER [alpha ")
+    assert "*" in decorated_batches[0][0]["marker"]
+    assert new_nodes[0]["marker"] == decorated_batches[0][0]["marker"]
+
+
+

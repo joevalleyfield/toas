@@ -84,11 +84,14 @@ def _build_step_kwargs(
     generation_fn,
     preview: bool = False,
     stream_stdout_enabled: bool | None = None,
+    on_marker_decorations: Callable[[list[dict]], None] | None = None,
 ):
     step_kwargs = {
         "generate": generation_fn,
     }
     params = inspect.signature(deps.step_fn).parameters
+    if on_marker_decorations is not None and "on_marker_decorations" in params:
+        step_kwargs["on_marker_decorations"] = on_marker_decorations
     if preview and "preview" in params:
         step_kwargs["preview"] = True
     if "command_cwd" in params:
@@ -197,6 +200,7 @@ def run_step(
     on_llm_completion: Callable[[GenerationCompletion], None] | None = None,
     on_projection_nodes: Callable[[list[dict]], None] | None = None,
     on_projection_delta: Callable[[str], None] | None = None,
+    on_marker_decorations: Callable[[list[dict]], None] | None = None,
     infer_from: str | None = None,
 ):
     deps = _build_step_cli_deps()
@@ -373,6 +377,8 @@ def run_step(
         build_kwargs["preview"] = True
     if stream_stdout_enabled is not None:
         build_kwargs["stream_stdout_enabled"] = stream_stdout_enabled
+    if on_marker_decorations is not None:
+        build_kwargs["on_marker_decorations"] = on_marker_decorations
     step_kwargs = _build_step_kwargs(**build_kwargs)
 
     with collect_result_spill_telemetry(), executable_grant_pause(pause_on_grant_denial):

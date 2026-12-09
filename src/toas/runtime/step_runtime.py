@@ -1624,6 +1624,7 @@ def run_step(  # noqa: PLR0913
     file_config: OperatorConfig | None = None,
     preview: bool = False,
     session_path: Path | None = None,
+    on_marker_decorations=None,
 ):
     step_mod = importlib.import_module("toas.step")
 
@@ -1701,6 +1702,21 @@ def run_step(  # noqa: PLR0913
     if not handoff.working_for_frontier and config.session.bootstrap_prompt_ref:
         return _bootstrap_seed_consequences(step_mod=step_mod, config=config)
 
+    handoff_new = _decorate_user_telemetry(
+        new_from_transcript=handoff.new_from_transcript,
+        working=handoff.working_for_frontier,
+        events=durable_events,
+        config=config,
+    )
+    if on_marker_decorations is not None:
+        markers = [
+            {"role": n["role"], "marker": n["marker"], "content": n.get("content", "")}
+            for n in handoff_new
+            if n.get("role") == "user" and isinstance(n.get("marker"), str)
+        ]
+        if markers:
+            on_marker_decorations(markers)
+
     callable_intent_present = _frontier_has_callable_intent(
         step_mod=step_mod,
         frontier=handoff.frontier,
@@ -1720,15 +1736,15 @@ def run_step(  # noqa: PLR0913
                 origin_kind="tool_call",
             )
         ]
-        new_from_transcript, consequences = _decorate_step_telemetry(
-            new_from_transcript=handoff.new_from_transcript,
+        consequences = _decorate_result_telemetry(
+            new_from_transcript=handoff_new,
             consequences=consequences,
             frontier=handoff.frontier,
             working=handoff.working_for_frontier,
             events=durable_events,
             config=config,
         )
-        return new_from_transcript + consequences, consequences
+        return handoff_new + consequences, consequences
     consequences, should_return_early = _execute_frontier_consequences(
         step_mod=step_mod,
         events=durable_events,
@@ -1763,8 +1779,8 @@ def run_step(  # noqa: PLR0913
             }
         )
         raise RuntimeError("callable frontier produced no consequences")
-    new_from_transcript, consequences = _decorate_step_telemetry(
-        new_from_transcript=handoff.new_from_transcript,
+    consequences = _decorate_result_telemetry(
+        new_from_transcript=handoff_new,
         consequences=consequences,
         frontier=handoff.frontier,
         working=handoff.working_for_frontier,
@@ -1772,42 +1788,20 @@ def run_step(  # noqa: PLR0913
         config=config,
     )
     if should_return_early:
-        return new_from_transcript + consequences, consequences
+        return handoff_new + consequences, consequences
 
-    return new_from_transcript + consequences, consequences
+    return handoff_new + consequences, consequences
 
 
-def _decorate_step_telemetry(
+def _telemetry_context(
     *,
     new_from_transcript: list[dict],
-    consequences: list[dict],
-    frontier: dict | None,
     working: list[dict],
     events: list[dict],
     config: OperatorConfig,
-) -> tuple[list[dict], list[dict]]:
-    telemetry_style = getattr(getattr(config, "session", None), "telemetry_decorations", "off")
-    if telemetry_style not in {"compact", "inline", "comment"}:
-        return new_from_transcript, consequences
-
-    from .turn_telemetry import (
-        allocate_turn_handle,
-        compute_cumulative_tokens,
-        compute_human_dwell_ms,
-        count_actual_turns,
-        decorate_result_node,
-        decorate_user_turn_node,
-        format_result_hierarchical_id,
-        is_human_user_turn,
-        resolve_node_handle,
-    )
-
+):
     session_policy = getattr(config, "session", None)
-    estimator = getattr(
-        session_policy,
-        "telemetry_token_estimator",
-        "adaptive",
-    )
+    estimator = getattr(session_policy, "telemetry_token_estimator", "adaptive")
     new_node_ids = {id(n) for n in new_from_transcript}
     prior_working = [n for n in working if id(n) not in new_node_ids]
     prior_ids = {n.get("id") for n in prior_working if isinstance(n, dict) and n.get("id")}
@@ -1817,10 +1811,35 @@ def _decorate_step_telemetry(
         prior_events = [e for e in events if isinstance(e, dict) and e.get("id") in prior_ids] or list(prior_working)
     else:
         prior_events = list(events)
-    cum_items = list(prior_events)
-
-    # 1. Human user turns in new_from_transcript
     mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
+    return session_policy, estimator, prior_working, prior_events, mode
+
+
+def _decorate_user_telemetry(
+    *,
+    new_from_transcript: list[dict],
+    working: list[dict],
+    events: list[dict],
+    config: OperatorConfig,
+) -> list[dict]:
+    telemetry_style = getattr(getattr(config, "session", None), "telemetry_decorations", "off")
+    if telemetry_style not in {"compact", "inline", "comment"}:
+        return new_from_transcript
+
+    from ..graph import format_short_message_id, message_id_for
+    from .turn_telemetry import (
+        allocate_turn_handle,
+        compute_cumulative_tokens,
+        compute_human_dwell_ms,
+        count_actual_turns,
+        decorate_user_turn_node,
+        is_human_user_turn,
+    )
+
+    session_policy, estimator, prior_working, prior_events, mode = _telemetry_context(
+        new_from_transcript=new_from_transcript, working=working, events=events, config=config,
+    )
+    cum_items = list(prior_events)
     user_ns = getattr(
         session_policy,
         "turn_user_namespace",
@@ -1835,8 +1854,6 @@ def _decorate_step_telemetry(
         mode=mode,
     )
     dwell_ms = compute_human_dwell_ms(prior_events)
-    from ..graph import format_short_message_id, message_id_for
-
     known_ids = [
         eid
         for item in events
@@ -1883,32 +1900,85 @@ def _decorate_step_telemetry(
                 tokens=tokens_count,
                 node_hint=node_hint,
             )
+    return new_from_transcript
 
-    # 2. Result nodes in consequences
+
+def _decorate_result_telemetry(
+    *,
+    new_from_transcript: list[dict],
+    consequences: list[dict],
+    frontier: dict | None,
+    working: list[dict],
+    events: list[dict],
+    config: OperatorConfig,
+) -> list[dict]:
+    telemetry_style = getattr(getattr(config, "session", None), "telemetry_decorations", "off")
+    if telemetry_style not in {"compact", "inline", "comment"}:
+        return consequences
+
     result_nodes = [node for node in consequences if node.get("role") == "result"]
-    if result_nodes:
-        frontier_idx = (
-            count_actual_turns(working[: working.index(frontier) + 1], mode=mode) - 1
-            if frontier in working
-            else (count_actual_turns(working, mode=mode) - 1 if working else 0)
-        )
-        parent_handle = resolve_node_handle(frontier, max(0, frontier_idx))
-        for op_idx, node in enumerate(result_nodes, start=1):
-            cum_items.append(node)
-            tokens_count = compute_cumulative_tokens(cum_items, heuristic=estimator)
-            hierarchical_id = format_result_hierarchical_id(
-                parent_handle,
-                plan_index=node.get("plan_index", 1),
-                op_index=op_idx,
-            )
-            decorate_result_node(
-                node,
-                style=telemetry_style,
-                turn_id=hierarchical_id,
-                tokens=tokens_count,
-            )
+    if not result_nodes:
+        return consequences
 
-    return new_from_transcript, consequences
+    from .turn_telemetry import (
+        compute_cumulative_tokens,
+        count_actual_turns,
+        decorate_result_node,
+        format_result_hierarchical_id,
+        resolve_node_handle,
+    )
+
+    _policy, estimator, _prior_working, prior_events, mode = _telemetry_context(
+        new_from_transcript=new_from_transcript, working=working, events=events, config=config,
+    )
+    cum_items = [*prior_events, *new_from_transcript]
+    frontier_idx = (
+        count_actual_turns(working[: working.index(frontier) + 1], mode=mode) - 1
+        if frontier in working
+        else (count_actual_turns(working, mode=mode) - 1 if working else 0)
+    )
+    parent_handle = resolve_node_handle(frontier, max(0, frontier_idx))
+    for op_idx, node in enumerate(result_nodes, start=1):
+        cum_items.append(node)
+        tokens_count = compute_cumulative_tokens(cum_items, heuristic=estimator)
+        hierarchical_id = format_result_hierarchical_id(
+            parent_handle,
+            plan_index=node.get("plan_index", 1),
+            op_index=op_idx,
+        )
+        decorate_result_node(
+            node,
+            style=telemetry_style,
+            turn_id=hierarchical_id,
+            tokens=tokens_count,
+        )
+    return consequences
+
+
+def _decorate_step_telemetry(
+    *,
+    new_from_transcript: list[dict],
+    consequences: list[dict],
+    frontier: dict | None,
+    working: list[dict],
+    events: list[dict],
+    config: OperatorConfig,
+) -> tuple[list[dict], list[dict]]:
+    decorated_new = _decorate_user_telemetry(
+        new_from_transcript=new_from_transcript,
+        working=working,
+        events=events,
+        config=config,
+    )
+    decorated_consequences = _decorate_result_telemetry(
+        new_from_transcript=decorated_new,
+        consequences=consequences,
+        frontier=frontier,
+        working=working,
+        events=events,
+        config=config,
+    )
+    return decorated_new, decorated_consequences
 
 
 
