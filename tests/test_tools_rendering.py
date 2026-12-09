@@ -912,7 +912,7 @@ def test_spill_scratch_path_is_portable(tmp_path, monkeypatch, windows_path):
 
         monkeypatch.setattr(type(scratch_dir), "relative_to", windows_relative_to)
 
-    content = "\n".join(f"symbol_{i}" for i in range(60))
+    content = "\n".join(f"symbol_{i}" for i in range(90))
     rendered = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir)
     (scratch_file,) = scratch_dir.iterdir()
     portable_path = f".toas/scratch/{scratch_file.name}"
@@ -1053,7 +1053,7 @@ def test_spill_inert_block_bytes_threshold(tmp_path):
 
 def test_render_fenced_output_spillover_and_opt_out(tmp_path):
     scratch_dir = tmp_path / ".toas" / "scratch"
-    content = "\n".join(f"item_{i}" for i in range(1, 50))
+    content = "\n".join(f"item_{i}" for i in range(1, 82))
 
     # Spills by default for kind="result"
     spilled = render_fenced_output(
@@ -1063,7 +1063,7 @@ def test_render_fenced_output_spillover_and_opt_out(tmp_path):
         scratch_dir=scratch_dir,
     )
     assert "Output exceeded threshold" in spilled
-    assert "lines=1..30 of 49" in spilled
+    assert "lines=1..40 of 81" in spilled
 
     # Opt-out via allow_spill=False
     not_spilled = render_fenced_output(
@@ -1074,7 +1074,7 @@ def test_render_fenced_output_spillover_and_opt_out(tmp_path):
         scratch_dir=scratch_dir,
     )
     assert "Output exceeded threshold" not in not_spilled
-    assert "item_49" in not_spilled
+    assert "item_81" in not_spilled
 
     # kind="file" does not spill by default
     file_block = render_fenced_output(
@@ -1085,6 +1085,34 @@ def test_render_fenced_output_spillover_and_opt_out(tmp_path):
         scratch_dir=scratch_dir,
     )
     assert "Output exceeded threshold" not in file_block
+
+
+@pytest.mark.parametrize(
+    ("line_count", "line_width", "spilled"),
+    [(50, 59, False), (80, 50, False), (81, 20, True), (40, 101, True)],
+)
+def test_default_python_probe_spill_respects_line_and_byte_budgets(tmp_path, monkeypatch, line_count, line_width, spilled):
+    monkeypatch.chdir(tmp_path)
+    expected_lines = [f"{i:03d} ".ljust(line_width - 1, "x") for i in range(line_count)]
+    stdout = "\n".join(expected_lines) + "\n"
+    result = {"tool_name": "python_script", "ok": True, "summary": "exit=0", "stdout": stdout, "stderr": ""}
+
+    with collect_result_spill_telemetry():
+        rendered = shape_result_content(result, collect_spill_telemetry=True)
+        [telemetry] = result_spill_telemetry(result)
+
+    assert ("spilled to" in rendered) is spilled
+    assert "kind=stdout" in rendered
+    [observation] = telemetry["outputs"]
+    assert (observation["original_lines"], observation["original_bytes"]) == (line_count, len(stdout))
+    assert observation["spilled"] is spilled
+    files = list(Path(".toas/scratch").glob("*.txt"))
+    if spilled:
+        [scratch] = files
+        assert scratch.read_text(encoding="utf-8") == stdout
+    else:
+        assert files == []
+        assert stdout in rendered
 
 
 def test_shape_result_content_get_structure_spills_oversized(tmp_path, monkeypatch):
@@ -1104,15 +1132,15 @@ def test_shape_result_content_get_structure_spills_oversized(tmp_path, monkeypat
     rendered = shape_result_content(result)
     assert rendered.startswith("[OK] get_structure: found 100 symbols\nOutput exceeded threshold (")
     assert "100 lines); spilled to `.toas/scratch/ib_" in rendered
-    assert "lines=1..30 of 100" in rendered
-    assert "[70 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path=\".toas/scratch/ib_" in rendered
+    assert "lines=1..40 of 100" in rendered
+    assert "[60 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path=\".toas/scratch/ib_" in rendered
     assert "under single-turn ephemerality" not in rendered
 
     rendered_ephem = shape_result_content(result, single_turn_ephemeral=True)
     assert "under single-turn ephemerality, sipping only the tail drops the previewed head unless persisted into state" in rendered_ephem
     assert "def.func_1 (10-15) mod.py" in rendered
-    assert "def.func_30 (300-305) mod.py" in rendered
-    assert "def.func_31" not in rendered
+    assert "def.func_40 (400-405) mod.py" in rendered
+    assert "def.func_41" not in rendered
 
 
 def test_shape_result_content_shell_stdout_spills_oversized(tmp_path, monkeypatch):
@@ -1123,16 +1151,16 @@ def test_shape_result_content_shell_stdout_spills_oversized(tmp_path, monkeypatc
         "tool_name": "shell",
         "ok": True,
         "summary": "exit=0",
-        "stdout": "\n".join(f"stdout_line_{i}" for i in range(1, 80)),
+        "stdout": "\n".join(f"stdout_line_{i}" for i in range(1, 82)),
         "stderr": "",
     }
     rendered = shape_result_content(result)
     assert "[OK] shell: exit=0\nstdout:\nOutput exceeded threshold (" in rendered
-    assert "lines=1..10,60..79 of 79" in rendered
+    assert "lines=1..10,52..81 of 81" in rendered
     assert "stdout_line_10\n" in rendered
-    assert "stdout_line_60\n" in rendered
-    assert "--- [49 lines omitted;" in rendered
-    assert "[49 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path=\".toas/scratch/ib_" in rendered
+    assert "stdout_line_52\n" in rendered
+    assert "--- [41 lines omitted;" in rendered
+    assert "[41 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path=\".toas/scratch/ib_" in rendered
     assert "under single-turn ephemerality" not in rendered
 
     with active_single_turn_ephemeral(True):
@@ -1308,20 +1336,20 @@ def test_render_read_file_intentional_bounded_spill_policy(tmp_path):
 
     scratch_dir = tmp_path / ".toas" / "scratch"
 
-    # 1. Unbounded exploratory read of 60 lines (> 40 lines): spills!
+    # 1. Unbounded exploratory read of 90 lines (> 80 lines): spills!
     unbounded_result = {
         "tool_name": "read_file",
         "path": "big.txt",
         "summary": "big.txt",
-        "content": "\n".join(f"line_{i}" for i in range(1, 61)),
+        "content": "\n".join(f"line_{i}" for i in range(1, 91)),
         "bounded": False,
     }
     rendered_unbounded = render_read_file_success(
         unbounded_result, status="OK", tool_name="read_file", scratch_dir=scratch_dir
     )
     assert "Output exceeded threshold (" in rendered_unbounded
-    assert "60 lines); spilled to `" in rendered_unbounded
-    assert "lines=1..30 of 60" in rendered_unbounded
+    assert "90 lines); spilled to `" in rendered_unbounded
+    assert "lines=1..40 of 90" in rendered_unbounded
 
     # 2. Intentional bounded read of 100 lines: allowed under 500 lines, does NOT spill!
     bounded_result_100 = {
@@ -1464,11 +1492,11 @@ def test_single_turn_ephemerality_conditions(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "relative_path,line_count,should_spill",
     [
-        (".toas/scratch/output.txt", 41, False),
+        (".toas/scratch/output.txt", 81, False),
         (".toas/scratch/output.txt", 500, False),
         (".toas/scratch/output.txt", 501, True),
-        ("ordinary.txt", 41, True),
-        (".toas/scratch-other/output.txt", 41, True),
+        ("ordinary.txt", 81, True),
+        (".toas/scratch-other/output.txt", 81, True),
     ],
 )
 def test_read_file_scratch_ingestion_threshold(tmp_path, monkeypatch, relative_path, line_count, should_spill):
@@ -1484,7 +1512,7 @@ def test_read_file_scratch_ingestion_threshold(tmp_path, monkeypatch, relative_p
     assert ("Output exceeded threshold" in rendered) is should_spill
     if not should_spill:
         assert f"line_{line_count}\n" in rendered
-        assert "lines=1..30 of" not in rendered
+        assert "lines=1..40 of" not in rendered
 
 
 @pytest.mark.parametrize("byte_count,should_spill", [(49_999, False), (50_001, True)])

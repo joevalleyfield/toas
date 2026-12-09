@@ -996,7 +996,7 @@ def test_shell_script_tool_runs_allowed_script():
 def test_shell_script_compound_command_scales_spill_threshold_with_500_line_cap():
     five_parts = " && ".join(["echo ok"] * 5)
     res_five = execute_call({"tool_name": "shell_script", "args": {"script": five_parts}})
-    assert res_five["threshold_lines"] == 200
+    assert res_five["threshold_lines"] == 400
     assert res_five["threshold_bytes"] == 20000
 
     twenty_parts = " && ".join(["echo ok"] * 20)

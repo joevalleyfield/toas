@@ -2638,9 +2638,9 @@ def test_run_step_prints_user_bridge_before_result_for_user_callable_tail(monkey
 @pytest.mark.parametrize(
     ("role", "tool_name", "options", "threshold", "spills"),
     [
-        ("USER", None, "", 80, False),
-        ("USER", "shell_script", "", 80, False),
-        ("ASSISTANT", "shell_script", "", 80, False),
+        ("USER", None, "", 160, False),
+        ("USER", "shell_script", "", 160, False),
+        ("ASSISTANT", "shell_script", "", 160, False),
         ("USER", "shell", "spill: tail", None, True),
         ("ASSISTANT", "shell_script", "threshold_lines: 40", 40, True),
     ],
@@ -2650,8 +2650,12 @@ def test_step_respects_compound_shell_spill_budget(role, tool_name, options, thr
     command = "head -30 first.txt && head -30 second.txt"
     for source in ("first", "second"):
         Path(f"{source}.txt").write_text("".join(f"{source}-{n:02d}\n" for n in range(30)), encoding="utf-8")
-    if options == "threshold_lines: 40":
-        Path(".toas/config.toml").write_text("[spill]\nthreshold_lines = 70\n", encoding="utf-8")
+    if options in {"spill: tail", "threshold_lines: 40"}:
+        workspace_threshold = 40 if options == "spill: tail" else 70
+        Path(".toas/config.toml").write_text(
+            f"[spill]\nthreshold_lines = {workspace_threshold}\n",
+            encoding="utf-8",
+        )
     content = f"$ {command}"
     if tool_name:
         field = "script" if tool_name == "shell_script" else "command"
@@ -2670,7 +2674,7 @@ def test_step_respects_compound_shell_spill_budget(role, tool_name, options, thr
     [result] = [event["payload"] for event in events if event.get("kind") == "tool_result"]
     assert result["ok"]
     assert result.get("threshold_lines") == threshold
-    assert result.get("threshold_bytes") == (8000 if threshold == 80 else None)
+    assert result.get("threshold_bytes") == (8000 if threshold == 160 else None)
     assert ("spilled to" in rendered) is spills
     assert "kind=stdout" in rendered
     assert "kind=file" not in rendered
@@ -4749,7 +4753,7 @@ def test_control_mixed_retry_replays_typed_context_and_config(monkeypatch, tmp_p
     session.write_text(source, encoding="utf-8")
     cli.run_step()
     rendered = capsys.readouterr().out
-    assert "spill.threshold_lines = 40" in rendered
+    assert "spill.threshold_lines = 80" in rendered
     assert rendered.rstrip().endswith("/config set spill.threshold_lines nope\n/workspace reset")
     events = read_log(str(events_path))
     msg_id = message_lineage(events)[-1]["id"]
