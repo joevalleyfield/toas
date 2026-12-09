@@ -3,11 +3,13 @@ FKA:
 AKA: hot journal rollover policy carryover; LCP carryover on events.jsonl rotation
 Legacy index:
 
-keywords: active, feature, architecture, storage, graph, policy, runtime
+keywords: deferred, feature, architecture, storage, graph, policy, runtime
 
-Related: `260804-automatic-hot-journal-rollover`
+Related: `260804-automatic-hot-journal-rollover`; `261208-content-addressed-message-ids`
 
 # Carry active branch LCP and policy across hot-journal rollover
+
+> **Status (2026-12-08):** On the back burner while designing `261208-content-addressed-message-ids` (which resolves cross-segment ID collisions and simplifies LCP carryover).
 
 Preserve the stepping branch's active policy (`llm.target`, `shell.allowed_commands`, `config_overrides`) and LCP state when `seal_hot_journal` rotates `.toas/events.jsonl` into `.toas/segments/`.
 
