@@ -31,6 +31,7 @@ from toas.graph import (
     find_index_by_id,
     find_logical_index_by_id,
     find_logical_indexes_by_id,
+    format_short_message_id,
     fsck_logical_history,
     latest_coordination_states,
     list_heads,
@@ -1497,9 +1498,11 @@ def test_project_transcript_resolves_selectors_by_handle_and_prefix():
     trans_bravo = project_transcript(events, head_id="bravo")
     assert "hello" in trans_bravo and "hi" in trans_bravo and "more" not in trans_bravo
 
-    # Resolve by prefix match (not exact)
-    trans_prefix = project_transcript(events, head_id="evt_02k8")
+    # Resolve by prefix match (unambiguous) and reject ambiguous prefix
+    trans_prefix = project_transcript(events, head_id="evt_02k8c")
     assert "hello" in trans_prefix and "hi" in trans_prefix and "more" not in trans_prefix
+    with pytest.raises(ValueError, match="ambiguous message id prefix"):
+        project_transcript(events, head_id="evt_02k8")
 
     # Resolve by phonetic handle fallback (third turn is index 2 -> charlie)
     trans_charlie = project_transcript(events, head_id="charlie")
@@ -3122,6 +3125,28 @@ def test_message_id_for_is_deterministic_sha256_and_includes_channel():
     assert len(root_none) == 54
     assert set(root_none[2:]).issubset(set("0123456789abcdefghjkmnpqrstvwxyz"))
     assert root_none != message_id_for(parent="n0", role="user", content="hello", channel="help")
+
+
+def test_format_short_message_id_and_prefix_resolution(tmp_path):
+    id_a = "m_ab3f91c200000000000000000000000000000000000000000000"
+    id_b = "m_ab3g000000000000000000000000000000000000000000000000"
+    id_c = "m_zz99999999999999999999999999999999999999999999999999"
+
+    assert format_short_message_id(id_c, [id_a, id_b, id_c]) == "m_z*z99999"
+    assert format_short_message_id(id_a, [id_a, id_b, id_c]) == "m_ab3f*91c"
+    assert format_short_message_id("n1", [id_a, "n1"]) == "n1"
+
+    from toas.graph import resolve_message_id_matches
+
+    events = [
+        {"id": id_a, "parent": "n0", "role": "user", "content": "A"},
+        {"id": id_b, "parent": id_a, "role": "assistant", "content": "B"},
+        {"id": id_c, "parent": id_b, "role": "user", "content": "C"},
+    ]
+    assert resolve_message_id_matches(events, "m_z*z999999") == [id_c]
+    assert resolve_message_id_matches(events, "ab3f") == [id_a]
+    assert resolve_message_id_matches(events, "ab3") == [id_a, id_b]
+    assert resolve_message_id_matches(events, "") == []
 
 
 def test_write_message_events_is_idempotent_for_existing_content_hash(tmp_path):

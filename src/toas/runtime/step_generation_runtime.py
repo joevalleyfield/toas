@@ -355,12 +355,34 @@ class GenerationRunner:
                 heuristic=estimator,
                 current_usage=model_call.get("usage"),
             )
+            from ..graph import format_short_message_id, message_id_for
+
+            known_ids = [
+                eid
+                for item in history_items
+                if isinstance((eid := item.get("id")), str)
+            ]
+            parent_id = next(
+                (
+                    item["id"]
+                    for item in reversed(history_items)
+                    if "role" in item and "content" in item and isinstance(item.get("id"), str)
+                ),
+                None,
+            )
+            predicted_id = message_id_for(
+                parent=parent_id,
+                role=str(node.get("role", "assistant")),
+                content=str(node.get("content", "")),
+            )
+            node_hint = format_short_message_id(predicted_id, [*known_ids, predicted_id])
             telemetry = format_turn_telemetry(
                 turn_id=turn_id,
                 target=target,
                 duration_ms=duration_ms,
                 timestamp=datetime.now(timezone.utc),
                 tokens=tokens_count,
+                node_hint=node_hint,
                 style=telemetry_style,
             )
             if telemetry:

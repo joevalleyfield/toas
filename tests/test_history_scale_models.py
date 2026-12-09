@@ -214,11 +214,14 @@ def test_transcript_rehydrated_hot_prefix_after_rotation_projects_hot_surfaces(
     assert "Continue from that plan" in graph.text
     assert "Plan the bridge" in graph.text
 
+    from toas.graph import format_short_message_id
+
+    known_hot = [event["id"] for event in materialized]
     selected_graph = graph_text(events_path=events_path, source_tokens=["segments", "hot"])
     assert "stitch:" not in selected_graph.text
     assert "000001:n1 u Plan the bridge" in selected_graph.text
-    assert f"hot:{first_id[:10]} u Plan the bridge" in selected_graph.text
-    assert f"hot:{materialized[2]['id'][:10]} u Continue from that plan" in selected_graph.text
+    assert f"hot:{format_short_message_id(first_id, known_hot)} u Plan the bridge" in selected_graph.text
+    assert f"hot:{format_short_message_id(materialized[2]['id'], known_hot)} u Continue from that plan" in selected_graph.text
 
 
 def test_selected_source_lineage_projections_share_anchor_semantics(tmp_path):

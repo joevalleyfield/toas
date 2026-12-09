@@ -60,8 +60,14 @@ def graph_from_message_events(events: list[dict]) -> Graph:
         seen_ids.add(event_id)
         message_events.append(event)
 
+    known_ids = [
+        local_id
+        for event in message_events
+        if isinstance((raw_id := event.get("id")), str)
+        for local_id in (raw_id.split(":", 1)[1] if ":" in raw_id else raw_id,)
+    ]
     for event in message_events:
-        nodes_by_id[event["id"]] = Node(event["id"], _event_label(event))
+        nodes_by_id[event["id"]] = Node(event["id"], _event_label(event, known_ids=known_ids))
         graph.ordered_nodes.append(nodes_by_id[event["id"]])
 
     for event in message_events:
@@ -77,15 +83,15 @@ def graph_from_message_events(events: list[dict]) -> Graph:
     return graph
 
 
-def _event_label(event: dict) -> str:
+def _event_label(event: dict, *, known_ids: list[str] | tuple[str, ...] = ()) -> str:
+    from ..graph import format_short_message_id
+
     message_id = str(event["id"])
     if ":" in message_id:
         prefix, local = message_id.split(":", 1)
-        display_id = f"{prefix}:{local[:10]}" if local.startswith("m_") and len(local) > 14 else message_id
-    elif message_id.startswith("m_") and len(message_id) > 14:
-        display_id = message_id[:10]
+        display_id = f"{prefix}:{format_short_message_id(local, known_ids)}"
     else:
-        display_id = message_id
+        display_id = format_short_message_id(message_id, known_ids)
     role = str(event["role"]).strip().lower()
     role_char = role[:1] or "?"
     content_lines = str(event["content"]).splitlines()

@@ -6,6 +6,7 @@ from pathlib import Path
 from .graph import (
     list_heads,
     read_log,
+    resolve_message_id_matches,
     selected_history_sources,
     selected_scope_lcp_stitch,
 )
@@ -85,9 +86,10 @@ def anchor_id_for_selected_sources(
     if len(selected_sources) < 2:
         source_id, events = selected_sources[0]
         local_id = local_anchor_id_for_source(anchor_id, source_id=source_id)
-        if not source_contains_message_id(events, local_id):
+        resolved = resolve_source_message_id(events, local_id, anchor_id=anchor_id)
+        if resolved is None:
             raise SystemExit(f"projection anchor not found: {anchor_id}")
-        return local_id
+        return resolved
 
     stitched_anchor = stitched_anchor_id(selected_sources, anchor_id=anchor_id)
     if stitched_anchor is not None:
@@ -99,14 +101,15 @@ def anchor_id_for_selected_sources(
         source_events = next((events for candidate_id, events in selected_sources if candidate_id == source_id), None)
         if source_events is None:
             raise SystemExit(f"projection anchor source not selected: {source_id}")
-        if not source_contains_message_id(source_events, local_id):
+        resolved = resolve_source_message_id(source_events, local_id, anchor_id=anchor_id)
+        if resolved is None:
             raise SystemExit(f"projection anchor not found: {anchor_id}")
-        return format_qualified_node_id((source_id, local_id))
+        return format_qualified_node_id((source_id, resolved))
 
     matches = [
-        (source_id, anchor_id)
+        (source_id, resolved)
         for source_id, events in selected_sources
-        if source_contains_message_id(events, anchor_id)
+        if (resolved := resolve_source_message_id(events, anchor_id, anchor_id=anchor_id)) is not None
     ]
     if not matches:
         raise SystemExit(f"projection anchor not found: {anchor_id}")
@@ -153,8 +156,13 @@ def qualified_anchor_tuple(anchor_id: str) -> tuple[str, str] | None:
     return source_id, local_id
 
 
-def source_contains_message_id(events: list[dict], message_id: str) -> bool:
-    return any(event.get("id") == message_id and "role" in event and "content" in event for event in events)
+def resolve_source_message_id(
+    events: list[dict], message_id: str, *, anchor_id: str | None = None
+) -> str | None:
+    matches = resolve_message_id_matches(events, message_id)
+    if len(matches) > 1:
+        raise SystemExit(f"projection anchor is ambiguous: {anchor_id or message_id}")
+    return matches[0] if matches else None
 
 
 def qualified_message_events_for_selected_sources(selected_sources: list[tuple[str, list[dict]]]) -> list[dict]:
@@ -235,9 +243,18 @@ def exact_projection_anchor(
     eligible = [events for name, events in selected_sources if source_id is None or name == source_id]
     if source_id is not None and not eligible:
         raise SystemExit(f"projection anchor source not selected: {source_id}")
-    matches = [events for events in eligible if source_contains_message_id(events, local_id)]
+    matches = [
+        resolved
+        for events in eligible
+        if (resolved := resolve_source_message_id(events, local_id, anchor_id=anchor_id)) is not None
+    ]
     if not matches:
         raise SystemExit(f"projection anchor not found: {anchor_id}")
     if len(matches) > 1:
         raise SystemExit(f"projection anchor is ambiguous across selected sources: {anchor_id}; use a qualified id")
-    return matches[0], local_id
+    matched_events = next(
+        events
+        for events in eligible
+        if resolve_source_message_id(events, local_id, anchor_id=anchor_id) == matches[0]
+    )
+    return matched_events, matches[0]
