@@ -5,22 +5,53 @@ Legacy index:
 
 keywords: active, ux, state-step, schema, low-hanging-fruit
 
-# Normalize misplaced top-level state keys out of state.context
+# Preserve field paths in proposed state patches
 
-Prevent small-expert models (e.g. 3B active experts) from drifting top-level state keys (`status`, `risks`, `open_questions`, `next_steps`) into `state.context`, either via prompt tightening, deterministic post-merge cleanup in `state_step.py`, or both.
+## Observed
 
-## Context
+In the scratch-workspace episode journal, `st_7db08b40a72b45aaa8db9336ae8ee905`
+introduced `context.open_questions` while the authored state already
+had top-level `open_questions`. The later transition
+`st_69b7909b98ef4935a90a3e9c6c3c794e` put updates to existing
+top-level `status`, `next_steps`, `open_questions`, `risks`, and
+`notes` under `state_patch.context` alongside genuine context changes.
+The next state retained both sets of fields, leaving the top-level values
+stale. A later seed in the same episode used the intended paths.
 
-Observed in `.toas/session-261208-1851-create-a-scratch-workspace.md`: the model nested `status`, `risks`, and `open_questions` inside `state.context` alongside the top-level `state` keys.
+## Change
 
-## Scope
+The default state-step instructions now tell models to update existing fields
+at the paths in the supplied state. A mixed JSON example shows a top-level
+`next_steps` change and a `context.environment` change in the same patch.
+The protocol accepts open-ended nested state, so the instructions derive paths
+from the supplied structure. Automatic promotion would require deciding which
+value wins when both paths exist and whether a nested path was intentional.
 
-1. Decide between / combine:
-   - Deterministic harness normalization (e.g. promoting/deduplicating misplaced `status`/`risks`/`open_questions`/`next_steps` from `state.context` when top-level keys already exist or belong at root).
-   - Tightening `swe_v1` / state-step instructions so the schema boundary for `context` vs. top-level `state` is explicit.
-2. Add regression tests for `state_patch` normalization.
+## Verification
 
-## Acceptance
+- `toas prompt state/instructions_v1` rendered the added rule and example.
+- At baseline `211a690b`, stepping an alpha state with root `status: probing`
+  against a loopback model that put `status: ready` under
+  `state_patch.context` left the root status at `probing` and added
+  `context.status: ready` in the emitted STATE/2 and durable transition.
+  The request had no field-location guidance.
+- The candidate's live model request included the rule and example. A
+  deterministic mixed patch updated four root fields and
+  `context.environment` at their original paths, preserved custom context
+  data, and recorded the same patch and result it projected in STATE/2. An
+  intentionally nested duplicate still preserved both paths. Each step left
+  its authored transcript byte-identical.
+- A paired synthetic state update on Qwen 4 A3B Q8_K_XL kept all four fields
+  at root with both the baseline and revised instructions. This confirms a
+  valid live response with the new prompt. The original drift did not recur
+  in that fixture.
+- `./scripts/check.sh` passed with 4,506 tests, nine skips, 100.00% statement
+  coverage, 17 acceptance scenarios, Ruff, and mypy.
 
-- Misplaced top-level state keys inside `state.context` are prevented or normalized cleanly without losing data.
-- `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and mypy.
+## Remaining acceptance
+
+Keep the task open through the next comparable natural local-model episode.
+Inspect a comparable patch in the new request/response trace and compare its
+paths with the authored state, projected STATE turn, and durable transition.
+If drift recurs, capture a minimal failing proposal and decide which contexts
+require a diagnostic before changing merge behavior.

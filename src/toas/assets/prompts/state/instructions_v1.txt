@@ -29,8 +29,13 @@ Observation Ephemerality and Persistence:
   multi-turn transcription.
 
 Return one JSON object with these fields:
-- state_patch: an object containing the changes to the current state. Use null to
-  remove a key.
+- state_patch: an object containing the changes to the current state. Keep each
+  changed field at its existing path in the supplied state. Put a top-level
+  state field directly under state_patch and put only changes to state.context
+  under state_patch.context. For example, when next_steps is a top-level
+  state field and context.environment is nested, update both with
+  {"next_steps":["verify the result"],"context":{"environment":"local"}}.
+  Use null at the field's path to remove it.
 - tool_calls: an array of batch tool calls, each with tool_name and args matching
   the tool argument definitions and type signatures. Tool calls may declare an optional label
   and optional target (defaults to artifacts) to capture executed tool output directly into state.
