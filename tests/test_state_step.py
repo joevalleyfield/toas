@@ -3602,8 +3602,28 @@ def test_parse_state_response_rejects_ambiguity_and_missing_fields(tmp_path):
 
     # Unrecognized XML-only failure without JSON proposal or valid <tool_call>
     content_xml_only = "<thought>just thinking</thought>"
-    with pytest.raises(json.JSONDecodeError, match="no valid state-step JSON proposal"):
+    with pytest.raises(json.JSONDecodeError, match="no valid state-step JSON proposal") as xml_exc_info:
         _parse_state_response(content_xml_only)
+    assert "line 1 column 1" not in str(xml_exc_info.value)
+
+    # Fenced JSON syntax error must surface inner JSONDecodeError, snippet, and line/col
+    bad_fenced = (
+        "Prose before fence.\n"
+        "```json\n"
+        '{\n  "state_patch": {"step": 4b},\n  "tool_calls": []\n}\n'
+        "```\n"
+    )
+    with pytest.raises(json.JSONDecodeError, match="Expecting ',' delimiter") as bad_exc_info:
+        _parse_state_response(bad_fenced)
+    assert '"step": 4b' in str(bad_exc_info.value)
+    assert "line 4 column" in str(bad_exc_info.value)
+    assert isinstance(bad_exc_info.value.__cause__, json.JSONDecodeError)
+
+    # Long offending line is bounded around the error position
+    long_bad = '{\n  "state_patch": {"note": "' + ("x" * 200) + '", "step": 4b}\n}'
+    with pytest.raises(json.JSONDecodeError, match="Expecting ',' delimiter") as long_exc_info:
+        _parse_state_response(long_bad)
+    assert '"step": 4b' in str(long_exc_info.value)
 
     # Missing state_patch in step_state must be rejected
     with pytest.raises(
