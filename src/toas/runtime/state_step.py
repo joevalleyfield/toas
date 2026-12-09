@@ -730,7 +730,9 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
     try:
         payload = yaml.safe_load(body) or {}
     except yaml.YAMLError as exc:
-        raise ValueError(f"invalid YAML in state turn: {exc}") from exc
+        from .yaml_healing import format_yaml_error
+
+        raise ValueError(format_yaml_error(exc, body, label="YAML in state turn")) from exc
     if not isinstance(payload, dict):
         raise ValueError("state turn body must be a mapping")
     if "protocol" in payload:

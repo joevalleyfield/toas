@@ -258,7 +258,12 @@ def handle_state_command(
             lines = raw.splitlines()
             if len(lines) >= 2 and lines[-1].strip() == "```":
                 raw = "\n".join(lines[1:-1]).strip()
-        parsed_seed = yaml.safe_load(raw)
+        try:
+            parsed_seed = yaml.safe_load(raw)
+        except yaml.YAMLError as exc:
+            from .yaml_healing import format_yaml_error
+
+            raise ValueError(format_yaml_error(exc, raw, label="/state seed YAML")) from exc
         if isinstance(parsed_seed, dict):
             nested_state = parsed_seed.get("state")
             seed_state = nested_state if isinstance(nested_state, dict) else parsed_seed

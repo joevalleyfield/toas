@@ -224,3 +224,39 @@ def heal_assistant_completion(content: str) -> str:
 
     return content
 
+
+def format_yaml_error(
+    exc: yaml.YAMLError,
+    source_text: str | None = None,
+    *,
+    label: str = "YAML",
+) -> str:
+    """Format a PyYAML error into a single-line diagnostic with location and offending line."""
+    problem = getattr(exc, "problem", None)
+    context = getattr(exc, "context", None)
+    parts = [p for p in (problem, context) if isinstance(p, str) and p]
+    if len(parts) == 2:
+        detail = f"{parts[0]} ({parts[1]})"
+    elif parts:
+        detail = parts[0]
+    else:
+        detail = str(exc).splitlines()[0] if str(exc) else "parse error"
+
+    mark = getattr(exc, "problem_mark", None)
+    if mark is None:
+        return f"invalid {label}: {detail}"
+
+    line_no = int(mark.line) + 1
+    col_no = int(mark.column) + 1
+    location = f"line {line_no}, col {col_no}"
+    if isinstance(source_text, str):
+        lines = source_text.splitlines()
+        if 0 <= mark.line < len(lines):
+            snippet = lines[mark.line].strip()
+            if len(snippet) > 120:
+                snippet = snippet[:117] + "..."
+            if snippet:
+                location += f"; line_text={snippet!r}"
+    return f"invalid {label}: {detail} ({location})"
+
+
