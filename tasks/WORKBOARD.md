@@ -456,7 +456,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261208-carry-active-policy-on-journal-rollover]** Preserve the stepping branch's active policy (`llm.target`, `shell.allowed_commands`, `config_overrides`) and LCP state when `seal_hot_journal` rotate...
 - **[T261208-content-addressed-message-ids]** Replace sequential file-local message IDs (`n1`, `n2`, ...) in `events.jsonl` with deterministic git-style content+parent hashes derived from `(parent...
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261208-transcript-shortest-prefix-id-hints]** Surface the tip (or per-turn) content-addressed `m_<crockford-base32>` ID as a 7-character hint with `*` marking the shortest unique prefix among know...
@@ -525,10 +524,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261208-remove-search-limit-cap]** Allow `search` `limit` to accept any positive integer (or `null` for unbounded) while keeping the `limit=20` default when omitted.
+- **[T261208-carry-active-policy-on-journal-rollover]** Preserve the stepping branch's active policy (`llm.target`, `shell.allowed_commands`, `config_overrides`) and LCP state when `seal_hot_journal` rotate...
 - **[T261208-add-find-tool]** Add a `find` tool for listing workspace files and directories by glob pattern, type, and depth, reducing model tool-name hallucinations.
 - **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
 - **[T261206-state-stale-plan-replay]** Status: DONE; active-frontier replay verified.
-- **[T261206-state-mode-shorthand-intent-gap]** Status: DONE; regression, fresh CLI replay, and full check verified
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

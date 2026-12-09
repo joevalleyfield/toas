@@ -207,6 +207,9 @@ def has_reasoning_blocks(content: str) -> bool:
 
 
 def read_log(path: str) -> list[dict]:
+    from .graph_rotation_edges import recover_staged_rollover_carryover
+
+    recover_staged_rollover_carryover(path)
     p = Path(path)
     if not p.exists():
         return []
