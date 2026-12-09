@@ -1186,3 +1186,22 @@ def test_generation_cache_hints_config_and_toml_roundtrip(tmp_path):
         sources = build_config_sources(file_nested={}, session_overrides={}, operator_config=defaults)
         assert sources["generation.id_slot"] == "env"
         assert sources["generation.cache_prompt"] == "env"
+
+
+def test_workspace_readable_paths_defaults_and_exact_replacement(tmp_path):
+    from toas.config import DEFAULT_READABLE_PATHS
+
+    defaults = OperatorConfig()
+    assert defaults.workspace.readable_paths == DEFAULT_READABLE_PATHS
+    assert "~/.agents/skills" in defaults.workspace.readable_paths
+    assert "workspace.readable_paths" in valid_config_keys()
+
+    custom = apply_dotted_override(defaults, "workspace.readable_paths", "/opt/skills, ~/.local/skills")
+    assert custom.workspace.readable_paths == ("/opt/skills", "~/.local/skills")
+
+    cleared = apply_dotted_override(defaults, "workspace.readable_paths", "[]")
+    assert cleared.workspace.readable_paths == ()
+
+    toml = tmp_path / "toas.toml"
+    toml.write_text('[workspace]\nreadable_paths = ["/only/this/dir"]\n', encoding="utf-8")
+    assert config_from_file(toml).workspace.readable_paths == ("/only/this/dir",)

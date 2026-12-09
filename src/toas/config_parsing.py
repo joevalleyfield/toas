@@ -198,6 +198,8 @@ def parse_config_value(
         return tuple(part.strip() for part in raw.split(",") if part.strip())
     if dotted_key == "prompt.constraints":
         return tuple(part.strip() for part in raw.split(",") if part.strip())
+    if dotted_key == "workspace.readable_paths":
+        return () if raw.strip() == "[]" else tuple(part.strip() for part in raw.split(",") if part.strip())
     if dotted_key == "backend_startup.thinking_budget_tokens":
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key == "backend.managed_local":

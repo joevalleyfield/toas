@@ -347,6 +347,19 @@ class SpillPolicy:
 
 
 
+DEFAULT_READABLE_PATHS: tuple[str, ...] = (
+    "~/.agents/skills",
+    "~/.gemini/antigravity/skills",
+    "~/.gemini/antigravity/builtin/skills",
+    "~/.config/toas/skills",
+)
+
+
+@dataclass(frozen=True)
+class WorkspacePolicy:
+    readable_paths: tuple[str, ...] = DEFAULT_READABLE_PATHS
+
+
 @dataclass(frozen=True)
 class OperatorConfig:
     extraction: ExtractionPolicy = field(default_factory=ExtractionPolicy)
@@ -364,6 +377,7 @@ class OperatorConfig:
     backend: BackendPolicy = field(default_factory=BackendPolicy)
     diagnostics: DiagnosticsPolicy = field(default_factory=DiagnosticsPolicy)
     spill: SpillPolicy = field(default_factory=SpillPolicy)
+    workspace: WorkspacePolicy = field(default_factory=WorkspacePolicy)
 
 
 # ---------------------------------------------------------------------------
@@ -439,6 +453,7 @@ def apply_overrides(config: OperatorConfig, nested: dict) -> "OperatorConfig":
                 "DiagnosticsPolicy": DiagnosticsPolicy,
                 "SpillPolicy": SpillPolicy,
                 "SpillProfile": SpillProfile,
+                "WorkspacePolicy": WorkspacePolicy,
             },
         ),
     )

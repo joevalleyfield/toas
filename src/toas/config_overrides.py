@@ -322,6 +322,13 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         spill_values["profiles"] = spill_profiles
     spill = classes["SpillPolicy"](**spill_values) if "SpillPolicy" in classes else None
 
+    workspace_values = dict(merged.get("workspace", {}))
+    if isinstance(workspace_values.get("readable_paths"), list):
+        workspace_values["readable_paths"] = tuple(
+            str(item).strip() for item in workspace_values["readable_paths"] if str(item).strip()
+        )
+    workspace = classes["WorkspacePolicy"](**workspace_values) if "WorkspacePolicy" in classes else None
+
     kwargs: dict[str, object] = {
         "extraction": extraction,
         "generation": generation,
@@ -339,4 +346,6 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     }
     if spill is not None:
         kwargs["spill"] = spill
+    if workspace is not None:
+        kwargs["workspace"] = workspace
     return classes["OperatorConfig"](**kwargs)

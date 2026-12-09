@@ -1009,6 +1009,33 @@ def test_shell_script_allows_expanded_readonly_defaults():
     assert result["stdout"] == "ok"
 
 
+def test_readable_paths_allow_read_only_tools_but_disallow_writes(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    home = tmp_path / "home"
+    skill_dir = home / ".agents" / "skills" / "demo-skill"
+    skill_dir.mkdir(parents=True)
+    skill_file = skill_dir / "SKILL.md"
+    skill_file.write_text("---\nname: demo-skill\n---\nInstructions\n", encoding="utf-8")
+
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(ws)
+
+    # Default readable_paths includes ~/.agents/skills: read_file/search/find succeed outside workspace_roots.
+    with workspace_policy(roots=[str(ws)], base=str(ws)):
+        read_res = execute_call({"tool_name": "read_file", "args": {"path": str(skill_file)}})
+        assert "Instructions" in read_res["content"]
+
+        # Mutating tools still disallow paths outside workspace_roots.
+        with pytest.raises(RuntimeError, match="tool disallows path outside workspace"):
+            execute_call({"tool_name": "write_file", "args": {"path": str(skill_file), "content": "nope"}})
+
+        # Clearing readable_paths disallows reading that directory.
+        with workspace_policy(readable_paths=()):
+            with pytest.raises(RuntimeError, match="tool disallows path outside workspace"):
+                execute_call({"tool_name": "read_file", "args": {"path": str(skill_file)}})
+
+
 def test_shell_script_compound_command_scales_spill_threshold_with_500_line_cap():
     five_parts = " && ".join(["echo ok"] * 5)
     res_five = execute_call({"tool_name": "shell_script", "args": {"script": five_parts}})
