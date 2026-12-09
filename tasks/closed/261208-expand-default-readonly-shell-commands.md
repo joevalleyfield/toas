@@ -22,3 +22,8 @@ Observed in `.toas/session-261208-1851-create-a-scratch-workspace.md`: `shell_sc
 
 - Common read-only probe commands (`which`, `printenv`, etc.) succeed by default without requiring manual `/shell add`.
 - `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and mypy.
+
+## Resolution
+
+- Expanded `ShellPolicy.allowed_commands` (`src/toas/config.py`) and `SHELL_ALLOWED` (`src/toas/tools.py`) to 37 safe read-only inspection, text/path utility, and POSIX script commands (including `set`, `which`, `printenv`, `command`, `type`, `grep`, `sort`, `uniq`, `cut`, `tr`, `diff`, `basename`, `dirname`, `realpath`, `readlink`, `stat`, `file`, `tree`, `printf`, `test`, `true`, `false`, `uname`, `id`, `whoami`, `date`).
+- Updated `src/toas/prompts/session-start/templates/pragmatic-default_v2.golden.md` and `tests/test_runtime_operator_command_handlers.py`, and added `test_shell_script_allows_expanded_readonly_defaults` in `tests/test_tools.py`.

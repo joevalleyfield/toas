@@ -341,7 +341,10 @@ def test_prompt_workspace_prompt_renders_added_and_removed_shell_grants():
         step_mod=step_mod,
         context=_ctx(events=events),
     )
-    assert "allowed commands: awk, echo, find, git, head, ls, pwd, rg, sed, tail, wc" in out[0]["content"]
+    from toas.tools import SHELL_ALLOWED
+
+    expected_grants = ", ".join(sorted((SHELL_ALLOWED | {"git"}) - {"cat"}))
+    assert f"allowed commands: {expected_grants}" in out[0]["content"]
 
 
 def test_prompt_workspace_prompt_prefix_fallback_and_unknown(monkeypatch):
@@ -1214,7 +1217,9 @@ def test_config_show_execution_structured_flat_and_sources():
     topic_content = topic["content"]
     assert "execution configuration" in topic_content
     assert "shell.assistant_timeout_s: 5s" in topic_content
-    assert "shell.allowed_commands: 11 commands" in topic_content
+    from toas.config import ShellPolicy
+
+    assert f"shell.allowed_commands: {len(ShellPolicy().allowed_commands)} commands" in topic_content
     assert "tool_writes.newline_style: auto" in topic_content
     assert "backend.mode" not in topic_content
     assert "runtime.async_runs" not in topic_content
@@ -1224,7 +1229,10 @@ def test_config_show_execution_structured_flat_and_sources():
     )[0]["content"]
     assert "shell.assistant_timeout_s = 5" in flat
     assert "tool_writes.newline_style = auto" in flat
-    assert "shell.allowed_commands = ('awk', 'cat', 'echo', 'find', 'head', 'ls', 'pwd', 'rg', 'sed', 'tail', 'wc')" in flat
+    from toas.config import ShellPolicy
+
+    expected_allowed = f"shell.allowed_commands = {ShellPolicy().allowed_commands!r}"
+    assert expected_allowed in flat
     assert "backend.mode" not in flat
     assert "runtime.async_runs" not in flat
 
@@ -1237,7 +1245,7 @@ def test_config_show_execution_structured_flat_and_sources():
     assert with_sources == sources_first
     assert "shell.assistant_timeout_s = 5    [source=env]" in with_sources
     assert "tool_writes.newline_style = auto    [source=config_file]" in with_sources
-    assert "shell.allowed_commands = ('awk', 'cat', 'echo', 'find', 'head', 'ls', 'pwd', 'rg', 'sed', 'tail', 'wc')    [source=default]" in with_sources
+    assert f"{expected_allowed}    [source=default]" in with_sources
     assert "backend.mode" not in with_sources
 
 
@@ -1264,7 +1272,9 @@ def test_config_show_shell_and_models_with_unified_policy():
     shell_overview = handle_config_help_commands("config", ["show", "shell"], step_mod=step_mod, context=context)[0]["content"]
     assert "execution configuration" in shell_overview
     assert "shell:" in shell_overview
-    assert "12 commands" in shell_overview
+    from toas.config import ShellPolicy
+
+    assert f"{len(ShellPolicy().allowed_commands) + 1} commands" in shell_overview
 
     # /config show shell --sources renders shell keys with provenance
     shell_sources = handle_config_help_commands("config", ["show", "shell", "--sources"], step_mod=step_mod, context=context)[0]["content"]
