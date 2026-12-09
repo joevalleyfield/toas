@@ -149,6 +149,7 @@ class GenerationRunner:
         on_llm_prompt_progress: Callable[[object], None] | None = None,
         on_llm_stream_open: Callable[[Callable[[], None]], None] | None = None,
         on_llm_completion: Callable[[GenerationCompletion], None] | None = None,
+        state_lineage: list[dict] | None = None,
     ) -> None:
         self.deps = deps
         self.invocation_port = invocation_port or _default_invocation_port()
@@ -170,6 +171,7 @@ class GenerationRunner:
         self.on_llm_prompt_progress = on_llm_prompt_progress
         self.on_llm_stream_open = on_llm_stream_open
         self.on_llm_completion = on_llm_completion
+        self.state_lineage = list(state_lineage or ())
 
     def prepare_request(self, working: list[dict]) -> ResolvedModelInvocation:
         return resolve_model_invocation(
@@ -192,7 +194,7 @@ class GenerationRunner:
             request_messages = packet["request_messages"]
         else:
             request_messages = [{"role": "user", "content": json.dumps(packet, ensure_ascii=False)}]
-        working = list(packet.get("events") or packet.get("history") or [])
+        working = list(packet.get("events") or packet.get("history") or getattr(self, "state_lineage", ()) or [])
         return resolve_model_invocation(
             working=working,
             request_messages=request_messages,

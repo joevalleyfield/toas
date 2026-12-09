@@ -1041,6 +1041,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             generation_runner.on_llm_prompt_progress = on_llm_prompt_progress
             generation_runner.on_llm_stream_open = on_llm_stream_open
             generation_runner.on_llm_completion = on_llm_completion
+            generation_runner.state_lineage = list(state_lineage)
             if stream_stdout_enabled is not None:
                 generation_runner.stream_stdout_enabled = stream_stdout_enabled
             if stream_thinking_enabled is not None:

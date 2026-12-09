@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -9,6 +10,14 @@ from .graph_index_edges import index_path_for, rebuild_index
 from .graph_journal_lock_edges import journal_write_lock
 
 BYTES_PER_CONTEXT_TOKEN = 16
+CARRYOVER_RECORD_KINDS = frozenset({
+    "policy_override",
+    "config_override",
+    "config_load_resolution",
+    "command_context",
+    "workspace_scope",
+    "state_snapshot",
+})
 
 
 @dataclass(frozen=True)
@@ -53,9 +62,64 @@ def completed_round_trip_tokens(events: list[dict]) -> int | None:
     return None
 
 
+def rollover_carryover_bytes(events: list[dict]) -> int:
+    """Return the carried-over byte floor from the newest rollover_carryover record."""
+    for event in reversed(events):
+        if event.get("kind") != "rollover_carryover":
+            continue
+        payload = event.get("payload")
+        if isinstance(payload, dict):
+            carried = payload.get("carryover_bytes")
+            if isinstance(carried, int) and carried > 0:
+                return carried
+    return 0
+
+
+def _branch_lineage(events: list[dict], *, head_id: str) -> list[dict]:
+    by_id = {
+        event["id"]: event
+        for event in events
+        if "role" in event and "content" in event and isinstance(event.get("id"), str)
+    }
+    lineage: list[dict] = []
+    seen: set[str] = set()
+    cursor: str | None = head_id
+    while isinstance(cursor, str) and cursor in by_id and cursor not in seen:
+        seen.add(cursor)
+        node = by_id[cursor]
+        lineage.append(node)
+        parent = node.get("parent")
+        cursor = parent if isinstance(parent, str) else None
+    lineage.reverse()
+    return lineage
+
+
+def branch_carryover_records(events: list[dict], *, head_id: str) -> list[dict]:
+    """Return the active branch's LCP message nodes and attached policy/state records."""
+    lineage = _branch_lineage(events, head_id=head_id)
+    lineage_ids = {event["id"] for event in lineage}
+    if not lineage_ids:
+        return []
+    carried: list[dict] = []
+    for event in events:
+        if "role" in event and "content" in event:
+            if event.get("id") in lineage_ids:
+                carried.append(event)
+            continue
+        if event.get("kind") not in CARRYOVER_RECORD_KINDS:
+            continue
+        anchor = event.get("related_to") or event.get("source_message_id") or event.get("message_id")
+        if anchor is None or anchor in lineage_ids:
+            carried.append(event)
+    return carried
+
+
 def effective_hot_log_limit_bytes(configured_limit_bytes: int | None, events: list[dict]) -> int | None:
     """Raise, but never persist, the soft limit for the active round trip."""
     configured = configured_limit_bytes if isinstance(configured_limit_bytes, int) and configured_limit_bytes > 0 else None
+    carryover = rollover_carryover_bytes(events)
+    if configured is not None and carryover > 0:
+        configured += carryover
     tokens = completed_round_trip_tokens(events)
     protected = tokens * BYTES_PER_CONTEXT_TOKEN if tokens is not None else None
     if configured is None:
@@ -89,6 +153,7 @@ def seal_hot_journal(
     events_path: str,
     *,
     effective_limit_bytes: int,
+    carryover_records: list[dict] | None = None,
 ) -> HotJournalSeal | None:
     """Atomically seal a whole hot file after a post-turn soft-limit check."""
     hot_path = Path(events_path)
@@ -118,7 +183,26 @@ def seal_hot_journal(
         old_index.unlink(missing_ok=True)
         Path(f"{old_index}.meta").unlink(missing_ok=True)
         os.replace(hot_path, target)
-        hot_path.touch()
+        if carryover_records:
+            encoded = [
+                json.dumps(record, ensure_ascii=False).encode("utf-8") + b"\n"
+                for record in carryover_records
+            ]
+            carryover_bytes = sum(len(line) for line in encoded)
+            floor_line = (
+                json.dumps(
+                    {"kind": "rollover_carryover", "payload": {"carryover_bytes": carryover_bytes}},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                + b"\n"
+            )
+            with open(hot_path, "wb") as f:
+                for line in encoded:
+                    f.write(line)
+                f.write(floor_line)
+            rebuild_index(str(hot_path))
+        else:
+            hot_path.touch()
 
         rebuild_index(str(target))
         return HotJournalSeal(
@@ -135,13 +219,24 @@ def maybe_seal_hot_journal(
     *,
     configured_limit_mb: int,
     events: list[dict],
+    head_id: str | None = None,
+    carryover_records: list[dict] | None = None,
 ) -> HotJournalSeal | None:
     if configured_limit_mb <= 0:
         return None
     configured_bytes = configured_limit_mb * 1_000_000
     effective_limit = effective_hot_log_limit_bytes(configured_bytes, events)
     assert effective_limit is not None
-    return seal_hot_journal(events_path, effective_limit_bytes=effective_limit)
+    effective_carryover = (
+        carryover_records
+        if carryover_records is not None
+        else (branch_carryover_records(events, head_id=head_id) if head_id is not None else None)
+    )
+    return seal_hot_journal(
+        events_path,
+        effective_limit_bytes=effective_limit,
+        carryover_records=effective_carryover,
+    )
 
 
 def evaluate_hot_log_rotation_pressure(
