@@ -864,3 +864,18 @@ def test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future(t
     resolved = resolve_state_turn_protocol({"ref": anchor_hint}, turns=[])
     assert resolved["handle"] == "toas.state-step/1"
 
+
+def test_state_seed_yaml_error_surfaces_clear_single_line_diagnostic(tmp_path, monkeypatch):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    outcome = run_step(
+        session_path=str(session_path),
+        session_text="## TOAS:USER\n\n/state create a jj scratch workspace\n",
+        generate_override=lambda _msgs: {
+            "content": "```yaml\ngoal: create a jj scratch workspace\ndone_when: `jj status` on @\n```"
+        },
+    )
+    assert "invalid /state seed YAML:" in outcome.rendered_text
+    assert "line 2, col 12" in outcome.rendered_text
+    assert "done_when: `jj status`" in outcome.rendered_text
+
+

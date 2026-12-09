@@ -423,3 +423,29 @@ def test_heal_assistant_completion_fenced_healed_conflicting_keys_untouched():
     assert healed == raw
 
 
+def test_format_yaml_error_includes_problem_location_and_snippet():
+    from toas.runtime.yaml_healing import format_yaml_error
+
+    bad = "goal: test\ndone_when: `jj status` on @ shows no changes\n"
+    try:
+        yaml.safe_load(bad)
+    except yaml.YAMLError as exc:
+        msg = format_yaml_error(exc, bad, label="/state seed YAML")
+    assert "\n" not in msg
+    assert "invalid /state seed YAML:" in msg
+    assert "found character '`'" in msg
+    assert "line 2, col 12" in msg
+    assert "done_when: `jj status`" in msg
+
+    # Long offending line is truncated cleanly and unmarked YAMLError falls back.
+    long_bad = f"goal: `{'x' * 150}\n"
+    try:
+        yaml.safe_load(long_bad)
+    except yaml.YAMLError as exc:
+        long_msg = format_yaml_error(exc, long_bad)
+    assert "..." in long_msg
+    assert format_yaml_error(yaml.MarkedYAMLError(problem="bad scalar")) == "invalid YAML: bad scalar"
+    assert format_yaml_error(yaml.YAMLError("plain error")) == "invalid YAML: plain error"
+
+
+
