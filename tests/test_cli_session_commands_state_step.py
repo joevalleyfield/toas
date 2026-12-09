@@ -3389,6 +3389,47 @@ def test_user_run_over_state_proposal_inherits_continue_on_error(tmp_path, monke
     assert "/run p1.o3.." not in shell_out
 
 
+def test_prepare_state_request_uses_state_lineage_for_model_selection(monkeypatch, tmp_path):
+    from toas.backend_policy import generation_policy_from_config
+    from toas.config import EndpointCatalogEntry, LLMPolicy, OperatorConfig, TargetCatalogEntry
+    from toas.llm import Settings
+    from toas.runtime.step_generation_runtime import GenerationRunner
+
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    events_path.parent.mkdir(parents=True)
+    events_path.write_text("", encoding="utf-8")
+
+    config = OperatorConfig(
+        llm=LLMPolicy(
+            target="qwen38",
+            endpoints=(
+                EndpointCatalogEntry(id="local", base_url="http://localhost:8080/v1"),
+                EndpointCatalogEntry(id="qwen4", base_url="http://localhost:8081/v1", default_model="qwen4-35b-a3b"),
+            ),
+            targets=(
+                TargetCatalogEntry(id="qwen38", endpoint="local", model="Qwen3.8"),
+                TargetCatalogEntry(id="qwen4", endpoint="qwen4", model="qwen4-35b-a3b"),
+            ),
+        )
+    )
+    runner = GenerationRunner(
+        deps=cli_session_commands._build_step_cli_deps(),
+        operator_config=config,
+        base_settings=Settings(),
+        settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
+        policy=generation_policy_from_config(config),
+        events_path=events_path,
+        stream_state={},
+        state_lineage=[
+            {"id": "n1", "parent": "n0", "role": "user", "content": "/model select qwen4"},
+            {"id": "n2", "parent": "n1", "role": "state", "content": "state: {goal: test}"},
+        ],
+    )
+    invocation = runner.prepare_state_request({"state": {"goal": "test"}, "observation": {}})
+    assert invocation.selected_settings.llm_model == "qwen4-35b-a3b"
+    assert invocation.selected_settings.llm_base_url == "http://localhost:8081/v1"
+
+
 
 
 

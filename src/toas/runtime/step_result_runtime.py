@@ -181,10 +181,14 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
         storage = getattr(operator_config, "storage", None)
         configured_limit_mb = getattr(storage, "hot_journal_limit_mb", 0)
         if isinstance(configured_limit_mb, int):
+            carryover_head = source_message_id or (
+                materialized[-1]["id"] if materialized and isinstance(materialized[-1].get("id"), str) else materialized_head_id
+            )
             maybe_seal_hot_journal(
                 str(events_path),
                 configured_limit_mb=configured_limit_mb,
                 events=read_log(str(events_path)),
+                head_id=carryover_head,
             )
     return StepPersistenceResult(
         projection_nodes=[

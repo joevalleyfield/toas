@@ -226,8 +226,21 @@ def evaluate_hot_log_rotation_pressure(
     )
 
 
-def maybe_seal_hot_journal(path: str, *, configured_limit_mb: int, events: list[dict]):
-    return _maybe_seal_hot_journal(path, configured_limit_mb=configured_limit_mb, events=events)
+def maybe_seal_hot_journal(
+    path: str,
+    *,
+    configured_limit_mb: int,
+    events: list[dict],
+    head_id: str | None = None,
+    carryover_records: list[dict] | None = None,
+):
+    return _maybe_seal_hot_journal(
+        path,
+        configured_limit_mb=configured_limit_mb,
+        events=events,
+        head_id=head_id,
+        carryover_records=carryover_records,
+    )
 
 
 def prove_root_prefix_stitch(cold_lineage: list[dict], hot_lineage: list[dict]) -> RootPrefixStitchProof:
@@ -281,12 +294,32 @@ def selected_history_sources(
 
 
 def read_logical_history(path: str) -> list[dict]:
+    from .graph_rotation_edges import CARRYOVER_RECORD_KINDS
+
     hot_path = Path(path)
     events: list[dict] = []
-    for segment_path in _logical_history_segment_paths(hot_path):
-        events.extend(_read_jsonl_records(segment_path))
+    seen_message_ids: set[str] = set()
+    seen_carryover: set[str] = set()
+    sources = [*_logical_history_segment_paths(hot_path)]
     if hot_path.exists():
-        events.extend(_read_jsonl_records(hot_path))
+        sources.append(hot_path)
+    for source_path in sources:
+        for record in _read_jsonl_records(source_path):
+            kind = record.get("kind")
+            if kind == "rollover_carryover":
+                continue
+            if _is_message_event(record):
+                mid = record.get("id")
+                if isinstance(mid, str):
+                    if mid in seen_message_ids:
+                        continue
+                    seen_message_ids.add(mid)
+            elif kind in CARRYOVER_RECORD_KINDS:
+                key = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                if key in seen_carryover:
+                    continue
+                seen_carryover.add(key)
+            events.append(record)
     return events
 
 

@@ -68,7 +68,9 @@ def test_persist_step_outputs_seals_only_after_the_complete_step_is_durable(tmp_
     assert calls == ["stitch", "effects"]
     assert result.projection_nodes == []
     assert result.needs_trailing_newline is False
-    assert read_log(str(events_path)) == []
+    hot_records = read_log(str(events_path))
+    assert [r.get("role") or r.get("kind") for r in hot_records] == ["user", "rollover_carryover"]
+    assert hot_records[0]["content"] == node["content"]
     sealed = events_path.parent / "segments" / "000001-events.jsonl"
     assert read_log(str(sealed))[0]["content"] == node["content"]
 
@@ -136,7 +138,8 @@ def test_runtime_persistence_repeatedly_seals_complete_oversized_steps(tmp_path)
         "000001-events.jsonl",
         "000002-events.jsonl",
     ]
-    assert read_log(str(events_path)) == []
+    hot_records = read_log(str(events_path))
+    assert [r.get("role") or r.get("kind") for r in hot_records] == ["user", "assistant", "rollover_carryover"]
     assert [event["content"][:6] for event in read_logical_history(str(events_path))] == ["first-", "second"]
 
 
@@ -187,7 +190,13 @@ def test_runtime_persistence_releases_active_guard_after_small_successful_succes
 
     sealed = events_path.parent / "segments" / "000001-events.jsonl"
     assert sealed.exists()
-    assert read_log(str(events_path)) == []
+    hot_records = read_log(str(events_path))
+    assert [r.get("role") or r.get("kind") for r in hot_records] == [
+        "assistant",
+        "user",
+        "assistant",
+        "rollover_carryover",
+    ]
     assert [event["content"] for event in read_log(str(sealed)) if "role" in event] == [
         "large-response-" + "x" * 1_100_000,
         "seed-only continuation",
@@ -357,5 +366,79 @@ def test_persist_step_outputs_injected_control_mutation_writes_transcript_and_ev
     assert events[0]["content"] == "/shell add rg"
     assert len(effects_called) == 1
     assert effects_called[0]["source_message_id"] == events[0]["id"]
+
+
+def test_rollover_carries_active_policy_and_lcp_and_dedups_logical_history(tmp_path):
+    from toas.graph import active_policy_state, write_policy_override_record
+
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    session_path = tmp_path / ".toas" / "session.md"
+    config = OperatorConfig(storage=StoragePolicy(hot_journal_limit_mb=1))
+
+    def _apply_effects(**kwargs):
+        source_id = kwargs.get("source_message_id")
+        for node in kwargs.get("result_nodes", []):
+            update = node.get("policy_update")
+            if isinstance(update, dict):
+                write_policy_override_record(
+                    str(kwargs["events_path"]),
+                    key=update["key"],
+                    scope=update["scope"],
+                    action=update["action"],
+                    value=update.get("value"),
+                    source_message_id=source_id,
+                )
+
+    deps = _runtime_deps()
+    deps.apply_result_side_effects = _apply_effects
+
+    _persist_runtime_step(
+        deps=deps,
+        events_path=events_path,
+        session_path=session_path,
+        config=config,
+        append_set=[
+            {"role": "user", "content": "/model select qwen4"},
+            {
+                "role": "result",
+                "content": "selected model target: qwen4",
+                "policy_update": {"key": "llm.target", "scope": "session", "action": "set", "value": "qwen4"},
+            },
+        ],
+    )
+    # Trigger rollover with a large turn on the same branch
+    _persist_runtime_step(
+        deps=deps,
+        events_path=events_path,
+        session_path=session_path,
+        config=config,
+        append_set=[{"role": "user", "content": "big-" + "z" * 1_100_000}],
+    )
+
+    assert (events_path.parent / "segments" / "000001-events.jsonl").exists()
+    hot_events = read_log(str(events_path))
+    assert active_policy_state(hot_events)["target"] == "qwen4"
+
+    # A subsequent small non-LLM step must not immediately re-seal due to carryover_bytes floor
+    _persist_runtime_step(
+        deps=deps,
+        events_path=events_path,
+        session_path=session_path,
+        config=config,
+        append_set=[{"role": "assistant", "content": "small follow-up"}],
+    )
+    assert not (events_path.parent / "segments" / "000002-events.jsonl").exists()
+
+    logical = read_logical_history(str(events_path))
+    assert [e["content"][:12] for e in logical if "role" in e] == [
+        "/model selec",
+        "big-" + "z" * 8,
+        "small follow",
+    ]
+    assert sum(1 for e in logical if e.get("kind") == "policy_override") == 1
+
+    from toas.graph_rotation_edges import branch_carryover_records
+
+    assert branch_carryover_records([], head_id="missing") == []
 
 

@@ -3,13 +3,11 @@ FKA:
 AKA: hot journal rollover policy carryover; LCP carryover on events.jsonl rotation
 Legacy index:
 
-keywords: deferred, feature, architecture, storage, graph, policy, runtime
+keywords: active, feature, architecture, storage, graph, policy, runtime
 
 Related: `260804-automatic-hot-journal-rollover`; `261208-content-addressed-message-ids`
 
 # Carry active branch LCP and policy across hot-journal rollover
-
-> **Status (2026-12-08):** On the back burner while designing `261208-content-addressed-message-ids` (which resolves cross-segment ID collisions and simplifies LCP carryover).
 
 Preserve the stepping branch's active policy (`llm.target`, `shell.allowed_commands`, `config_overrides`) and LCP state when `seal_hot_journal` rotates `.toas/events.jsonl` into `.toas/segments/`.
 
@@ -32,3 +30,12 @@ In `.toas/session-261208-1851-create-a-scratch-workspace.md`:
 - Cross-segment readers and stitch proofs (`prove_root_prefix_stitch`, `selected_scope_lcp_stitch`) remain consistent without duplicating logical turns or losing history.
 - `TOAS:STATE` steps resolve `working` lineage properly in `prepare_state_request`.
 - `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and mypy.
+
+## Progress
+
+- **2026-12-08:** Implemented active branch LCP + policy/state carryover on hot-journal rollover and `prepare_state_request` `state_lineage` fallback:
+  - Added `branch_carryover_records`, `rollover_carryover_bytes`, and `CARRYOVER_RECORD_KINDS` in `src/toas/graph_rotation_edges.py`, carrying over the active branch's LCP message nodes and attached `policy_override`, `config_override`, `config_load_resolution`, `command_context`, `workspace_scope`, and `state_snapshot` records on `seal_hot_journal` / `maybe_seal_hot_journal`, plus a `rollover_carryover` byte floor so large carried-over LCPs do not trigger immediate re-rollover on the next step.
+  - Updated `persist_step_outputs_runtime` in `src/toas/runtime/step_result_runtime.py` to pass `head_id` to `maybe_seal_hot_journal`.
+  - Updated `read_logical_history` in `src/toas/graph.py` to deduplicate carried-over message nodes by `id` and `CARRYOVER_RECORD_KINDS` records across segments and the hot journal, and omit internal `rollover_carryover` records.
+  - Wired `state_lineage` onto `GenerationRunner` (`src/toas/runtime/step_generation_runtime.py` and `src/toas/cli_session_commands.py`) so `prepare_state_request` resolves `/model select ...` declarations in `TOAS:STATE` mode.
+  - Verified: `4481 passed, 9 skipped, 17 deselected` with `100.00%` statement coverage (`30143` stmts, `0` missed across `188` files); 11 local-HTTP `127.0.0.1` vim/stdio integration tests failed in this environment due to proxy rejecting direct IP `127.0.0.1`.
