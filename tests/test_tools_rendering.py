@@ -1537,8 +1537,29 @@ def test_spill_inert_block_with_max_line_width_and_max_preview_bytes(tmp_path):
         assert "... [" in line
         assert line.endswith(" chars truncated]")
 
-    # 3. Preview byte safety: preview must be capped
+    # Preview byte safety: preview must be capped
     assert "preview capped at 800 bytes" in spilled
+
+
+def test_default_spill_preserves_long_lines_within_byte_budget(tmp_path):
+    from toas.tools_cluster.rendering import render_fenced_output, spill_inert_block
+
+    long_line = "z" * 600
+    rendered = render_fenced_output(content=long_line, kind="stdout", source="tool.shell")
+    assert long_line in rendered
+    assert "chars truncated" not in rendered
+
+    scratch_dir = tmp_path / ".toas" / "scratch"
+    many_lines = "\n".join(f"{i:02d}-" + long_line for i in range(10))
+    spilled, _, _ = spill_inert_block(
+        many_lines,
+        kind="stdout",
+        scratch_dir=scratch_dir,
+        threshold_bytes=1000,
+        max_preview_bytes=1500,
+    )
+    assert long_line in spilled
+    assert "preview capped at 1500 bytes" in spilled
 
 
 def test_spill_inert_block_named_profile_caps(tmp_path):

@@ -254,7 +254,7 @@ class SpillProfile:
     threshold_lines: int = 40
     threshold_bytes: int = 4000
     preview_lines: int = 30
-    max_line_width: int = 400
+    max_line_width: int = 0
     max_preview_bytes: int = 4000
 
 
@@ -315,7 +315,7 @@ class SpillPolicy:
     threshold_lines: int = 40
     threshold_bytes: int = 4000
     preview_lines: int = 30
-    max_line_width: int = 400
+    max_line_width: int = 0
     max_preview_bytes: int = 4000
     profiles: dict[str, SpillProfile] = field(default_factory=lambda: dict(DEFAULT_SPILL_PROFILES))
 

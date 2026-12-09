@@ -1102,7 +1102,7 @@ def test_powershell_runtime_config_is_a_valid_argv_tuple():
 
 def test_spill_max_line_width_and_max_preview_bytes_config():
     config = OperatorConfig()
-    assert config.spill.max_line_width == 400
+    assert config.spill.max_line_width == 0
     assert config.spill.max_preview_bytes == 4000
     assert "spill.max_line_width" in valid_config_keys()
     assert "spill.max_preview_bytes" in valid_config_keys()
