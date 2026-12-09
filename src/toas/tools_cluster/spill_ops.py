@@ -381,7 +381,7 @@ def extract_spill_preview(
     elide_duplicates: bool = True,
     min_repeat: int = 3,
     scratch_rel_path: str = ".toas/scratch/preview.txt",
-    max_line_width: int = 400,
+    max_line_width: int = 0,
     max_preview_bytes: int = 4000,
 ) -> PreviewExtractionResult:
     """Extract an in-transcript preview according to the requested strategy."""
