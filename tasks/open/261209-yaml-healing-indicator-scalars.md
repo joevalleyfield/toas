@@ -26,4 +26,4 @@ which failed `yaml.safe_load` because YAML reserves leading `` ` `` and `@`.
 ## Acceptance
 
 - Generated `/state` YAML containing unquoted `` `...` `` or `@...` values heals cleanly and parses into the initial state turn.
-- Unhealable YAML still reports the clear diagnostic from `261209-clear-yaml-parse-diagnostics`.
+- Unhealable YAML still reports the clear diagnostic from `261209-clear-yaml-parse-diagnostics` formatted for conversation (without landing on `run:failed`).

@@ -874,8 +874,11 @@ def test_state_seed_yaml_error_surfaces_clear_single_line_diagnostic(tmp_path, m
             "content": "```yaml\ngoal: create a jj scratch workspace\ndone_when: `jj status` on @\n```"
         },
     )
+    assert outcome.completed is True
+    assert outcome.error is None
     assert "invalid /state seed YAML:" in outcome.rendered_text
     assert "line 2, col 12" in outcome.rendered_text
+    assert "Rejected `/state` seed YAML" in outcome.rendered_text
     assert "done_when: `jj status`" in outcome.rendered_text
 
 
