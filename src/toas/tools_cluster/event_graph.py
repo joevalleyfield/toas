@@ -79,11 +79,18 @@ def graph_from_message_events(events: list[dict]) -> Graph:
 
 def _event_label(event: dict) -> str:
     message_id = str(event["id"])
+    if ":" in message_id:
+        prefix, local = message_id.split(":", 1)
+        display_id = f"{prefix}:{local[:10]}" if local.startswith("m_") and len(local) > 14 else message_id
+    elif message_id.startswith("m_") and len(message_id) > 14:
+        display_id = message_id[:10]
+    else:
+        display_id = message_id
     role = str(event["role"]).strip().lower()
     role_char = role[:1] or "?"
     content_lines = str(event["content"]).splitlines()
     first_line = content_lines[0].strip() if content_lines else ""
-    label = f"{message_id} {role_char}"
+    label = f"{display_id} {role_char}"
     if first_line:
         label = f"{label} {first_line}"
     if len(label) <= 66:

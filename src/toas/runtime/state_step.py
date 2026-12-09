@@ -2771,6 +2771,7 @@ def step_state(  # noqa: PLR0913
     execute_call: Callable[[dict], Any],
     execute_user_call: Callable[[dict], Any] | None = None,
     message_id: str | None = None,
+    resolve_infer_message_id: Callable[[dict[str, Any]], str | None] | None = None,
     state_message_id: str | None = None,
     infer_from: str | None = None,
     transcript_turns: list[dict[str, Any]] | None = None,
@@ -2798,6 +2799,7 @@ def step_state(  # noqa: PLR0913
             execute_call=execute_call,
             execute_user_call=execute_user_call,
             message_id=message_id,
+            resolve_infer_message_id=resolve_infer_message_id,
             state_message_id=state_message_id,
             infer_from=infer_from,
             transcript_turns=transcript_turns,
@@ -2824,6 +2826,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
     execute_call: Callable[[dict], Any],
     execute_user_call: Callable[[dict], Any] | None = None,
     message_id: str | None = None,
+    resolve_infer_message_id: Callable[[dict[str, Any]], str | None] | None = None,
     state_message_id: str | None = None,
     infer_from: str | None = None,
     transcript_turns: list[dict[str, Any]] | None = None,
@@ -3532,6 +3535,16 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error) from exc
     accepted = _merge_patch(state, patch)
     status = "pending" if calls else "completed"
+    effective_message_id = message_id
+    if effective_message_id is None and resolve_infer_message_id is not None:
+        effective_message_id = resolve_infer_message_id({
+            "state": accepted,
+            "tool_calls": calls,
+            "outcome": outcome,
+            "report": report,
+            "continue_on_error": continue_on_error,
+            "prose": leading_prose,
+        })
     transition = {
         "kind": "state_transition",
         "transition_id": transition_id,
@@ -3548,8 +3561,8 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         transition["continue_on_error"] = True
     if report is not None:
         transition["report"] = report
-    if message_id is not None:
-        transition["message_id"] = message_id
+    if effective_message_id is not None:
+        transition["message_id"] = effective_message_id
     if isinstance(answer, dict) and isinstance(answer.get("_llm_call"), dict):
         transition["model_call"] = answer["_llm_call"]
     append_state_step_records(path, [transition])
@@ -3558,8 +3571,8 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         [{"kind": "state_diff", "transition_id": transition_id, "patch": patch}],
     )
     snapshot: dict[str, Any] = {"kind": "state_snapshot", "transition_id": transition_id, "state": accepted}
-    if message_id is not None:
-        snapshot["message_id"] = message_id
+    if effective_message_id is not None:
+        snapshot["message_id"] = effective_message_id
     append_state_step_records(
         path, [snapshot]
     )
@@ -3716,8 +3729,6 @@ def materialize_state_turns(
             "role": turn.get("role", "state"),
             "content": turn.get("content", ""),
         }
-        if "id" in turn:
-            node["id"] = turn["id"]
         if first:
             node["parent"] = parent_id
             first = False

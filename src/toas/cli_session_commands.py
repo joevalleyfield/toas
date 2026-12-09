@@ -1113,8 +1113,52 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         return results
 
 
-    from .graph import _next_message_id
-    inferred_message_id = _next_message_id(read_log(str(events_path))) if events_path.exists() else "n1"
+    def _render_infer_turns(infer_payload: dict[str, Any]) -> tuple[str, list[dict[str, Any]], str | None]:
+        prior_state_number = parsed_turn.get("state_number", 1)
+        prior_handle = parsed_turn.get("handle") or str(prior_state_number)
+        tool_calls = infer_payload.get("tool_calls") or None
+        if prior_handle and not prior_handle.isdigit() and not prior_handle.upper().startswith("STATE/"):
+            ref_handle = prior_handle
+        else:
+            ref_handle = f"STATE/{prior_state_number}"
+        rendered = render_state_turn(
+            infer_payload["state"],
+            observation=None,
+            format=parsed_turn.get("format", "yaml"),
+            protocol={"ref": ref_handle},
+            pending_tools=tool_calls,
+            continue_on_error=infer_payload.get("continue_on_error"),
+            state_number=prior_state_number + 1,
+            outcome=infer_payload.get("outcome") if infer_payload.get("outcome") == "complete" else None,
+            report=infer_payload.get("report"),
+        )
+        inferred_parent_id = current_state_message_id
+        if reconciliation.lcp > state_index + 1 and reconciliation.lineage:
+            candidate_id = reconciliation.lineage[reconciliation.lcp - 1].get("id")
+            if candidate_id:
+                inferred_parent_id = candidate_id
+        inferred_parsed = parse_transcript(rendered)
+        inferred_turn = dict(inferred_parsed[0])
+        prose = infer_payload.get("prose")
+        turns_to_materialize = (
+            [{"role": "assistant", "content": prose}, inferred_turn] if prose else [inferred_turn]
+        )
+        return rendered, turns_to_materialize, inferred_parent_id
+
+    def _resolve_infer_message_id(infer_payload: dict[str, Any]) -> str | None:
+        from .graph import message_id_for
+
+        _rendered, turns_to_materialize, parent_id = _render_infer_turns(infer_payload)
+        current_parent = parent_id
+        current_id: str | None = None
+        for turn in turns_to_materialize:
+            current_id = message_id_for(
+                parent=current_parent,
+                role=turn.get("role", "state"),
+                content=turn.get("content", ""),
+            )
+            current_parent = current_id
+        return current_id
 
     try:
         result = step_state(
@@ -1126,7 +1170,8 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             continue_on_error=bool(parsed_turn.get("continue_on_error", False)),
             reopen_terminal=bool(cleaned_input_turns),
             generate=generate_state_packet, execute_call=execute_call,
-            message_id=inferred_message_id,
+            message_id=None,
+            resolve_infer_message_id=_resolve_infer_message_id,
             state_message_id=current_state_message_id,
             infer_from=effective_infer_from,
             transcript_turns=cleaned_all_turns if effective_infer_from else None,
@@ -1164,44 +1209,13 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             sys.stdout.flush()
         raise
     if result["phase"] == "infer":
-        prior_state_number = parsed_turn.get("state_number", 1)
-        prior_handle = parsed_turn.get("handle") or str(prior_state_number)
-        tool_calls = result.get("tool_calls") or None
-        if prior_handle and not prior_handle.isdigit() and not prior_handle.upper().startswith("STATE/"):
-            ref_handle = prior_handle
-        else:
-            ref_handle = f"STATE/{prior_state_number}"
-        rendered = render_state_turn(
-            result["state"], observation=None,
-            format=parsed_turn.get("format", "yaml"),
-            protocol={"ref": ref_handle},
-            pending_tools=tool_calls,
-            continue_on_error=result.get("continue_on_error"),
-            state_number=prior_state_number + 1,
-            outcome=result.get("outcome") if result.get("outcome") == "complete" else None,
-            report=result.get("report"),
-        )
-        if not preview and not preview_response:
-            inferred_parsed = parse_transcript(rendered)
-            if inferred_parsed:
-                inferred_turn = dict(inferred_parsed[0])
-                inferred_turn["id"] = inferred_message_id
-                inferred_parent_id = current_state_message_id
-                if reconciliation.lcp > state_index + 1 and reconciliation.lineage:
-                    candidate_id = reconciliation.lineage[reconciliation.lcp - 1].get("id")
-                    if candidate_id:
-                        inferred_parent_id = candidate_id
-                prose = result.get("prose")
-                if prose:
-                    inferred_turn.pop("id", None)
-                    turns_to_materialize = [{"role": "assistant", "content": prose}, inferred_turn]
-                else:
-                    turns_to_materialize = [inferred_turn]
-                materialize_state_turns(
-                    events_path=events_path,
-                    unmaterialized_turns=turns_to_materialize,
-                    parent_id=inferred_parent_id,
-                )
+        rendered, turns_to_materialize, inferred_parent_id = _render_infer_turns(result)
+        if not preview and not preview_response and turns_to_materialize:
+            materialize_state_turns(
+                events_path=events_path,
+                unmaterialized_turns=turns_to_materialize,
+                parent_id=inferred_parent_id,
+            )
         if prose := result.get("prose"):
             rendered = f"## TOAS:ASSISTANT\n\n{prose}\n\n{rendered}"
         transcript = normalized_transcript

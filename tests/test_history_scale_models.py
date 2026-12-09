@@ -159,20 +159,29 @@ def test_transcript_rehydrated_hot_prefix_after_rotation_projects_hot_surfaces(
     materialized = write_message_events(str(events_path), append_set)
 
     report = fsck_logical_history(str(events_path))
-    candidates = find_logical_indexes_by_id(str(events_path), "n1")
+    first_id = materialized[0]["id"]
+    candidates = find_logical_indexes_by_id(str(events_path), first_id)
     hot_transcript = project_transcript(read_log(str(events_path)))
 
     assert stdout_set == []
-    assert [(event["id"], event["parent"], event["content"]) for event in materialized] == [
-        ("n1", "n0", "Plan the bridge"),
-        ("n2", "n1", "Bridge plan noted"),
-        ("n3", "n2", "Continue from that plan"),
+    assert [
+        (event["id"].startswith("m_"), event["parent"], event["content"])
+        for event in materialized
+    ] == [
+        (True, "n0", "Plan the bridge"),
+        (True, materialized[0]["id"], "Bridge plan noted"),
+        (True, materialized[1]["id"], "Continue from that plan"),
     ]
     assert report.ok is True
     assert report.warning_issues == []
     assert [(candidate.source_path, candidate.message_id) for candidate in candidates] == [
+        (str(events_path), first_id),
+    ]
+    assert [
+        (candidate.source_path, candidate.message_id)
+        for candidate in find_logical_indexes_by_id(str(events_path), "n1")
+    ] == [
         (str(events_path.parent / "segments" / "000001-events.jsonl"), "n1"),
-        (str(events_path), "n1"),
     ]
     assert "Continue from that plan" in hot_transcript
     assert "Plan the bridge" in hot_transcript
@@ -181,14 +190,14 @@ def test_transcript_rehydrated_hot_prefix_after_rotation_projects_hot_surfaces(
     assert heads.lines == [
         "heads: selected history graph leaf set (1 head(s))",
         "scope: compact branch-tip view across hot history; use `--sources` to select broader history",
-        "  n3 user: Continue from that plan  [d=3 t=2 U:2 ?:1]",
+        f"  {materialized[2]['id']} user: Continue from that plan  [d=3 t=2 U:2 ?:1]",
     ]
     history = history_lines(events_path=events_path, limit=5)
     assert history.lines == [
-        "history: root-to-head lineage (n3)",
-        "- n1 user: Plan the bridge",
-        "- n2 assistant: Bridge plan noted",
-        "- n3 user: Continue from that plan",
+        f"history: root-to-head lineage ({materialized[2]['id']})",
+        f"- {materialized[0]['id']} user: Plan the bridge",
+        f"- {materialized[1]['id']} assistant: Bridge plan noted",
+        f"- {materialized[2]['id']} user: Continue from that plan",
     ]
 
     transcript = transcript_text(events_path=events_path)
@@ -208,8 +217,8 @@ def test_transcript_rehydrated_hot_prefix_after_rotation_projects_hot_surfaces(
     selected_graph = graph_text(events_path=events_path, source_tokens=["segments", "hot"])
     assert "stitch:" not in selected_graph.text
     assert "000001:n1 u Plan the bridge" in selected_graph.text
-    assert "hot:n1 u Plan the bridge" in selected_graph.text
-    assert "hot:n3 u Continue from that plan" in selected_graph.text
+    assert f"hot:{first_id[:10]} u Plan the bridge" in selected_graph.text
+    assert f"hot:{materialized[2]['id'][:10]} u Continue from that plan" in selected_graph.text
 
 
 def test_selected_source_lineage_projections_share_anchor_semantics(tmp_path):
@@ -398,12 +407,15 @@ Finish the durable turn
 
     assert before.requested is False
     assert stdout_set == []
-    assert [(event["id"], event["content"]) for event in materialized] == [
-        ("n1", "Start a turn"),
-        ("n2", "Continue the same turn"),
-        ("n3", "Finish the durable turn"),
+    assert [event["content"] for event in materialized] == [
+        "Start a turn",
+        "Continue the same turn",
+        "Finish the durable turn",
     ]
-    assert [event["id"] for event in read_log(str(events_path))] == ["n1", "n2", "n3"]
+    assert all(event["id"].startswith("m_") for event in materialized)
+    assert [event["id"] for event in read_log(str(events_path))] == [
+        event["id"] for event in materialized
+    ]
     assert after.requested is True
     assert after.reason == "soft_limit_crossed_after_turn"
     assert after.crossed_during_turn is True

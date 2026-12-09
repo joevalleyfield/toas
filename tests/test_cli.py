@@ -7,6 +7,7 @@ import pytest
 
 import toas.runtime.step_generation_runtime as sgr
 from toas import cli, llm
+from toas.graph import message_id_for
 from toas.operator_api import StepOutcome
 from toas.runtime.result_nodes import make_result_node
 
@@ -255,7 +256,7 @@ def test_run_step_local_fresh_events_uses_virtual_root_sentinel(monkeypatch, tmp
         for line in Path(".toas/events.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     messages = [event for event in events if "role" in event and "content" in event]
-    assert messages[0]["id"] == "n1"
+    assert messages[0]["id"] == message_id_for(parent="n0", role="control", content="/shell add rg")
     assert messages[0]["parent"] == "n0"
     assert all(message["id"] != "n0" for message in messages)
     assert "rg" in capsys.readouterr().out
@@ -335,9 +336,11 @@ def test_run_step_appends_all_new_nodes_but_prints_only_consequences(monkeypatch
 
     cli.run_step()
 
+    n1_id = message_id_for(parent="n0", role="user", content="hello")
+    n2_id = message_id_for(parent=n1_id, role="assistant", content="hi")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "hello", "metadata": {}},
-        {"id": "n2", "parent": "n1", "role": "assistant", "content": "hi", "metadata": {}},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "hello", "metadata": {}},
+        {"id": n2_id, "parent": n1_id, "role": "assistant", "content": "hi", "metadata": {}},
     ]
     assert capsys.readouterr().out == "## TOAS:ASSISTANT\n\nhi\n\n"
 
@@ -406,9 +409,10 @@ def test_run_step_applies_session_update_from_result_node(monkeypatch, tmp_path,
     cli.run_step()
 
     assert Path(".toas/session.md").read_text(encoding="utf-8") == updated
+    n1_id = message_id_for(parent="n0", role="user", content="/compact")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "/compact", "metadata": {}},
-        {"kind": "command_request", "payload": {"id": "c1", "command": "compact", "args": []}, "related_to": "n1"},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "/compact", "metadata": {}},
+        {"kind": "command_request", "payload": {"id": "c1", "command": "compact", "args": []}, "related_to": n1_id},
         {
             "kind": "command_result",
             "payload": {"ok": True, "content": "compact: collapsed 1 RESULT block(s) above threshold=500"},
@@ -1318,9 +1322,11 @@ def test_run_step_writes_new_nodes_as_message_events(monkeypatch, tmp_path, caps
 
     cli.run_step()
 
+    n1_id = message_id_for(parent="n0", role="user", content="hello")
+    n2_id = message_id_for(parent=n1_id, role="assistant", content="hi")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "hello", "metadata": {}},
-        {"id": "n2", "parent": "n1", "role": "assistant", "content": "hi", "metadata": {}},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "hello", "metadata": {}},
+        {"id": n2_id, "parent": n1_id, "role": "assistant", "content": "hi", "metadata": {}},
     ]
     assert capsys.readouterr().out == "## TOAS:ASSISTANT\n\nhi\n\n"
 
@@ -1541,10 +1547,13 @@ def test_run_step_uses_real_generation_callback_with_projected_llm_input(monkeyp
     assert seen["messages"] == [{"role": "user", "content": "part one\n\npart two"}]
     assert seen["model"] == "local-model"
     assert seen["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    n1_id = message_id_for(parent="n0", role="user", content="part one")
+    n2_id = message_id_for(parent=n1_id, role="user", content="part two")
+    n3_id = message_id_for(parent=n2_id, role="assistant", content="answer")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "part one", "metadata": {}, "provenance": {"source": "user_authored"}},
-        {"id": "n2", "parent": "n1", "role": "user", "content": "part two", "metadata": {}, "provenance": {"source": "user_authored"}},
-        {"id": "n3", "parent": "n2", "role": "assistant", "content": "answer", "metadata": {}, "provenance": {"source": "llm_generated"}},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "part one", "metadata": {}, "provenance": {"source": "user_authored"}},
+        {"id": n2_id, "parent": n1_id, "role": "user", "content": "part two", "metadata": {}, "provenance": {"source": "user_authored"}},
+        {"id": n3_id, "parent": n2_id, "role": "assistant", "content": "answer", "metadata": {}, "provenance": {"source": "llm_generated"}},
         {
             "kind": "llm_call",
             "payload": {
@@ -1556,7 +1565,7 @@ def test_run_step_uses_real_generation_callback_with_projected_llm_input(monkeyp
                 "response_has_reasoning_content": True,
                 "attempt": 1,
                 "max_attempts": 1,
-                "message_id": "n3",
+                "message_id": n3_id,
             },
         },
     ]
@@ -1609,6 +1618,8 @@ def test_run_step_retries_transient_llm_failure_then_succeeds(monkeypatch, tmp_p
     cli.run_step()
 
     assert calls["n"] == 2
+    n1_id = message_id_for(parent="n0", role="user", content="hello")
+    n2_id = message_id_for(parent=n1_id, role="assistant", content="answer")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
         {
             "kind": "llm_call",
@@ -1622,8 +1633,8 @@ def test_run_step_retries_transient_llm_failure_then_succeeds(monkeypatch, tmp_p
                 "max_attempts": 3,
             },
         },
-        {"id": "n1", "parent": "n0", "role": "user", "content": "hello", "metadata": {}, "provenance": {"source": "user_authored"}},
-        {"id": "n2", "parent": "n1", "role": "assistant", "content": "answer", "metadata": {}, "provenance": {"source": "llm_generated"}},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "hello", "metadata": {}, "provenance": {"source": "user_authored"}},
+        {"id": n2_id, "parent": n1_id, "role": "assistant", "content": "answer", "metadata": {}, "provenance": {"source": "llm_generated"}},
         {
             "kind": "llm_call",
             "payload": {
@@ -1634,7 +1645,7 @@ def test_run_step_retries_transient_llm_failure_then_succeeds(monkeypatch, tmp_p
                 "response": {"content": "answer", "has_reasoning_blocks": False},
                 "attempt": 2,
                 "max_attempts": 3,
-                "message_id": "n2",
+                "message_id": n2_id,
             },
         },
     ]
@@ -2288,9 +2299,11 @@ def test_run_step_writes_full_llm_trace_when_enabled(monkeypatch, tmp_path):
 
     cli.run_step()
 
+    n1_id = message_id_for(parent="n0", role="user", content="hello")
+    n2_id = message_id_for(parent=n1_id, role="assistant", content="<think>private</think>\nanswer")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "hello", "metadata": {}, "provenance": {"source": "user_authored"}},
-        {"id": "n2", "parent": "n1", "role": "assistant", "content": "<think>private</think>\nanswer", "metadata": {}, "provenance": {"source": "llm_generated"}},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "hello", "metadata": {}, "provenance": {"source": "user_authored"}},
+        {"id": n2_id, "parent": n1_id, "role": "assistant", "content": "<think>private</think>\nanswer", "metadata": {}, "provenance": {"source": "llm_generated"}},
         {
             "kind": "llm_call",
             "payload": {
@@ -2303,7 +2316,7 @@ def test_run_step_writes_full_llm_trace_when_enabled(monkeypatch, tmp_path):
                 "response_has_reasoning_content": True,
                 "attempt": 1,
                 "max_attempts": 1,
-                "message_id": "n2",
+                "message_id": n2_id,
             },
         },
     ]
@@ -2376,7 +2389,7 @@ def test_run_step_preserves_explicit_parent_from_step_output(monkeypatch, tmp_pa
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
         {"id": "n0", "parent": None, "role": "user", "content": "hello", "metadata": {}},
         {"id": "n1", "parent": "n0", "role": "assistant", "content": "hi", "metadata": {}},
-        {"id": "n2", "parent": "n0", "role": "assistant", "content": "alternate", "metadata": {}},
+        {"id": message_id_for(parent="n0", role="assistant", content="alternate"), "parent": "n0", "role": "assistant", "content": "alternate", "metadata": {}},
     ]
     assert capsys.readouterr().out == ""
 
@@ -2410,10 +2423,15 @@ def test_run_step_writes_tool_request_and_result_records_for_callable_tail(monke
 
     cli.run_step()
 
+    n1_id = message_id_for(
+        parent="n0",
+        role="user",
+        content="please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```",
+    )
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
-        {"kind": "tool_request", "related_to": "n1", "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
-        {"kind": "tool_result", "related_to": "n1", "payload": {"content": "ran echo"}},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
+        {"kind": "tool_request", "related_to": n1_id, "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
+        {"kind": "tool_result", "related_to": n1_id, "payload": {"content": "ran echo"}},
     ]
     assert "## TOAS:USER\n\n### RESULT\n\nran echo\n\n" == capsys.readouterr().out
 
@@ -2447,8 +2465,9 @@ def test_run_step_first_failure_records_attempted_prefix_and_stages_direct_recov
     ]
     request = next(event for event in events if event.get("kind") == "tool_request")
     results = [event for event in events if event.get("kind") == "tool_result"]
-    assert request["related_to"] == "n1"
-    assert [result["related_to"] for result in results] == ["n1", "n1"]
+    msg_id = next(event["id"] for event in events if "role" in event)
+    assert request["related_to"] == msg_id
+    assert [result["related_to"] for result in results] == [msg_id, msg_id]
     assert [result["payload"]["tool_name"] for result in results] == ["echo", "missing"]
     assert all(result["payload"].get("text") != "unattempted" for result in results)
     assert "Retry failed operation" not in capsys.readouterr().out
@@ -2484,10 +2503,12 @@ def test_run_step_extract_selection_adopts_user_content_without_tool_execution(m
 
     cli.run_step()
 
+    n1_id = message_id_for(parent="n0", role="user", content="/extract 1")
+    n2_id = message_id_for(parent=n1_id, role="user", content="```yaml\n- tool_name: echo\n  args:\n    text: hi\n```")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
         {"id": "n0", "parent": None, "role": "assistant", "content": "```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
-        {"id": "n1", "parent": "n0", "role": "user", "content": "/extract 1", "metadata": {}},
-        {"id": "n2", "parent": "n1", "role": "user", "content": "```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "/extract 1", "metadata": {}},
+        {"id": n2_id, "parent": n1_id, "role": "user", "content": "```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
     ]
     assert capsys.readouterr().out == "## TOAS:USER\n\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```\n\n"
 
@@ -2559,10 +2580,15 @@ def test_run_step_prints_user_bridge_before_result_for_assistant_callable_tail(m
 
     cli.run_step()
 
+    n1_id = message_id_for(
+        parent="n0",
+        role="assistant",
+        content="please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```",
+    )
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "assistant", "content": "please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
-        {"kind": "tool_request", "related_to": "n1", "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
-        {"kind": "tool_result", "related_to": "n1", "payload": {"content": "ran echo"}},
+        {"id": n1_id, "parent": "n0", "role": "assistant", "content": "please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
+        {"kind": "tool_request", "related_to": n1_id, "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
+        {"kind": "tool_result", "related_to": n1_id, "payload": {"content": "ran echo"}},
     ]
     assert "## TOAS:USER\n\n### RESULT\n\nran echo\n\n" == capsys.readouterr().out
 
@@ -2596,10 +2622,15 @@ def test_run_step_prints_user_bridge_before_result_for_user_callable_tail(monkey
 
     cli.run_step()
 
+    n1_id = message_id_for(
+        parent="n0",
+        role="user",
+        content="please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```",
+    )
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
-        {"kind": "tool_request", "related_to": "n1", "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
-        {"kind": "tool_result", "related_to": "n1", "payload": {"content": "ran echo"}},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "please run this\n```yaml\n- tool_name: echo\n  args:\n    text: hi\n```", "metadata": {}},
+        {"kind": "tool_request", "related_to": n1_id, "payload": [{"tool_name": "echo", "args": {"text": "hi"}}], "metadata": {"toolset": "toas"}},
+        {"kind": "tool_result", "related_to": n1_id, "payload": {"content": "ran echo"}},
     ]
     assert "## TOAS:USER\n\n### RESULT\n\nran echo\n\n" == capsys.readouterr().out
 
@@ -2691,12 +2722,13 @@ def test_run_step_writes_shell_tool_request_and_result_records_for_dollar_tail(m
 
     cli.run_step()
 
+    n1_id = message_id_for(parent="n0", role="user", content="show cwd\n$ pwd")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "show cwd\n$ pwd", "metadata": {}},
-        {"kind": "tool_request", "related_to": "n1", "payload": [{"tool_name": "shell", "args": {"argv": ["pwd"], "command": "pwd"}}]},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "show cwd\n$ pwd", "metadata": {}},
+        {"kind": "tool_request", "related_to": n1_id, "payload": [{"tool_name": "shell", "args": {"argv": ["pwd"], "command": "pwd"}}]},
         {
             "kind": "tool_result",
-            "related_to": "n1",
+            "related_to": n1_id,
             "payload": {
                 "tool_name": "shell",
                 "ok": True,
@@ -2826,10 +2858,12 @@ def test_run_step_canonicalizes_assistant_loose_command_without_executing(monkey
 
     cli.run_step()
 
+    n1_id = message_id_for(parent="n0", role="assistant", content="```yaml\ncommand: find . -type f | head -5\n```")
+    n2_id = message_id_for(parent=n1_id, role="user", content="$ find . -type f | head -5")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
         {"id": "n0", "parent": None, "role": "user", "content": "Scan the directories", "metadata": {}},
-        {"id": "n1", "parent": "n0", "role": "assistant", "content": "```yaml\ncommand: find . -type f | head -5\n```", "metadata": {}},
-        {"id": "n2", "parent": "n1", "role": "user", "content": "$ find . -type f | head -5", "metadata": {}},
+        {"id": n1_id, "parent": "n0", "role": "assistant", "content": "```yaml\ncommand: find . -type f | head -5\n```", "metadata": {}},
+        {"id": n2_id, "parent": n1_id, "role": "user", "content": "$ find . -type f | head -5", "metadata": {}},
     ]
     assert capsys.readouterr().out == "## TOAS:USER\n\n$ find . -type f | head -5\n\n"
 
@@ -2878,9 +2912,10 @@ def test_run_step_persists_command_context_updates_from_results(monkeypatch, tmp
 
     cli.run_step()
 
+    n1_id = message_id_for(parent="n0", role="user", content="/cd /tmp")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "/cd /tmp", "metadata": {}},
-        {"kind": "command_request", "payload": {"id": "c1", "command": "cd", "args": ["/tmp"]}, "related_to": "n1"},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "/cd /tmp", "metadata": {}},
+        {"kind": "command_request", "payload": {"id": "c1", "command": "cd", "args": ["/tmp"]}, "related_to": n1_id},
         {
             "kind": "command_result",
             "payload": {"ok": True, "content": "/tmp", "context_update": {"cwd": "/tmp", "previous_cwd": "/previous"}},
@@ -2889,7 +2924,7 @@ def test_run_step_persists_command_context_updates_from_results(monkeypatch, tmp
         {
             "kind": "command_context",
             "payload": {"cwd": "/tmp", "previous_cwd": "/previous"},
-            "related_to": "n1",
+            "related_to": n1_id,
         },
     ]
     assert capsys.readouterr().out == "## TOAS:USER\n\n### RESULT\n\n/tmp\n\n"
@@ -2921,10 +2956,11 @@ def test_run_step_persists_workspace_scope_updates_from_results(monkeypatch, tmp
 
     cli.run_step()
 
+    n1_id = message_id_for(parent="n0", role="user", content="/workspace mode unbounded")
     events = _events_without_message_timestamps(Path(".toas/events.jsonl"))
     assert events == [
-        {"id": "n1", "parent": "n0", "role": "user", "content": "/workspace mode unbounded", "metadata": {}},
-        {"kind": "command_request", "payload": {"id": "c1", "command": "workspace", "args": ["mode", "unbounded"]}, "related_to": "n1"},
+        {"id": n1_id, "parent": "n0", "role": "user", "content": "/workspace mode unbounded", "metadata": {}},
+        {"kind": "command_request", "payload": {"id": "c1", "command": "workspace", "args": ["mode", "unbounded"]}, "related_to": n1_id},
         {
             "kind": "command_result",
             "payload": {"ok": True, "content": "mode=unbounded", "workspace_update": {"mode": "unbounded", "roots": [str(tmp_path)]}},
@@ -2933,7 +2969,7 @@ def test_run_step_persists_workspace_scope_updates_from_results(monkeypatch, tmp
         {
             "kind": "workspace_scope",
             "payload": {"mode": "unbounded", "roots": [str(tmp_path)]},
-            "related_to": "n1",
+            "related_to": n1_id,
         },
     ]
     assert capsys.readouterr().out == "## TOAS:USER\n\n### RESULT\n\nmode=unbounded\n\n"
@@ -3961,7 +3997,8 @@ def test_repro_frontier_drift_sequence_reduced_fixture_red(monkeypatch, tmp_path
     rebuilt = [e for e in msgs if e['role'] == 'user' and e['content'] == 'rebuild tail']
     assert rebuilt, 'expected rebuilt tail message event'
     # RED TARGET: this currently drifts in observed logs; keep as failing guard.
-    assert rebuilt[-1]['parent'] == 'n2'
+    second_id = next(e["id"] for e in msgs if e["role"] == "assistant" and e["content"] == "B")
+    assert rebuilt[-1]['parent'] == second_id
 
 
 def test_run_step_local_end_to_end_control_sequence_emits_no_boundary_lag_signature(monkeypatch, tmp_path, caplog):
@@ -4332,7 +4369,12 @@ def test_run_step_local_frontier_selection_uses_rewritten_tail_not_divergence_pa
     last_frontier = frontier[-1]
 
     # This sequence intentionally has divergence at shared-prefix boundary.
-    assert last_build.get("divergence_parent") == "n2"
+    n2_id = message_id_for(
+        parent=message_id_for(parent="n0", role="user", content="A"),
+        role="assistant",
+        content="B",
+    )
+    assert last_build.get("divergence_parent") == n2_id
     # Correct frontier behavior: execute on rewritten tail, not divergence parent.
     assert last_frontier.get("frontier_id") != last_build.get("divergence_parent")
     assert last_frontier.get("frontier_role") == "user"
@@ -4592,7 +4634,8 @@ def test_mixed_step_replays_executed_mutations_and_only_resumes_the_suffix(
     assert "echo: pending" not in rendered
     assert rendered.rstrip().endswith(f"{failed}\n{suffix}\n{pending_tool}")
     events = read_log(str(events_path))
-    assert [event["related_to"] for event in events if event.get("kind") == "policy_override"] == ["n1"]
+    msg_id = next(event["id"] for event in events if "role" in event)
+    assert [event["related_to"] for event in events if event.get("kind") == "policy_override"] == [msg_id]
     assert not any(event.get("payload", {}).get("key") == "shell.allowed" for event in events if event.get("kind") == "policy_override")
     rebuilt = project_transcript(events)
     assert rebuilt.rstrip().endswith(f"{failed}\n{suffix}\n{pending_tool}")
@@ -4709,10 +4752,11 @@ def test_control_mixed_retry_replays_typed_context_and_config(monkeypatch, tmp_p
     assert "spill.threshold_lines = 40" in rendered
     assert rendered.rstrip().endswith("/config set spill.threshold_lines nope\n/workspace reset")
     events = read_log(str(events_path))
+    msg_id = message_lineage(events)[-1]["id"]
     assert message_lineage(events)[-1]["role"] == "control"
     assert {event["related_to"] for event in events if event.get("kind") in {
         "config_override", "config_load_resolution", "policy_override", "command_context", "workspace_scope",
-    }} == {"n1"}
+    }} == {msg_id}
     (tmp_path / "settings.toml").unlink()
     session.write_text(source + "\n## TOAS:CONTROL\n\n/config show spill.threshold_lines\n", encoding="utf-8")
     cli.run_step()
@@ -4753,7 +4797,8 @@ def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
 
     events = read_log(str(events_path))
     assert len(message_lineage(events)) == 1
-    assert any(event.get("kind") == "staged_recovery" and event.get("related_to") == "n1" for event in events)
+    msg_id = message_lineage(events)[0]["id"]
+    assert any(event.get("kind") == "staged_recovery" and event.get("related_to") == msg_id for event in events)
     assert project_transcript(events).rstrip().endswith('/shell add "./bad/grant"')
 
     retry_marker = '\n\n## TOAS:USER\n\n/shell add "./bad/grant"'
