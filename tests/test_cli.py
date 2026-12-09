@@ -4828,6 +4828,7 @@ def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(mo
 
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     session = Path(".toas/session.md")
+    session.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
     events_path = Path(".toas/events.jsonl")
     initial = "## TOAS:USER\n\nTypoo.\n\n## TOAS:ASSISTANT\n\nNoted.\n\n## TOAS:USER\n\n/shell add uname\n"
     inspect = "\n## TOAS:USER\n\n/shell list\n"
@@ -4924,6 +4925,8 @@ def test_file_scoped_shell_grants_take_effect_on_next_step_and_cross_projects(tm
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     system = tmp_path / "system" / "toas.toml"
     monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(system))
+    system.parent.mkdir()
+    system.write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
     first = tmp_path / "first"
     second = tmp_path / "second"
     for project in (first, second):

@@ -229,6 +229,7 @@ def test_state_step_shell_grants_are_branch_isolated(tmp_path, monkeypatch):
             {"id": "n3", "parent": "n2", "role": "control", "content": "/shell add uname"},
         ],
     )
+    session_path.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
     write_policy_override_record(
         str(events_path),
         key="shell.allowed_commands",
@@ -262,6 +263,7 @@ def test_state_step_shell_grants_are_branch_isolated(tmp_path, monkeypatch):
 
 def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_path, monkeypatch):
     events_path, session_path = _setup_session(tmp_path, monkeypatch)
+    session_path.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
     (tmp_path / "note.txt").write_text("hi\n", encoding="utf-8")
     transcript = (
         "## TOAS:STATE [[alpha]]\n\n"
@@ -355,6 +357,7 @@ def test_approve_directive_noop_when_already_allowed(tmp_path, monkeypatch):
 
 def test_approve_grant_is_detached_when_approve_turn_is_deleted(tmp_path, monkeypatch):
     _, session_path = _setup_session(tmp_path, monkeypatch)
+    session_path.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
     base_state = (
         "## TOAS:STATE [[alpha]]\n\n"
         "state:\n  goal: Test transcript supremacy\n"
