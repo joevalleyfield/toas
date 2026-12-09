@@ -1,0 +1,370 @@
+Filed as: 261209-model-effort-configuration
+FKA:
+AKA: reasoning effort; effort level; thinking level; inference effort knob
+Legacy index:
+
+keywords: config, transport, implementation, inception, contract, effort, policy, defaults
+
+Parent: `260906-named-model-targets`
+Related: `260906-endpoint-backend-separation`
+
+# Make Model Effort Level Configurable
+
+Operators cannot select a model's reasoning effort. `GenerationPolicy`
+exposes thinking on/off and a thinking token budget, but no effort knob.
+The closed [named model targets task](../closed/260906-named-model-targets.md)
+named "model/effort combination" as an open gap; that gap is still open.
+
+## Current Reality
+
+The generation surface is `GenerationPolicy` (`src/toas/config.py`),
+mirrored sparsely by `TargetGenerationOverrides`:
+
+- `thinking_mode` (`"disabled"` or enabled)
+- `thinking_budget_tokens`
+- `max_tokens`, `avoid_terms`, `max_retries`, `retry_delay_s`
+- `transport_mode`, `id_slot`, `cache_prompt`
+
+There is no effort field. `rg -i effort src/toas/` matches only an
+unrelated "best-effort" string in
+`runtime/async_step_runtime_worker.py`.
+
+`thinking_mode` is not a substitute. It is a binary switch plus an
+optional token ceiling, rendered as provider-specific bodies in
+`backend_policy.generation_policy_from_config`:
+
+```python
+if thinking_mode == "disabled":
+    extra_body = NO_THINKING
+elif thinking_budget_tokens > 0:
+    extra_body = {"thinking": {"budget_tokens": thinking_budget_tokens}}
+else:
+    extra_body = None
+```
+
+Effort is a graded control (`low` / `medium` / `high`, plus provider
+variants) and is not expressible as on/off plus a budget.
+
+### `thinking_mode` has no positive "on" representation
+
+`thinking_mode` is validated as exactly `{"disabled", "enabled"}`
+(`config_parsing.py`), but only one of its states reaches the wire:
+
+- `disabled` → emit `chat_template_kwargs: {"enable_thinking": False}`
+- `enabled` → `extra_body = None`, nothing thinking-shaped is sent
+
+There is no "thinking on" attribute. On is expressed by saying nothing
+and inheriting whatever the server's default happens to be.
+
+This is observable today, and it works by luck of defaults. A live
+`toas.toml` carries `thinking_mode = "enabled"` with
+`thinking_budget_tokens = 0` against a text-generation-webui endpoint,
+and thinking is genuinely on — because that server's template default is
+on and TOAS sends nothing to contradict it, not because the value
+asserts it.
+
+Two distinct failure modes follow from one missing representation:
+
+1. An endpoint whose thinking default is **off** silently does the wrong
+   thing when the operator selects `enabled`. The value reads as an
+   assertion and resolves to a server default.
+2. An endpoint that **rejects** `chat_template_kwargs` cannot be turned
+   off at all, so `enabled` becomes the only way to get a request that
+   succeeds. Same value, opposite purpose.
+
+Effort is the fix for the first, not merely an additional knob. A
+`reasoning_effort: low` is an affirmative statement about how hard to
+think, where `enabled` today is the absence of a negative one.
+
+## Desired Reality
+
+Effort is a first-class, optional generation setting that:
+
+- is unset by default, so nothing effort-shaped is sent unless asked
+- is settable globally (`generation.effort`) and per endpoint/target
+- survives target selection through the effective-policy merge
+- reaches the wire as a single top-level field in this task's scope, with
+  the per-endpoint dialect table deferred to a later generalization
+- reports honestly when the active endpoint rejects it
+
+Separately, "send no thinking attribute" must become a nameable state
+rather than a side effect of `enabled`. Endpoints rejecting
+`chat_template_kwargs` need it explicitly, and it must compose with an
+effort level: some endpoints accept an effort field but not the
+suppression attribute, and some reject both.
+
+## Mapping Layer (deferred design rationale)
+
+Not this task's deliverable. Recorded so the later generalization starts
+from reasoning rather than rediscovery, and so the scalar shipped here
+does not become a dead end.
+
+The mistake to avoid long-term is hardcoding logical knobs to
+endpoint-specific wire keys in Python.
+`backend_policy.generation_policy_from_config` is already that hardcoded
+table (`thinking_mode` → `chat_template_kwargs`, budget →
+`thinking.budget_tokens`, plus `id_slot` and `cache_prompt`). The eventual
+fix is to make the table data and per-endpoint, not to keep adding
+branches to it.
+
+Shape: a declarative mapping from logical generation knobs to wire
+locations, resolved against the active endpoint/target. Per endpoint,
+roughly:
+
+- a wire path for the knob (top-level `reasoning_effort`, nested
+  `chat_template_kwargs.enable_thinking`, nested
+  `thinking.budget_tokens`, and so on)
+- an optional literal value, for endpoints whose dialect differs from the
+  logical value (logical `high` on the wire as `3`, or as
+  `enable_thinking: true`)
+- explicit suppression, for endpoints that reject the knob entirely
+
+Two constraints keep this from becoming a liability:
+
+1. **Data table, not an expression language.** A wire path plus an
+   optional literal covers every dialect observed so far. Conditionals,
+   interpolation, and value arithmetic would be a mini-DSL with many ways
+   to be silently wrong. Add expressiveness only when a real endpoint
+   demands it.
+2. **Every knob resolves to exactly one outcome.** Sent via mapping,
+   deliberately suppressed, or reported unsupported by this endpoint.
+   There is no silent third path. A mapping that drops a knob quietly is
+   worse than a hardcoded branch, because the branch at least reads
+   honestly when you look at it.
+
+This resolves the enum question instead of trading it off. TOAS keeps a
+small logical value set and each endpoint decides what those values mean
+on its wire, so "closed enum versus freeform passthrough" was the wrong
+framing — the two belong at different layers.
+
+The set of endpoints in use is not knowable from any one dev location, so
+implementation must not depend on enumerating them first. An endpoint
+with no mapping entry behaves exactly as it does today.
+
+### Authoring surface: evidence
+
+Storage is real TOML (`tomllib` in `config.py`; `runtime/scoped_config.py`
+re-parses after writing), not embedded JSON. The embedded-JSON path in
+`config_parsing.py` is a `/config set` value-parsing fallback, not a
+storage format.
+
+A live `toas.toml` shows two different shapes coexisting:
+
+- `[llm.targets.<name>]` is written as real table headers.
+- `llm.endpoints` is written as a single long inline array, with
+  `generation = { }` inline inside each entry.
+
+`_serialize_toml_table` already supports `[[array-table]]` emission via
+`array_table_items`, so header-style output for endpoint lists is within
+the persister's existing capability; it is simply not what it currently
+emits for endpoints.
+
+Two consequences:
+
+1. Nesting a mapping inside each endpoint entry means hand-editing an
+   inline blob. That is a worse authoring surface than it sounds.
+2. The repo already solves per-endpoint structured configuration with a
+   separate keyed table (`[llm.targets.<name>]`), which stays readable
+   and does not depend on changing the persister.
+
+The leading shape is therefore a mapping table keyed by endpoint id,
+following the `[llm.targets.<name>]` pattern, rather than a nested table
+inside the endpoint array. Confirm before committing: if the persister is
+changed to emit `[[llm.endpoints]]` headers, the nested form becomes
+viable and the two shapes need reconciling.
+
+Git config was considered as prior art and is the weaker model here.
+Verified empirically: sections plus at most one quoted subsection, with
+deeper dotted keys stored flat (`generation.mapping.effort.path=...`);
+`--type int` does not persist typing; multi-value is repeated keys rather
+than arrays. It has no nested structure to borrow. What is worth taking is
+layered precedence (system / global / local / include), which maps onto
+the target-versus-endpoint question below, and tolerant treatment of
+unknown keys, which suits a mapping that gains entries over time.
+
+## Gap Analysis / Seams
+
+Adding the knob touches the same chain every generation setting follows:
+
+1. `src/toas/config.py` — add `effort` to `GenerationPolicy` and to
+   `TargetGenerationOverrides` (sparse, `str | None`).
+2. `src/toas/config_overrides.py` — `TargetGenerationOverrides` is
+   constructed by keyword from `item["generation"]`, and `GenerationPolicy`
+   from merged values. New keys likely flow automatically; confirm no
+   explicit field list drops them.
+3. `src/toas/config_parsing.py` — register `generation.effort` in the
+   `/config set` allowlist and its value parser. Invalid effort values
+   should fail loudly rather than silently fall back.
+4. `src/toas/backend_policy.py` — add one branch emitting
+   `reasoning_effort`, plus per-endpoint suppression. This function is
+   also where the `thinking_mode` conflation lives, so the two changes
+   land together. It remains the hardcoded table described under
+   [Mapping Layer](#mapping-layer-deferred-design-rationale); converting
+   that table to data is the deferred follow-on, not this task.
+5. `src/toas/runtime/model_targets.py` — effort appears in target
+   projection/serialization alongside `thinking_budget_tokens`.
+6. `assets/help/config.yaml` — key descriptions, `related_keys`, and
+   `next_actions` for `generation.*`.
+7. `src/toas/runtime/operator_command_config_help.py` and
+   `runtime/operator_config_endpoint_ops.py` — both carry
+   `generation.thinking_budget_tokens` in field tables; effort must join
+   them or `/config show` and `/config endpoint set` will under-report.
+8. `src/toas/step.py` — help text examples for `/config set`.
+
+## Known Facts / Assumptions / Unknowns
+
+- Effort naming is not portable: OpenAI-compatible servers commonly take
+  `reasoning_effort`, Anthropic nests under `thinking`, and llama+qwen
+  templates read `chat_template_kwargs`. Which spelling a given server
+  accepts is data about that server, not a fact about TOAS, so it belongs
+  in the mapping rather than in code.
+- At least one endpoint in use rejects `chat_template_kwargs` outright,
+  which is why suppression has to be nameable.
+- A live `toas.toml` runs `thinking_mode = "enabled"` with
+  `thinking_budget_tokens = 0` against a text-generation-webui endpoint,
+  and thinking is on. It is on because that server's default is on and
+  TOAS sends nothing to contradict it, not because the value asserts it.
+  The same value is what an operator uses to stop sending the
+  `enable_thinking` attribute to an endpoint that rejects it.
+- A live `toas.toml` also shows `[[llm.targets.<name>]]`-style headers
+  used for targets while endpoints are one inline array; see [Authoring
+  surface: evidence](#authoring-surface-evidence).
+- Unknown: whether effort and `thinking_budget_tokens` compose on real
+  backends, or whether one silently wins. A mapping can express either
+  composition, but the operator deserves to know which endpoint is
+  tolerant before relying on it.
+- The full set of endpoints in use is not knowable from any one dev
+  location, so this task cannot be validated by enumerating them. The
+  mapping must be shippable with partial coverage and gain entries as
+  endpoints turn up.
+- `llm.trace` already uses a graded-string-plus-validation pattern
+  (`minimal` / `full`) in `llm.Settings.from_env`, which is a reasonable
+  shape to follow for validation.
+- `0` is a "no limit / do not send" sentinel, not a numeric value. Both
+  `max_tokens` (`max_tokens or None`) and `thinking_budget_tokens`
+  (`elif ... > 0`) treat it that way, so `= 0` in a live config means the
+  key is not sent. The same function coerces negative values to `0`
+  silently.
+- Because `0` is a sentinel rather than a value, the mapping must resolve
+  sentinels before translating. Mapping a `0` faithfully would emit
+  `budget_tokens = 0` on the wire, which is a behavior change disguised
+  as a faithful translation. This is the same family as the silent
+  negative coercion above and the same class of bug the
+  no-silent-outcome rule targets.
+
+## Sequencing: scalar first, mapping as a generalization
+
+Provider is the wrong key for dialect selection, and this is load-bearing.
+`model_invocation_contracts.py` already branches on `llm_provider` at
+request time (`openai`, `gemini-rest` select different native tool
+advertisement), but `provider = "openai"` is massively overloaded:
+llama-server, vLLM, text-generation-webui, real OpenAI, and at least one
+proxy all present as the same value while differing in whether they accept
+a thinking attribute. A provider-keyed branch would collapse the exact
+distinction this task exists to express. `gemini-rest` is the outlier that
+makes provider look like a workable key; it is not representative.
+
+So the smallest honest version is a scalar, keyed per endpoint:
+
+1. `generation.effort` as a closed string enum, `unset` by default.
+2. One hardcoded branch in `generation_policy_from_config` emitting
+   top-level `reasoning_effort`.
+3. Per-endpoint opt-out for endpoints that reject the field.
+
+This rides existing machinery rather than adding new surfaces.
+`operator_config_endpoint_ops._ENDPOINT_SETTABLE_FIELDS` is an explicit
+scalar allowlist, and `_normalize_endpoint_set_value` already validates a
+closed string set and raises (`api_key_source` accepts `env|keyring`).
+A string enum with validation is an established shape here.
+
+The full mapping layer is not needed yet. A single wire path with one
+spelling and no value transformation is the degenerate case of that
+mapping. It becomes necessary only when a second spelling appears — an
+endpoint wanting `chat_template_kwargs.enable_thinking` for effort, or a
+nested dialect. At that point generalize the scalar rather than starting
+over.
+
+Cost of this order: when the mapping lands, it migrates every endpoint
+that has ever set `effort`. That is cheap now because nobody has set it,
+and expensive later. This is the argument for the scalar being a real step
+rather than a detour.
+
+## Scope
+
+1. Add `effort` to `GenerationPolicy` and `TargetGenerationOverrides`,
+   unset by default.
+2. Register `generation.effort` for `/config set` and
+   `_ENDPOINT_SETTABLE_FIELDS`, with closed-set validation in
+   `_normalize_endpoint_set_value`.
+3. Emit top-level `reasoning_effort` from `generation_policy_from_config`
+   via one branch, with per-endpoint suppression available.
+4. Express "send no thinking attribute" explicitly, so an endpoint
+   rejecting the attribute does not depend on `enabled` meaning
+   "send nothing."
+5. Surface effort in target/endpoint projection and `/config show`.
+6. Update help/config assets and the two operator command field tables.
+
+Explicitly out of scope:
+
+- The configurable mapping layer itself. Its design rationale and
+  constraints stay recorded above so the generalization has a starting
+  point, but it is not this task's deliverable.
+- Per-model effort discovery and live capability probing. Probing is
+  useful evidence for filling in a mapping, but it must not gate any of
+  the above. If `/models live --details` is where probing belongs, open a
+  follow-on.
+
+## Open Questions
+
+- Should unsupported effort be an error, a warning, or silently dropped?
+  Silently dropping is the failure mode this task most needs to avoid:
+  the operator believes a setting is active and it is not.
+- Logical value set. `unset` / `low` / `medium` / `high` is the natural
+  start, mirroring the `reasoning_effort` convention on
+  OpenAI-compatible servers, and it is a guess about TOAS's own vocabulary
+  rather than about any endpoint. Whether to admit `minimal`, and whether
+  nonstandard values need a passthrough escape hatch, are open.
+- Per-endpoint suppression spelling. The scalar needs a way for an
+  endpoint to say "do not send `reasoning_effort`." A separate
+  `effort = "none"` value is simplest but collides semantically with
+  "unset"; a distinct boolean trait is clearer but adds a second field to
+  every endpoint's surface.
+- Whether effort and `thinking_mode` should be reconciled in this task or
+  left independent. Leaving them independent is smaller, but it ships a
+  third field alongside a `thinking_mode` that already fails to assert
+  "on."
+- Deferred to the mapping follow-on, and recorded above rather than
+  re-litigated here: authoring surface for a nested table,
+  `[[llm.endpoints]]` persister shape, and target-versus-endpoint
+  mapping precedence.
+- Does effort need an env override (`TOAS_LLM_EFFORT`) to match
+  `TOAS_LLM_ID_SLOT` / `TOAS_LLM_CACHE_PROMPT`, or would that be
+  speculative generality?
+
+## Acceptance
+
+- `generation.effort` is settable globally and per endpoint/target,
+  round-trips through config, and reaches `extra_body` at the request
+  boundary.
+- Target selection preserves effort, and `/config show models` plus
+  `/model targets` report the effective effort rather than omitting it.
+- An effort value the active backend does not support is surfaced to the
+  operator rather than dropped silently.
+- An endpoint that rejects `chat_template_kwargs` is configurable
+  explicitly, without depending on `enabled` meaning "send nothing."
+- "Thinking on" is asserted rather than inherited. An endpoint whose
+  default thinking is off must not silently misbehave when the operator
+  selects an affirmative setting.
+- Effort is unset by default and nothing effort-shaped is sent until an
+  operator sets it.
+- Effort is settable per endpoint, not only globally.
+- No logical knob disappears quietly: it is sent, explicitly suppressed,
+  or reported unsupported for the active endpoint.
+- The interaction between `thinking_mode`, `thinking_budget_tokens`, and
+  `effort` is stated explicitly in code and tests, not left to
+  whichever branch runs first.
+- `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and
+  mypy.
+- Rendered artifacts are inspected end to end (real `/config show`,
+  `/config set`, and a live request body) rather than relying only on
+  unit assertions.
