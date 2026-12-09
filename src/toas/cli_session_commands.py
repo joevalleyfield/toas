@@ -1125,7 +1125,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         rendered = render_state_turn(
             infer_payload["state"],
             observation=None,
-            format=parsed_turn.get("format", "yaml"),
+            format=parsed_turn.get("format", "markdown"),
             protocol={"ref": ref_handle},
             pending_tools=tool_calls,
             continue_on_error=infer_payload.get("continue_on_error"),

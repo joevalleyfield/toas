@@ -790,7 +790,7 @@ def test_state_template_prompts_loading_and_listing():
     assert swe_asset.ref == "state/swe_v1"
     assert swe_asset.metadata["category"] == "state"
     assert swe_asset.metadata["name"] == "SWE State Template"
-    assert swe_asset.content.startswith("## TOAS:STATE/1\n\nprotocol:\n  handle: toas.state-step/1")
+    assert swe_asset.content.startswith("## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/1")
     assert "Advance the supplied TOAS state" in swe_asset.content
     assert "read_file" in swe_asset.content
 
