@@ -7,6 +7,12 @@
 
 ### Current focus — 2026-12-09
 
+[Authored STATE YAML diagnostics](closed/261209-clear-yaml-parse-diagnostics.md#authored-state-cli-follow-up--2026-12-09)
+now report the cause, line, column, and source snippet on one stderr line.
+Fresh CLI steps preserved the transcript and journal on refusal, then
+continued to STATE/2 after the operator corrected the value. A rejected
+generated seed still appears in an inert USER RESULT.
+
 [Generated state seeds](closed/261209-yaml-healing-indicator-scalars.md) now accept unquoted
 leading backticks and `@` in single-line block mapping and list values.
 Fresh CLI steps verified seed adoption and continuation, with prior
@@ -520,8 +526,8 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `1d3e9c50` on 2026-12-06
-  with 4,379 passes, nine skips, 100.00% statement coverage, all 17
+- **macOS:** Full `scripts/check.sh` passed at `40e0afff` on 2026-12-09
+  with 4,517 passes, nine skips, 100.00% statement coverage, all 17
   acceptance scenarios, Ruff, and mypy. The
   [Gemini REST replay](closed/261202-advertise-gemini-rest-native-tools.md)
   separately checked fresh CLI processes, request bodies, stdout, and journal history.
