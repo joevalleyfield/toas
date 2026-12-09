@@ -2477,6 +2477,7 @@ def build_state_step_packet(
     instructions: str | None = None,
     protocol: dict[str, Any] | str | None = None,
     session_text: str | None = None,
+    state_message_id: str | None = None,
 ) -> dict[str, Any]:
     """Build the shared state-only packet used by preview and inference."""
     from ..tools_cluster.rendering import active_single_turn_ephemeral
@@ -2489,7 +2490,50 @@ def build_state_step_packet(
             instructions=instructions,
             protocol=protocol,
             session_text=session_text,
+            state_message_id=state_message_id,
         )
+
+
+def _scope_records_to_lineage(
+    records: list[dict[str, Any]],
+    *,
+    state_message_id: str | None,
+    turns: list[dict[str, Any]] | None,
+    state_index: int | None,
+    has_suffix_results: bool,
+) -> list[dict[str, Any]]:
+    resolved_head_id = state_message_id
+    if resolved_head_id is None and turns is not None and state_index is not None:
+        reconciliation = reconcile_state_lineage(
+            events=records, transcript_turns=turns, state_index=state_index,
+        )
+        if reconciliation.lineage and state_index < len(reconciliation.lineage):
+            resolved_head_id = reconciliation.lineage[state_index].get("id")
+    if resolved_head_id is None:
+        return records
+
+    from ..graph import message_lineage
+
+    lineage = message_lineage(records, head_id=resolved_head_id)
+    lineage_msg_ids = {m["id"] for m in lineage if isinstance(m.get("id"), str)}
+    if not lineage_msg_ids:
+        return records
+    allowed_anchor_ids = lineage_msg_ids if has_suffix_results else (lineage_msg_ids - {resolved_head_id})
+    lineage_transition_ids = {
+        r["transition_id"]
+        for r in records
+        if r.get("kind") == "state_transition"
+        and r.get("message_id") in allowed_anchor_ids
+        and isinstance(r.get("transition_id"), str)
+    }
+    return [
+        r
+        for r in records
+        if ("role" in r and "content" in r and r.get("id") in lineage_msg_ids)
+        or r.get("transition_id") in lineage_transition_ids
+        or r.get("message_id") in allowed_anchor_ids
+        or r.get("related_to") in allowed_anchor_ids
+    ]
 
 
 def _build_state_step_packet_impl(
@@ -2497,10 +2541,13 @@ def _build_state_step_packet_impl(
     instructions: str | None = None,
     protocol: dict[str, Any] | str | None = None,
     session_text: str | None = None,
+    state_message_id: str | None = None,
 ) -> dict[str, Any]:
     records = read_log(str(events_path))
 
     turns: list[dict[str, Any]] | None = None
+    state_index: int | None = None
+    has_suffix_results = True
     target_protocol: Any = protocol
 
     if session_text:
@@ -2508,9 +2555,11 @@ def _build_state_step_packet_impl(
 
         try:
             turns = parse_transcript(session_text)
+            prefix, state_turn, suffix_turns = partition_state_transcript(turns)
+            state_index = len(prefix)
+            has_suffix_results = bool(_user_result_sections(suffix_turns))
+            parsed_state = parse_state_turn(state_turn)
             if target_protocol is None:
-                _prefix, state_turn, _suffix = partition_state_transcript(turns)
-                parsed_state = parse_state_turn(state_turn)
                 if "protocol" in parsed_state:
                     target_protocol = parsed_state["protocol"]
                 elif "instructions" in parsed_state:
@@ -2518,15 +2567,23 @@ def _build_state_step_packet_impl(
         except Exception:
             pass
 
+    scoped_records = _scope_records_to_lineage(
+        records,
+        state_message_id=state_message_id,
+        turns=turns,
+        state_index=state_index,
+        has_suffix_results=has_suffix_results,
+    )
+
     resolved_protocol = resolve_state_turn_protocol(target_protocol, turns=turns)
     if instructions is not None:
         resolved_protocol = copy.deepcopy(resolved_protocol)
         resolved_protocol["instructions"] = instructions
 
-    compound = _compound_observation(records, observation, session_text=session_text)
-    state = _apply_captured_artifacts_from_records(records, state)
-    blocks_by_id = extract_inert_blocks_by_id(records)
-    full_blocks_by_id = extract_inert_blocks_by_id(records, full_blocks=True)
+    compound = _compound_observation(scoped_records, observation, session_text=session_text)
+    state = _apply_captured_artifacts_from_records(scoped_records, state)
+    blocks_by_id = extract_inert_blocks_by_id(scoped_records)
+    full_blocks_by_id = extract_inert_blocks_by_id(scoped_records, full_blocks=True)
     if session_text:
         blocks_by_id.update(extract_inert_blocks_by_id(session_text))
     events_file = Path(events_path)
@@ -2824,6 +2881,7 @@ def _preview_state_request_impl(
     packet = build_state_step_packet(
         events_path=events_path, state=state, observation=observation,
         instructions=instructions, protocol=protocol, session_text=session_text,
+        state_message_id=state_message_id,
     )
     return {
         "phase": "infer",
@@ -3534,6 +3592,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         packet = build_state_step_packet(
             events_path=events_path, state=state, observation=observation,
             instructions=instructions, protocol=protocol, session_text=session_text,
+            state_message_id=state_message_id,
         )
         compound_observation = packet["observation"]
     gen_kwargs: dict[str, Any] = {}
@@ -3562,16 +3621,16 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
     content = answer.get("content") if isinstance(answer, dict) else answer
     if not isinstance(content, str):
         error = "state-step model response must contain JSON text"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
     try:
         response, leading_prose, trailing_text = _parse_state_response_details(content)
     except (json.JSONDecodeError, ValueError) as exc:
         preview = _format_response_preview(content)
         error = f"invalid state-step JSON response: {exc}; response preview={preview!r}"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error) from exc
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id) from exc
     if not isinstance(response, dict):
         error = "state-step response must be a JSON object"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
     raw_patch = response.get("state_patch")
     raw_calls = response.get("tool_calls")
     outcome = response.get("outcome", "continue")
@@ -3579,7 +3638,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
     continue_on_error_val = response.get("continue_on_error")
     if continue_on_error_val is not None and not isinstance(continue_on_error_val, bool):
         error = "state-step response continue_on_error must be a boolean if provided"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
     continue_on_error = bool(continue_on_error_val)
     if (
         raw_patch is None
@@ -3596,20 +3655,20 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
         error += ")"
         if report is not None and not isinstance(report, str):
             error = "state-step response report must be a string if provided"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
     patch = raw_patch
     calls = raw_calls
     if outcome not in {"continue", "complete"}:
         error = "state-step outcome must be 'continue' or 'complete'"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
     if outcome == "complete" and calls:
         error = "terminal state-step response cannot request tool calls"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error)
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
     try:
         calls = _normalize_tool_call_aliases(calls)
     except ValueError as exc:
         error = str(exc)
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error) from exc
+        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id) from exc
     accepted = _merge_patch(state, patch)
     status = "pending" if calls else "completed"
     effective_message_id = message_id
@@ -3690,6 +3749,8 @@ def _record_invalid_response(
     packet: dict[str, Any],
     answer: Any,
     error: str,
+    *,
+    message_id: str | None = None,
 ) -> StateResponseError:
     """Keep enough request and response evidence to diagnose rejected generations."""
     record: dict[str, Any] = {
@@ -3702,6 +3763,8 @@ def _record_invalid_response(
         "observation": observation,
         "request_packet": packet,
     }
+    if message_id is not None:
+        record["message_id"] = message_id
     content = answer.get("content") if isinstance(answer, dict) else answer
     response_content = content if isinstance(content, str) else None
     if response_content is not None:
