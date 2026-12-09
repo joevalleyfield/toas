@@ -693,3 +693,69 @@ def test_preview_and_exit_resolve_state_diff_without_running_a_model(tmp_path, m
     after_new_snapshot = events_path.read_bytes()
     assert step(diff).rendered_text == result.rendered_text
     assert events_path.read_bytes() == after_new_snapshot
+
+
+def test_rewound_state_does_not_leak_future_artifacts_or_observations(tmp_path, monkeypatch):
+    from toas.runtime.state_step import build_state_step_packet
+
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
+    (tmp_path / "note.txt").write_text("future spike\n", encoding="utf-8")
+    initial = "## TOAS:STATE [[alpha]]\n\nstate: {goal: Verify}\n\n## TOAS:USER\n\nInspect note.\n"
+
+    def generate_with_tool(packet):
+        return {
+            "content": json.dumps({
+                "state_patch": {"step": 1},
+                "tool_calls": [
+                    {
+                        "tool_name": "read_file",
+                        "label": "future_spike",
+                        "target": "artifacts",
+                        "arguments": {"path": "note.txt"},
+                    }
+                ],
+                "outcome": "continue",
+            })
+        }
+
+    step1 = run_step(
+        session_path=str(session_path),
+        session_text=initial,
+        generate_override=generate_with_tool,
+    )
+    assert "## TOAS:STATE/2" in step1.rendered_text
+
+    # Execute the pending tool on STATE/2 so state_tool_result + captured_artifact are recorded.
+    step2 = run_step(
+        session_path=str(session_path),
+        session_text=initial + step1.rendered_text,
+        generate_override=lambda packet: {"content": '{"state_patch": {"step": 2}, "tool_calls": []}'},
+    )
+    assert "future spike" in step2.rendered_text
+
+    # Rewind session.md back to the first TOAS:STATE turn, pruning the future tool episode.
+    rewound = "## TOAS:STATE [[alpha]]\n\nstate: {goal: Verify}\n\n## TOAS:USER\n\nFresh branch.\n"
+    packets: list[dict] = []
+
+    def generate_fresh(packet):
+        packets.append(packet)
+        return {"content": '{"state_patch": {"branch": "fresh"}, "tool_calls": []}'}
+
+    run_step(
+        session_path=str(session_path),
+        session_text=rewound,
+        generate_override=generate_fresh,
+    )
+    assert len(packets) == 1
+    assert "artifacts" not in packets[0]["state"]
+    assert packets[0]["observation"].get("tool_outcomes") == []
+
+    # Direct packet call with an unmaterialized state_message_id falls back cleanly.
+    fallback = build_state_step_packet(
+        events_path=events_path,
+        state={"goal": "Verify"},
+        observation={},
+        state_message_id="unmaterialized_id",
+    )
+    assert fallback["state"]["goal"] == "Verify"
+

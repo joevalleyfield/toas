@@ -24,3 +24,9 @@ In `.toas/session-261208-1851-create-a-scratch-workspace.md`, rewinding the tran
 
 - Rewinding `session.md` to an earlier `TOAS:STATE` turn never leaks `captured_artifact`s, `state_observation`s, or `format_rejection`s from the pruned suffix or sibling branches.
 - `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and mypy.
+
+## Resolution
+
+- Added `_scope_records_to_lineage` in `src/toas/runtime/state_step.py` and wired `state_message_id` from `preview_state_request` and `_step_state_impl` through `build_state_step_packet` / `_build_state_step_packet_impl` so `_compound_observation`, `_apply_captured_artifacts_from_records`, and `extract_inert_blocks_by_id` only consume records anchored to the active LCP lineage (excluding the head state's own prior transitions unless `has_suffix_results` is present).
+- Attached `state_message_id` as `message_id` on `response_validation` failures in `_record_invalid_response` so `format_rejection` diagnostics stay scoped to the active state turn and retry suffix.
+- Added `test_rewound_state_does_not_leak_future_artifacts_or_observations` in `tests/test_state_episode_fluidity.py`.
