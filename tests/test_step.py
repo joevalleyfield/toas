@@ -9,6 +9,7 @@ from toas.config import (
     OperatorConfig,
     PromptPolicy,
     ShellPolicy,
+    SpillPolicy,
     flatten_config,
     valid_config_keys,
 )
@@ -3615,7 +3616,8 @@ arguments:
   path: data.txt
 ```
 """
-    _, out = step(transcript, [], command_cwd=str(tmp_path))
+    config = OperatorConfig(spill=SpillPolicy(threshold_lines=40))
+    _, out = step(transcript, [], command_cwd=str(tmp_path), config=config)
 
     assert [node["intent_execution"]["kind"] for node in out] == ["operator", "plan", "operator", "plan"]
     assert "spilled to" in out[1]["content"]
@@ -3646,7 +3648,8 @@ def test_step_user_tool_uses_snapshot_spill_config(tmp_path, monkeypatch):
 /replay --index 1
 """
 
-    _, out = step(transcript, [], command_cwd=str(tmp_path))
+    config = OperatorConfig(spill=SpillPolicy(threshold_lines=40))
+    _, out = step(transcript, [], command_cwd=str(tmp_path), config=config)
     reads = [node["content"] for node in out if node.get("payload", {}).get("tool_name") == "read_file"]
     assert len(reads) == 2
     assert all("spilled to" in read for read in reads)

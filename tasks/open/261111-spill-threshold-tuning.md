@@ -11,6 +11,14 @@ Related: `261111-skill-output-spill-exemption` (categorical exemption; this is t
 
 Status: OPEN; discovery/data-collection task, no implementation yet
 
+## Current baseline
+
+The 80-line, 4,000-byte workspace fallback comes from
+`261208-raise-default-spill-thresholds`, which verifies one observed Python
+probe. The 40-line baseline below describes the earlier calibration.
+Future per-tool proposals still require a recurring workload and observed
+reread costs under a known effective profile.
+
 ## Objective
 
 Replace the arbitrary fixed spill thresholds (`threshold_lines=40` /

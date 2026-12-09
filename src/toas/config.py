@@ -310,11 +310,11 @@ DEFAULT_SPILL_PROFILES: dict[str, SpillProfile] = {
 class SpillPolicy:
     default_mode: str = "head_tail"
     head_lines: int = 10
-    tail_lines: int = 20
+    tail_lines: int = 30
     elide_duplicates: bool = True
-    threshold_lines: int = 40
+    threshold_lines: int = 80
     threshold_bytes: int = 4000
-    preview_lines: int = 30
+    preview_lines: int = 40
     max_line_width: int = 0
     max_preview_bytes: int = 4000
     profiles: dict[str, SpillProfile] = field(default_factory=lambda: dict(DEFAULT_SPILL_PROFILES))

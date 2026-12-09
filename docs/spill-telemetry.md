@@ -1,5 +1,12 @@
 # Spill telemetry
 
+The default spill policy keeps eligible output blocks inline through 80 lines
+and 4,000 bytes. Crossing either limit writes the full output to
+`.toas/scratch/` and renders a preview of up to 40 output lines and 4,000 bytes.
+The default shell-stream preview shows up to 10 head and 30 tail lines.
+Named profiles, compound shell scaling, bounded file reads, and explicit
+settings can supply different thresholds.
+
 Newly executed tool results collect spill observations by default. No output text,
 command arguments, file paths, transcript identifiers, or workspace identifiers
 are added to the telemetry fields. For each rendered output block that is

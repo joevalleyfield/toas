@@ -779,7 +779,7 @@ def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_
         workspace_path_fn=lambda p: Path(p),
         effective_shell_allowed=None,
     )
-    assert out_compound["threshold_lines"] == 120
+    assert out_compound["threshold_lines"] == 240
     assert out_compound["threshold_bytes"] == 12000
 
 
