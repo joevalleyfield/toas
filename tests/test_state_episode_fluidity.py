@@ -624,8 +624,8 @@ def test_durable_episode_exit_retries_and_recovers_original_lineage(tmp_path, mo
 def test_ambiguous_done_does_not_choose_between_identical_state_parents(tmp_path, monkeypatch):
     state = {"role": "state", "content": "state: {goal: Verify}"}
     events_path, session_path = _setup_session(tmp_path, monkeypatch, [
-        {**state, "parent": None},
-        {**state, "parent": None},
+        {**state, "id": "n1", "parent": None},
+        {**state, "id": "n2", "parent": None},
     ])
     before = events_path.read_bytes()
     with pytest.raises(ValueError, match="ambiguous /done lineage"):

@@ -849,26 +849,26 @@ def test_state_step_materializes_state_turns_and_participates_in_heads_and_proje
     records = read_log(str(events_path))
     message_events = [r for r in records if "role" in r]
     assert len(message_events) == 3
-    assert message_events[0]["id"] == "n1"
+    assert message_events[0]["id"].startswith("m_")
     assert message_events[0]["role"] == "user"
     assert message_events[0]["parent"] is None
     assert message_events[0]["content"] == "Hello there"
 
-    assert message_events[1]["id"] == "n2"
+    assert message_events[1]["id"].startswith("m_")
     assert message_events[1]["role"] == "state"
-    assert message_events[1]["parent"] == "n1"
+    assert message_events[1]["parent"] == message_events[0]["id"]
 
-    assert message_events[2]["id"] == "n3"
+    assert message_events[2]["id"].startswith("m_")
     assert message_events[2]["role"] == "state"
-    assert message_events[2]["parent"] == "n2"
+    assert message_events[2]["parent"] == message_events[1]["id"]
 
     from toas.graph import list_heads, project_transcript
 
     heads = list_heads(records)
     assert len(heads) == 1
-    assert heads[0]["id"] == "n3"
+    assert heads[0]["id"] == message_events[2]["id"]
 
-    projected = project_transcript(records, head_id="n3")
+    projected = project_transcript(records, head_id=message_events[2]["id"])
     assert "## TOAS:USER\n\nHello there" in projected
     assert "## TOAS:STATE/1" in projected
     assert "## TOAS:STATE/2" in projected

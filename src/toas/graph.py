@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import subprocess
@@ -1795,13 +1796,26 @@ def extract_user_shell_plan(content: str):
     return [{"tool_name": "shell", "args": {"argv": argv, "command": command}}]
 
 
-def _next_message_id(events: list[dict]) -> str:
-    message_events = _message_events_core(events)
-    if not message_events:
-        return "n1"
-
-    last_id = message_events[-1]["id"]
-    return f"n{int(last_id[1:]) + 1}"
+def message_id_for(
+    *,
+    parent: str | None,
+    role: str,
+    content: str,
+    channel: str | None = None,
+) -> str:
+    """Return the deterministic SHA-256 content-addressed ID for a message event."""
+    normalized_parent = parent if parent is not None else _VIRTUAL_ROOT_SENTINEL_ID
+    payload: dict[str, Any] = {
+        "parent": normalized_parent,
+        "role": role,
+        "content": content,
+    }
+    if channel is not None:
+        payload["channel"] = channel
+    encoded = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return f"m_{hashlib.sha256(encoded).hexdigest()}"
 
 
 def _default_parent(events: list[dict]) -> str:
@@ -1819,7 +1833,13 @@ def write_message_events(
 
     with journal_write_lock(path):
         events = read_log(path)
-        materialized: list[dict] = []
+        existing_by_id = {
+            event["id"]: event
+            for event in _message_events_core(events)
+            if isinstance(event.get("id"), str)
+        }
+        resolved: list[dict] = []
+        to_write: list[dict] = []
         for node in nodes:
             metadata = dict(node.get("metadata", {}))
             if "marker" in node and "marker" not in metadata:
@@ -1834,13 +1854,26 @@ def write_message_events(
             if "parent" in node:
                 parent = node["parent"]
             elif channel is None:
-                parent = _default_parent(events + materialized)
-            elif materialized and _message_channel(materialized[-1]) == channel:
-                parent = materialized[-1]["id"]
+                parent = _default_parent(events + resolved)
+            elif resolved and _message_channel(resolved[-1]) == channel:
+                parent = resolved[-1]["id"]
             else:
                 raise ValueError("first channel turn in a batch requires an explicit parent")
+            node_id = (
+                node["id"]
+                if "id" in node
+                else message_id_for(
+                    parent=parent,
+                    role=node["role"],
+                    content=node["content"],
+                    channel=channel,
+                )
+            )
+            if node_id in existing_by_id:
+                resolved.append(existing_by_id[node_id])
+                continue
             event = {
-                "id": node.get("id", _next_message_id(events + materialized)),
+                "id": node_id,
                 "parent": parent,
                 "role": node["role"],
                 "content": node["content"],
@@ -1851,33 +1884,36 @@ def write_message_events(
                 event["turn_id"] = node["turn_id"]
             if "provenance" in node:
                 event["provenance"] = node["provenance"]
-            materialized.append(event)
+            existing_by_id[node_id] = event
+            resolved.append(event)
+            to_write.append(event)
 
-        encoded_lines = [
-            json.dumps(e, ensure_ascii=False).encode("utf-8") + b"\n"
-            for e in materialized
-        ]
-        try:
-            current_size = Path(path).stat().st_size
-        except FileNotFoundError:
-            current_size = 0
-        current_line_count = len(events)
-        pos = current_size
-        index_records = []
-        for idx, (event, line) in enumerate(zip(materialized, encoded_lines, strict=False)):
-            if "id" in event:
-                index_records.append((current_line_count + idx, pos, event["id"]))
-            pos += len(line)
+        if to_write:
+            encoded_lines = [
+                json.dumps(e, ensure_ascii=False).encode("utf-8") + b"\n"
+                for e in to_write
+            ]
+            try:
+                current_size = Path(path).stat().st_size
+            except FileNotFoundError:
+                current_size = 0
+            current_line_count = len(events)
+            pos = current_size
+            index_records = []
+            for idx, (event, line) in enumerate(zip(to_write, encoded_lines, strict=False)):
+                if "id" in event:
+                    index_records.append((current_line_count + idx, pos, event["id"]))
+                pos += len(line)
 
-        with open(path, "ab") as f:
-            for line in encoded_lines:
-                f.write(line)
+            with open(path, "ab") as f:
+                for line in encoded_lines:
+                    f.write(line)
 
-        if index_records:
-            _append_index_records(_index_path_for(path), index_records)
-            _refresh_index_meta(path, _index_path_for(path))
+            if index_records:
+                _append_index_records(_index_path_for(path), index_records)
+                _refresh_index_meta(path, _index_path_for(path))
 
-    return materialized
+    return resolved
 
 
 def append_nodes(path: str, nodes: list[dict]) -> None:

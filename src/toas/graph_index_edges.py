@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from gzip import open as gzip_open
 from pathlib import Path
 
-INDEX_STRUCT = struct.Struct(">IQ32s")
-INDEX_RECORD_SIZE = INDEX_STRUCT.size  # 44 bytes: uint32 line_number + uint64 byte_offset + 32-byte message_id
+INDEX_ID_BYTES = 72
+INDEX_STRUCT = struct.Struct(f">IQ{INDEX_ID_BYTES}s")
+INDEX_RECORD_SIZE = INDEX_STRUCT.size  # 84 bytes: uint32 line_number + uint64 byte_offset + 72-byte message_id
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ def _events_stat_fingerprint(events_path: str) -> dict[str, int]:
         "st_mtime_ns": stat.st_mtime_ns,
         "st_ino": stat.st_ino,
         "st_dev": stat.st_dev,
+        "record_size": INDEX_RECORD_SIZE,
     }
 
 
@@ -58,7 +60,7 @@ def _read_index_meta(index_path: str) -> dict[str, int] | None:
         return None
     if not isinstance(raw, dict):
         return None
-    required = {"st_size", "st_mtime_ns", "st_ino", "st_dev"}
+    required = {"st_size", "st_mtime_ns", "st_ino", "st_dev", "record_size"}
     if not required.issubset(raw):
         return None
     try:
@@ -96,7 +98,7 @@ def _ensure_current_index(index_path: str) -> None:
 def append_index_records(index_path: str, records: list[tuple[int, int, str]]) -> None:
     with open(index_path, "ab") as f:
         for line_number, byte_offset, message_id in records:
-            mid_bytes = message_id.encode("utf-8")[:32].ljust(32, b"\x00")
+            mid_bytes = message_id.encode("utf-8")[:INDEX_ID_BYTES].ljust(INDEX_ID_BYTES, b"\x00")
             f.write(INDEX_STRUCT.pack(line_number, byte_offset, mid_bytes))
 
 
@@ -144,7 +146,7 @@ def find_index_by_id(index_path: str, message_id: str) -> tuple[int, int, int] |
     p = Path(index_path)
     if not p.exists():
         return None
-    target = message_id.encode("utf-8")[:32].ljust(32, b"\x00")
+    target = message_id.encode("utf-8")[:INDEX_ID_BYTES].ljust(INDEX_ID_BYTES, b"\x00")
     with open(index_path, "rb") as f:
         pos = 0
         while True:

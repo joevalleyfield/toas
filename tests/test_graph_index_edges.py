@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from toas.graph_index_edges import (
+    INDEX_RECORD_SIZE,
     LogicalIndexRecord,
     append_index_records,
     find_index_by_id,
@@ -117,12 +118,12 @@ def test_seek_and_find_return_none_when_not_matched(tmp_path):
 
 
 def test_read_index_ignores_truncated_tail_record(tmp_path):
-    _, idx = _write_index_fixture(tmp_path, payload=b"\x00" * 44)
+    _, idx = _write_index_fixture(tmp_path, payload=b"\x00" * INDEX_RECORD_SIZE)
     assert read_index(str(idx)) == [(0, 0, "")]
 
 
 def test_read_index_handles_short_read_during_loop(tmp_path, monkeypatch):
-    _, idx = _write_index_fixture(tmp_path, payload=b"\x00" * 44)
+    _, idx = _write_index_fixture(tmp_path, payload=b"\x00" * INDEX_RECORD_SIZE)
     real_open = builtins.open
 
     def _open(path, mode="r", *args, **kwargs):
@@ -200,7 +201,7 @@ def test_read_index_rebuilds_when_meta_values_are_not_ints(tmp_path):
     events.write_text('{"id":"n1","role":"user","content":"ok"}\n', encoding="utf-8")
     idx_path = rebuild_index(str(events))
     Path(f"{idx_path}.meta").write_text(
-        '{"st_size":"x","st_mtime_ns":1,"st_ino":1,"st_dev":1}',
+        '{"st_size":"x","st_mtime_ns":1,"st_ino":1,"st_dev":1,"record_size":84}',
         encoding="utf-8",
     )
 

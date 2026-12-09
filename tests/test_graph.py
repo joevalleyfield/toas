@@ -33,6 +33,7 @@ from toas.graph import (
     fsck_logical_history,
     latest_coordination_states,
     list_heads,
+    message_id_for,
     message_lineage,
     message_view,
     normalize_tool_plan,
@@ -791,9 +792,11 @@ def test_write_message_events_defaults_to_message_event_space(tmp_path):
         timestamp_fn=lambda: 123,
     )
 
+    first_id = message_id_for(parent="n0", role="user", content="hello")
+    second_id = message_id_for(parent=first_id, role="assistant", content="hi")
     assert read_log(str(path)) == [
         {
-            "id": "n1",
+            "id": first_id,
             "parent": "n0",
             "role": "user",
             "content": "hello",
@@ -801,8 +804,8 @@ def test_write_message_events_defaults_to_message_event_space(tmp_path):
             "timestamp": 123,
         },
         {
-            "id": "n2",
-            "parent": "n1",
+            "id": second_id,
+            "parent": first_id,
             "role": "assistant",
             "content": "hi",
             "metadata": {},
@@ -833,6 +836,7 @@ def test_write_message_events_ignores_non_message_records_for_default_parentage(
         timestamp_fn=lambda: 123,
     )
 
+    reply_id = message_id_for(parent="n0", role="assistant", content="hi")
     assert read_log(str(path)) == [
         {
             "id": "n0",
@@ -843,7 +847,7 @@ def test_write_message_events_ignores_non_message_records_for_default_parentage(
         },
         {"kind": "anchor", "payload": {"offset": 1, "node_id": "n0"}},
         {
-            "id": "n1",
+            "id": reply_id,
             "parent": "n0",
             "role": "assistant",
             "content": "hi",
@@ -888,7 +892,7 @@ def test_write_message_events_allows_explicit_parent_override_for_branching(tmp_
     )
 
     assert read_log(str(path))[-1] == {
-        "id": "n2",
+        "id": message_id_for(parent="n0", role="assistant", content="alternate"),
         "parent": "n0",
         "role": "assistant",
         "content": "alternate",
@@ -2383,9 +2387,11 @@ def test_write_message_events_starts_new_logs_after_virtual_root_sentinel(tmp_pa
         timestamp_fn=lambda: 123,
     )
 
+    first_id = message_id_for(parent="n0", role="user", content="hello")
+    second_id = message_id_for(parent=first_id, role="assistant", content="hi")
     assert materialized == [
         {
-            "id": "n1",
+            "id": first_id,
             "parent": "n0",
             "role": "user",
             "content": "hello",
@@ -2393,8 +2399,8 @@ def test_write_message_events_starts_new_logs_after_virtual_root_sentinel(tmp_pa
             "timestamp": 123,
         },
         {
-            "id": "n2",
-            "parent": "n1",
+            "id": second_id,
+            "parent": first_id,
             "role": "assistant",
             "content": "hi",
             "metadata": {},
@@ -2407,7 +2413,7 @@ def test_write_message_events_starts_new_logs_after_virtual_root_sentinel(tmp_pa
 def test_write_message_events_index_records_match_events(tmp_path):
     path = tmp_path / "events.jsonl"
 
-    write_message_events(
+    written = write_message_events(
         str(path),
         [
             {"role": "user", "content": "hello"},
@@ -2421,8 +2427,8 @@ def test_write_message_events_index_records_match_events(tmp_path):
     line_number_0, byte_offset_0, message_id_0 = records[0]
     line_number_1, byte_offset_1, message_id_1 = records[1]
 
-    assert message_id_0 == "n1"
-    assert message_id_1 == "n2"
+    assert message_id_0 == written[0]["id"]
+    assert message_id_1 == written[1]["id"]
     assert line_number_0 == 0
     assert line_number_1 == 1
     assert byte_offset_0 == 0
@@ -2436,7 +2442,7 @@ def test_seek_index_by_position_returns_correct_record(tmp_path):
     path = tmp_path / "events.jsonl"
     index_path = str(tmp_path / "events.idx")
 
-    write_message_events(
+    written = write_message_events(
         str(path),
         [
             {"role": "user", "content": "hello"},
@@ -2448,19 +2454,19 @@ def test_seek_index_by_position_returns_correct_record(tmp_path):
     rec = seek_index_by_position(index_path, 1)
     assert rec is not None
     _, _, message_id = rec
-    assert message_id == "n2"
+    assert message_id == written[1]["id"]
 
     rec0 = seek_index_by_position(index_path, 0)
     assert rec0 is not None
     _, _, mid0 = rec0
-    assert mid0 == "n1"
+    assert mid0 == written[0]["id"]
 
 
 def test_find_index_by_id_returns_correct_position(tmp_path):
     path = tmp_path / "events.jsonl"
     index_path = str(tmp_path / "events.idx")
 
-    write_message_events(
+    written = write_message_events(
         str(path),
         [
             {"role": "user", "content": "hello"},
@@ -2469,7 +2475,7 @@ def test_find_index_by_id_returns_correct_position(tmp_path):
         ],
     )
 
-    result = find_index_by_id(index_path, "n2")
+    result = find_index_by_id(index_path, written[1]["id"])
     assert result is not None
     pos, line_number, _ = result
     assert pos == 1
@@ -2556,14 +2562,14 @@ def test_rebuild_index_handles_non_message_records(tmp_path):
     index_path = str(tmp_path / "events.idx")
 
     # write a mix: user message, then a non-message record, then assistant message
-    write_message_events(str(path), [{"role": "user", "content": "hello"}])
+    first, = write_message_events(str(path), [{"role": "user", "content": "hello"}])
     append_nodes(str(path), [{"kind": "anchor", "payload": {"offset": 1, "node_id": "n0"}}])
-    write_message_events(str(path), [{"role": "assistant", "content": "hi"}])
+    second, = write_message_events(str(path), [{"role": "assistant", "content": "hi"}])
 
     records = read_index(index_path)
     assert len(records) == 2
-    assert records[0][2] == "n1"
-    assert records[1][2] == "n2"
+    assert records[0][2] == first["id"]
+    assert records[1][2] == second["id"]
 
     # n1 at line 0, n2 at line 2 (non-message at line 1)
     assert records[0][0] == 0
@@ -2951,20 +2957,20 @@ def test_write_projected_channel_turns_uses_matching_prefix_for_parent(tmp_path)
     shared = write_projected_channel_turns(
         path, channel="sidebar", kind="sidebar", main_head_id=main["id"], projected_turns=[main_turn, side_turn],
     )
-    assert [(turn["id"], turn["parent"]) for turn in fresh + shared] == [
-        ("n2", "n0"), ("n3", "n2"), ("n4", "n1"),
+    assert [(turn["id"].startswith("m_"), turn["parent"]) for turn in fresh + shared] == [
+        (True, "n0"), (True, fresh[0]["id"]), (True, main["id"]),
     ]
     assert [turn["metadata"]["channel"] for turn in fresh + shared] == ["help", "help", "sidebar"]
 
     events = read_log(path)
-    assert project_llm_input(events, "n3") == [system_turn, side_turn]
-    assert project_llm_input(events, "n4") == project_llm_input_from_messages([main_turn, side_turn])
+    assert project_llm_input(events, fresh[1]["id"]) == [system_turn, side_turn]
+    assert project_llm_input(events, shared[0]["id"]) == project_llm_input_from_messages([main_turn, side_turn])
     assert write_projected_channel_turns(
         path, channel="empty", kind="help", main_head_id=main["id"], projected_turns=[main_turn],
     ) == []
 
     next_main, = write_message_events(path, [{"role": "assistant", "content": "Main answer"}])
-    assert (next_main["id"], next_main["parent"]) == ("n5", "n1")
+    assert (next_main["id"].startswith("m_"), next_main["parent"]) == (True, main["id"])
 
 
 def test_channel_writer_rejects_invalid_scope_without_appending(tmp_path):
@@ -3044,7 +3050,7 @@ def test_resume_channel_branches_on_edit_and_rejects_ambiguous_selection(tmp_pat
     )
 
     assert edited["parent"] == old["id"]
-    assert list_heads(read_log(path), channel="beta") == [old_answer, edited]
+    assert {h["id"] for h in list_heads(read_log(path), channel="beta")} == {old_answer["id"], edited["id"]}
     before = journal.read_bytes()
     with pytest.raises(ValueError, match="multiple heads"):
         write_projected_channel_turns(
@@ -3064,22 +3070,58 @@ def test_selected_source_stitch_ignores_same_text_side_records(tmp_path):
     question = {"role": "user", "content": "Shared question"}
     answer = {"role": "assistant", "content": "Shared answer"}
     source = tmp_path / "cold.jsonl"
-    write_message_events(str(source), [question])
+    main_cold, = write_message_events(str(source), [question])
     cold_side, = write_projected_channel_turns(
-        str(source), channel="beta", kind="help", main_head_id="n1", projected_turns=[question, answer],
+        str(source), channel="beta", kind="help", main_head_id=main_cold["id"], projected_turns=[question, answer],
     )
-    write_message_events(str(source), [answer])
+    cold_answer, = write_message_events(str(source), [answer])
     with gzip.open(segment, "wb") as archive:
         archive.write(source.read_bytes())
-    write_message_events(str(hot), [question, answer])
+    hot_written = write_message_events(str(hot), [question, answer])
 
     selected = selected_history_sources(str(hot), ["segments", "hot"])
     assert [node.pseudonyms for node in selected_scope_lcp_stitch(selected).nodes] == [
-        (("000001", "n1"), ("hot", "n1")),
-        (("000001", "n3"), ("hot", "n2")),
+        (("000001", main_cold["id"]), ("hot", hot_written[0]["id"])),
+        (("000001", cold_answer["id"]), ("hot", hot_written[1]["id"])),
     ]
     lines = history_lines(events_path=hot, head_id=f"000001:{cold_side['id']}", source_tokens=["segments", "hot"]).lines
-    assert lines[0] == "history: root-to-head lineage (000001:n2)"
+    assert lines[0] == f"history: root-to-head lineage (000001:{cold_side['id']})"
     assert history_lines(events_path=hot, source_tokens=["segments", "hot"]).lines[0] == (
-        "history: root-to-head lineage (hot:n2)"
+        f"history: root-to-head lineage (hot:{hot_written[1]['id']})"
     )
+
+
+def test_message_id_for_is_deterministic_sha256_and_includes_channel():
+    root_none = message_id_for(parent=None, role="user", content="hello")
+    root_sentinel = message_id_for(parent="n0", role="user", content="hello")
+    assert root_none == root_sentinel
+    assert root_none.startswith("m_")
+    assert len(root_none) == 66
+    assert root_none != message_id_for(parent="n0", role="user", content="hello", channel="help")
+
+
+def test_write_message_events_is_idempotent_for_existing_content_hash(tmp_path):
+    path = tmp_path / "events.jsonl"
+    first_batch = write_message_events(
+        str(path),
+        [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}],
+        timestamp_fn=lambda: 100,
+    )
+    second_batch = write_message_events(
+        str(path),
+        [
+            {"parent": "n0", "role": "user", "content": "hello"},
+            {"role": "assistant", "content": "follow-up"},
+        ],
+        timestamp_fn=lambda: 200,
+    )
+
+    assert second_batch[0] == first_batch[0]
+    assert second_batch[1]["parent"] == first_batch[0]["id"]
+    log = read_log(str(path))
+    assert len(log) == 3
+    assert [entry["id"] for entry in log] == [
+        first_batch[0]["id"],
+        first_batch[1]["id"],
+        second_batch[1]["id"],
+    ]

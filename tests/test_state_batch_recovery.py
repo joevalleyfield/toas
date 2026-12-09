@@ -45,9 +45,10 @@ def test_transcript_recovers_original_attempt_for_adoption(state_batch):
     history = journal.read_bytes()
     assert history.startswith(prefix)
     sample.unlink()
-    recovered = cli("transcript", "n1", "--attempt", "attempt1")
+    anchor = journal_rows(journal)[0]["id"]
+    recovered = cli("transcript", anchor, "--attempt", "attempt1")
     assert recovered == first.lstrip("\n")
-    assert cli("transcript", "n1", "--attempt=attempt2") == second.lstrip("\n")
+    assert cli("transcript", anchor, "--attempt=attempt2") == second.lstrip("\n")
     assert session.read_bytes() == authored
     assert journal.read_bytes() == history
     session.write_bytes(authored + b"\n" + recovered.encode())
@@ -86,9 +87,10 @@ def test_attempt_recovery_uses_first_running_order_and_reports_unsettled_attempt
     ]
     write_journal_rows(journal, rows)
     before = journal.read_bytes()
-    cli("transcript", "n1", "--attempt", "attempt1", error="no terminal record")
-    assert cli("transcript", "n1", "--attempt", "attempt2") == original.lstrip("\n")
-    cli("transcript", "n1", "--attempt", "attempt3", error="out of range")
+    anchor = journal_rows(journal)[0]["id"]
+    cli("transcript", anchor, "--attempt", "attempt1", error="no terminal record")
+    assert cli("transcript", anchor, "--attempt", "attempt2") == original.lstrip("\n")
+    cli("transcript", anchor, "--attempt", "attempt3", error="out of range")
     assert journal.read_bytes() == before
 
 
@@ -102,17 +104,18 @@ def test_attempt_recovery_keeps_source_qualification_when_state_prefix_is_shared
     sample.write_text("Hot attempt\n")
     hot_output = cli("step")
     before = (session.read_bytes(), journal.read_bytes(), sealed.read_bytes())
-    cli("transcript", "n1", "--attempt", "attempt1", "--sources", "segments", "hot", error="ambiguous")
+    anchor = journal_rows(journal)[0]["id"]
+    cli("transcript", anchor, "--attempt", "attempt1", "--sources", "segments", "hot", error="ambiguous")
     assert (
-        cli("transcript", "000001:n1", "--attempt", "attempt1", "--sources", "segments", "hot")
+        cli("transcript", f"000001:{anchor}", "--attempt", "attempt1", "--sources", "segments", "hot")
         == sealed_output.lstrip("\n")
     )
     assert (
-        cli("transcript", "hot:n1", "--attempt", "attempt1", "--sources", "segments", "hot")
+        cli("transcript", f"hot:{anchor}", "--attempt", "attempt1", "--sources", "segments", "hot")
         == hot_output.lstrip("\n")
     )
-    assert cli("transcript", "n1", "--attempt", "attempt1", "--sources", str(sealed)) == sealed_output.lstrip("\n")
-    cli("transcript", "000001:n1", "--attempt", "attempt1", error="source not selected")
+    assert cli("transcript", anchor, "--attempt", "attempt1", "--sources", str(sealed)) == sealed_output.lstrip("\n")
+    cli("transcript", f"000001:{anchor}", "--attempt", "attempt1", error="source not selected")
     assert (session.read_bytes(), journal.read_bytes(), sealed.read_bytes()) == before
 
 
@@ -194,7 +197,7 @@ def test_attempt_recovery_refuses_unverifiable_history(state_batch, fault, error
         state["content"] = "state: {goal: verify}"
     write_journal_rows(journal, rows)
     before = (session.read_bytes(), journal.read_bytes())
-    cli("transcript", "n1", "--attempt", "attempt1", error=error)
+    cli("transcript", state["id"], "--attempt", "attempt1", error=error)
     assert (session.read_bytes(), journal.read_bytes()) == before
 
 
@@ -217,7 +220,7 @@ def test_attempt_recovery_emits_only_recorded_parts(state_batch, terminal_status
     write_journal_rows(journal, rows)
     before = journal.read_bytes()
     expected = stdout.replace("[FAILED]", f"[{terminal_status.upper()}]")
-    assert cli("transcript", "n1", "--attempt", "attempt1") == expected.lstrip("\n")
+    assert cli("transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1") == expected.lstrip("\n")
     assert journal.read_bytes() == before
 
 
@@ -266,7 +269,7 @@ def test_attempt_recovery_dispatches_through_rpc(state_batch, monkeypatch):
 
     monkeypatch.setenv("TOAS_RPC_MODE", "on")
     monkeypatch.setattr(cli_module, "rpc_request", dispatch)
-    assert cli("transcript", "n1", "--attempt", "attempt1") == original.lstrip("\n")
+    assert cli("transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1") == original.lstrip("\n")
     assert journal.read_bytes() == before
 
 
@@ -286,7 +289,7 @@ def test_attempt_recovery_falls_back_when_daemon_does_not_support_it(state_batch
 
     monkeypatch.setenv("TOAS_RPC_MODE", "on")
     monkeypatch.setattr(cli_module, "rpc_request", unsupported)
-    assert cli("transcript", "n1", "--attempt", "attempt1") == original.lstrip("\n")
+    assert cli("transcript", journal_rows(journal)[0]["id"], "--attempt", "attempt1") == original.lstrip("\n")
     assert journal.read_bytes() == before
 
 
@@ -301,9 +304,10 @@ def test_attempt_recovery_excludes_attempts_on_another_state(state_batch):
     sample.write_text("Diff result\n")
     second = cli("step")
     before = journal.read_bytes()
-    assert cli("transcript", "n2", "--attempt", "attempt1") == second.lstrip("\n")
-    assert cli("transcript", "n1", "--attempt", "attempt1") == first.lstrip("\n")
-    cli("transcript", "n2", "--attempt", "attempt2", error="out of range")
+    msg_ids = [row["id"] for row in journal_rows(journal) if "role" in row]
+    assert cli("transcript", msg_ids[1], "--attempt", "attempt1") == second.lstrip("\n")
+    assert cli("transcript", msg_ids[0], "--attempt", "attempt1") == first.lstrip("\n")
+    cli("transcript", msg_ids[1], "--attempt", "attempt2", error="out of range")
     assert journal.read_bytes() == before
 
 
