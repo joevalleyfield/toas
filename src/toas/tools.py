@@ -240,6 +240,7 @@ SHELL_ALLOWED = {
 
 
 _WORKSPACE_ROOTS: list[Path] | None = None
+_READABLE_PATHS_OVERRIDE: tuple[str, ...] | None = None
 _WORKSPACE_MODE = "strict"
 _SHELL_ALLOWED_OVERRIDE: set[str] | None = None
 _WORKSPACE_BASE: Path | None = None
@@ -267,9 +268,16 @@ def _resolve_workspace_roots(roots: list[str] | None, *, base: Path | None = Non
 
 
 @contextmanager
-def workspace_policy(*, roots: list[str] | None = None, mode: str | None = None, base: str | None = None):
-    global _WORKSPACE_ROOTS, _WORKSPACE_MODE, _WORKSPACE_BASE
+def workspace_policy(
+    *,
+    roots: list[str] | None = None,
+    mode: str | None = None,
+    base: str | None = None,
+    readable_paths: list[str] | tuple[str, ...] | None = None,
+):
+    global _WORKSPACE_ROOTS, _READABLE_PATHS_OVERRIDE, _WORKSPACE_MODE, _WORKSPACE_BASE
     previous_roots = _WORKSPACE_ROOTS
+    previous_readable = _READABLE_PATHS_OVERRIDE
     previous_mode = _WORKSPACE_MODE
     previous_base = _WORKSPACE_BASE
     try:
@@ -278,11 +286,14 @@ def workspace_policy(*, roots: list[str] | None = None, mode: str | None = None,
             _WORKSPACE_BASE = resolved_base
         if roots is not None:
             _WORKSPACE_ROOTS = _resolve_workspace_roots(roots, base=resolved_base)
+        if readable_paths is not None:
+            _READABLE_PATHS_OVERRIDE = tuple(str(p).strip() for p in readable_paths if str(p).strip())
         if mode is not None:
             _WORKSPACE_MODE = mode
         yield
     finally:
         _WORKSPACE_ROOTS = previous_roots
+        _READABLE_PATHS_OVERRIDE = previous_readable
         _WORKSPACE_MODE = previous_mode
         _WORKSPACE_BASE = previous_base
 
@@ -403,10 +414,30 @@ def _workspace_config():
     return config_from_discovered_paths(workdir=workdir)
 
 
-def _resolve_workspace_path(path_arg: str, *, base: Path, roots: tuple[Path, ...] | None) -> Path:
+def _resolve_readable_roots(base: Path) -> tuple[Path, ...]:
+    raw_paths = (
+        _READABLE_PATHS_OVERRIDE
+        if _READABLE_PATHS_OVERRIDE is not None
+        else _workspace_config().workspace.readable_paths
+    )
+    resolved: list[Path] = []
+    for raw in raw_paths:
+        candidate = Path(raw).expanduser()
+        resolved.append((candidate if candidate.is_absolute() else (base / candidate)).resolve())
+    return tuple(resolved)
+
+
+def _resolve_workspace_path(
+    path_arg: str,
+    *,
+    base: Path,
+    roots: tuple[Path, ...] | None,
+    readable_roots: tuple[Path, ...] | None = None,
+) -> Path:
     candidate = Path(path_arg).expanduser()
     path = candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
-    if roots is not None and not any(path == root or root in path.parents for root in roots):
+    allowed_roots = roots if (roots is None or readable_roots is None) else (*roots, *readable_roots)
+    if allowed_roots is not None and not any(path == root or root in path.parents for root in allowed_roots):
         raise RuntimeError("tool disallows path outside workspace")
     return path
 
@@ -415,6 +446,16 @@ def _workspace_path(path_arg: str) -> Path:
     base = _WORKSPACE_BASE or Path.cwd().resolve()
     roots = None if _WORKSPACE_MODE == "unbounded" else tuple(_WORKSPACE_ROOTS or [base])
     return _resolve_workspace_path(path_arg, base=base, roots=roots)
+
+
+def _read_only_workspace_path(path_arg: str) -> Path:
+    base = _WORKSPACE_BASE or Path.cwd().resolve()
+    if _WORKSPACE_MODE == "unbounded":
+        return _resolve_workspace_path(path_arg, base=base, roots=None)
+    roots = tuple(_WORKSPACE_ROOTS or [base])
+    return _resolve_workspace_path(
+        path_arg, base=base, roots=roots, readable_roots=_resolve_readable_roots(base),
+    )
 
 
 def _run_shell(args: dict) -> dict:
@@ -562,27 +603,27 @@ def execute_shell_call(
 
 
 def _run_read_file(args: dict) -> dict:
-    return run_cluster_read_file(args, workspace_path_fn=_workspace_path)
+    return run_cluster_read_file(args, workspace_path_fn=_read_only_workspace_path)
 
 
 def _run_search(args: dict) -> dict:
     if "timeout_s" not in args:
         args = {**args, "timeout_s": _ASSISTANT_TIMEOUT_S}
-    return run_cluster_search(args, workspace_path_fn=_workspace_path)
+    return run_cluster_search(args, workspace_path_fn=_read_only_workspace_path)
 
 
 def _run_find(args: dict) -> dict:
     if "timeout_s" not in args:
         args = {**args, "timeout_s": _ASSISTANT_TIMEOUT_S}
-    return run_cluster_find(args, workspace_path_fn=_workspace_path)
+    return run_cluster_find(args, workspace_path_fn=_read_only_workspace_path)
 
 
 def _run_get_structure(args: dict) -> dict:
-    return run_cluster_get_structure(args, workspace_path_fn=_workspace_path)
+    return run_cluster_get_structure(args, workspace_path_fn=_read_only_workspace_path)
 
 
 def _run_code_survey(args: dict) -> dict:
-    return run_cluster_code_survey(args, workspace_path_fn=_workspace_path)
+    return run_cluster_code_survey(args, workspace_path_fn=_read_only_workspace_path)
 
 
 def _normalize_indent(
