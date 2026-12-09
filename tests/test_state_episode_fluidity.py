@@ -759,3 +759,108 @@ def test_rewound_state_does_not_leak_future_artifacts_or_observations(tmp_path, 
     )
     assert fallback["state"]["goal"] == "Verify"
 
+
+def test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future(tmp_path, monkeypatch):
+    from toas.graph import format_short_message_id, read_log
+    from toas.runtime.state_step import parse_state_turn, resolve_state_turn_protocol
+
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
+    (tmp_path / "note.txt").write_text("future spike\n", encoding="utf-8")
+
+    # Build a 2-step history: STATE [[alpha]] -> STATE/2 (with tool capture on STATE/2).
+    step1_text = "## TOAS:STATE [[alpha]]\n\nstate: {goal: Verify}\n\n## TOAS:USER\n\nSeed.\n"
+    step1 = run_step(
+        session_path=str(session_path),
+        session_text=step1_text,
+        generate_override=lambda p: {"content": '{"state_patch": {"step": 1}, "tool_calls": []}'},
+    )
+    assert "## TOAS:STATE/2" in step1.rendered_text
+
+    # Find the materialized STATE/2 node ID (X), then advance a future episode after X with a tool capture.
+    msgs_after_step1 = [r for r in read_log(str(events_path)) if "role" in r and "content" in r]
+    anchor_node = msgs_after_step1[-1]
+    anchor_id = anchor_node["id"]
+    anchor_hint = format_short_message_id(anchor_id, [m["id"] for m in msgs_after_step1])
+
+    future_step = run_step(
+        session_path=str(session_path),
+        session_text=step1_text + step1.rendered_text + "\n## TOAS:USER\n\nCapture future.\n",
+        generate_override=lambda p: {
+            "content": json.dumps({
+                "state_patch": {"step": 2},
+                "tool_calls": [
+                    {
+                        "tool_name": "read_file",
+                        "label": "future_spike",
+                        "target": "artifacts",
+                        "arguments": {"path": "note.txt"},
+                    }
+                ],
+                "outcome": "continue",
+            })
+        },
+    )
+    # Execute the future tool so captured_artifact is written AFTER anchor_id.
+    run_step(
+        session_path=str(session_path),
+        session_text=step1_text + step1.rendered_text + "\n## TOAS:USER\n\nCapture future.\n" + future_step.rendered_text,
+        generate_override=lambda p: {"content": '{"state_patch": {"step": 3}, "tool_calls": []}'},
+    )
+
+    # Now submit an elided transcript containing ONLY a STATE-DIFF anchored to X via protocol.anchor!
+    elided = (
+        f"## TOAS:STATE-DIFF [[alpha->elided]]\n\n"
+        f"```yaml\n"
+        f"protocol:\n"
+        f"  handle: toas.state-step/1\n"
+        f"  anchor: {anchor_hint}\n"
+        f"state_patch:\n"
+        f"  elided_branch: true\n"
+        f"```\n\n"
+        f"## TOAS:USER\n\nContinue from X.\n"
+    )
+    packets: list[dict] = []
+    run_step(
+        session_path=str(session_path),
+        session_text=elided,
+        generate_override=lambda p: packets.append(p) or {"content": '{"state_patch": {"ok": true}, "tool_calls": []}'},
+    )
+    assert len(packets) == 1
+    assert packets[0]["state"] == {"goal": "Verify", "step": 1, "elided_branch": True}
+    assert "artifacts" not in packets[0]["state"]
+
+    # Also test elided STATE turn matching anchor_node exactly via marker ID hint.
+    elided_exact = (
+        f"## TOAS:STATE/2 [{anchor_hint}]\n\n"
+        f"{anchor_node['content']}\n\n"
+        f"## TOAS:USER\n\nBranch from exact X.\n"
+    )
+    packets.clear()
+    run_step(
+        session_path=str(session_path),
+        session_text=elided_exact,
+        generate_override=lambda p: packets.append(p) or {"content": '{"state_patch": {"exact": true}, "tool_calls": []}'},
+    )
+    assert len(packets) == 1
+    assert "artifacts" not in packets[0]["state"]
+
+    # Error cases: non-string anchor, missing anchor, ambiguous anchor.
+    with pytest.raises(ValueError, match="protocol anchor must be a string"):
+        parse_state_turn("## TOAS:STATE/1\n\nprotocol:\n  anchor: 123\nstate: {}\n")
+
+    with pytest.raises(ValueError, match="not found in events"):
+        run_step(
+            session_path=str(session_path),
+            session_text="## TOAS:STATE/1\n\nprotocol:\n  anchor: m_zzzzzzz\nstate: {}\n\n## TOAS:USER\n\nGo.\n",
+        )
+
+    with pytest.raises(ValueError, match="ambiguous explicit state anchor"):
+        run_step(
+            session_path=str(session_path),
+            session_text="## TOAS:STATE/1\n\nprotocol:\n  anchor: m_\nstate: {}\n\n## TOAS:USER\n\nGo.\n",
+        )
+
+    # resolve_state_turn_protocol handles ID-like protocol.ref without failing on missing in-transcript label.
+    resolved = resolve_state_turn_protocol({"ref": anchor_hint}, turns=[])
+    assert resolved["handle"] == "toas.state-step/1"
+

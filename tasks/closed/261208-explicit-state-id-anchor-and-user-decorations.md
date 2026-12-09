@@ -27,3 +27,10 @@ Allow an operator to elide earlier turns in a `TOAS:STATE` transcript and anchor
 - Non-elided transcripts without an explicit ID reference continue to follow strict LCP transcript supremacy.
 - Decorated `USER` markers preserve the exact underlying `message_id_for` hash.
 - `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and mypy.
+
+## Resolution
+
+- Added explicit ID-anchor support (`protocol.anchor`, `[m_...]` marker hints, and ID-resolving `protocol.ref` fallback) in `src/toas/runtime/state_step.py` (`parse_state_turn`, `resolve_state_turn_protocol`, `_extract_explicit_state_anchor`, `_resolve_explicit_anchor_lineage`, `reconcile_state_lineage`) and `src/toas/cli_session_commands.py` (`_run_state_step_impl`) so elided `TOAS:STATE` / `TOAS:STATE-DIFF` transcripts anchor to `[root, ..., X]` without leaking records after `X` or from sibling branches.
+- Fixed `continue_on_error` normalization in `_step_state_impl` (`resolve_infer_message_id` payload) so `state_snapshot` / `state_transition` `message_id`s match the materialized `STATE` node IDs.
+- Added `node_hint` propagation to `decorate_user_turn_node` (`src/toas/runtime/turn_telemetry.py`) and `_decorate_step_telemetry` (`src/toas/runtime/step_runtime.py`) so `USER` turn markers receive 7-char `*` ID hints post-LCP without altering `message_id_for`.
+- Added regression tests in `tests/test_state_episode_fluidity.py` (`test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future`) and `tests/test_runtime_turn_telemetry.py`.

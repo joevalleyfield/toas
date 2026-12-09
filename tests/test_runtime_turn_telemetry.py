@@ -493,6 +493,24 @@ def test_decorate_user_turn_node():
         tokens=420,
     )
     assert dec_tokens["marker"] == "## TOAS:USER [alpha 12:00:00 12.0s 420 tok]"
+
+    # with 7-char '*' ID hint: preserves content and message_id_for hash
+    from toas.graph import message_id_for
+    from toas.transcript import parse_transcript, render_transcript
+
+    human_hinted = {"role": "user", "content": "Turn with hint"}
+    expected_id = message_id_for(parent=None, role="user", content="Turn with hint")
+    dec_hinted = decorate_user_turn_node(
+        human_hinted,
+        style="compact",
+        turn_id="alpha",
+        timestamp=dt,
+        node_hint="m_a*b3f91c",
+    )
+    assert dec_hinted["marker"] == "## TOAS:USER [alpha 12:00:00 m_a*b3f91c]"
+    reparsed = parse_transcript(render_transcript([dec_hinted], spaced=True))
+    assert reparsed[0]["content"] == "Turn with hint"
+    assert message_id_for(parent=None, role=reparsed[0]["role"], content=reparsed[0]["content"]) == expected_id
     assert dec_tokens["tokens"] == 420
     assert dec_tokens["metadata"]["tokens"] == 420
 

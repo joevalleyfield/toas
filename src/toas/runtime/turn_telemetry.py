@@ -841,6 +841,7 @@ def decorate_user_turn_node(
     duration_ms: int | float | None = None,
     timestamp: datetime | str | None = None,
     tokens: int | str | None = None,
+    node_hint: str | None = None,
 ) -> dict:
     """Decorate a human user turn with turn handle, timestamp, dwell duration, and token count."""
     if style not in {"compact", "inline", "comment"} or not is_human_user_turn(node):
@@ -855,6 +856,7 @@ def decorate_user_turn_node(
         duration_ms=duration_ms,
         timestamp=timestamp or datetime.now(timezone.utc),
         tokens=tokens,
+        node_hint=node_hint,
         style=style,
     )
     if telemetry:
