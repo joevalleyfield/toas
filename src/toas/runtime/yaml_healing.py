@@ -5,6 +5,16 @@ from __future__ import annotations
 import re
 
 import yaml
+from yaml.scanner import ScannerError
+from yaml.tokens import (
+    BlockEntryToken,
+    FlowMappingEndToken,
+    FlowMappingStartToken,
+    FlowSequenceEndToken,
+    FlowSequenceStartToken,
+    Token,
+    ValueToken,
+)
 
 OPERATION_RE = re.compile(r"^(\s*)-\s+(operation|tool_name|name|tool):")
 ARGS_RE = re.compile(r"^(\s*)(arguments|args|params|intent|intention):")
@@ -223,6 +233,55 @@ def heal_assistant_completion(content: str) -> str:
             return healed
 
     return content
+
+
+def load_state_seed_yaml(block: str) -> object:
+    """Load a generated state seed, allowing reserved indicators in block values."""
+    try:
+        return yaml.safe_load(block)
+    except ScannerError as original:
+        candidate = _quote_state_seed_value(block, original)
+        while candidate is not None:
+            try:
+                return yaml.safe_load(candidate)
+            except ScannerError as exc:
+                candidate = _quote_state_seed_value(candidate, exc)
+            except yaml.YAMLError:
+                break
+        raise
+
+
+def _quote_state_seed_value(block: str, error: ScannerError) -> str | None:
+    mark = error.problem_mark
+    if mark is None or block[mark.index : mark.index + 1] not in {"`", "@"}:
+        return None
+
+    # Use the scanner to confirm that the bad token starts a same-line block
+    # value. Earlier lines may contain quotes, literal text, or flow YAML.
+    previous: Token | None = None
+    flow_depth = 0
+    try:
+        for token in yaml.scan(block, Loader=yaml.SafeLoader):
+            if isinstance(token, (FlowMappingStartToken, FlowSequenceStartToken)):
+                flow_depth += 1
+            elif isinstance(token, (FlowMappingEndToken, FlowSequenceEndToken)):
+                flow_depth -= 1
+            previous = token
+    except ScannerError:
+        pass
+
+    if flow_depth or not isinstance(previous, (BlockEntryToken, ValueToken)):
+        return None
+    separator = previous.end_mark
+    if separator.line != mark.line or block[separator.index : mark.index].strip(" \t"):
+        return None
+
+    line = block[mark.index :].splitlines()[0]
+    # A whitespace-prefixed comment and trailing whitespace remain outside
+    # the quoted value, as with a normal YAML plain scalar.
+    value = re.split(r"[ \t]+#", line, maxsplit=1)[0].rstrip(" \t")
+    quoted = "'" + value.replace("'", "''") + "'"
+    return block[:mark.index] + quoted + block[mark.index + len(value) :]
 
 
 def format_yaml_error(

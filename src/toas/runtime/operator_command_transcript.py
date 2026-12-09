@@ -214,6 +214,7 @@ def handle_state_command(
     import yaml
 
     from .state_step import load_state_template, render_state_turn
+    from .yaml_healing import format_yaml_error, load_state_seed_yaml
 
     template_name = "swe_v1"
     blank = False
@@ -259,10 +260,9 @@ def handle_state_command(
             if len(lines) >= 2 and lines[-1].strip() == "```":
                 raw = "\n".join(lines[1:-1]).strip()
         try:
-            parsed_seed = yaml.safe_load(raw)
+            parsed_seed = load_state_seed_yaml(raw)
         except yaml.YAMLError as exc:
             from ..tools_cluster.rendering import render_fenced_output
-            from .yaml_healing import format_yaml_error
 
             diagnostic = format_yaml_error(exc, raw, label="/state seed YAML")
             fenced_raw = render_fenced_output(

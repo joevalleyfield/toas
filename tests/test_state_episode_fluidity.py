@@ -868,20 +868,54 @@ def test_elided_state_transcript_anchors_by_explicit_id_without_leaking_future(t
     assert resolved["handle"] == "toas.state-step/1"
 
 
-def test_state_seed_yaml_error_surfaces_clear_single_line_diagnostic(tmp_path, monkeypatch):
+def test_state_seed_loads_reserved_indicator_values(tmp_path, monkeypatch):
     _, session_path = _setup_session(tmp_path, monkeypatch)
     outcome = run_step(
         session_path=str(session_path),
-        session_text="## TOAS:USER\n\n/state create a jj scratch workspace\n",
+        session_text="## TOAS:USER\n\n/state verify seed\n",
         generate_override=lambda _msgs: {
-            "content": "```yaml\ngoal: create a jj scratch workspace\ndone_when: `jj status` on @\n```"
+            "content": (
+                "```yaml\nstate:\n"
+                "  references: [1, 2]\n"
+                "  done_when: `jj status` on @ # ordinary comment\n"
+                "  next_steps:\n    - @alice's check\n    - true\n"
+                "  context: |\n    example: @keep verbatim\n"
+                "  tag: retained\n"
+                "```"
+            )
         },
+    )
+
+    from toas.runtime.state_step import parse_state_turn
+
+    assert outcome.rendered_text is not None
+    state = parse_state_turn(outcome.rendered_text)
+    assert state["state"]["done_when"] == "`jj status` on @"
+    assert state["state"]["next_steps"] == ["@alice's check", True]
+    assert state["state"]["references"] == [1, 2]
+    assert state["state"]["context"] == "example: @keep verbatim\n"
+
+
+@pytest.mark.parametrize(
+    ("seed", "location", "original"),
+    [
+        ("goal: Verify seed\ndone_when: %status", "line 2, col 12", "done_when: %status"),
+        ("goal: Verify seed\n@status: ready", "line 2, col 1", "@status: ready"),
+        ("goal: Verify seed\ndone_when:\n  @status", "line 3, col 3", "@status"),
+        ("goal: Verify seed\ncontext: [\n  status: @ready, done\n]", "line 3, col 11", "status: @ready, done"),
+        ("goal: Verify seed\ndone_when: `status`\ncontext: [", "line 2, col 12", "done_when: `status`"),
+    ],
+)
+def test_state_seed_yaml_error_surfaces_clear_single_line_diagnostic(tmp_path, monkeypatch, seed, location, original):
+    _, session_path = _setup_session(tmp_path, monkeypatch)
+    outcome = run_step(
+        session_path=str(session_path),
+        session_text="## TOAS:USER\n\n/state verify seed\n",
+        generate_override=lambda _msgs: {"content": f"```yaml\n{seed}\n```"},
     )
     assert outcome.completed is True
     assert outcome.error is None
     assert "invalid /state seed YAML:" in outcome.rendered_text
-    assert "line 2, col 12" in outcome.rendered_text
+    assert location in outcome.rendered_text
     assert "Rejected `/state` seed YAML" in outcome.rendered_text
-    assert "done_when: `jj status`" in outcome.rendered_text
-
-
+    assert original in outcome.rendered_text
