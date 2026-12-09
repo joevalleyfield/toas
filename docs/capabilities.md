@@ -54,15 +54,17 @@ to `0` to disable automatic rollover; it is available in project config under
 At the end of a fully durable step, TOAS compares the hot file against an
 effective threshold. On overflow it seals the whole hot file as the next
 zero-padded segment, for example `.toas/segments/000001-events.jsonl`, and
-creates a fresh empty hot journal for future appends. Sealed segments are
-immutable and participate in ordered logical-history recovery.
+creates a hot journal for future appends. When the step has an active branch,
+the new journal starts with copies of its message prefix and attached policy
+and state records. Sealed segments are immutable. The combined logical history
+omits the marked copies and retains the original records in source order.
 
 The threshold includes a transient anti-thrashing floor for the active
 transcript. When the newest successful `llm_call` supplies usage,
 TOAS uses:
 
 ```text
-max(configured hot-journal bytes,
+max(configured hot-journal bytes + carried prefix bytes,
     16 × (request input tokens + generated response tokens))
 ```
 

@@ -94,3 +94,20 @@ from the byte-identical sealed file. A write cut before the marker can
 also leave an unmarked physical prefix. Verify that recovery publishes a
 complete prefix once and keeps unverified physical copies out of the
 logical history.
+
+## Integrated verification
+
+The primary checkout reproduced the legacy collision through
+`toas index rebuild`. Two physical journals containing different `n1`
+roots reported one message before the reader fix and two after it.
+A marked copy was omitted while a separately appended policy fact with
+identical fields remained in the logical history. A separate fresh CLI
+replay sent the selected qwen4 model to a loopback provider, recorded the
+same requested model in `llm_call`, and returned STATE/2. The authored
+transcript and sealed journal stayed byte-identical, with no second seal.
+
+The post-rename interruption also reproduced on the primary checkout.
+Use the cut above as the first recovery acceptance case. Reopen the same
+branch from a fresh process, check that its policy survives, and verify
+that a later ordinary append keeps the original sealed bytes and yields
+one logical copy of each original fact.

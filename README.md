@@ -645,16 +645,18 @@ to send function declarations.
 
 ### Automatic Event-Journal Rollover
 
-`storage.hot_journal_limit_mb` bounds the physical hot journal
-`.toas/events.jsonl`; the default is 4 decimal MB and `0` disables automatic
-rollover. After a complete step is durable, an over-limit hot journal is sealed
-as the next `.toas/segments/000001-events.jsonl`-style ordinal and a fresh
-empty `events.jsonl` becomes the append target. Older segments remain part of
-the recoverable logical event history.
+`storage.hot_journal_limit_mb` sets the rollover threshold for
+`.toas/events.jsonl`. The default is 4 decimal MB. Set it to `0` to disable
+automatic rollover. Once a step is durable, TOAS seals an over-limit hot
+journal under the next segment ordinal, such as
+`.toas/segments/000001-events.jsonl`. The new `events.jsonl` carries the active
+branch prefix and its policy and state records forward. Older segments remain
+part of the recoverable logical history.
 
-The configured number is a soft threshold, not a transcript-context policy. A
-successful LLM call temporarily raises it to the larger of the configured size
-and `16 × (request input tokens + generated response tokens)`. That allowance
+TOAS adds the bytes in the carried prefix to the configured threshold so
+the prefix alone does not trigger another seal. A successful LLM call can
+further raise the threshold to
+`16 × (request input tokens + generated response tokens)`. That allowance
 covers normal JSONL framing and keeps a context-fitting active transcript from
 triggering repeated seals simply because its durable representation is larger.
 The protection is not saved back into configuration: the next successful,
