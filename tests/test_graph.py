@@ -3119,7 +3119,8 @@ def test_message_id_for_is_deterministic_sha256_and_includes_channel():
     root_sentinel = message_id_for(parent="n0", role="user", content="hello")
     assert root_none == root_sentinel
     assert root_none.startswith("m_")
-    assert len(root_none) == 66
+    assert len(root_none) == 54
+    assert set(root_none[2:]).issubset(set("0123456789abcdefghjkmnpqrstvwxyz"))
     assert root_none != message_id_for(parent="n0", role="user", content="hello", channel="help")
 
 

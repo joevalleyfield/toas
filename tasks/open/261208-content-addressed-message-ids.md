@@ -36,7 +36,7 @@ TOAS already aligns transcript turns to graph nodes by walking `(parent, role, c
 ## Progress
 
 - **2026-12-08:** Implemented SHA-256 content-addressed message IDs and idempotent writes:
-  - Added `message_id_for(*, parent, role, content, channel=None)` in `src/toas/graph.py` returning `m_<sha256-hex>` over canonical JSON `(parent, role, content[, channel])` (normalizing `parent=None` to `_VIRTUAL_ROOT_SENTINEL_ID`).
+  - Added `message_id_for(*, parent, role, content, channel=None)` in `src/toas/graph.py` returning `m_<52-char lowercase Crockford Base32 SHA-256>` over canonical JSON `(parent, role, content[, channel])` (normalizing `parent=None` to `_VIRTUAL_ROOT_SENTINEL_ID`).
   - Updated `write_message_events` in `src/toas/graph.py` to mint `message_id_for(...)` and reuse existing events when `node_id` is already present in `events.jsonl`.
   - Widened `INDEX_ID_BYTES` to `72` (`INDEX_RECORD_SIZE = 84`) in `src/toas/graph_index_edges.py` and added `record_size` to index meta fingerprints so stale 44-byte `.idx` files rebuild automatically.
   - Replaced pre-minted `inferred_message_id` in `src/toas/cli_session_commands.py` with `resolve_infer_message_id` in `src/toas/runtime/state_step.py` so `state_transition` and `state_snapshot` receive the post-content hash ID.
