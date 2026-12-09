@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from gzip import open as gzip_open
 from pathlib import Path
@@ -1299,10 +1300,13 @@ def _lineage(events: list[dict], head_id: str | None = None) -> list[dict]:
     else:
         head = event_map.get(head_id)
         if head is None:
-            for eid, ev in event_map.items():
-                if eid.startswith(head_id):
-                    head = ev
-                    break
+            matches = resolve_message_id_matches(events, head_id)
+            if len(matches) > 1:
+                raise ValueError(f"ambiguous message id prefix: {head_id}")
+            if len(matches) == 1:
+                head = event_map[matches[0]]
+        if head is None:
+            for _eid, ev in event_map.items():
                 if _message_channel(ev) is not None:
                     continue
                 meta = ev.get("metadata")
@@ -1849,6 +1853,42 @@ def message_id_for(
     ).encode("utf-8")
     b32 = base64.b32encode(hashlib.sha256(encoded).digest()).decode("ascii").rstrip("=").lower()
     return f"m_{b32.translate(_CROCKFORD_BASE32_TABLE)}"
+
+
+def format_short_message_id(
+    target_id: str,
+    known_ids: Iterable[str],
+    *,
+    width: int = 7,
+) -> str:
+    """Format a content-addressed ID as a 7-char prefix with '*' at the uniqueness boundary."""
+    if not target_id.startswith("m_") or len(target_id) <= 2 + width:
+        return target_id
+    body = target_id[2:]
+    other_bodies = [
+        other[2:]
+        for other in known_ids
+        if other != target_id and other.startswith("m_") and len(other) > 2
+    ]
+    unique_len = 1
+    while unique_len < len(body) and any(other.startswith(body[:unique_len]) for other in other_bodies):
+        unique_len += 1
+    display_len = max(width, unique_len)
+    shown = body[:display_len]
+    return f"m_{shown[:unique_len]}*{shown[unique_len:]}"
+
+
+def resolve_message_id_matches(events: list[dict], ref: str) -> list[str]:
+    """Return matching message IDs in events for an exact ID or (optionally '*'-hinted) prefix."""
+    event_map = _message_event_map_core(events)
+    clean = ref.replace("*", "")
+    if not clean:
+        return []
+    if clean in event_map:
+        return [clean]
+    if clean.startswith("m_"):
+        return [eid for eid in event_map if eid.startswith(clean)]
+    return [eid for eid in event_map if eid.startswith(clean) or eid.startswith(f"m_{clean}")]
 
 
 def _default_parent(events: list[dict]) -> str:

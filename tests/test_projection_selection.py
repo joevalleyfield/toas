@@ -119,3 +119,18 @@ def test_qualified_anchor_tuple_rejects_incomplete_qualified_shapes():
     assert qualified_anchor_tuple("n1") is None
     assert qualified_anchor_tuple(":n1") is None
     assert qualified_anchor_tuple("hot:") is None
+
+
+def test_resolve_source_message_id_supports_unambiguous_prefixes_and_rejects_ambiguity():
+    from toas.projection_selection import resolve_source_message_id
+
+    id_a = "m_ab3f91c200000000000000000000000000000000000000000000"
+    id_b = "m_ab3g000000000000000000000000000000000000000000000000"
+    events = [
+        {"id": id_a, "parent": "n0", "role": "user", "content": "A"},
+        {"id": id_b, "parent": id_a, "role": "assistant", "content": "B"},
+    ]
+    assert resolve_source_message_id(events, "ab3f*91c") == id_a
+    assert resolve_source_message_id(events, "missing") is None
+    with pytest.raises(SystemExit, match="projection anchor is ambiguous"):
+        resolve_source_message_id(events, "ab3")

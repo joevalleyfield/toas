@@ -767,6 +767,11 @@ def test_format_turn_telemetry_with_tokens():
     direct = format_turn_telemetry(turn_id="bravo", tokens="1.8k", style="compact")
     assert direct == "[bravo 1.8k]"
 
+    hinted_compact = format_turn_telemetry(turn_id="bravo", tokens="1.8k", node_hint="m_a*b3f91c", style="compact")
+    assert hinted_compact == "[bravo 1.8k m_a*b3f91c]"
+    hinted_inline = format_turn_telemetry(turn_id="bravo", node_hint="m_a*b3f91c", style="inline")
+    assert hinted_inline == "[id=bravo hash=m_a*b3f91c]"
+
 
 def test_parse_turn_stamp_tokens():
     # scalar with space + tok

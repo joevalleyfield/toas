@@ -495,6 +495,7 @@ def format_turn_telemetry(
     status: str | None = None,
     timestamp: datetime | str | None = None,
     tokens: int | str | None = None,
+    node_hint: str | None = None,
     style: str = "compact",
 ) -> str | None:
     """Format turn telemetry into an inline decorator or comment block.
@@ -513,6 +514,7 @@ def format_turn_telemetry(
     formatted_ts = format_timestamp(timestamp, compact=(style in {"compact", "inline"}))
     formatted_dur = humanize_duration(duration_ms)
     clean_status = str(status).strip() if status else None
+    clean_hint = str(node_hint).strip() if node_hint else None
     formatted_tokens = (
         humanize_token_count(tokens)
         if isinstance(tokens, int)
@@ -533,6 +535,8 @@ def format_turn_telemetry(
             tokens_list.append(formatted_dur)
         if formatted_tokens:
             tokens_list.append(formatted_tokens)
+        if clean_hint:
+            tokens_list.append(clean_hint)
         if not tokens_list:
             return None
         return f"[{' '.join(tokens_list)}]"
@@ -552,6 +556,8 @@ def format_turn_telemetry(
         pairs.append(("status", clean_status))
     if formatted_tokens:
         pairs.append(("tokens", formatted_tokens))
+    if clean_hint:
+        pairs.append(("hash", clean_hint))
 
     if not pairs:
         return None
