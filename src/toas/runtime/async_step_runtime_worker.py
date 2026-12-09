@@ -595,6 +595,11 @@ def start_async_step(
                 with run.lock:
                     run.meta["projection_replaces_answer"] = True
 
+        def _on_marker_decorations(markers: list[dict]) -> None:
+            _raise_if_cancel_requested(run)
+            if markers:
+                emit_stream_event(run, "marker_decorations", {"markers": markers}, lane="projection", phase="delta")
+
         def _on_projection_delta(text: str) -> None:
             if not isinstance(text, str) or not text:
                 return
@@ -647,6 +652,7 @@ def start_async_step(
                 on_llm_completion=_on_llm_completion,
                 on_projection_nodes=_on_projection_nodes,
                 on_projection_delta=_on_projection_delta,
+                on_marker_decorations=_on_marker_decorations,
                 stream_stdout_enabled=options.stream_enabled,
                 stream_thinking_enabled=options.thinking_enabled,
                 stream_prompt_progress_enabled=options.prompt_progress_enabled,

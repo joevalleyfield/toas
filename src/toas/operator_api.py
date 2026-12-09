@@ -235,6 +235,7 @@ def step_once(
     on_llm_completion: Callable[[GenerationCompletion], None] | None = None,
     on_projection_nodes: Callable[[list[dict]], None] | None = None,
     on_projection_delta: Callable[[str], None] | None = None,
+    on_marker_decorations: Callable[[list[dict]], None] | None = None,
     infer_from: str | None = None,
     run_step_fn: Callable[..., Any] | None = None,
 ) -> StepOutcome:
@@ -294,6 +295,8 @@ def step_once(
         kwargs["on_projection_nodes"] = on_projection_nodes
     if on_projection_delta is not None:
         kwargs["on_projection_delta"] = on_projection_delta
+    if on_marker_decorations is not None:
+        kwargs["on_marker_decorations"] = on_marker_decorations
     if infer_from is not None:
         kwargs["infer_from"] = infer_from
 
@@ -335,6 +338,7 @@ def step_bounded(
     on_llm_completion: Callable[[GenerationCompletion], None] | None = None,
     on_projection_nodes: Callable[[list[dict]], None] | None = None,
     on_projection_delta: Callable[[str], None] | None = None,
+    on_marker_decorations: Callable[[list[dict]], None] | None = None,
     infer_from: str | None = None,
     run_step_fn: Callable[..., Any] | None = None,
 ) -> StepOutcome:
@@ -371,6 +375,7 @@ def step_bounded(
             on_llm_completion=on_llm_completion,
             on_projection_nodes=on_projection_nodes,
             on_projection_delta=on_projection_delta,
+            on_marker_decorations=on_marker_decorations,
             infer_from=infer_from,
             run_step_fn=run_step_fn,
         )
@@ -421,6 +426,7 @@ def step_bounded(
             on_llm_completion=on_llm_completion,
             on_projection_nodes=on_projection_nodes,
             on_projection_delta=on_projection_delta,
+            on_marker_decorations=on_marker_decorations,
             infer_from=infer_from,
             run_step_fn=run_step_fn,
         )
