@@ -149,6 +149,25 @@ def _sealed_segment_paths(hot_path: Path) -> list[tuple[int, Path]]:
     return ordered
 
 
+def rollover_carryover_temp_path(hot_path: Path) -> Path:
+    return hot_path.with_name(f".{hot_path.name}.carryover.tmp")
+
+
+def recover_staged_rollover_carryover(events_path: str | Path) -> bool:
+    """Complete or clean up an interrupted staged rollover carryover."""
+    hot_path = Path(events_path)
+    tmp_path = rollover_carryover_temp_path(hot_path)
+    if not tmp_path.exists():
+        return False
+    with journal_write_lock(hot_path):
+        if hot_path.exists():
+            tmp_path.unlink(missing_ok=True)
+            return False
+        os.replace(tmp_path, hot_path)
+        rebuild_index(str(hot_path))
+        return True
+
+
 def seal_hot_journal(
     events_path: str,
     *,
@@ -158,6 +177,7 @@ def seal_hot_journal(
     """Atomically seal a whole hot file after a post-turn soft-limit check."""
     hot_path = Path(events_path)
     with journal_write_lock(hot_path):
+        recover_staged_rollover_carryover(hot_path)
         try:
             size = hot_path.stat().st_size
         except FileNotFoundError:
@@ -173,16 +193,7 @@ def seal_hot_journal(
         if target.exists():
             raise RuntimeError(f"refusing rollover: target segment already exists: {target}")
 
-        # The shared lock prevents cooperating appenders or another rollover
-        # from racing this replace. Drop the derived hot index before the
-        # durable rename: an interruption can then leave only a source that
-        # needs lazy index rebuilding, never a stale index paired with a new
-        # hot file. After replace, an absent hot file is a valid recoverable
-        # empty-hot state; create it before releasing lock.
-        old_index = Path(index_path_for(str(hot_path)))
-        old_index.unlink(missing_ok=True)
-        Path(f"{old_index}.meta").unlink(missing_ok=True)
-        os.replace(hot_path, target)
+        tmp_carryover = rollover_carryover_temp_path(hot_path)
         if carryover_records:
             encoded = [
                 json.dumps(record, ensure_ascii=False).encode("utf-8") + b"\n"
@@ -196,10 +207,20 @@ def seal_hot_journal(
                 ).encode("utf-8")
                 + b"\n"
             )
-            with open(hot_path, "wb") as f:
-                for line in encoded:
-                    f.write(line)
-                f.write(floor_line)
+            tmp_carryover.write_bytes(b"".join([*encoded, floor_line]))
+
+        # The shared lock prevents cooperating appenders or another rollover
+        # from racing this replace. Drop the derived hot index before the
+        # durable rename: an interruption can then leave only a source that
+        # needs lazy index rebuilding, never a stale index paired with a new
+        # hot file. After replace, an absent hot file is a valid recoverable
+        # empty-hot state; create or promote staged carryover before releasing lock.
+        old_index = Path(index_path_for(str(hot_path)))
+        old_index.unlink(missing_ok=True)
+        Path(f"{old_index}.meta").unlink(missing_ok=True)
+        os.replace(hot_path, target)
+        if carryover_records:
+            os.replace(tmp_carryover, hot_path)
             rebuild_index(str(hot_path))
         else:
             hot_path.touch()

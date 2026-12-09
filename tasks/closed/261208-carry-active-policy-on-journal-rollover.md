@@ -111,3 +111,9 @@ Use the cut above as the first recovery acceptance case. Reopen the same
 branch from a fresh process, check that its policy survives, and verify
 that a later ordinary append keeps the original sealed bytes and yields
 one logical copy of each original fact.
+
+## Crash-cut recovery implemented (2026-12-08)
+
+- Staged carryover records + `rollover_carryover` marker atomically to `.<events>.carryover.tmp` before `os.replace(hot_path, target)` in `src/toas/graph_rotation_edges.py`, then promoted via `os.replace(tmp_carryover, hot_path)`.
+- Added `recover_staged_rollover_carryover` (called by `read_log` and `seal_hot_journal` under `journal_write_lock`) so an interruption after sealing and before promoting `tmp_carryover` automatically promotes the staged carryover on the next read/step, preserving the sealed segment bytes and cleaning up stale staging files if `hot_path` still exists.
+- Added crash-cut recovery tests in `tests/test_graph_rotation_edges.py` (`4486 passed, 9 skipped, 17 deselected`, `100.00%` statement coverage across `188` files, `ruff` and `mypy` clean; 11 local-HTTP `127.0.0.1` vim/stdio integration tests failed in this environment due to proxy rejecting direct IP `127.0.0.1`).

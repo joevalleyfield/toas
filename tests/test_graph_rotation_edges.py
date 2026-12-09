@@ -201,3 +201,65 @@ def test_maybe_seal_respects_disabled_configured_limit(tmp_path):
 
     assert maybe_seal_hot_journal(str(hot_path), configured_limit_mb=0, events=[_completed_call(total=1)]) is None
     assert hot_path.exists()
+
+
+def test_interruption_after_rename_with_carryover_recovers_policy_and_preserves_sealed_bytes(tmp_path, monkeypatch):
+    from toas.graph import active_policy_state, write_policy_override_record
+    from toas.graph_rotation_edges import branch_carryover_records, rollover_carryover_temp_path
+
+    hot_path = tmp_path / ".toas" / "events.jsonl"
+    written = write_message_events(str(hot_path), [{"role": "user", "content": "/model select qwen4"}])
+    write_policy_override_record(
+        str(hot_path),
+        key="llm.target",
+        scope="session",
+        action="set",
+        value="qwen4",
+        source_message_id=written[0]["id"],
+    )
+    original_bytes = hot_path.read_bytes()
+    rows = branch_carryover_records(read_log(str(hot_path)), head_id=written[0]["id"])
+    original_replace = os.replace
+    calls = 0
+
+    def _fail_on_second_replace(source, target):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("simulated interruption before promoting staged carryover")
+        original_replace(source, target)
+
+    monkeypatch.setattr("toas.graph_rotation_edges.os.replace", _fail_on_second_replace)
+    with pytest.raises(OSError, match="before promoting staged carryover"):
+        seal_hot_journal(str(hot_path), effective_limit_bytes=1, carryover_records=rows)
+
+    sealed_path = hot_path.parent / "segments" / "000001-events.jsonl"
+    tmp_carryover = rollover_carryover_temp_path(hot_path)
+    assert sealed_path.read_bytes() == original_bytes
+    assert not hot_path.exists()
+    assert tmp_carryover.exists()
+
+    monkeypatch.undo()
+    recovered_hot = read_log(str(hot_path))
+    assert hot_path.exists()
+    assert not tmp_carryover.exists()
+    assert active_policy_state(recovered_hot)["target"] == "qwen4"
+    assert sealed_path.read_bytes() == original_bytes
+
+    write_message_events(str(hot_path), [{"role": "assistant", "content": "next turn"}])
+    logical = read_logical_history(str(hot_path))
+    assert [e["content"] for e in logical if "role" in e] == ["/model select qwen4", "next turn"]
+    assert sum(1 for e in logical if e.get("kind") == "policy_override") == 1
+
+
+def test_stale_staged_carryover_cleaned_up_when_hot_still_exists(tmp_path):
+    from toas.graph_rotation_edges import rollover_carryover_temp_path
+
+    hot_path = tmp_path / ".toas" / "events.jsonl"
+    write_message_events(str(hot_path), [{"role": "user", "content": "still hot"}])
+    tmp_carryover = rollover_carryover_temp_path(hot_path)
+    tmp_carryover.write_text('{"role": "user", "content": "stale"}\n', encoding="utf-8")
+
+    events = read_log(str(hot_path))
+    assert not tmp_carryover.exists()
+    assert [e["content"] for e in events] == ["still hot"]
