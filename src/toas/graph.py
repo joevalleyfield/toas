@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import re
@@ -1821,6 +1822,12 @@ def extract_user_shell_plan(content: str):
     return [{"tool_name": "shell", "args": {"argv": argv, "command": command}}]
 
 
+_CROCKFORD_BASE32_TABLE = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyz234567",
+    "0123456789abcdefghjkmnpqrstvwxyz",
+)
+
+
 def message_id_for(
     *,
     parent: str | None,
@@ -1828,7 +1835,7 @@ def message_id_for(
     content: str,
     channel: str | None = None,
 ) -> str:
-    """Return the deterministic SHA-256 content-addressed ID for a message event."""
+    """Return the deterministic SHA-256 Crockford Base32 ID for a message event."""
     normalized_parent = parent if parent is not None else _VIRTUAL_ROOT_SENTINEL_ID
     payload: dict[str, Any] = {
         "parent": normalized_parent,
@@ -1840,7 +1847,8 @@ def message_id_for(
     encoded = json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
-    return f"m_{hashlib.sha256(encoded).hexdigest()}"
+    b32 = base64.b32encode(hashlib.sha256(encoded).digest()).decode("ascii").rstrip("=").lower()
+    return f"m_{b32.translate(_CROCKFORD_BASE32_TABLE)}"
 
 
 def _default_parent(events: list[dict]) -> str:
