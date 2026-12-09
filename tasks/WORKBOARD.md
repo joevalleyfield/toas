@@ -5,7 +5,7 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-08
+### Current focus — 2026-12-09
 
 [Active branch carryover at journal rollover](closed/261208-carry-active-policy-on-journal-rollover.md)
 preserves the selected model, shell grant, and session config through a
@@ -195,8 +195,10 @@ ordered operator journal. Shell scripts produced 25 spills, including
 [known-profile calibration](open/261111-spill-threshold-tuning.md#known-profile-shell-script-calibration-2026-12-01)
 kept 81–100 lines inline in the adoptable RESULT and still spilled large
 and over-byte-limit output. The live shell stream already showed the raw
-output. Keep the current defaults until a recurring operator workflow
-shows that spilling interrupts inspection under a known profile.
+output. A later [50-line Python probe](closed/261208-raise-default-spill-thresholds.md)
+showed that the default 40-line threshold omitted useful output below the
+byte cap. The default is now 80 lines with a 40-line preview. Keep the
+per-tool tuning study open for recurring workloads with a known profile.
 
 The [state observation probe](open/261010-rolling-tool-failure-memory.md#state-observation-retention-probe)
 confirmed that a failed read reaches the next model request and drops out
@@ -346,11 +348,12 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Verify active-branch recovery after an interrupted seal.** Use the
-   [rollover follow-on](open/261208-carry-active-policy-on-journal-rollover.md)
-   to preserve the selected branch policy across the observed cut. The
-   [policy session follow-on](open/261208-policy-hook-launch-and-session-context.md)
-   awaits decisions on state and source-reference authority.
+2. **Resolve workspace policy authority for state and source references.**
+   The [policy session follow-on](open/261208-policy-hook-launch-and-session-context.md)
+   records the different outcomes for ordinary assistant steps, automatic
+   state batches, state `/approve`, and CONTROL source references. The
+   [rollover follow-on](closed/261208-carry-active-policy-on-journal-rollover.md)
+   is closed after interrupted-seal recovery verification.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
