@@ -7,14 +7,16 @@
 
 ### Current focus — 2026-12-08
 
-[Active branch carryover at journal rollover](open/261208-carry-active-policy-on-journal-rollover.md)
+[Active branch carryover at journal rollover](closed/261208-carry-active-policy-on-journal-rollover.md)
 preserves the selected model, shell grant, and session config through a
-normal seal. Fresh state inference used the expected target, and the
-logical history retains distinct legacy rows and repeated policy records.
-The next recovery check is the cut after the hot file is sealed and
-before its replacement carries the prefix. The sealed history still has
-the policy, but a fresh hot reader loses it. Verify retry behavior across
-that cut before closing the task.
+normal seal and across post-rename interruptions via staged `.carryover.tmp`
+promotion in `read_log` and `seal_hot_journal`. Companion work on
+[content-addressed message IDs](closed/261208-content-addressed-message-ids.md)
+(SHA-256 Crockford Base32 over `(parent, role, content[, channel])`, idempotent
+writes, and 72-byte index records) and
+[7-character `*`-delimited shortest-prefix hints](closed/261208-transcript-shortest-prefix-id-hints.md)
+(in `toas graph`, decorated markers, and unambiguous CLI prefix lookup) is also
+closed.
 
 [Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md)
 is the active follow-on after the
@@ -456,9 +458,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261208-content-addressed-message-ids]** Replace sequential file-local message IDs (`n1`, `n2`, ...) in `events.jsonl` with deterministic git-style content+parent hashes derived from `(parent...
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
-- **[T261208-transcript-shortest-prefix-id-hints]** Surface the tip (or per-turn) content-addressed `m_<crockford-base32>` ID as a 7-character hint with `*` marking the shortest unique prefix among know...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -523,11 +523,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261208-transcript-shortest-prefix-id-hints]** Surface the tip (or per-turn) content-addressed `m_<crockford-base32>` ID as a 7-character hint with `*` marking the shortest unique prefix among know...
 - **[T261208-remove-search-limit-cap]** Allow `search` `limit` to accept any positive integer (or `null` for unbounded) while keeping the `limit=20` default when omitted.
+- **[T261208-content-addressed-message-ids]** Replace sequential file-local message IDs (`n1`, `n2`, ...) in `events.jsonl` with deterministic git-style content+parent hashes derived from `(parent...
 - **[T261208-carry-active-policy-on-journal-rollover]** Preserve the stepping branch's active policy (`llm.target`, `shell.allowed_commands`, `config_overrides`) and LCP state when `seal_hot_journal` rotate...
 - **[T261208-add-find-tool]** Add a `find` tool for listing workspace files and directories by glob pattern, type, and depth, reducing model tool-name hallucinations.
-- **[T261206-support-preview-request-and-preview-response-for-all-conversation-types]** Support --preview-request and --preview-response for all conversation types
-- **[T261206-state-stale-plan-replay]** Status: DONE; active-frontier replay verified.
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
