@@ -7,6 +7,14 @@
 
 ### Current focus — 2026-12-09
 
+[Generated state seeds](closed/261209-yaml-healing-indicator-scalars.md) now accept unquoted
+leading backticks and `@` in single-line block mapping and list values.
+Fresh CLI steps verified seed adoption and continuation, with prior
+journal bytes and the authored transcript preserved. Unsupported YAML
+still returns an inert rejection with the original diagnostic. Five
+shell grant tests now declare their starting allowlist so the expanded
+defaults do not mask branch, scope, and approval behavior.
+
 [State patch field placement](open/261208-normalize-state-context-schema-drift.md)
 advanced while decisions about state and CONTROL policy authority are
 pending. The default model instructions now show how to update a root
