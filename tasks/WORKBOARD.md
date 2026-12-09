@@ -7,6 +7,15 @@
 
 ### Current focus — 2026-12-08
 
+[Active branch carryover at journal rollover](open/261208-carry-active-policy-on-journal-rollover.md)
+preserves the selected model, shell grant, and session config through a
+normal seal. Fresh state inference used the expected target, and the
+logical history retains distinct legacy rows and repeated policy records.
+The next recovery check is the cut after the hot file is sealed and
+before its replacement carries the prefix. The sealed history still has
+the policy, but a fresh hot reader loses it. Verify retry behavior across
+that cut before closing the task.
+
 [Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md)
 is the active follow-on after the
 [payload-bound policy cutover](closed/261109-payload-bound-execution-safety-hooks.md#slice-2-2026-12-08).
@@ -335,11 +344,11 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Bind selected session context to policy requests.** Use the
-   [launch and session follow-on](open/261208-policy-hook-launch-and-session-context.md)
-   to verify the selected session and transcript-backed recent turns.
-   The [state-step parent](closed/260926-state-step-requirements.md) is
-   closed after durable exit, recovery, and native tool fallback landed.
+2. **Verify active-branch recovery after an interrupted seal.** Use the
+   [rollover follow-on](open/261208-carry-active-policy-on-journal-rollover.md)
+   to preserve the selected branch policy across the observed cut. The
+   [policy session follow-on](open/261208-policy-hook-launch-and-session-context.md)
+   awaits decisions on state and source-reference authority.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
