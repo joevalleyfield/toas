@@ -1,3 +1,4 @@
+import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -159,6 +160,28 @@ def test_read_logical_history_stitches_segments_and_hot_file(tmp_path):
         {"id": "n0", "parent": None, "role": "user", "content": "cold", "metadata": {}},
         {"id": "n1", "parent": "n0", "role": "assistant", "content": "hot", "metadata": {}},
     ]
+
+
+def test_read_logical_history_elides_only_the_carried_prefix(tmp_path):
+    from toas.graph_rotation_edges import seal_hot_journal
+
+    hot_path = tmp_path / "events.jsonl"
+    segments_dir = tmp_path / "segments"
+    segments_dir.mkdir()
+    old_root = {"id": "n1", "parent": None, "role": "user", "content": "old"}
+    active_root = {**old_root, "content": "active"}
+    policy = {"kind": "policy_override", "related_to": "n1", "payload": {"key": "llm.target"}}
+    (segments_dir / "000001-events.jsonl").write_text(
+        json.dumps(old_root) + "\n", encoding="utf-8",
+    )
+    prior = [active_root, policy, policy]
+    hot_path.write_text("".join(json.dumps(record) + "\n" for record in prior), encoding="utf-8")
+
+    assert seal_hot_journal(str(hot_path), effective_limit_bytes=1, carryover_records=prior) is not None
+    with hot_path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(policy) + "\n")
+
+    assert read_logical_history(str(hot_path)) == [old_root, *prior, policy]
 
 
 def test_selected_history_sources_defaults_to_hot_history(tmp_path):
