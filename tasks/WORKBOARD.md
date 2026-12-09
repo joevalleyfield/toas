@@ -447,6 +447,7 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
+- **[T261208-carry-active-policy-on-journal-rollover]** Preserve the stepping branch's active policy (`llm.target`, `shell.allowed_commands`, `config_overrides`) and LCP state when `seal_hot_journal` rotate...
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 <!-- WORKBOARD:NOW:END -->
 
