@@ -144,6 +144,15 @@ _StateYamlDumper.add_representer(
 )
 
 
+class StateProposalDecodeError(json.JSONDecodeError):
+    """JSONDecodeError surfacing the inner proposal syntax error without bogus l1 c1 offsets."""
+
+    def __init__(self, msg: str, doc: str = "", pos: int = 0, *, show_location: bool = True) -> None:
+        super().__init__(msg, doc, pos)
+        if not show_location:
+            self.args = (msg,)
+
+
 class StateResponseError(ValueError):
     """A rejected proposal and the text that the operator can inspect."""
 
@@ -528,33 +537,62 @@ def _format_response_preview(content: str) -> str:
     return f"{head} ... {tail}{marker}"
 
 
+def _decode_error_snippet(doc: str, pos: int) -> str:
+    line_start = doc.rfind("\n", 0, pos) + 1
+    line_end = doc.find("\n", pos)
+    if line_end == -1:
+        line_end = len(doc)
+    line = doc[line_start:line_end].strip()
+    if len(line) <= 120:
+        return line
+    rel = max(0, pos - line_start)
+    start = max(0, rel - 60)
+    return line[start : start + 120]
+
+
 def _parse_state_response_details(content: str) -> tuple[Any, str, str]:
     """Parse JSON proposal plus (leading_prose, trailing_text) from model response."""
     candidate = content.strip()
+    best_error: tuple[int, int, json.JSONDecodeError] | None = None
+
+    def _note_decode_error(exc: json.JSONDecodeError, *, base_offset: int, priority: int) -> None:
+        nonlocal best_error
+        if not exc.doc.lstrip().startswith("{"):
+            return
+        abs_pos = min(len(candidate), max(0, base_offset + exc.pos))
+        key = (priority, abs_pos)
+        if best_error is None or key > (best_error[0], best_error[1]):
+            best_error = (priority, abs_pos, exc)
+
     lines = candidate.splitlines()
     if len(lines) >= 3 and lines[0].strip().lower() in {"```", "```json"} and lines[-1].strip() == "```":
-        inner = "\n".join(lines[1:-1]).strip()
+        inner_raw = "\n".join(lines[1:-1])
+        inner = inner_raw.strip()
         try:
             return json.loads(inner), "", ""
-        except json.JSONDecodeError:
-            pass
+        except json.JSONDecodeError as exc:
+            inner_offset = len(lines[0]) + 1 + (len(inner_raw) - len(inner_raw.lstrip()))
+            _note_decode_error(exc, base_offset=inner_offset, priority=2)
 
     try:
         return json.loads(candidate), "", ""
-    except json.JSONDecodeError:
-        pass
+    except json.JSONDecodeError as exc:
+        _note_decode_error(exc, base_offset=0, priority=1)
 
     # Search for markdown fenced code blocks (```json ... ``` or ``` ... ```)
     fences: list[tuple[int, int, dict[str, Any]]] = []
     for m in re.finditer(r"```(?:[a-zA-Z0-9_-]+)?\s*([\s\S]*?)\s*```", candidate):
-        fence_text = m.group(1).strip()
+        raw_group = m.group(1)
+        fence_text = raw_group.strip()
         try:
             parsed = json.loads(fence_text)
             if isinstance(parsed, dict) and (
                 isinstance(parsed.get("state_patch"), dict) or isinstance(parsed.get("tool_calls"), list)
             ):
                 fences.append((m.start(), m.end(), parsed))
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            leading_ws = len(raw_group) - len(raw_group.lstrip())
+            _note_decode_error(exc, base_offset=m.start(1) + leading_ws, priority=2)
             continue
 
     # Scan for raw JSON proposals outside fences
@@ -581,7 +619,8 @@ def _parse_state_response_details(content: str) -> tuple[Any, str, str]:
             ):
                 raw_proposals.append((brace_pos, brace_pos + end_idx, parsed))
             idx = brace_pos + max(end_idx, 1)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            _note_decode_error(exc, base_offset=brace_pos, priority=0)
             idx = brace_pos + 1
 
     native_calls = _parse_native_tool_calls(candidate)
@@ -606,7 +645,21 @@ def _parse_state_response_details(content: str) -> tuple[Any, str, str]:
     if len(candidates) > 1:
         raise ValueError("multiple candidate state-step JSON proposals found in response")
 
-    raise json.JSONDecodeError("no valid state-step JSON proposal found in response", candidate, 0)
+    if best_error is not None:
+        _priority, abs_pos, inner_exc = best_error
+        snippet = _decode_error_snippet(candidate, abs_pos)
+        raise StateProposalDecodeError(
+            f"invalid JSON in state-step proposal ({inner_exc.msg}) near {snippet!r}",
+            candidate,
+            abs_pos,
+        ) from inner_exc
+
+    raise StateProposalDecodeError(
+        "no valid state-step JSON proposal found in response",
+        candidate,
+        0,
+        show_location=False,
+    )
 
 
 def _parse_state_response(content: str) -> Any:
