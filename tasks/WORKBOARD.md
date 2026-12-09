@@ -7,6 +7,14 @@
 
 ### Current focus — 2026-12-09
 
+[State patch field placement](open/261208-normalize-state-context-schema-drift.md)
+advanced while decisions about state and CONTROL policy authority are
+pending. The default model instructions now show how to update a root
+field and a nested context field in the same patch. The loopback replay
+verified both paths through adoption and preserved operator-authored state.
+Use the next natural local-model trace with both root fields and context
+to check recurrence before deciding whether more intervention is needed.
+
 [Active branch carryover at journal rollover](closed/261208-carry-active-policy-on-journal-rollover.md)
 preserves the selected model, shell grant, and session config through a
 normal seal and across post-rename interruptions via staged `.carryover.tmp`
