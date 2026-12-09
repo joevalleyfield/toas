@@ -23,3 +23,8 @@ Unfenced YAML under `## TOAS:STATE` lacks syntax highlighting/folding in Vim and
 
 - **2026-12-08:** Defaulted `render_state_turn`, `render_state_template`, `seed_state_turn` (`src/toas/runtime/state_step.py`), and `cli_session_commands.py` to `format="markdown"` (```` ```yaml ... ``` ```` with sized backtick fences when ` ``` ` appears in the body, and `parse_state_turn` updated to match). Added `_literalize_multiline_strings` and `width=4096` so multiline strings without trailing whitespace/`\r` render as `|` / `|-` YAML block scalars.
 - Verified: `267 passed` with `100.00%` statement coverage on `toas.runtime.state_step` (`2102` stmts, `0` missed), `96 passed` on `test_prompts.py` + `test_acceptance_harness.py`, `ruff` and `mypy` clean.
+
+The full gate exposed two stale expectations on transcript `/prompt`. Both
+the canonical state prompt and `state-swe` shortcut now assert the fenced raw
+turn. An actual `toas step` with `/prompt state-swe` emitted a complete YAML
+fence below the STATE/1 marker.

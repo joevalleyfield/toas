@@ -990,9 +990,13 @@ def test_start_async_step_projection_callback_preserves_tool_result_with_assista
         "```text toas-output kind=stdout source=tool.shell potency=inert\n"
         "## TOAS:ASSISTANT\nold transcript answer\n```\n"
     )
-    cli_mod = types.SimpleNamespace(
-        step_once=lambda **kwargs: kwargs["on_projection_delta"](projection),
-    )
+    markers = [{"role": "user", "marker": "## TOAS:USER [alpha *012abcd]", "content": "$ pwd"}]
+
+    def _step_once(**kwargs):
+        kwargs["on_marker_decorations"](markers)
+        kwargs["on_projection_delta"](projection)
+
+    cli_mod = types.SimpleNamespace(step_once=_step_once)
 
     monkeypatch.setattr(
         dar.importlib,
@@ -1017,6 +1021,9 @@ def test_start_async_step_projection_callback_preserves_tool_result_with_assista
     assert not any(event["type"] == "llm_delta" for event in run.events)
     projection_events = [event for event in run.events if event["type"] == "projection_delta"]
     assert [event["payload"]["text"] for event in projection_events] == [projection]
+    marker_event, = (event for event in run.events if event["type"] == "marker_decorations")
+    assert marker_event["payload"] == {"markers": markers}
+    assert marker_event["seq"] < projection_events[0]["seq"]
 
 
 def test_start_async_step_projection_callback_recovers_reasoning_answer_before_projected_command(monkeypatch, tmp_path):
