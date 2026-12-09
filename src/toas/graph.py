@@ -294,32 +294,24 @@ def selected_history_sources(
 
 
 def read_logical_history(path: str) -> list[dict]:
-    from .graph_rotation_edges import CARRYOVER_RECORD_KINDS
-
     hot_path = Path(path)
-    events: list[dict] = []
-    seen_message_ids: set[str] = set()
-    seen_carryover: set[str] = set()
-    sources = [*_logical_history_segment_paths(hot_path)]
+    sources = _logical_history_segment_paths(hot_path)
     if hot_path.exists():
         sources.append(hot_path)
-    for source_path in sources:
+
+    events: list[dict] = []
+    for ordinal, source_path in enumerate(sources):
+        source_events: list[dict] = []
         for record in _read_jsonl_records(source_path):
-            kind = record.get("kind")
-            if kind == "rollover_carryover":
-                continue
-            if _is_message_event(record):
-                mid = record.get("id")
-                if isinstance(mid, str):
-                    if mid in seen_message_ids:
-                        continue
-                    seen_message_ids.add(mid)
-            elif kind in CARRYOVER_RECORD_KINDS:
-                key = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-                if key in seen_carryover:
-                    continue
-                seen_carryover.add(key)
-            events.append(record)
+            if record.get("kind") == "rollover_carryover":
+                # The writer places this boundary after a copy of records from
+                # the preceding source. Retain that prefix if this is the only
+                # surviving start of history.
+                if ordinal > 0:
+                    source_events.clear()
+            else:
+                source_events.append(record)
+        events.extend(source_events)
     return events
 
 
