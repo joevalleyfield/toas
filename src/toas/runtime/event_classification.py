@@ -37,6 +37,7 @@ _EVENT_POLICIES: dict[str, EventPolicy] = {
     "tool_done": EventPolicy("tool_done", durable=False, projected=True, ephemeral=False, terminal=False),
     "projection_delta": EventPolicy("projection_delta", durable=False, projected=True, ephemeral=False, terminal=False),
     "projection_done": EventPolicy("projection_done", durable=False, projected=True, ephemeral=False, terminal=False),
+    "marker_decorations": EventPolicy("marker_decorations", durable=False, projected=True, ephemeral=False, terminal=False),
     "run_done": EventPolicy("run_done", durable=True, projected=True, ephemeral=False, terminal=True),
     # Shared runtime terminal answer shape; treated as terminal projected outcome.
     "llm_done": EventPolicy("llm_done", durable=True, projected=True, ephemeral=False, terminal=True),

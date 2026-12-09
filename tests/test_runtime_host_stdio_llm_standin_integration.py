@@ -638,6 +638,34 @@ async def _run_terminal_shape_scenario(
         _STREAM_SCRIPT = None
 
 
+def test_host_stdio_streams_user_marker_before_model_answer(tmp_path: Path) -> None:
+    prompt = "Stream this from an undecorated turn."
+    out = asyncio.run(
+        _run_terminal_shape_scenario(
+            tmp_path,
+            script=[_stream_chunk(content="Done."), {"kind": "done"}],
+            prompt=prompt,
+            config_text='[session]\ntelemetry_decorations = "compact"\n',
+        )
+    )
+    events = [
+        frame["payload"]["event"]
+        for frame in out["frames"]
+        if frame["payload"]["kind"] == "push_event"
+    ]
+
+    assert out["watch"]["status"] == "succeeded"
+    marker_event, = (event for event in events if event["type"] == "marker_decorations")
+    marker, = marker_event["payload"]["markers"]
+    assert marker["role"] == "user"
+    assert marker["content"] == prompt
+    assert marker["marker"].startswith("## TOAS:USER [alpha ")
+    assert "*" in marker["marker"]
+    answer = next(event for event in events if event["type"] == "llm_delta")
+    assert marker_event["seq"] < answer["seq"]
+    assert out["session_text"] == f"## TOAS:USER\n\n{prompt}\n"
+
+
 def test_host_stdio_explicit_shell_projects_after_provisional_output(tmp_path: Path) -> None:
     out = asyncio.run(
         _run_terminal_shape_scenario(

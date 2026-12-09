@@ -28,3 +28,14 @@ Emit decorated `USER` turn markers (`## TOAS:USER [...]` with 7-char `*` ID hint
 - Threaded `on_marker_decorations` through `src/toas/cli_session_commands.py`, `src/toas/operator_api.py`, and `src/toas/runtime/async_step_runtime_worker.py` (emitting `marker_decorations` stream events).
 - Added `s:toas_patch_user_markers` in `vim/plugin/toas.vim` (called from `s:toas_apply_run_events`) to patch undecorated `^## TOAS:USER\s*$` headings above the run region in-place via `s:toas_replace_buffer_region(bufnr, lnum, lnum, [marker], 1)`.
 - Added `test_run_step_emits_user_marker_decorations_before_generation` in `tests/test_runtime_step_runtime.py`.
+
+## Host relay verification
+
+The stdio host initially emitted no marker event because the step facade
+dropped the callback. Forwarding it exposed a second gap in the event
+registry: the host rejected `marker_decorations` as an unknown kind.
+
+The facade now forwards the callback and the shared registry classifies the
+marker event as projected. A real stdio host with compact decoration and a
+local model stand-in emits one decorated USER marker with its ID hint before
+the first answer delta, succeeds, and leaves the working file byte-identical.
