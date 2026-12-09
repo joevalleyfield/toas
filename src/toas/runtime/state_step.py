@@ -718,11 +718,10 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
         is_key = False
 
     body = turn.get("content", "").strip()
-    format_name = "markdown" if body.startswith("```yaml") else "yaml"
-    if body.startswith("```yaml"):
-        closing_fence = body.rfind("\n```")
-        if closing_fence >= 0:
-            body = body[len("```yaml") : closing_fence]
+    fence_match = re.match(r"^(`{3,})yaml\s*\n([\s\S]*?)\n\1\s*$", body)
+    format_name = "markdown" if fence_match else "yaml"
+    if fence_match:
+        body = fence_match.group(2)
     body = re.sub(
         r"(?m)^(\s*protocol:\s*)\(ref:\s*([^)]+)\)\s*$",
         r"\1{ref: \2}",
@@ -794,11 +793,29 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
     return payload
 
 
+def _literalize_multiline_strings(value: Any) -> Any:
+    if isinstance(value, _LiteralString):
+        return value
+    if isinstance(value, str):
+        if (
+            "\n" in value
+            and "\r" not in value
+            and not any(line.endswith((" ", "\t")) for line in value.splitlines())
+        ):
+            return _LiteralString(value)
+        return value
+    if isinstance(value, dict):
+        return {k: _literalize_multiline_strings(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_literalize_multiline_strings(item) for item in value]
+    return value
+
+
 def render_state_turn(  # noqa: PLR0913
     state: dict[str, Any],
     *,
     observation: Any = None,
-    format: str = "yaml",
+    format: str = "markdown",
     state_patch: dict[str, Any] | None = None,
     instructions: str | None = None,
     protocol: Any = None,
@@ -854,11 +871,18 @@ def render_state_turn(  # noqa: PLR0913
         marker = f"## TOAS:{marker_name}/{state_number if state_number is not None else 1}"
     if is_key:
         marker += " [key:true]"
+    literal_payload = _literalize_multiline_strings(payload)
+    body = yaml.dump(
+        literal_payload,
+        Dumper=_StateYamlDumper,
+        sort_keys=False,
+        allow_unicode=True,
+        width=4096,
+    ).rstrip()
     if format == "yaml":
-        body = yaml.dump(payload, Dumper=_StateYamlDumper, sort_keys=False, allow_unicode=True).rstrip()
         return f"{marker}\n\n{body}\n"
-    body = yaml.dump(payload, Dumper=_StateYamlDumper, sort_keys=False, allow_unicode=True).rstrip()
-    return f"{marker}\n\n```yaml\n{body}\n```\n"
+    fence = "````" if "```" in body else "```"
+    return f"{marker}\n\n{fence}yaml\n{body}\n{fence}\n"
 
 
 def list_state_templates() -> list[str]:
@@ -928,7 +952,7 @@ def render_state_template(
         raise RuntimeError(f"invalid state template: {name} (missing state_template)")
     protocol = data.get("protocol", "toas.state-step/1")
     expanded_protocol = expand_state_turn_protocol(protocol)
-    resolved_format = format if format is not None else data.get("format", "yaml")
+    resolved_format = format if format is not None else data.get("format", "markdown")
     return render_state_turn(
         copy.deepcopy(state),
         format=resolved_format,
@@ -949,7 +973,7 @@ def initial_state(template: str = "swe_v1") -> dict[str, Any]:
 def seed_state_turn(
     *,
     template: str = "swe_v1",
-    format: str = "yaml",
+    format: str = "markdown",
     observation: Any = None,
     protocol: Any = None,
 ) -> str:

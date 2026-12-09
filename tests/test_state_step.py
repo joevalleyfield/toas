@@ -177,9 +177,22 @@ def test_template_driven_initial_state_and_rendering():
     assert triage_state["status"] == "investigating"
     assert "hypotheses" in triage_state
 
-    # Render swe_v1
+    # Render swe_v1 (fenced YAML by default)
     swe_turn = render_state_template("swe_v1")
-    assert swe_turn.startswith("## TOAS:STATE/1\n\nprotocol:\n  handle: toas.state-step/1")
+    assert swe_turn.startswith("## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/1")
+    assert swe_turn.rstrip().endswith("```")
+
+    # Multiline strings inside state and pending_tools render as literal block scalars
+    block_rendered = render_state_turn(
+        {"goal": "demo", "notes": "line one\nline two", "trailing": "kept  \nnext"},
+        pending_tools=[{"tool_name": "python_script", "args": {"script": "import os\nprint(os.getcwd())\n"}}],
+    )
+    assert "notes: |-\n    line one\n    line two" in block_rendered
+    assert "script: |\n      import os\n      print(os.getcwd())" in block_rendered
+    roundtrip = parse_state_turn(block_rendered)
+    assert roundtrip["state"]["notes"] == "line one\nline two"
+    assert roundtrip["state"]["trailing"] == "kept  \nnext"
+    assert roundtrip["pending_tools"][0]["args"]["script"] == "import os\nprint(os.getcwd())"
     assert "read_file" in swe_turn
     assert "Advance the supplied TOAS state" in swe_turn
     parsed_swe = parse_state_turn(swe_turn)
@@ -189,7 +202,7 @@ def test_template_driven_initial_state_and_rendering():
     # Render triage_v1
     triage_turn = render_state_template("triage_v1")
     assert triage_turn.startswith(
-        "## TOAS:STATE/1\n\nprotocol:\n  handle: toas.state-step/triage_v1"
+        "## TOAS:STATE/1\n\n```yaml\nprotocol:\n  handle: toas.state-step/triage_v1"
     )
     assert "tools:" in triage_turn
     assert "read_file" in triage_turn
