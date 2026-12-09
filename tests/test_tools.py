@@ -993,6 +993,22 @@ def test_shell_script_tool_runs_allowed_script():
     assert result["spill_mode"] == "head"
 
 
+def test_shell_script_allows_expanded_readonly_defaults():
+    from toas.config import ShellPolicy
+    from toas.tools import SHELL_ALLOWED
+
+    assert set(ShellPolicy().allowed_commands) == SHELL_ALLOWED
+    assert {"set", "which", "printenv", "grep", "sort", "basename", "dirname"}.issubset(SHELL_ALLOWED)
+    result = execute_call(
+        {
+            "tool_name": "shell_script",
+            "args": {"script": "set -e; which sh >/dev/null && printenv PATH >/dev/null && echo ok"},
+        }
+    )
+    assert result["ok"] is True
+    assert result["stdout"] == "ok"
+
+
 def test_shell_script_compound_command_scales_spill_threshold_with_500_line_cap():
     five_parts = " && ".join(["echo ok"] * 5)
     res_five = execute_call({"tool_name": "shell_script", "args": {"script": five_parts}})

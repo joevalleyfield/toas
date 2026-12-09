@@ -469,7 +469,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
-- **[T261208-expand-default-readonly-shell-commands]** Add common safe read-only inspection commands (such as `which`, `printenv`, `pwd`, `ls`, etc., as appropriate under the shell policy) to the default a...
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-yaml-healing-indicator-scalars]** Add a targeted scalar-quoting pass in `src/toas/runtime/yaml_healing.py` for unquoted YAML mapping/list values starting with reserved indicator charac...
