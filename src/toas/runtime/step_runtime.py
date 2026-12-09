@@ -1835,9 +1835,36 @@ def _decorate_step_telemetry(
         mode=mode,
     )
     dwell_ms = compute_human_dwell_ms(prior_events)
+    from ..graph import format_short_message_id, message_id_for
+
+    known_ids = [
+        eid
+        for item in events
+        if isinstance(item, dict) and isinstance((eid := item.get("id")), str)
+    ]
+    current_parent_id = next(
+        (
+            item["id"]
+            for item in reversed(prior_events)
+            if isinstance(item, dict) and "role" in item and "content" in item and isinstance(item.get("id"), str)
+        ),
+        None,
+    )
     human_turn_count = 0
     for node in new_from_transcript:
         cum_items.append(node)
+        predicted_id = (
+            node["id"]
+            if isinstance(node.get("id"), str)
+            else message_id_for(
+                parent=current_parent_id,
+                role=str(node.get("role", "user")),
+                content=str(node.get("content", "")),
+            )
+        )
+        if predicted_id not in known_ids:
+            known_ids.append(predicted_id)
+        current_parent_id = predicted_id
         if is_human_user_turn(node):
             turn_idx = prior_actual_turns + human_turn_count
             human_turn_count += 1
@@ -1847,12 +1874,14 @@ def _decorate_step_telemetry(
                 role="user",
             )
             tokens_count = compute_cumulative_tokens(cum_items, heuristic=estimator)
+            node_hint = format_short_message_id(predicted_id, known_ids)
             decorate_user_turn_node(
                 node,
                 style=telemetry_style,
                 turn_id=user_handle,
                 duration_ms=dwell_ms,
                 tokens=tokens_count,
+                node_hint=node_hint,
             )
 
     # 2. Result nodes in consequences

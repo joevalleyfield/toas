@@ -746,6 +746,8 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
                 raise ValueError("protocol instructions_ref must be a string")
             if "ref" in protocol_val and not isinstance(protocol_val["ref"], str):
                 raise ValueError("protocol ref must be a string")
+            if "anchor" in protocol_val and not isinstance(protocol_val["anchor"], str):
+                raise ValueError("protocol anchor must be a string")
             if "schema" in protocol_val and not isinstance(protocol_val["schema"], dict):
                 raise ValueError("protocol schema must be a mapping")
             if "tools" in protocol_val and not isinstance(protocol_val["tools"], (list, dict)):
@@ -2433,7 +2435,13 @@ def resolve_state_turn_protocol(
 
         if "ref" in target:
             ref_target = str(target["ref"]).strip()
-            base = resolve_state_turn_protocol(ref_target, turns=turns, seen_refs=seen_refs)
+            try:
+                base = resolve_state_turn_protocol(ref_target, turns=turns, seen_refs=seen_refs)
+            except ValueError:
+                if ref_target.startswith("m_") or "*" in ref_target:
+                    base = default_protocol()
+                else:
+                    raise
             result = copy.deepcopy(base)
             if "instructions_ref" in target and isinstance(target["instructions_ref"], str):
                 result["instructions"] = load_state_instructions(target["instructions_ref"])
@@ -2507,8 +2515,7 @@ def _scope_records_to_lineage(
         reconciliation = reconcile_state_lineage(
             events=records, transcript_turns=turns, state_index=state_index,
         )
-        if reconciliation.lineage and state_index < len(reconciliation.lineage):
-            resolved_head_id = reconciliation.lineage[state_index].get("id")
+        resolved_head_id = reconciliation.state_message_id or reconciliation.anchored_head_id
     if resolved_head_id is None:
         return records
 
@@ -2575,7 +2582,19 @@ def _build_state_step_packet_impl(
         has_suffix_results=has_suffix_results,
     )
 
-    resolved_protocol = resolve_state_turn_protocol(target_protocol, turns=turns)
+    protocol_turns = (
+        [
+            *turns,
+            *[
+                {**r, "marker": r.get("marker") or (r.get("metadata") or {}).get("marker")}
+                for r in scoped_records
+                if "role" in r and "content" in r
+            ],
+        ]
+        if turns is not None
+        else None
+    )
+    resolved_protocol = resolve_state_turn_protocol(target_protocol, turns=protocol_turns)
     if instructions is not None:
         resolved_protocol = copy.deepcopy(resolved_protocol)
         resolved_protocol["instructions"] = instructions
@@ -3678,7 +3697,7 @@ def _step_state_impl(  # noqa: PLR0913, PLR0915
             "tool_calls": calls,
             "outcome": outcome,
             "report": report,
-            "continue_on_error": continue_on_error,
+            "continue_on_error": True if continue_on_error else None,
             "prose": leading_prose,
         })
     transition = {
@@ -3789,6 +3808,75 @@ class StateLineageReconciliation:
     lcp: int
     unmaterialized_turns: list[dict[str, Any]]
     parent_id: str | None
+    anchored_head_id: str | None = None
+    state_message_id: str | None = None
+
+
+def _extract_explicit_state_anchor(turn: dict[str, Any]) -> tuple[str | None, bool]:
+    """Return (anchor_ref, is_explicit_anchor) if a state turn specifies protocol.anchor, an ID marker, or protocol.ref."""
+    marker = turn.get("marker")
+    if isinstance(marker, str) and (marker_match := re.search(r"\[(m_[a-z0-9*]+)\]", marker)):
+        return marker_match.group(1), True
+    try:
+        parsed = parse_state_turn(turn)
+    except ValueError:
+        return None, False
+    protocol = parsed.get("protocol")
+    if isinstance(protocol, dict):
+        if isinstance(protocol.get("anchor"), str) and protocol["anchor"].strip():
+            return protocol["anchor"].strip(), True
+        if isinstance(protocol.get("ref"), str) and protocol["ref"].strip():
+            ref = protocol["ref"].strip()
+            return ref, False
+    return None, False
+
+
+def _resolve_explicit_anchor_lineage(
+    *,
+    events: list[dict[str, Any]],
+    transcript_turns: list[dict[str, Any]],
+    state_index: int,
+    anchor_ref: str,
+    is_explicit_anchor: bool,
+) -> StateLineageReconciliation | None:
+    from ..graph import message_lineage, resolve_message_id_matches
+
+    matches = resolve_message_id_matches(events, anchor_ref)
+    if not matches:
+        if is_explicit_anchor:
+            raise ValueError(f"explicit state anchor {anchor_ref!r} not found in events")
+        return None
+    if len(matches) > 1:
+        raise ValueError(
+            f"ambiguous explicit state anchor {anchor_ref!r} ({', '.join(sorted(matches))})"
+        )
+    anchor_id = matches[0]
+    lineage = message_lineage(events, head_id=anchor_id)
+    target_turn = transcript_turns[state_index]
+    anchor_node = lineage[-1] if lineage else None
+    if (
+        anchor_node is not None
+        and anchor_node.get("role") == target_turn.get("role")
+        and anchor_node.get("content") == target_turn.get("content")
+    ):
+        return StateLineageReconciliation(
+            best_head_id=anchor_id,
+            lineage=lineage,
+            lcp=0,
+            unmaterialized_turns=[],
+            parent_id=anchor_node.get("parent"),
+            anchored_head_id=anchor_id,
+            state_message_id=anchor_id,
+        )
+    return StateLineageReconciliation(
+        best_head_id=anchor_id,
+        lineage=lineage,
+        lcp=0,
+        unmaterialized_turns=transcript_turns[: state_index + 1],
+        parent_id=anchor_id,
+        anchored_head_id=anchor_id,
+        state_message_id=None,
+    )
 
 
 def reconcile_state_lineage(
@@ -3834,12 +3922,27 @@ def reconcile_state_lineage(
         raise ValueError(f"ambiguous /done lineage ({candidates_text}); submit a transcript that distinguishes the branches")
 
     effective_lcp = max(0, best_lcp)
+    if effective_lcp == 0 and 0 <= state_index < len(transcript_turns):
+        anchor_ref, is_explicit_anchor = _extract_explicit_state_anchor(transcript_turns[state_index])
+        if anchor_ref is not None:
+            anchored = _resolve_explicit_anchor_lineage(
+                events=events,
+                transcript_turns=transcript_turns,
+                state_index=state_index,
+                anchor_ref=anchor_ref,
+                is_explicit_anchor=is_explicit_anchor,
+            )
+            if anchored is not None:
+                return anchored
+
     if effective_lcp <= state_index:
         unmaterialized = transcript_turns[effective_lcp : state_index + 1]
         parent_id = best_lineage[effective_lcp - 1]["id"] if effective_lcp > 0 and effective_lcp - 1 < len(best_lineage) else None
+        state_message_id = None
     else:
         unmaterialized = []
         parent_id = best_lineage[state_index]["id"] if state_index < len(best_lineage) else None
+        state_message_id = parent_id
 
     return StateLineageReconciliation(
         best_head_id=best_head,
@@ -3847,6 +3950,7 @@ def reconcile_state_lineage(
         lcp=effective_lcp,
         unmaterialized_turns=unmaterialized,
         parent_id=parent_id,
+        state_message_id=state_message_id,
     )
 
 

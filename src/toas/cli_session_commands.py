@@ -861,9 +861,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         transcript_turns=turns,
         state_index=state_index,
     )
-    current_state_message_id = None
-    if reconciliation.lineage and state_index < len(reconciliation.lineage):
-        current_state_message_id = reconciliation.lineage[state_index].get("id")
+    current_state_message_id = reconciliation.state_message_id
     if not preview and not preview_response:
         events_path.parent.mkdir(parents=True, exist_ok=True)
         if not events_path.exists():
@@ -878,18 +876,21 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
                 current_state_message_id = materialized[-1]["id"]
                 current_events = read_log(str(events_path))
                 events = current_events
-        elif reconciliation.lineage and state_index < len(reconciliation.lineage):
-            current_state_message_id = reconciliation.lineage[state_index].get("id")
 
     if parsed_turn["turn_type"] == "state":
         current_state = parsed_turn["state"]
         if not preview and not preview_response:
             ensure_initial_state_snapshot(events_path, parsed_turn, current_state_message_id)
     else:
+        snapshot_lineage = (
+            (reconciliation.lineage if reconciliation.state_message_id is None else reconciliation.lineage[:-1])
+            if reconciliation.anchored_head_id is not None
+            else reconciliation.lineage[:state_index]
+        )
         snapshot = find_lineage_state_snapshot(
             events_path=events_path,
             events=current_events,
-            lineage=reconciliation.lineage[:state_index] if reconciliation else None,
+            lineage=snapshot_lineage,
         )
         if snapshot is None:
             raise ValueError("state-diff turn has no earlier accepted state snapshot")
