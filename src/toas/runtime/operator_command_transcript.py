@@ -261,9 +261,17 @@ def handle_state_command(
         try:
             parsed_seed = yaml.safe_load(raw)
         except yaml.YAMLError as exc:
+            from ..tools_cluster.rendering import render_fenced_output
             from .yaml_healing import format_yaml_error
 
-            raise ValueError(format_yaml_error(exc, raw, label="/state seed YAML")) from exc
+            diagnostic = format_yaml_error(exc, raw, label="/state seed YAML")
+            fenced_raw = render_fenced_output(
+                content=raw, kind="rejected_response", source="model.state",
+            )
+            return (
+                f"{diagnostic}\n\nRejected `/state` seed YAML\n\n{fenced_raw}",
+                {"transcript_inert": True, "projection_replaces_answer": True},
+            )
         if isinstance(parsed_seed, dict):
             nested_state = parsed_seed.get("state")
             seed_state = nested_state if isinstance(nested_state, dict) else parsed_seed
