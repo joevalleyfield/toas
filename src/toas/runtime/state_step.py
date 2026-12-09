@@ -153,6 +153,10 @@ class StateProposalDecodeError(json.JSONDecodeError):
             self.args = (msg,)
 
 
+class StateTurnYamlError(ValueError):
+    """Invalid YAML in an authored state or state-diff turn."""
+
+
 class StateResponseError(ValueError):
     """A rejected proposal and the text that the operator can inspect."""
 
@@ -732,7 +736,7 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
     except yaml.YAMLError as exc:
         from .yaml_healing import format_yaml_error
 
-        raise ValueError(format_yaml_error(exc, body, label="YAML in state turn")) from exc
+        raise StateTurnYamlError(format_yaml_error(exc, body, label="YAML in state turn")) from exc
     if not isinstance(payload, dict):
         raise ValueError("state turn body must be a mapping")
     if "protocol" in payload:

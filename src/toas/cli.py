@@ -670,8 +670,13 @@ def _build_dispatch_deps() -> DispatchDeps:
 
 def main():
     from .runtime.logging_bootstrap import configure_logging
+    from .runtime.state_step import StateTurnYamlError
+
     configure_logging(config_from_discovered_paths(workdir=Path.cwd()).diagnostics)
-    dispatch_cli_main(sys.argv[1:], deps=_build_dispatch_deps())
+    try:
+        dispatch_cli_main(sys.argv[1:], deps=_build_dispatch_deps())
+    except StateTurnYamlError as exc:
+        raise SystemExit(str(exc)) from None
 
 
 if __name__ == "__main__":

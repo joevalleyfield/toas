@@ -7,7 +7,7 @@ import pytest
 
 import toas.runtime.step_generation_runtime as sgr
 from toas import cli, llm
-from toas.graph import message_id_for
+from toas.graph import message_id_for, write_message_events
 from toas.operator_api import StepOutcome
 from toas.runtime.result_nodes import make_result_node
 
@@ -457,6 +457,25 @@ def test_main_defaults_to_step(monkeypatch):
     cli.main()
 
     assert seen == ["step"]
+
+
+def test_main_step_reports_authored_state_yaml_error(monkeypatch, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setattr(cli.sys, "argv", ["toas", "step"])
+    session = Path(".toas/session.md")
+    authored = b"## TOAS:STATE/1\n\nstate:\n  goal: @broken\n\n## TOAS:USER\n\nContinue.\n"
+    session.write_bytes(authored)
+    journal = Path(".toas/events.jsonl")
+    write_message_events(str(journal), [{"role": "user", "content": "Prior history"}])
+    prior = journal.read_bytes()
+
+    with pytest.raises(SystemExit, match="^invalid YAML in state turn: found character") as failure:
+        cli.main()
+
+    assert "line 2, col 9; line_text='goal: @broken'" in str(failure.value)
+    assert capsys.readouterr().out == ""
+    assert session.read_bytes() == authored
+    assert journal.read_bytes() == prior
 
 
 def test_main_dispatches_step_async(monkeypatch):
