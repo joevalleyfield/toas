@@ -37,6 +37,7 @@ class GenerationPolicy:
     transport_mode: str = "chat_messages"
     id_slot: int | None = None
     cache_prompt: bool | None = None
+    effort: str = "unset"
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ class TargetGenerationOverrides:
     transport_mode: str | None = None
     id_slot: int | None = None
     cache_prompt: bool | None = None
+    effort: str | None = None
 
 
 @dataclass(frozen=True)

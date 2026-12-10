@@ -16,7 +16,7 @@ from ..assets.help_catalog import (
 )
 from ..assets.presentation_loader import render_template
 from ..config import OperatorConfig
-from ..config_parsing import parse_optional_bool, parse_optional_int_nonnegative
+from ..config_parsing import parse_choice_value, parse_optional_bool, parse_optional_int_nonnegative
 from .operator_command_context import OperatorCommandContext
 from .operator_command_registry import (
     build_command_result_node,
@@ -52,6 +52,7 @@ _TARGET_FIELDS = {
     "generation.max_retries",
     "generation.retry_delay_s",
     "generation.transport_mode",
+    "generation.effort",
     "generation.avoid_terms",
     "generation.id_slot",
     "generation.cache_prompt",
@@ -241,6 +242,7 @@ def _config_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
         backend_mode=context.config.backend.mode,
         thinking_mode=generation.thinking_mode,
         thinking_budget=generation.thinking_budget_tokens or "(unset)",
+        effort=generation.effort or "(unset)",
         max_tokens=generation.max_tokens or "(auto/unset)",
         max_retries=generation.max_retries,
         retry_delay_s=generation.retry_delay_s,
@@ -408,6 +410,7 @@ def _config_target_overview(target_id: str, *, step_mod: Any, context: OperatorC
         model_desc=model_desc,
         thinking_mode=generation.thinking_mode,
         thinking_budget=generation.thinking_budget_tokens or "(unset)",
+        effort=generation.effort or "(unset)",
         max_tokens=generation.max_tokens or "(auto/unset)",
         transport_mode=generation.transport_mode,
         max_retries=generation.max_retries,
@@ -1048,6 +1051,8 @@ def _parse_target_field(field: str, raw_value: str) -> tuple[str, object]:
         return field, parse_optional_int_nonnegative(raw_value, dotted_key=field)
     if field == "generation.cache_prompt":
         return field, parse_optional_bool(raw_value, dotted_key=field)
+    if field == "generation.effort":
+        return field, parse_choice_value(raw_value, dotted_key=field)
     return field, raw_value
 
 

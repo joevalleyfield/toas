@@ -119,3 +119,42 @@ def test_generation_policy_from_config_cache_hints_with_thinking_enabled_and_env
     monkeypatch.setenv("TOAS_LLM_CACHE_PROMPT", "none")
     cleared = generation_policy_from_config(config)
     assert cleared.extra_body is None
+
+
+def test_generation_policy_from_config_sends_no_effort_field_by_default():
+    config = OperatorConfig(generation=GenerationPolicy(thinking_mode="enabled"))
+    policy = generation_policy_from_config(config)
+
+    assert policy.extra_body is None
+
+
+def test_generation_policy_from_config_emits_top_level_reasoning_effort():
+    config = OperatorConfig(generation=GenerationPolicy(thinking_mode="enabled", effort="high"))
+    policy = generation_policy_from_config(config)
+
+    assert policy.extra_body == {"reasoning_effort": "high"}
+
+
+def test_generation_policy_from_config_composes_effort_with_thinking_suppression():
+    config = OperatorConfig(generation=GenerationPolicy(thinking_mode="disabled", effort="low"))
+    policy = generation_policy_from_config(config)
+
+    assert policy.extra_body == {
+        "chat_template_kwargs": {"enable_thinking": False},
+        "reasoning_effort": "low",
+    }
+    assert NO_THINKING == {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+def test_generation_policy_from_config_treats_explicit_unset_as_no_effort_field():
+    config = OperatorConfig(generation=GenerationPolicy(thinking_mode="enabled", effort="unset"))
+    policy = generation_policy_from_config(config)
+
+    assert policy.extra_body is None
+
+
+def test_generation_policy_from_config_leaves_thinking_mode_orthogonal_to_effort():
+    config = OperatorConfig(generation=GenerationPolicy(thinking_mode="disabled", effort="unset"))
+    policy = generation_policy_from_config(config)
+
+    assert policy.extra_body == NO_THINKING

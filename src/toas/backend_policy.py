@@ -55,12 +55,16 @@ def generation_policy_from_config(config: OperatorConfig) -> BackendGenerationPo
     if (raw_cache_prompt := os.environ.get("TOAS_LLM_CACHE_PROMPT")) is not None and raw_cache_prompt.strip():
         cache_prompt = parse_optional_bool(raw_cache_prompt, dotted_key="TOAS_LLM_CACHE_PROMPT")
 
-    if id_slot is not None or cache_prompt is not None:
-        extra_body = dict(extra_body) if extra_body is not None else {}
-        if id_slot is not None:
-            extra_body["id_slot"] = id_slot
-        if cache_prompt is not None:
-            extra_body["cache_prompt"] = cache_prompt
+    effort = config.generation.effort
+    extra_body_values: dict[str, object] = {}
+    if effort not in {"unset", ""}:
+        extra_body_values["reasoning_effort"] = effort
+    if id_slot is not None:
+        extra_body_values["id_slot"] = id_slot
+    if cache_prompt is not None:
+        extra_body_values["cache_prompt"] = cache_prompt
+    if extra_body_values:
+        extra_body = {**(extra_body or {}), **extra_body_values}
 
     return BackendGenerationPolicy(
         name="openai-compatible-awkward-backend",

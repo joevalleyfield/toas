@@ -368,3 +368,108 @@ Explicitly out of scope:
 - Rendered artifacts are inspected end to end (real `/config show`,
   `/config set`, and a live request body) rather than relying only on
   unit assertions.
+
+## Implementation Progress
+
+The scalar slice is implemented and verified. `./scripts/check.sh` passes:
+4526 tests, 100.00% statement coverage, Ruff clean, mypy clean across 192
+files.
+
+### Three-state model
+
+`None` means inherit in both `resolve_endpoint_generation` and
+`resolve_target_generation` (`if value is not None`). Explicit suppression is
+therefore spelled by a concrete value, following the existing
+`thinking_mode = "disabled", thinking_budget_tokens = 0` idiom, not by a
+sentinel. Effort has three states:
+
+| state | meaning |
+| --- | --- |
+| absent / `None` in overrides | inherit from endpoint, then global |
+| `"unset"` (concrete, the default) | do not send |
+| `low` / `medium` / `high` | send top-level `reasoning_effort` |
+
+`GenerationPolicy.effort` defaults to the concrete `"unset"` rather than
+`None` so exactly one spelling means "do not send" once merged, satisfying
+"nothing effort-shaped is sent until an operator sets it."
+
+`""` is also treated as unset. TOML has no null literal, so `None` cannot
+arrive from any config file; an earlier revision of this task claimed it
+could. `""` can, from a hand edit, and is covered by a test.
+
+### Value set
+
+`unset|low|medium|high`, declared once in `_CHOICE_MAP`. `minimal` is
+excluded: it is not part of the OpenAI-compatible convention that motivated
+this work, and admitting it raises the chance of rejection on exactly the
+servers this exists to support. No passthrough escape hatch — that belongs to
+the deferred mapping layer.
+
+Invalid values pass through to endpoint rejection rather than being coerced
+to `unset`, because coercion is the silent-drop failure mode this task exists
+to prevent. Validation happens at the config boundary, not in the translator.
+
+### `thinking_mode` stays independent
+
+Not reconciled here. Reconciling requires deciding what effort means when
+thinking is off, which needs the per-endpoint dialect knowledge this task
+deliberately lacks. `test_generation_policy_from_config_leaves_thinking_mode_
+orthogonal_to_effort` is the artifact recording that decision. Reconciliation
+belongs with the mapping follow-on.
+
+### Files changed
+
+- `src/toas/config.py` — `effort` on `GenerationPolicy` and `TargetGenerationOverrides`
+- `src/toas/backend_policy.py` — converges effort with `id_slot`/`cache_prompt` onto one `extra_body` assembly; `NO_THINKING` is not mutated
+- `src/toas/runtime/model_targets.py` — `effort` in both overlay dicts
+- `src/toas/config_parsing.py` — `_CHOICE_MAP` entry; `parse_choice_value` promoted to a shared consumer
+- `src/toas/runtime/operator_config_endpoint_ops.py` — `_ENDPOINT_SETTABLE_FIELDS` plus validation
+- `src/toas/runtime/operator_command_config_help.py` — `_TARGET_FIELDS`, `_parse_target_field` validation, both render call sites
+- `src/toas/assets/help/config.yaml` — key description naming the wire spelling, and `related_keys`
+- `src/toas/assets/presentation/config.yaml` — `effort:` line in both the config overview and target overview blocks
+- tests — emission, overlay inheritance, TOML round-trip, per-endpoint and per-target set, and rejection
+
+`policy_edges.py` needs no change: effort has no env override, so the source
+correctly reports `default`.
+
+### Verification
+
+Rendered output inspected end to end, not only asserted:
+
+```text
+/config show            effort: unset
+/config show            effort: high
+```
+
+`/config show --flat` renders a collapsed `generation.*` section with curated
+example commands, not a key enumeration, so effort's absence there is the
+expected shape and matches its siblings.
+
+### Findings recorded, not fixed here
+
+- `/config show generation` is a dead pointer. `assets/help/config.yaml` lists
+  it as a `next_action` for the generation facet, but it returns
+  "no matching keys for 'generation'". Pre-existing and unrelated to effort,
+  but it sits in the surface this task touched.
+- The generation field surface is six places: `GenerationPolicy`,
+  `TargetGenerationOverrides`, `_ENDPOINT_SETTABLE_FIELDS`, `_TARGET_FIELDS`,
+  both overlay dicts, plus two normalizers. Every new field pays all six.
+  This is the concrete cost argument for the deferred mapping layer, and
+  effort is the evidence for it.
+- `_ENDPOINT_SETTABLE_FIELDS` and `_CHOICE_MAP` must both contain any new
+  categorical key. Add to one and forget the other and the set path raises
+  `KeyError` at runtime. Documented in `parse_choice_value`; a redundant
+  guard there failed the coverage gate as unreachable, which is the honest
+  signal rather than a test to write around it.
+- The unvalidated read path (`TargetGenerationOverrides(**values)` in
+  `config_overrides.py`) is why `backend_policy` defensively coerces every
+  field. Effort follows that existing design. Fixing the read path is a
+  pre-existing problem, out of scope here.
+
+### Still open
+
+- Whether `thinking_budget_tokens` and effort compose on real backends, or
+  one silently wins. Untested against live endpoints.
+- Per-endpoint dialect: this slice sends one spelling, `reasoning_effort`, to
+  every endpoint. Endpoints wanting a different wire location need the
+  mapping layer.
