@@ -50,24 +50,44 @@ request without changing the append parent.
 
 ## Closed channel source lookup
 
-At `de7072c3`, a main USER turn ending in `/pwd` followed by `/step` emits
-one pwd RESULT and journals one command request/result pair. With a
-closed channel inside that turn containing the same two lines, a fresh
-`toas step` emits the pwd RESULT and a second `[STEP] budget: 1` RESULT.
-The journal retains the main `/step` and records two command pairs.
-The directive extractor searches for flat parsed content in the raw
-buffer and selects the duplicate inside the channel. See
-`/private/tmp/toas-d1-step-cli.l5alEi/`.
+Fixed on 2026-12-10. The directive extractor now uses the parsed main
+frontier's authored line positions and the shared Markdown fence and inert
+region scanner. It removes selected lines without searching for flattened
+turn content in the raw buffer.
 
-Use the duplicate suffix as a frontier routing acceptance case. Assert that
-the selected source span belongs to the main turn, closed channel bytes
-stay identical, and stdout, durable USER content, and command records match
-the control. Validate the source-selection states when implementing that
-boundary. The repro does not block durable channel lineage.
+To reproduce, write this as `.toas/session.md` in a fresh temporary
+workspace and run `TOAS_RPC_MODE=off toas step --offline`:
 
-A separate extractor probe found that a fenced `/step 3` line in a main
-USER turn is treated as a directive. This case requires no channel. Retain
-it as an inert-source check when the extractor is next changed.
+```markdown
+## TOAS:USER
+
+/pwd
+/step
+## TOAS:CHANNEL sidebar
+### TOAS:USER
+/pwd
+/step
+## /TOAS:CHANNEL
+```
+
+Baseline `23239312` printed a pwd RESULT plus `[STEP] budget: 1`, and
+appended two command pairs with a durable USER body of `/pwd\n/step`.
+Placing the closed block between the two main lines reproduced the same gap.
+With the fix, closed blocks before, between, and after those lines all
+matched the channel-free control: one pwd RESULT, one command request/result
+pair, and durable USER content of `/pwd`. Fresh CLI processes preserved the
+authored file and previous journal bytes across all fixtures.
+
+A separate replay used the main body `/pwd` followed by a Markdown text
+fence containing `/step 3`. At baseline the extractor stripped the fenced
+line and allowed a later inference attempt. The fix printed the pwd RESULT
+with no inference and kept the complete authored body in the durable USER
+record. An extractor assertion also verified that removing an otherwise
+empty CONTROL containing a closed channel preserves the closed block,
+including its CRLF line endings.
+
+Full `scripts/check.sh`: 4,536 passed, nine skipped, 100% statement
+coverage, 17 acceptance cases, Ruff, and mypy.
 
 For active-channel routing, the baseline refuses before dispatch and
 leaves the working file and journal intact. No-arg `toas llm-input` still

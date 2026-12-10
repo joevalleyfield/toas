@@ -4545,6 +4545,50 @@ def test_step_context_runtime_helpers_cover_recursive_merge_and_newline_and_debu
     assert normalized2 == "override session"
 
 
+@pytest.mark.parametrize("channel_position", ["before", "between", "after"])
+def test_run_step_consumes_only_the_main_directive(channel_position, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    channel = "## TOAS:CHANNEL sidebar\n### TOAS:USER\n/pwd\n/step\n## /TOAS:CHANNEL\n"
+    body = {
+        "before": channel + "/pwd\n/step\n",
+        "between": "/pwd\n" + channel + "/step\n",
+        "after": "/pwd\n/step\n" + channel,
+    }[channel_position]
+    transcript = Path(".toas/session.md")
+    authored = "## TOAS:USER\n\n" + body
+    transcript.write_text(authored, encoding="utf-8")
+
+    cli.run_step(offline=True)
+
+    output = capsys.readouterr().out
+    assert str(tmp_path) in output
+    assert output.count("### RESULT") == 1
+    assert transcript.read_text(encoding="utf-8") == authored
+    message, request, result = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    assert message["content"] == "/pwd"
+    assert (request["kind"], request["payload"]["command"]) == ("command_request", "pwd")
+    assert result["kind"] == "command_result"
+
+
+def test_run_step_leaves_fenced_step_literal(monkeypatch, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    body = "/pwd\n```text\n/step 3\n```"
+    transcript = Path(".toas/session.md")
+    authored = f"## TOAS:USER\n\n{body}\n"
+    transcript.write_text(authored, encoding="utf-8")
+
+    def unexpected_inference(*args, **kwargs):
+        pytest.fail("a fenced /step directive must leave the default step budget")
+
+    monkeypatch.setattr(sgr, "generate_assistant_message", unexpected_inference)
+    cli.run_step(offline=True)
+
+    assert capsys.readouterr().out.count("### RESULT") == 1
+    assert transcript.read_text(encoding="utf-8") == authored
+    message, = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    assert message["content"] == body
+
+
 def test_extract_frontier_step_directive_variants():
     import toas.runtime.step_context_runtime as sct
 
@@ -4561,13 +4605,6 @@ def test_extract_frontier_step_directive_variants():
     count, text = sct.extract_frontier_step_directive("## TOAS:ASSISTANT\n\n```result\nCommand output\n```\n\n/step\n")
     assert count == 1
     assert text == "## TOAS:ASSISTANT\n\n```result\nCommand output\n```\n"
-
-    count, text = sct.extract_frontier_step_directive(
-        "custom transcript",
-        parse_transcript_fn=lambda _: [{"role": "result", "content": "Command output\n\n/step\n"}],
-    )
-    assert count == 1
-    assert text == "custom transcript"
 
     count, text = sct.extract_frontier_step_directive("/step 4\n")
     assert count == 4
@@ -4596,13 +4633,15 @@ def test_extract_frontier_step_directive_variants():
     count, text = sct.extract_frontier_step_directive("## TOAS:USER\n\nJust text\n")
     assert count is None
 
-    # Fallback when content isn't in transcript
-    count, text = sct.extract_frontier_step_directive(
-        "dummy",
-        parse_transcript_fn=lambda _: [{"role": "user", "content": "not_in_dummy\n/step 2\n"}],
-    )
-    assert count == 2
-    assert text == "dummy"
+    channel = "## TOAS:CHANNEL sidebar\r\n### TOAS:USER\r\n/step 7\r\n## /TOAS:CHANNEL\r\n"
+    count, text = sct.extract_frontier_step_directive("## TOAS:CONTROL\r\n\r\n/step\r\n" + channel)
+    assert (count, text) == (1, channel)
+
+    literal = "## TOAS:USER\n\n[[inert]]\n/step 7\n[[/inert]]\n/step 0\n"
+    assert sct.extract_frontier_step_directive(literal) == (None, literal)
+
+    literal = "```text\n/step 3"
+    assert sct.extract_frontier_step_directive(literal) == (None, literal)
 
 
 def test_run_step_forwards_explicit_preview_flags(monkeypatch):
