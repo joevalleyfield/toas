@@ -488,8 +488,8 @@ expected shape and matches its siblings.
 
 ### Still open
 
-- Whether `thinking_budget_tokens` and effort compose on real backends, or
-  one silently wins. Untested against live endpoints.
+- How endpoints interpret combinations of effort, thinking mode, and budget.
+  See the observed request composition and endpoint evidence below.
 - Per-endpoint dialect: this slice sends one spelling, `reasoning_effort`, to
   every endpoint. Endpoints wanting a different wire location need the
   mapping layer.
@@ -502,3 +502,75 @@ expected shape and matches its siblings.
   both are accepted; acceptance is not behavioral effect. An operator who
   set `low` observed no reasoning change on a single turn, which is
   consistent with a weak template mapping but is not evidence of one.
+
+### Effort, thinking, and budget request composition — 2026-12-10
+
+On baseline `73c9cac4`, fresh `TOAS_RPC_MODE=off toas step --session
+synthetic.md` processes sent the same authored arithmetic question to a
+local HTTP recorder. Each workspace set `generation.max_tokens = 192`
+and varied only the three controls below. Before stepping, a separate
+process ran `--control '/config show generation --sources'` to inspect
+the effective settings and establish existing journal rows.
+
+| Effort | Thinking mode | Budget | Controls observed in the request |
+| --- | --- | ---: | --- |
+| unset | enabled | 0 | none |
+| low or high | enabled | 0 | `reasoning_effort` |
+| high or medium | enabled | 16 | `reasoning_effort` and `thinking.budget_tokens: 16` |
+| high | disabled | 16 | `reasoning_effort: "high"` and `chat_template_kwargs.enable_thinking: false` |
+
+Every case preserved the authored transcript and the original journal
+bytes. One new `llm_call` recorded the requested model and messages.
+The recorder's simulated HTTP 400 on medium gave exit 1, a durable
+permanent failure with the provider message, and no assistant turn.
+
+
+The recorder also forwarded the synthetic request to the local llama-server
+serving Qwen 4 A3B Q8_K_XL. Enabled thinking returned HTTP 200 for unset,
+low, and high with budget 0, and for high with budget 16. The single
+short question produced the same answer in those four cases. Its completion
+length cannot establish whether the backend enforces the budget.
+As controls, unset effort with disabled thinking and budget 16 returned
+HTTP 200, and medium with enabled thinking and budget 16 returned HTTP 400
+with the unsupported-value message. The two control cases each made one
+POST. The 400 appended a permanent error and no assistant turn.
+
+High effort with disabled thinking and budget 16 reproduced an endpoint
+conflict. In an empty workspace with a Qwen server listening on port 8081,
+put the following in `.toas/config.toml`:
+
+```toml
+[llm]
+base_url = "http://127.0.0.1:8081/v1"
+model = "Qwen 4 A3B Q8_K_XL"
+
+[generation]
+effort = "high"
+thinking_mode = "disabled"
+thinking_budget_tokens = 16
+max_tokens = 192
+max_retries = 0
+
+[runtime]
+streaming_mode = "disabled"
+```
+
+```sh
+printf '## TOAS:USER\n\nWhat is 17 plus 26? Reply with only the integer.\n' > synthetic.md
+TOAS_RPC_MODE=off toas step --session synthetic.md
+```
+
+The server returned HTTP 500 with `Conflicting thinking settings:
+enable_thinking=false with reasoning_effort=high.` The CLI returned exit 1
+with empty stdout and reported one generation attempt. The recorder saw
+three identical HTTP POSTs for that attempt. The authored file and prior
+journal bytes were intact, and the new `llm_call` recorded the error.
+
+Before changing translation, decide whether contradictory settings should
+be rejected during configuration or resolved by an explicit endpoint rule
+that determines which setting takes precedence. The acceptance check should
+show the effective decision before inference and compare the actual request
+with the configured rule. For retry accounting, the next engineering action
+is to replay a deterministic HTTP 500 on a loopback recorder with
+`generation.max_retries = 0` and compare POST count with the CLI and journal
+attempt counts before changing the shared transport.
