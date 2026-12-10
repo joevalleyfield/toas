@@ -50,7 +50,31 @@ around that restriction.
   - `/approve` over a `STATE` `pending_tools` entry for `./scripts/check.sh`
     recorded `[OK] Added session shell grants: ["./scripts/check.sh"]` and
     executed the script (`exit=0`, `check-script-ran`).
-- Verification: `pytest` reached 100.00% statement coverage across all 188 files
-  (4,520 passed, 9 skipped; 12 unrelated loopback tests failed on the host proxy's
-  `Direct IP access is not allowed`), acceptance tests (17 passed), `ruff`, and
-  `mypy` all passed.
+- Initial verification: `pytest` reached 100.00% statement coverage across all
+  188 files, with 4,520 passes, nine skips, and 12 loopback failures from the
+  host proxy's `Direct IP access is not allowed` error. All 17 acceptance
+  scenarios, Ruff, and mypy passed separately.
+
+## Fresh CLI verification — 2026-12-10
+
+The scratch and primary replays at `3e9ad69b` each covered 16 fresh
+`toas step` processes with `TOAS_RPC_MODE=off` and harmless executable fixtures.
+An adopted CONTROL declaration activated an exact grant for `./jobs/one`
+while `./jobs/one-more` was refused. The `prefix:./bin/` grant admitted
+`./bin/child` through both `shell` and `shell_script`. Adopting
+`/shell remove` output blocked both session grants and a configured
+`./bin/base` grant. Adopting `/shell unset ./bin/base` output restored
+the configured grant and allowed that fixture to run again.
+
+Each step preserved the authored transcript and prior journal bytes. Tool
+attempts wrote request and result records without calling a model.
+The replays also verified that `/approve` ran the plain and
+space-containing fixture paths, recorded the exact and glob forms
+respectively, and left both fixtures refused on a fresh step after the
+operator removed the approval.
+The [README](../../README.md#shell-grant-scopes) now shows both spellings.
+
+The full `./scripts/check.sh` passed on the primary checkout with local
+sockets enabled and loopback proxy bypass. It reported 4,532 tests passed,
+nine skipped, 100.00% statement coverage, 17 acceptance scenarios, Ruff,
+and mypy.

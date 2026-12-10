@@ -265,6 +265,10 @@ Editor ownership behavior:
 - `/shell unset <grant> [--scope <scope>]`
 - `/shell reset [--scope <scope>]`
 
+For an executable invoked by path, use an exact grant such as
+`/shell add ./scripts/check.sh`. Use `/shell add prefix:./scripts/` when
+you intend to grant every executable token starting with that path prefix.
+
 A step uses one policy snapshot. The default mutation scope is `session`.
 When you run a session grant command in the transcript, keep the declaration
 from its output in the working transcript to apply the change on the next

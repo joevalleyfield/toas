@@ -7,6 +7,13 @@
 
 ### Current focus — 2026-12-10
 
+[Path-shaped shell grants](closed/261210-allow-slash-in-shell-grants.md#fresh-cli-verification--2026-12-10)
+are verified through declaration adoption, exact and prefix execution,
+removal, and restoration of a workspace grant with `/shell unset`. A
+state approval recorded an exact grant for a plain path and a glob for
+a path containing a space. Fresh steps preserved authored transcript
+and prior journal bytes.
+
 The [model effort task](open/261209-model-effort-configuration.md#effort-thinking-and-budget-request-composition--2026-12-10)
 remains open for endpoint policy. A fresh CLI sent effort plus budget with
 thinking enabled. With thinking disabled, it sent suppression plus effort
@@ -540,8 +547,8 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `86017e40` on 2026-12-10
-  with 4,529 passes, nine skips, 100.00% statement coverage, all 17
+- **macOS:** Full `scripts/check.sh` passed at `3e9ad69b` on 2026-12-10
+  with 4,532 passes, nine skips, 100.00% statement coverage, all 17
   acceptance scenarios, Ruff, and mypy. The
   [Gemini REST replay](closed/261202-advertise-gemini-rest-native-tools.md)
   separately checked fresh CLI processes, request bodies, stdout, and journal history.
