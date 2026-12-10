@@ -304,7 +304,7 @@ class GenerationRunner:
         assert last_error is not None
         suffix = f" ({last_error_context})" if last_error_context else ""
         raise TerminalGenerationFailure(
-            f"llm generation failed after {plan.attempts} attempt(s): {last_error}{suffix}"
+            f"llm generation failed after {attempt} attempt(s): {last_error}{suffix}"
         )
 
     def build_artifacts(self, plan, result) -> dict:

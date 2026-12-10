@@ -1617,6 +1617,45 @@ def test_run_step_records_llm_failure_and_exits(monkeypatch, tmp_path, offline):
     )
 
 
+
+@pytest.mark.parametrize(
+    ("http_status", "max_retries", "attempts", "error_class"),
+    [(500, 0, 1, "transient"), (500, 1, 2, "transient"), (400, 1, 1, "permanent")],
+)
+def test_run_step_retry_counts_match_openai_requests(
+    monkeypatch, http_status, max_retries, attempts, error_class
+):
+    import httpx
+
+    Path("toas.toml").write_text(
+        f'[llm]\nbase_url = "http://retry.test/v1"\n'
+        f"[generation]\nmax_retries = {max_retries}\nretry_delay_s = 0\n",
+        encoding="utf-8",
+    )
+    session = Path(".toas/session.md")
+    authored = b"## TOAS:USER\n\nhello\n"
+    session.write_bytes(authored)
+    posts = []
+
+    def reply(_transport, request):
+        posts.append(request.method)
+        return httpx.Response(http_status, json={"error": {"message": "test failure"}})
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reply)
+
+    with pytest.raises(SystemExit, match=rf"llm generation failed after {attempts} attempt\(s\)"):
+        cli.run_step()
+
+    rows = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    assert posts == ["POST"] * attempts
+    assert [row["kind"] for row in rows] == ["llm_call"] * attempts
+    payloads = [row["payload"] for row in rows]
+    assert [payload["attempt"] for payload in payloads] == list(range(1, attempts + 1))
+    assert all(payload["max_attempts"] == max_retries + 1 for payload in payloads)
+    assert all(payload["error_class"] == error_class for payload in payloads)
+    assert session.read_bytes() == authored
+
+
 def test_run_step_retries_transient_llm_failure_then_succeeds(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_LLM_MODEL", "local-model")

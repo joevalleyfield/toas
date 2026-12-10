@@ -897,6 +897,8 @@ def get_client(settings: Settings | None = None) -> OpenAI:
             client_kwargs: dict[str, Any] = {
                 "base_url": settings.llm_base_url,
                 "api_key": settings.llm_api_key,
+                # The generation runtime applies and audits retries.
+                "max_retries": 0,
             }
             if settings.llm_ca_file:
                 client_kwargs["http_client"] = default_httpx_client_cls(verify=settings.llm_ca_file)

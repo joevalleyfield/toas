@@ -570,7 +570,81 @@ Before changing translation, decide whether contradictory settings should
 be rejected during configuration or resolved by an explicit endpoint rule
 that determines which setting takes precedence. The acceptance check should
 show the effective decision before inference and compare the actual request
-with the configured rule. For retry accounting, the next engineering action
-is to replay a deterministic HTTP 500 on a loopback recorder with
-`generation.max_retries = 0` and compare POST count with the CLI and journal
-attempt counts before changing the shared transport.
+with the configured rule.
+
+### OpenAI-compatible retry accounting — 2026-12-10
+
+A deterministic loopback replay on `277a4744` isolated the discrepancy from
+the Qwen template. The OpenAI SDK retried an HTTP 500 twice inside each
+runtime attempt, visible in the `x-stainless-retry-count` headers. A
+recovered 500 was consequently absent from the journal. On permanent HTTP
+400 failures, the CLI also printed the configured ceiling as the number of
+attempts actually made.
+
+TOAS now disables the SDK's implicit retries on the client it constructs.
+The generation runtime applies the configured retry allowance and records
+each failed attempt. The terminal error reports the attempt reached, and
+the journal keeps `max_attempts` as the configured ceiling.
+
+| Loopback case | Baseline POSTs / audit rows / CLI failure count | Verified POSTs / audit rows / CLI failure count |
+| --- | --- | --- |
+| OpenAI 500, no retries, JSON or stream request | 3 / 1 / 1 | 1 / 1 / 1 |
+| OpenAI 500, one retry, JSON or stream request | 6 / 2 / 2 | 2 / 2 / 2 |
+| OpenAI 400, one retry allowed | 1 / 1 / 2 | 1 / 1 / 1 |
+| OpenAI 500 then 200, one retry allowed | 2 / 1 / success | 2 / 2 / success |
+| Gemini REST 500, zero or one retry | 1 or 2 / 1 or 2 / 1 or 2 | 1 or 2 / 1 or 2 / 1 or 2 |
+
+Fresh CLI runs preserved the authored transcript and prior journal bytes.
+In the recovery case the first row records a transient failure, the second
+records success, and stdout emits the assistant reply for adoption. The
+permanent refusal still records `attempt=1, max_attempts=2` with one POST.
+The full check passed with 4,529 tests, nine skips, 100% statement coverage,
+17 acceptance scenarios, Ruff, and mypy.
+
+Run this recorder in one terminal to reproduce the HTTP 500 in isolation.
+
+```python
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Recorder(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        print(self.path, self.headers.get("x-stainless-retry-count"), flush=True)
+        self.send_response(500)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"error":{"message":"synthetic HTTP 500"}}')
+
+with HTTPServer(("127.0.0.1", 0), Recorder) as server:
+    print(server.server_port, flush=True)
+    server.serve_forever()
+```
+
+In a fresh workspace, save the following as `.toas/config.toml`, substituting
+the printed port for `PORT`.
+
+```toml
+[llm]
+base_url = "http://127.0.0.1:PORT/v1"
+model = "recorder"
+
+[generation]
+max_retries = 0
+retry_delay_s = 0
+
+[runtime]
+streaming_mode = "disabled"
+```
+
+```sh
+printf '## TOAS:USER\n\nWhat is 17 plus 26?\n' > synthetic.md
+TOAS_LLM_API_KEY=synthetic TOAS_RPC_MODE=off toas step --session synthetic.md
+cat .toas/events.jsonl
+```
+
+Expect exit 1, empty stdout, an error reporting one attempt, one logged POST,
+and one transient `llm_call` with `attempt=1, max_attempts=1`. With
+`max_retries=1` and a fresh workspace, expect two POSTs and two transient
+audits. Changing the recorder status to 400 should stop after the first
+POST even with one retry allowed. The endpoint policy for contradictory
+effort and thinking settings remains open.
