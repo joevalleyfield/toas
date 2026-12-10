@@ -4850,7 +4850,7 @@ def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
     monkeypatch.chdir(tmp_path)
     session = Path(".toas/session.md")
     events_path = Path(".toas/events.jsonl")
-    source = '## TOAS:USER\n\n$ echo victor-ok\n\n/shell add "./bad/grant"\n'
+    source = '## TOAS:USER\n\n$ echo victor-ok\n\n/shell add "bad grant"\n'
     session.write_text(source, encoding="utf-8")
     cli.run_step()
     rendered = capsys.readouterr().out
@@ -4861,9 +4861,9 @@ def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
     assert len(message_lineage(events)) == 1
     msg_id = message_lineage(events)[0]["id"]
     assert any(event.get("kind") == "staged_recovery" and event.get("related_to") == msg_id for event in events)
-    assert project_transcript(events).rstrip().endswith('/shell add "./bad/grant"')
+    assert project_transcript(events).rstrip().endswith('/shell add "bad grant"')
 
-    retry_marker = '\n\n## TOAS:USER\n\n/shell add "./bad/grant"'
+    retry_marker = '\n\n## TOAS:USER\n\n/shell add "bad grant"'
     assert retry_marker in rendered
     results_only = rendered[:rendered.rindex(retry_marker)].replace("[OK] shell: exit=0", "[OK] shell: victor-edited")
     session.write_text(f"{source}\n{results_only}\n\n## TOAS:USER\n\n/shell list\n", encoding="utf-8")
@@ -4874,7 +4874,7 @@ def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
     lineage = message_lineage(events)
     assert any("victor-edited" in node["content"] for node in lineage)
     assert any("[ERROR] /shell: invalid exact grant" in node["content"] for node in lineage)
-    assert not project_transcript(events).rstrip().endswith('/shell add "./bad/grant"')
+    assert not project_transcript(events).rstrip().endswith('/shell add "bad grant"')
     llm_text = "\n".join(msg["content"] for msg in llm_input_messages(events_path=events_path).messages)
     assert "victor-edited" in llm_text
     assert "[ERROR] /shell: invalid exact grant" in llm_text
@@ -5050,3 +5050,25 @@ def test_file_scope_write_failure_retains_original_config_and_grants(tmp_path, m
         assert "cannot update shell config" in capsys.readouterr().out
         assert config.read_text(encoding="utf-8") == original
         assert not lock.exists()
+
+
+def test_shell_add_accepts_slash_path_grants(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir(parents=True, exist_ok=True)
+    session.write_text("## TOAS:USER\n\n/shell add ./scripts/check.sh prefix:./bin/\n", encoding="utf-8")
+    cli.run_step(session_path=str(session))
+    out = capsys.readouterr().out
+    assert "Shell policy: add ./scripts/check.sh prefix:./bin/" in out
+
+    session.write_text(
+        "## TOAS:USER\n\n/shell add ./scripts/check.sh prefix:./bin/\n\n"
+        f"{out}\n"
+        "## TOAS:USER\n\n/shell list\n",
+        encoding="utf-8",
+    )
+    cli.run_step(session_path=str(session))
+    listed = capsys.readouterr().out
+    assert "- ./scripts/check.sh (source: session)" in listed
+    assert "- prefix:./bin/ (source: session)" in listed

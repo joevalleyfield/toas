@@ -12,6 +12,11 @@ from toas.shell_grants import (
 
 def test_normalize_shell_grants_supports_exact_prefix_and_glob():
     assert normalize_shell_grants(("echo", "prefix:py", "glob:git*")) == ("echo", "prefix:py", "glob:git*")
+    assert normalize_shell_grants(("./scripts/check.sh", "/usr/bin/python3", "prefix:./scripts/")) == (
+        "./scripts/check.sh",
+        "/usr/bin/python3",
+        "prefix:./scripts/",
+    )
 
 
 def test_shell_command_allowed_matches_prefix_and_glob():
@@ -20,6 +25,14 @@ def test_shell_command_allowed_matches_prefix_and_glob():
     assert shell_command_allowed("git", grants) is True
     assert shell_command_allowed("gitk", grants) is True
     assert shell_command_allowed("rg", grants) is False
+
+
+def test_shell_command_allowed_matches_path_exact_and_prefix_grants():
+    assert shell_command_allowed("./scripts/check.sh", ("./scripts/check.sh",)) is True
+    assert shell_command_allowed("./scripts/other.sh", ("./scripts/check.sh",)) is False
+    assert shell_command_allowed("/usr/bin/python3", ("/usr/bin/python3",)) is True
+    assert shell_command_allowed("./scripts/check.sh", ("prefix:./scripts/",)) is True
+    assert shell_command_allowed("./bin/check.sh", ("prefix:./scripts/",)) is False
 
 
 def test_shell_command_decision_uses_shared_ordered_evaluator():

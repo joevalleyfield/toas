@@ -1182,6 +1182,8 @@ def pending_shell_commands(pending_tools: list[dict[str, Any]] | None) -> tuple[
     """Extract unique shell command executables from pending_tools."""
     import shlex
 
+    from ..shell_grants import parse_shell_grant
+
     commands: list[str] = []
     for call in pending_tools or []:
         if call.get("tool_name") != "shell":
@@ -1197,7 +1199,11 @@ def pending_shell_commands(pending_tools: list[dict[str, Any]] | None) -> tuple[
             if parts:
                 token = parts[0]
         if token:
-            grant = f"glob:{token}" if ("/" in token or "\\" in token) else token
+            try:
+                parsed = parse_shell_grant(token)
+                grant = parsed.raw if parsed.kind == "exact" else f"glob:{token}"
+            except ValueError:
+                grant = f"glob:{token}"
             if grant not in commands:
                 commands.append(grant)
     return tuple(commands)
