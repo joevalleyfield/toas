@@ -7,6 +7,13 @@
 
 ### Current focus — 2026-12-10
 
+[Main-thread `/step` source selection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
+now uses authored line positions. Closed sidebars before, between, and
+after the main commands match the channel-free control, with one pwd
+result and one durable command pair. Fenced `/step 3` stays literal. Fresh
+processes preserved the authored file and prior journal bytes. Active
+sidebar stepping still awaits the append and refusal decision below.
+
 [Path-shaped shell grants](closed/261210-allow-slash-in-shell-grants.md#fresh-cli-verification--2026-12-10)
 are verified through declaration adoption, exact and prefix execution,
 removal, and restoration of a workspace grant with `/shell unset`. A
@@ -112,9 +119,8 @@ once two side heads exist. The
 also require keeping literal side text out of model selection and emitting a
 scoped assistant marker. Ask the operator to confirm the pre-edit assertions
 before implementing shared preview and step routing. Keep reply adoption,
-rollover, and the
-[closed-channel source lookup repro](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
-in acceptance coverage.
+rollover, and the closed-channel source lookup regression in acceptance
+coverage.
 
 [Gemini REST cancellation](closed/261206-gemini-rest-cancellation-changes-to-failure.md)
 is fixed for ordinary chat. After a late stream packet, stdio watch, a fresh
@@ -547,8 +553,8 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `3e9ad69b` on 2026-12-10
-  with 4,532 passes, nine skips, 100.00% statement coverage, all 17
+- **macOS:** Full `scripts/check.sh` passed at `bf441558` on 2026-12-10
+  with 4,536 passes, nine skips, 100.00% statement coverage, all 17
   acceptance scenarios, Ruff, and mypy. The
   [Gemini REST replay](closed/261202-advertise-gemini-rest-native-tools.md)
   separately checked fresh CLI processes, request bodies, stdout, and journal history.
