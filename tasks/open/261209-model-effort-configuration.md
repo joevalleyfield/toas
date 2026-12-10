@@ -405,6 +405,30 @@ this work, and admitting it raises the chance of rejection on exactly the
 servers this exists to support. No passthrough escape hatch — that belongs to
 the deferred mapping layer.
 
+That reasoning is falsified by the live endpoint, and wrong in both
+directions. Probing `http://127.0.0.1:8081/v1/chat/completions`
+(llama-server serving `Qwen 4 A3B Q8_K_XL`, the session's only live
+endpoint) with an invalid value returns the chat template's own
+validation text:
+
+```text
+reasoning_effort "medium" is not supported by the chat template,
+supported levels: low, high, xhigh
+```
+
+| value | TOAS accepts | this server accepts |
+| --- | --- | --- |
+| `low`, `high` | yes | yes |
+| `medium` | yes | **rejected, 400** |
+| `xhigh` | no | yes |
+| `off` | no | yes |
+
+The convention used to pick the value set was OpenAI's, and the one
+server in use takes neither `medium` nor the two it does take. `off` is
+the affirmative "assert no reasoning" state the Desired Reality section
+asks for and is currently unreachable. Whether to widen the enum to the
+union is an open design question, not a fix to apply here.
+
 Invalid values pass through to endpoint rejection rather than being coerced
 to `unset`, because coercion is the silent-drop failure mode this task exists
 to prevent. Validation happens at the config boundary, not in the translator.
@@ -469,3 +493,12 @@ expected shape and matches its siblings.
 - Per-endpoint dialect: this slice sends one spelling, `reasoning_effort`, to
   every endpoint. Endpoints wanting a different wire location need the
   mapping layer.
+- Accepted value sets per endpoint. The wire spelling turned out portable
+  across the endpoints in use, but the values are not: this endpoint takes
+  `xhigh` and `off` and rejects `medium`. Accepted values are endpoint data
+  of exactly the kind the mapping layer exists to hold, so the enum question
+  does not resolve at the logical layer.
+- Whether `low` versus `high` materially changes output. Both return 200 and
+  both are accepted; acceptance is not behavioral effect. An operator who
+  set `low` observed no reasoning change on a single turn, which is
+  consistent with a weak template mapping but is not evidence of one.
