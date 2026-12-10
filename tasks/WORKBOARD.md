@@ -14,8 +14,11 @@ and omitted the budget. Local Qwen accepted high with thinking enabled and
 rejected high with thinking disabled. Decide whether to refuse contradictory
 settings at configuration time or allow an explicit endpoint precedence
 rule. A short synthetic prompt left budget enforcement unverified.
-A separate retry check should compare HTTP POSTs with recorded attempts
-after a deterministic 500.
+The OpenAI-compatible [generation retry fix](open/261209-model-effort-configuration.md#openai-compatible-retry-accounting--2026-12-10)
+makes TOAS the sole owner of HTTP failure retries for its SDK client.
+Fresh CLI steps against a loopback recorder matched the configured
+retry budget to the POST count and durable attempt numbers. Permanent
+failures report the actual attempt count on stderr.
 
 [Authored STATE YAML diagnostics](closed/261209-clear-yaml-parse-diagnostics.md#authored-state-cli-follow-up--2026-12-09)
 now report the cause, line, column, and source snippet on one stderr line.
@@ -537,8 +540,8 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `40e0afff` on 2026-12-09
-  with 4,517 passes, nine skips, 100.00% statement coverage, all 17
+- **macOS:** Full `scripts/check.sh` passed at `86017e40` on 2026-12-10
+  with 4,529 passes, nine skips, 100.00% statement coverage, all 17
   acceptance scenarios, Ruff, and mypy. The
   [Gemini REST replay](closed/261202-advertise-gemini-rest-native-tools.md)
   separately checked fresh CLI processes, request bodies, stdout, and journal history.
