@@ -323,7 +323,9 @@ def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_
 def test_approve_directive_grants_path_executable(tmp_path, monkeypatch):
     import sys
 
-    _, session_path = _setup_session(tmp_path, monkeypatch)
+    from toas.shell_grants import parse_shell_grant
+
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
     transcript = (
         "## TOAS:STATE [[alpha]]\n\n"
         "state:\n  goal: Path executable\n"
@@ -337,6 +339,55 @@ def test_approve_directive_grants_path_executable(tmp_path, monkeypatch):
     out = run_step(session_path=str(session_path), session_text=transcript)
     assert "[OK] shell: exit=0" in (out.rendered_text or "")
     assert "path-ok" in (out.rendered_text or "")
+
+    records = [json.loads(line) for line in events_path.read_bytes().splitlines()]
+    grant = next(record for record in records if record.get("kind") == "policy_override")
+    try:
+        expected_grant = parse_shell_grant(sys.executable).raw
+    except ValueError:
+        expected_grant = f"glob:{sys.executable}"
+    assert grant["payload"]["value"] == [expected_grant]
+
+
+def test_approve_directive_grants_relative_slash_path_as_exact_and_non_exact_as_glob(tmp_path, monkeypatch):
+    import os
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("POSIX executable script test")
+
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
+    exact_script = tmp_path / "scripts" / "check.sh"
+    exact_script.parent.mkdir(parents=True)
+    exact_script.write_text("#!/bin/sh\necho exact-path-ok\n", encoding="utf-8")
+    os.chmod(exact_script, 0o755)
+
+    spaced_script = tmp_path / "my scripts" / "check.sh"
+    spaced_script.parent.mkdir(parents=True)
+    spaced_script.write_text("#!/bin/sh\necho spaced-path-ok\n", encoding="utf-8")
+    os.chmod(spaced_script, 0o755)
+
+    transcript = (
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Relative path scripts\n"
+        "pending_tools:\n"
+        "- tool_name: shell\n"
+        "  args:\n"
+        "    argv: [\"./scripts/check.sh\"]\n"
+        "- tool_name: shell\n"
+        "  args:\n"
+        "    argv: [\"./my scripts/check.sh\"]\n\n"
+        "## TOAS:CONTROL\n\n/approve\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+    out = run_step(session_path=str(session_path), session_text=transcript)
+    assert "exact-path-ok" in (out.rendered_text or "")
+    assert "spaced-path-ok" in (out.rendered_text or "")
+    assert 'Added session shell grants: ["./scripts/check.sh", "glob:./my scripts/check.sh"]' in (out.rendered_text or "")
+
+    records = [json.loads(line) for line in events_path.read_bytes().splitlines()]
+    grant = next(record for record in records if record.get("kind") == "policy_override")
+    assert grant["payload"]["value"] == ["./scripts/check.sh", "glob:./my scripts/check.sh"]
 
 
 def test_approve_directive_noop_when_already_allowed(tmp_path, monkeypatch):
