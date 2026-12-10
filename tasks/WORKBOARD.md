@@ -1,21 +1,21 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-09
+> **Last Sync:** 2026-12-10
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-09
+### Current focus — 2026-12-10
 
-The [model effort task](open/261209-model-effort-configuration.md) is the
-current configuration focus. A fresh CLI followed the generation help
-link successfully on the pre-effort baseline and the scalar candidate.
-The bare selector, `--flat`, and `--sources` all showed generation keys.
-A workspace-scoped effort edit also appeared with its winning source
-in a fresh process. Leave the generation help selector as it is. If the
-reported failure recurs, capture the command, transport, and executable
-revision. The remaining effort question is how a real endpoint honors
-effort alongside the thinking toggle and token budget.
+The [model effort task](open/261209-model-effort-configuration.md#effort-thinking-and-budget-request-composition--2026-12-10)
+remains open for endpoint policy. A fresh CLI sent effort plus budget with
+thinking enabled. With thinking disabled, it sent suppression plus effort
+and omitted the budget. Local Qwen accepted high with thinking enabled and
+rejected high with thinking disabled. Decide whether to refuse contradictory
+settings at configuration time or allow an explicit endpoint precedence
+rule. A short synthetic prompt left budget enforcement unverified.
+A separate retry check should compare HTTP POSTs with recorded attempts
+after a deterministic 500.
 
 [Authored STATE YAML diagnostics](closed/261209-clear-yaml-parse-diagnostics.md#authored-state-cli-follow-up--2026-12-09)
 now report the cause, line, column, and source snippet on one stderr line.
