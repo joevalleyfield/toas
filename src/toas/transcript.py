@@ -79,6 +79,12 @@ class TranscriptDocument:
     main_turns: list[dict[str, str]]
     channels: list[TranscriptChannel]
     title: str | None
+    # Zero-based source lines, including the frontier marker when there is one.
+    frontier_source_lines: list[int] = field(default_factory=list, compare=False, repr=False)
+
+    def require_closed_channels(self) -> None:
+        if self.active_channel is not None:
+            raise ValueError("active transcript channel requires channel-aware handling; close it with '## /TOAS:CHANNEL'")
 
     @property
     def active_channel(self) -> TranscriptChannel | None:
@@ -241,6 +247,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
     in_projection_thinking = False
     active_fence_char: str | None = None
     active_fence_len = 0
+    frontier_source_lines: list[int] = []
 
     def finish_inner() -> None:
         assert channel is not None
@@ -258,6 +265,8 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
                 if fence_str[0] == active_fence_char and len(fence_str) >= active_fence_len:
                     active_fence_char = None
                     active_fence_len = 0
+            if channel is None:
+                frontier_source_lines.append(line_number - 1)
             if current.role is not None or channel is not None:
                 current.lines.append(line)
             continue
@@ -283,6 +292,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
                 seen_system = True
             canonical = render_transcript_marker(role)
             main = _TurnBuffer(role, line if line != canonical else None, stamp)
+            frontier_source_lines = [line_number - 1]
             continue
         if channel_start:
             channel = _open_channel(line, line_number, len(messages) if main.role else None, len(main.lines))
@@ -322,19 +332,20 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
                 active_fence_char = fence_str[0]
                 active_fence_len = len(fence_str)
 
+        if channel is None:
+            frontier_source_lines.append(line_number - 1)
         if current.role is not None or channel is not None:
             current.lines.append(line)
 
     if channel is not None:
         finish_inner()
     main.finish(messages)
-    return TranscriptDocument(messages, channels, extract_transcript_title(text))
+    return TranscriptDocument(messages, channels, extract_transcript_title(text), frontier_source_lines)
 
 
 def parse_transcript(text: str) -> list[dict]:
     document = parse_transcript_document(text)
-    if document.active_channel is not None:
-        raise ValueError("active transcript channel requires channel-aware handling; close it with '## /TOAS:CHANNEL'")
+    document.require_closed_channels()
     return document.main_turns
 
 

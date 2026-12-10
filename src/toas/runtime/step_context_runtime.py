@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 from typing import cast
@@ -18,6 +19,7 @@ from ..graph import (
     active_policy_state,
     active_workspace_scope,
 )
+from ..transcript import parse_transcript_document, transcript_directive_matches
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 
 logger = logging.getLogger(__name__)
@@ -78,101 +80,50 @@ def prepare_session_transcript(
     return resolved_session_path, transcript, normalized_transcript, session_newline
 
 
-def extract_frontier_step_directive(
-    transcript: str,
-    *,
-    parse_transcript_fn=None,
-) -> tuple[int | None, str]:
-    """Inspect the transcript frontier for a /step [n] directive.
+_STEP_DIRECTIVE_RE = re.compile(r"\s*/step(?: +\s*(?P<count>[0-9]+))?\s*")
 
-    If present on a user or control turn outside inert regions, or at the transcript
-    tail without an explicit header, returns (count, transcript_with_directive_stripped).
-    Otherwise returns (None, transcript).
-    """
-    if parse_transcript_fn is None:
-        from ..transcript import parse_transcript
-        parse_transcript_fn = parse_transcript
 
-    turns = parse_transcript_fn(transcript)
-    if not turns:
-        lines = transcript.splitlines(keepends=True)
-        non_empty = [i for i, l in enumerate(lines) if l.strip()]
-        if not non_empty:
-            return None, transcript
-        last_idx = non_empty[-1]
-        last_line = lines[last_idx].strip()
-        if last_line == "/step" or last_line.startswith("/step "):
-            parts = last_line.split(None, 1)
-            count = None
-            if len(parts) == 1:
-                count = 1
-            elif len(parts) == 2 and parts[1].isdigit() and int(parts[1]) > 0:
-                count = int(parts[1])
-            if count is not None:
-                lines.pop(last_idx)
-                return count, "".join(lines)
-        return None, transcript
+def extract_frontier_step_directive(transcript: str) -> tuple[int | None, str]:
+    """Remove authored /step directives from the main frontier and return its budget."""
+    document = parse_transcript_document(transcript)
+    document.require_closed_channels()
+    role = document.main_turns[-1]["role"] if document.main_turns else None
+    source_lines = document.frontier_source_lines[1:] if role else document.frontier_source_lines
+    lines = transcript.splitlines(keepends=True)
+    body = []
+    line_by_offset = {}
+    offset = 0
+    for source_line in source_lines:
+        line_by_offset[offset] = source_line
+        line = lines[source_line]
+        body.append(line)
+        offset += len(line)
 
-    frontier = turns[-1]
-    role = frontier.get("role")
-    content = frontier.get("content", "")
-    lines = content.splitlines(keepends=True)
+    whole_turn = role in {"user", "control"}
+    tail = None
+    if not whole_turn:
+        tail = next((i for i in reversed(source_lines) if lines[i].strip()), None)
     count = None
-    kept_lines = []
-
-    if role in {"user", "control"}:
-        for line in lines:
-            stripped = line.strip()
-            if stripped == "/step" or stripped.startswith("/step "):
-                parts = stripped.split(None, 1)
-                if len(parts) == 1:
-                    count = 1
-                    continue
-                if len(parts) == 2 and parts[1].isdigit() and int(parts[1]) > 0:
-                    count = int(parts[1])
-                    continue
-            kept_lines.append(line)
-    else:
-        non_empty = [i for i, l in enumerate(lines) if l.strip()]
-        if non_empty:
-            last_idx = non_empty[-1]
-            last_line = lines[last_idx].strip()
-            if last_line == "/step" or last_line.startswith("/step "):
-                parts = last_line.split(None, 1)
-                if len(parts) == 1:
-                    count = 1
-                elif len(parts) == 2 and parts[1].isdigit() and int(parts[1]) > 0:
-                    count = int(parts[1])
-                if count is not None:
-                    trimmed = lines[:last_idx]
-                    while trimmed and not trimmed[-1].strip():
-                        trimmed.pop()
-                    new_content = "".join(trimmed).rstrip()
-                    idx = transcript.rfind(content)
-                    if idx != -1:
-                        suffix = transcript[idx + len(content):]
-                        if new_content:
-                            updated = transcript[:idx] + new_content + suffix
-                        else:
-                            updated = transcript[:idx].rstrip() + suffix
-                        return count, updated
-                    return count, transcript
-
+    removed = set()
+    for offset, match in transcript_directive_matches("".join(body), _STEP_DIRECTIVE_RE):
+        source_line = line_by_offset[offset]
+        budget = int(match["count"]) if match["count"] else 1
+        if budget > 0 and (whole_turn or source_line == tail):
+            count = budget
+            removed.add(source_line)
     if count is None:
         return None, transcript
 
-    new_content = "".join(kept_lines)
-    if role == "control" and not new_content.strip():
-        idx = transcript.rfind("## TOAS:CONTROL")
-        if idx != -1:
-            return count, transcript[:idx].rstrip()
-
-    idx = transcript.rfind(content)
-    if idx != -1:
-        updated = transcript[:idx] + new_content + transcript[idx + len(content):]
-        return count, updated
-
-    return count, transcript
+    if role == "control" and all(i in removed or not lines[i].strip() for i in source_lines):
+        removed.update(document.frontier_source_lines)
+    elif role and not whole_turn:
+        # Preserve the existing assistant-tail layout after removing its directive.
+        preceding_lines = source_lines[:source_lines.index(max(removed))]
+        for i in reversed(preceding_lines):
+            if lines[i].strip():
+                break
+            removed.add(i)
+    return count, "".join(line for i, line in enumerate(lines) if i not in removed)
 
 
 def _workspace_relative_path(path: str | Path, *, workdir: Path) -> str | None:
