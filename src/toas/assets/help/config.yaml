@@ -61,7 +61,7 @@ topics:
         summary: "Generation turns a request into model output through thinking posture, output budgets, retry behavior, and transport shape."
       config:
         summary: "Adjust generation and model inference behavior without changing transcript or tool semantics."
-        related_keys: [generation.thinking_mode, generation.thinking_budget_tokens, generation.max_tokens, generation.max_retries, generation.retry_delay_s, generation.transport_mode, generation.id_slot, generation.cache_prompt, backend.mode, backend.managed_local]
+        related_keys: [generation.thinking_mode, generation.thinking_budget_tokens, generation.max_tokens, generation.max_retries, generation.retry_delay_s, generation.transport_mode, generation.effort, generation.id_slot, generation.cache_prompt, backend.mode, backend.managed_local]
         next_actions: [/config show generation, /config values generation.thinking_mode]
   - id: precedence
     aliases: [sources, provenance]
@@ -174,6 +174,7 @@ key_descriptions:
   generation.max_tokens: "Limits generated output tokens."
   generation.max_retries: "Controls retry attempts after a generation failure."
   generation.retry_delay_s: "Controls the delay between generation retries."
+  generation.effort: "Sets model reasoning effort (unset|low|medium|high); sent as top-level reasoning_effort unless unset."
   generation.id_slot: "Pins llama-server KV cache slot index (non-negative integer) or unset."
   generation.cache_prompt: "Enables or disables llama-server prompt KV caching (true/false) or unset."
   runtime.streaming_mode: "Enables or disables stdout answer streaming."

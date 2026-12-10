@@ -9,6 +9,7 @@ ADVERTISEMENT_LANES = ("text-callable", "native", "none")
 _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "generation.thinking_mode": ("disabled", "enabled"),
     "generation.transport_mode": ("chat_messages", "single_user_blob"),
+    "generation.effort": ("unset", "low", "medium", "high"),
     "extraction.shell_staging": ("auto", "manual"),
     "extraction.projection_shape": ("auto", "yaml", "shell"),
     "llm.api_key_source": ("env", "keyring"),
@@ -141,6 +142,17 @@ def parse_optional_bool(raw: str, *, dotted_key: str) -> bool | None:
     return _parse_bool(raw, dotted_key=dotted_key)
 
 
+def parse_choice_value(raw: str, *, dotted_key: str) -> object:
+    """Parse a categorical value against the single declared choice set.
+
+    Both callers gate on key membership upstream: `parse_config_value` checks
+    `dotted_key in _CHOICE_MAP`, and the endpoint path is gated by
+    `_ENDPOINT_SETTABLE_FIELDS`. A missing entry is a caller bug, not user
+    input, so a KeyError from the subscript is the honest failure.
+    """
+    return _parse_choice(raw, dotted_key=dotted_key, choices=_CHOICE_MAP[dotted_key])
+
+
 def parse_config_value(
     dotted_key: str,
     raw: str,
@@ -237,7 +249,7 @@ def parse_config_value(
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
 
     if dotted_key in _CHOICE_MAP:
-        return _parse_choice(raw, dotted_key=dotted_key, choices=_CHOICE_MAP[dotted_key])
+        return parse_choice_value(raw, dotted_key=dotted_key)
     if isinstance(current, bool):
         return _parse_bool(raw, dotted_key=dotted_key)
     return raw

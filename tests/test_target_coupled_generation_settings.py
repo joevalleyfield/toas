@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from toas import cli
-from toas.backend_policy import default_backend_policy
+from toas.backend_policy import default_backend_policy, generation_policy_from_config
 from toas.config import (
     EndpointCatalogEntry,
     EndpointRateLimitPolicy,
@@ -810,3 +810,104 @@ def test_config_overrides_endpoint_coercions():
     assert cfg3.llm.endpoints[0].rate_limit.min_interval_s == 0.0
 
 
+
+
+def test_effort_overrides_inherit_then_explicit_unset_suppresses():
+    config = OperatorConfig(
+        generation=GenerationPolicy(thinking_mode="enabled", effort="high"),
+        llm=LLMPolicy(
+            endpoints=(
+                EndpointCatalogEntry(
+                    id="ep-suppresses",
+                    base_url="http://suppresses:8000/v1",
+                    generation=TargetGenerationOverrides(effort="unset"),
+                ),
+                EndpointCatalogEntry(
+                    id="ep-lowers",
+                    base_url="http://lowers:8000/v1",
+                    generation=TargetGenerationOverrides(effort="low"),
+                ),
+            ),
+            targets=(
+                # Inherits the endpoint's explicit suppression, not the global high
+                TargetCatalogEntry(id="t-inherit-suppressed", endpoint="ep-suppresses"),
+                # Inherits the endpoint's low over the global high
+                TargetCatalogEntry(id="t-inherit-lowered", endpoint="ep-lowers"),
+            ),
+        ),
+    )
+
+    suppressed = resolve_endpoint_generation(config, config.llm.endpoints[0])
+    lowered = resolve_endpoint_generation(config, config.llm.endpoints[1])
+    assert suppressed.effort == "unset"
+    assert lowered.effort == "low"
+
+    t1 = resolve_model_target(config, "t-inherit-suppressed")
+    t2 = resolve_model_target(config, "t-inherit-lowered")
+    assert resolve_target_generation(config, t1).effort == "unset"
+    assert resolve_target_generation(config, t2).effort == "low"
+
+
+def test_target_explicit_unset_beats_endpoint_effort():
+    config = OperatorConfig(
+        generation=GenerationPolicy(thinking_mode="enabled"),
+        llm=LLMPolicy(
+            endpoints=(
+                EndpointCatalogEntry(
+                    id="ep-high",
+                    base_url="http://high:8000/v1",
+                    generation=TargetGenerationOverrides(effort="high"),
+                ),
+            ),
+            targets=(
+                TargetCatalogEntry(
+                    id="t-unsets",
+                    endpoint="ep-high",
+                    generation=TargetGenerationOverrides(effort="unset"),
+                ),
+            ),
+        ),
+    )
+
+    target = resolve_model_target(config, "t-unsets")
+    assert resolve_target_generation(config, target).effort == "unset"
+
+
+def test_empty_effort_from_toml_sends_no_effort_field(tmp_path):
+    config_path = tmp_path / "toas.toml"
+    config_path.write_text(
+        '[generation]\n'
+        'thinking_mode = "enabled"\n'
+        'effort = ""\n',
+        encoding="utf-8",
+    )
+
+    config = config_from_file(config_path)
+    assert config.generation.effort == ""
+    assert generation_policy_from_config(config).extra_body is None
+
+
+def test_effort_is_settable_per_endpoint_and_per_target_with_validation():
+    config = OperatorConfig(
+        llm=LLMPolicy(
+            endpoints=(EndpointCatalogEntry(id="ep1", base_url="http://ep1:8000/v1"),),
+            targets=(TargetCatalogEntry(id="t1", endpoint="ep1", model="m1"),),
+        ),
+    )
+    ctx = _make_context(config)
+    step_mod = MagicMock()
+
+    ep = _handle_config_command(["endpoint", "ep1", "set", "generation.effort", "high"], step_mod=step_mod, context=ctx)
+    assert "updated endpoint ep1.generation.effort" in ep[0]["content"]
+    assert ep[0]["config_update"]["llm"]["endpoints"][0]["generation"]["effort"] == "high"
+
+    with pytest.raises(ValueError, match="expected unset|low|medium|high"):
+        _handle_config_command(["endpoint", "ep1", "set", "generation.effort", "bogus"], step_mod=step_mod, context=ctx)
+
+    tgt = _handle_config_command(["target", "set", "t1", "generation.effort", "low"], step_mod=step_mod, context=ctx)
+    content, update = tgt if isinstance(tgt, tuple) else (tgt[0]["content"], tgt[0]["config_update"])
+    assert "updated model target t1.generation.effort" in content
+    assert update["llm"]["targets"]["t1"]["generation"]["effort"] == "low"
+
+    with pytest.raises(ValueError, match="expected unset|low|medium|high"):
+        _handle_config_command(["target", "set", "t1", "generation.effort", "bogus"], step_mod=step_mod, context=ctx)

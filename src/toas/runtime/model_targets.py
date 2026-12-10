@@ -62,6 +62,7 @@ def resolve_endpoint_generation(config: OperatorConfig, endpoint: EndpointCatalo
             "transport_mode": overrides.transport_mode,
             "id_slot": overrides.id_slot,
             "cache_prompt": overrides.cache_prompt,
+            "effort": overrides.effort,
         }.items()
         if value is not None
     }
@@ -86,6 +87,7 @@ def resolve_target_generation(config: OperatorConfig, target: TargetCatalogEntry
             "transport_mode": overrides.transport_mode,
             "id_slot": overrides.id_slot,
             "cache_prompt": overrides.cache_prompt,
+            "effort": overrides.effort,
         }.items()
         if value is not None
     }
