@@ -1343,7 +1343,7 @@ def test_get_client_reuses_by_key_and_rebuilds_on_key_change(monkeypatch):
             self.verify = verify
 
     class _FakeOpenAI:
-        def __init__(self, *, base_url, api_key, http_client=None):
+        def __init__(self, *, base_url, api_key, max_retries, http_client=None):
             made.append((base_url, api_key, getattr(http_client, "verify", None)))
 
         def close(self):
@@ -1848,7 +1848,7 @@ def test_get_client_real_import(monkeypatch):
     mock_openai_module = ModuleType("openai")
     
     class _MockedOpenAIClass:
-        def __init__(self, base_url, api_key):
+        def __init__(self, *, base_url, api_key, max_retries):
             self.base_url = base_url
             self.api_key = api_key
 
