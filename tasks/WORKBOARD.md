@@ -7,6 +7,16 @@
 
 ### Current focus — 2026-12-09
 
+The [model effort task](open/261209-model-effort-configuration.md) is the
+current configuration focus. A fresh CLI followed the generation help
+link successfully on the pre-effort baseline and the scalar candidate.
+The bare selector, `--flat`, and `--sources` all showed generation keys.
+A workspace-scoped effort edit also appeared with its winning source
+in a fresh process. Leave the generation help selector as it is. If the
+reported failure recurs, capture the command, transport, and executable
+revision. The remaining effort question is how a real endpoint honors
+effort alongside the thinking toggle and token budget.
+
 [Authored STATE YAML diagnostics](closed/261209-clear-yaml-parse-diagnostics.md#authored-state-cli-follow-up--2026-12-09)
 now report the cause, line, column, and source snippet on one stderr line.
 Fresh CLI steps preserved the transcript and journal on refusal, then
