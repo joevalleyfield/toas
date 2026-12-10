@@ -31,6 +31,39 @@ The operator's own hint arrived as a bare `find . -name "test_config*"` at the
 end of the session. That is the correction the loop should have made cheap at
 the front rather than expensive at the back.
 
+## Findings must cite an observed run
+
+The session that shipped effort recorded a finding nobody had observed. The
+task file claimed `/config show generation` was a dead pointer, assembled
+from two static texts: a `next_action` entry in `assets/help/config.yaml`
+and the string `"no matching keys for {filter_text!r}"` in the show
+handler. The finding was the conjunction of the two. It was never a run.
+
+Verification took four queries. `_config_key_matches`
+(`src/toas/runtime/operator_command_config_help.py`) resolves in four
+tiers, and tier three is `key.casefold().startswith(query + ".")` at line
+134. `generation` matches nine keys there, so the no-match branch at line
+456 cannot fire for this input.
+`tests/acceptance/steps/test_config_discovery_steps.py` already asserts
+`"generation.thinking_mode =" in live` for that exact command, and
+`scripts/check.sh` runs `pytest tests/acceptance -m acceptance` at line
+19, so the assertion executes on every verification run. Direct execution:
+6 passed.
+
+An independent scheduled job spent 3m22s failing to reproduce the reported
+defect. That is a cheap oracle the loop was not using deliberately.
+
+The correction pass then committed the same error twice. A safety-net gap
+was framed as the likely conclusion before `scripts/check.sh` was read. A
+guessed `setup.cfg` and `pytest.ini` pair returned exit 2. Both were
+inference ahead of observation, in the session whose purpose was
+correcting inference.
+
+The general rule: a finding written into a durable file must name the run
+that produced it. An invented path in a command list and a false finding
+in a task file are the same failure at different severity — a claim that
+reads as observed and is not.
+
 ## `shell` argv[0] is the executable
 
 I wrote `argv: ["tests/test_backend_policy.py"]` intending to read the file,

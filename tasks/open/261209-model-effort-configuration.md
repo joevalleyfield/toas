@@ -447,10 +447,6 @@ expected shape and matches its siblings.
 
 ### Findings recorded, not fixed here
 
-- `/config show generation` is a dead pointer. `assets/help/config.yaml` lists
-  it as a `next_action` for the generation facet, but it returns
-  "no matching keys for 'generation'". Pre-existing and unrelated to effort,
-  but it sits in the surface this task touched.
 - The generation field surface is six places: `GenerationPolicy`,
   `TargetGenerationOverrides`, `_ENDPOINT_SETTABLE_FIELDS`, `_TARGET_FIELDS`,
   both overlay dicts, plus two normalizers. Every new field pays all six.
