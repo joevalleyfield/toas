@@ -4,7 +4,7 @@ import shlex
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -18,8 +18,28 @@ _SINGLE_TURN_EPHEMERAL: ContextVar[bool] = ContextVar("toas_single_turn_ephemera
 _ACTIVE_SPILL_POLICY: ContextVar[object | None] = ContextVar("toas_active_spill_policy", default=None)
 _SPILL_OBSERVATIONS: ContextVar[list[dict] | None] = ContextVar("toas_spill_observations", default=None)
 _SPILL_TOOL_NAME: ContextVar[str | None] = ContextVar("toas_spill_tool_name", default=None)
+_LIMITS_SEEN: ContextVar[list[tuple[bool, "ResolvedSpill"]] | None] = ContextVar("toas_limits_seen", default=None)
 _SPILL_RESULTS: ContextVar[dict[int, tuple[dict, dict]] | None] = ContextVar("toas_spill_results", default=None)
 _LINE_RANGE_SUFFIX = re.compile(r":[0-9]+-[0-9]+(?: \(0 lines; file has [0-9]+ lines\))?\Z")
+
+
+@contextmanager
+def _limits_report() -> Iterator[list[tuple[bool, "ResolvedSpill"]]]:
+    """Collect the (spilled, settings) of each block rendered, to report limits once per result."""
+    seen: list[tuple[bool, ResolvedSpill]] = []
+    token = _LIMITS_SEEN.set(seen)
+    try:
+        yield seen
+    finally:
+        _LIMITS_SEEN.reset(token)
+
+
+def _limits_line(seen: list[tuple[bool, "ResolvedSpill"]]) -> str | None:
+    """The limits note for a result, unless a spill banner already states them or all are defaults."""
+    if any(spilled for spilled, _ in seen):
+        return None
+    notes = dict.fromkeys(settings.describe() for _, settings in seen if settings.non_default)
+    return "\n".join(notes) or None
 
 
 @contextmanager
@@ -116,6 +136,14 @@ _LANGUAGE_BY_NAME = {
 
 
 def render_shell_result(result: dict, *, status: str, tool_name: str) -> str:
+    with _limits_report() as seen:
+        lines = _shell_result_lines(result, status=status, tool_name=tool_name)
+    if note := _limits_line(seen):
+        lines.insert(1, note)
+    return "\n".join(lines)
+
+
+def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[str]:
     lines = [f"[{status}] {tool_name}: {result['summary']}"]
     if status == "ERROR":
         detail = str(result.get("error") or result.get("summary") or "")
@@ -156,7 +184,7 @@ def render_shell_result(result: dict, *, status: str, tool_name: str) -> str:
                 spill=spill,
             )
         )
-    return "\n".join(lines)
+    return lines
 
 
 def render_read_file_success(
@@ -182,10 +210,19 @@ def render_read_file_success(
     is_scratch = Path(path).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
     ingestion_read = is_bounded or is_scratch
     spill = SpillRequest.from_result(result, bounded=ingestion_read)
-    return (
-        f"[{status}] {tool_name}: {path}\n"
-        f"{render_import_block(content=content, path=rendered_path, source='workspace', line_start=result.get('line_start'), line_end=result.get('line_end'), allow_spill=allow_spill, scratch_dir=scratch_dir, spill=spill)}"
-    )
+    with _limits_report() as seen:
+        block = render_import_block(
+            content=content,
+            path=rendered_path,
+            source="workspace",
+            line_start=result.get("line_start"),
+            line_end=result.get("line_end"),
+            allow_spill=allow_spill,
+            scratch_dir=scratch_dir,
+            spill=spill,
+        )
+    note = _limits_line(seen)
+    return f"[{status}] {tool_name}: {path}\n" + (f"{note}\n" if note else "") + block
 
 
 def infer_fence_language(path: str | None) -> str:
@@ -224,6 +261,14 @@ class SpillRequest:
         return cls(bounded=bounded, **declared)
 
 
+_LIMIT_ROWS = (
+    ("threshold_lines", "{} lines", True),
+    ("threshold_bytes", "{} bytes", True),
+    ("preview_lines", "preview {} lines", False),
+    ("max_preview_bytes", "preview {} bytes", False),
+)
+
+
 @dataclass(frozen=True)
 class ResolvedSpill:
     threshold_lines: int
@@ -235,10 +280,33 @@ class ResolvedSpill:
     preview_lines: int
     max_line_width: int
     max_preview_bytes: int
+    sources: dict[str, str] = field(default_factory=dict)
+    clamped_from: dict[str, int] = field(default_factory=dict)
+    safety_brakes: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def non_default(self) -> bool:
+        return bool(self.clamped_from) or any(src != "default" for src in self.sources.values())
+
+    def describe(self) -> str:
+        """`Limits: ...` text: thresholds always; preview limits only when not the default."""
+        parts = []
+        for name, template, always in _LIMIT_ROWS:
+            if not always and self.sources[name] == "default":
+                continue
+            notes = [self.sources[name]]
+            if name in self.clamped_from:
+                notes.append(f"clamped from {self.clamped_from[name]} by safety brake {self.safety_brakes[name]}")
+            parts.append(f"{template.format(getattr(self, name))} ({', '.join(notes)})")
+        return f"Limits: {', '.join(parts)}"
 
 
-def _pick(field: str, *layers: object) -> Any:
-    return next(value for layer in layers if layer is not None and (value := getattr(layer, field)) is not None)
+# A layer is (source label, value layer, layer whose set fields earn the label).
+def _pick(field_name: str, *layers: tuple[str, Any, Any]) -> tuple[Any, str]:
+    for label, layer, raw in layers:
+        if layer is not None and (value := getattr(layer, field_name)) is not None:
+            return value, label if getattr(raw, field_name) is not None else "default"
+    raise LookupError(field_name)  # pragma: no cover - the base policy always sets every field
 
 
 def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPolicy | None = None) -> ResolvedSpill:
@@ -247,23 +315,36 @@ def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPol
     One order per field: the declared value, then the named profile, then (thresholds
     only, when boundedness was detected) the bounded profile, then the base policy. A
     declared value is honored as given, including ``preview_lines=0``. The safety
-    brake then clamps thresholds.
+    brake then clamps thresholds. The result also records where each threshold and
+    preview limit came from, and the unclamped value of any threshold the brake cut.
     """
     policy = policy or get_active_spill_policy()
     spill_mode = request.spill_mode
     named = policy.resolve_profile(spill_mode) if spill_mode and spill_mode in policy.profiles else None
+    raw_named = policy.profiles.get(spill_mode or "")
     bounded = policy.resolve_profile("bounded") if request.bounded else None
-    layers = (request, named, policy)
+    declared = ("declared", request, request)
+    named_layer = (f"named profile {spill_mode}", named, raw_named)
+    bounded_layer = ("bounded profile", bounded, policy.profiles.get("bounded"))
+    base = ("default", policy, policy)
+    layers = (declared, named_layer, base)
+    picks = {
+        **{name: _pick(name, declared, named_layer, bounded_layer, base) for name in ("threshold_lines", "threshold_bytes")},
+        **{
+            name: _pick(name, *layers)
+            for name in ("head_lines", "tail_lines", "elide_duplicates", "preview_lines", "max_line_width", "max_preview_bytes")
+        },
+    }
+    brakes = {"threshold_lines": policy.safety_brake_lines, "threshold_bytes": policy.safety_brake_bytes}
+    values = {name: value for name, (value, _) in picks.items()}
+    clamped_from = {name: values[name] for name, brake in brakes.items() if values[name] > brake}
+    values.update({name: min(values[name], brake) for name, brake in brakes.items()})
     return ResolvedSpill(
-        threshold_lines=min(_pick("threshold_lines", request, named, bounded, policy), policy.safety_brake_lines),
-        threshold_bytes=min(_pick("threshold_bytes", request, named, bounded, policy), policy.safety_brake_bytes),
         mode=(named and named.mode) or spill_mode or (policy.default_mode if kind in {"stdout", "stderr", "shell"} else "head"),
-        head_lines=_pick("head_lines", *layers),
-        tail_lines=_pick("tail_lines", *layers),
-        elide_duplicates=_pick("elide_duplicates", *layers),
-        preview_lines=_pick("preview_lines", *layers),
-        max_line_width=_pick("max_line_width", *layers),
-        max_preview_bytes=_pick("max_preview_bytes", *layers),
+        sources={name: source for name, (_, source) in picks.items()},
+        clamped_from=clamped_from,
+        safety_brakes=brakes,
+        **values,
     )
 
 
@@ -334,7 +415,7 @@ def spill_inert_block(  # noqa: PLR0913
 
     remaining_lines = preview_res.omitted_lines
 
-    banner = f"Output exceeded threshold ({size_str}, {total_lines} lines); spilled to `{scratch_rel_path}`."
+    banner = f"Output exceeded threshold ({size_str}, {total_lines} lines); spilled to `{scratch_rel_path}`. {settings.describe()}."
     fence = _sized_backtick_fence(preview_body)
     info_parts = [
         language,
@@ -395,6 +476,8 @@ def render_fenced_output(  # noqa: PLR0913
     settings = resolve_spill_settings(spill, kind=kind)
     should_allow_spill = (kind in {"result", "stdout", "stderr"} and not source.startswith("command.")) if allow_spill is None else allow_spill
     spilled = should_allow_spill and (total_lines > settings.threshold_lines or total_bytes > settings.threshold_bytes)
+    if should_allow_spill and (seen := _LIMITS_SEEN.get()) is not None:
+        seen.append((bool(spilled), settings))
     observations = _SPILL_OBSERVATIONS.get()
     if should_allow_spill and observations is not None:
         obs = {
