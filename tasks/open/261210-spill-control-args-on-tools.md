@@ -51,10 +51,23 @@ the shared spill-control args defined in the parent.
   `Limits: 200 lines (declared), 50000 bytes (bounded profile), preview 200
   lines (declared)`. Open: `read_file` `max_lines` retirement, `limit`
   selecting the bounded profile.
+- `head_tail` preview scaling and byte-cap lift landed (commit 6b): when
+  `preview_lines` is explicitly declared (e.g. via `max_lines=N`) and
+  `head_lines`/`tail_lines` are undeclared, `resolve_spill_settings` clamps
+  `preview_lines` to `safety_brake_lines` and scales `head_lines`/`tail_lines`
+  proportionally to fill `preview_lines` while preserving the active ratio
+  (e.g. default 10:30 with `max_lines=100` -> 25 head + 75 tail); tail-only
+  ratios delegate cleanly to `_extract_tail`. When `preview_lines` or
+  `threshold_bytes` is declared without an explicit `max_preview_bytes`,
+  `max_preview_bytes` lifts up to `threshold_bytes` so larger previews are not
+  silently chopped at the default 4000-byte cap.
 
 ## Evidence
 
 - `tests/test_spill_controls.py`: one registry-wide parametrization for
   accepted/forwarded/rejected values, plus shell render cases for
-  `max_lines=200`, a lower `max_lines`, `max_bytes` alone, `max_line_length`
-  and the safety brake.
+  `max_lines=200`, a lower `max_lines`, `max_bytes` alone, `max_line_length`,
+  the safety brake, and parametrized `head_tail` scaling (10:30 default, 1:1
+  `wide`, head-only, tail-only, 0:0, below-default `max_lines`, above-brake
+  clamping, explicit `head_lines` preservation, and `max_preview_bytes` lift vs
+  default cap).

@@ -167,6 +167,8 @@ def _extract_head_tail(
 
     if effective_tail == 0:
         return _extract_head(items, total_lines, preview_lines, scratch_path)
+    if effective_head == 0:
+        return _extract_tail(items, total_lines, effective_tail, scratch_path)
 
     head_items = items[:effective_head]
     tail_items = items[-effective_tail:]
