@@ -82,21 +82,21 @@ def _shell_output(tmp_path, monkeypatch, mode="head", **controls):
 def test_max_lines_declaration_keeps_8kb_inline_without_proactive_limits_note(tmp_path, monkeypatch):
     out = _shell_output(tmp_path, monkeypatch, max_lines=200)
     assert "Limits:" not in out
-    assert "spilled" not in out
+    assert "Output exceeded threshold" not in out
     assert "200 " + "x" * 36 in out
 
 
 def test_max_lines_below_default_lowers_the_limit_and_sets_preview_size(tmp_path, monkeypatch):
     out = _shell_output(tmp_path, monkeypatch, max_lines=12)
     assert "Limits: 12 lines (declared), 50000 bytes (bounded profile), preview 12 lines (declared)" in out
-    assert "spilled to" in out
+    assert "Output exceeded threshold" in out
     assert len(re.findall(r"^\d+ x{36}$", out, re.M)) == 12
 
 
 def test_max_bytes_alone_takes_lines_from_the_bounded_profile(tmp_path, monkeypatch):
     out = _shell_output(tmp_path, monkeypatch, max_bytes=500)
     assert "Limits: 500 lines (bounded profile), 500 bytes (declared)" in out
-    assert "spilled to" in out
+    assert "Output exceeded threshold" in out
 
 
 def test_max_line_length_truncates_lines(tmp_path, monkeypatch):
@@ -141,7 +141,7 @@ def test_declared_max_lines_scales_head_tail_preview_and_lifts_byte_cap(
     _stub(monkeypatch, "shell", {"stdout": stdout, "stderr": "", **extra_result})
     with active_spill_policy(SpillPolicy(**policy_kwargs)):
         out = shape_result_content(_call("shell", max_lines=max_lines))
-    assert "spilled to" in out
+    assert "Output exceeded threshold" in out
     assert expected_range in out
     assert "preview capped at" not in out
     assert len(re.findall(r"^line-\d{4} x{34}$", out, re.M)) == expected_count
@@ -166,12 +166,12 @@ def test_max_preview_bytes_lifts_for_declared_max_bytes_and_stays_default_when_u
 
     _stub(monkeypatch, "shell", {"stdout": wide_stdout, "stderr": ""})
     declared_out = shape_result_content(_call("shell", max_bytes=20_000))
-    assert "spilled to" in declared_out
+    assert "Output exceeded threshold" in declared_out
     assert "preview capped at" not in declared_out
     assert len(re.findall(r"^line-\d{4} x{380}$", declared_out, re.M)) == 40
 
     default_out = shape_result_content(_call("shell"))
-    assert "spilled to" in default_out
+    assert "Output exceeded threshold" in default_out
     assert "preview capped at 4000 bytes" in default_out
 
 
@@ -184,12 +184,12 @@ def test_read_file_max_lines_spills_full_file_and_previews_declared_lines(tmp_pa
     assert len(result["content"].splitlines()) == 50
     out = shape_result_content(result)
     assert "Limits: 10 lines (declared), 50000 bytes (bounded profile), preview 10 lines (declared)" in out
-    assert "spilled to" in out
+    assert "Output exceeded threshold" in out
     assert "lines=1..10 of 50" in out
     assert len(re.findall(r"^row-\d{2}$", out, re.M)) == 10
-    match = re.search(r"spilled to `([^`]+)`", out)
-    assert match is not None
-    assert (tmp_path / match.group(1)).read_text(encoding="utf-8") == fifty.read_text(encoding="utf-8")
+    scratch_rel_path = out.splitlines()[-1]
+    assert scratch_rel_path.startswith(".toas/scratch/")
+    assert (tmp_path / scratch_rel_path).read_text(encoding="utf-8") == fifty.read_text(encoding="utf-8")
 
 
 def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(tmp_path, monkeypatch):
@@ -202,7 +202,7 @@ def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(
     assert ranged["summary"] == "hundred.txt:5-15"
     assert ranged["content"].splitlines() == [f"row-{i:03d}" for i in range(5, 16)]
     ranged_out = shape_result_content(ranged)
-    assert "spilled to" not in ranged_out
+    assert "Output exceeded threshold" not in ranged_out
     assert "Limits:" not in ranged_out
 
     unbounded = execute_call({"tool_name": "read_file", "args": {"path": "hundred.txt"}})
@@ -210,7 +210,7 @@ def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(
     assert unbounded["summary"] == "hundred.txt"
     assert len(unbounded["content"].splitlines()) == 100
     unbounded_out = shape_result_content(unbounded)
-    assert "spilled to" in unbounded_out
+    assert "Output exceeded threshold" in unbounded_out
     assert "Limits: 80 lines (default), 4000 bytes (default)" in unbounded_out
 
 
@@ -237,20 +237,20 @@ def test_search_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_pa
     assert bounded["bounded"] is True
     assert len(bounded["matches"]) == 120
     bounded_out = shape_result_content(bounded)
-    assert "spilled to" not in bounded_out
+    assert "Output exceeded threshold" not in bounded_out
     assert "Limits:" not in bounded_out
     assert "hit-120" in bounded_out
 
     if mode == "normal":
         clamped = execute_call({"tool_name": "search", "args": {"query": "hit-", "limit": 5, "max_lines": 5000}})
         clamped_out = shape_result_content(clamped)
-        assert "spilled to" not in clamped_out
+        assert "Output exceeded threshold" not in clamped_out
         assert "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000)" in clamped_out
 
     unbounded = execute_call({"tool_name": "search", "args": {"query": "hit-", "limit": None}})
     assert "bounded" not in unbounded
     unbounded_out = shape_result_content(unbounded)
-    assert "spilled to" in unbounded_out
+    assert "Output exceeded threshold" in unbounded_out
     assert "Limits: 80 lines (default), 4000 bytes (default)" in unbounded_out
 
 
@@ -261,7 +261,7 @@ def test_search_omitted_limit_is_unbounded(tmp_path, monkeypatch):
     res = execute_call({"tool_name": "search", "args": {"query": "hit-"}})
     assert "bounded" not in res
     out = shape_result_content(res)
-    assert "spilled to" in out
+    assert "Output exceeded threshold" in out
     assert "Limits: 80 lines (default), 4000 bytes (default)" in out
 
 
@@ -295,7 +295,7 @@ def test_find_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path
     assert len(bounded["paths"]) == 120
     if mode != "timeout":
         bounded_out = shape_result_content(bounded)
-        assert "spilled to" not in bounded_out
+        assert "Output exceeded threshold" not in bounded_out
         assert "Limits:" not in bounded_out
         assert "120" in bounded_out
 
@@ -303,5 +303,5 @@ def test_find_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path
     assert "bounded" not in omitted
     if mode != "timeout":
         omitted_out = shape_result_content(omitted)
-        assert "spilled to" in omitted_out
+        assert "Output exceeded threshold" in omitted_out
         assert "Limits: 80 lines (default), 4000 bytes (default)" in omitted_out

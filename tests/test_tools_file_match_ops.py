@@ -122,7 +122,7 @@ def test_replace_block_mismatch_diagnostics_renders_full_diff_without_spilling(t
     assert "[ERROR] replace_block:" in rendered
     assert "best-window diff:" in rendered
     assert "-line_058_changed_paylod_text" in rendered
-    assert "spilled to" not in rendered
+    assert "Output exceeded threshold" not in rendered
 
 
 def test_replace_block_mismatch_diagnostics_bounds_large_overlap(tmp_path, monkeypatch):
@@ -145,4 +145,4 @@ def test_replace_block_mismatch_diagnostics_bounds_large_overlap(tmp_path, monke
             "error": f"tool replace_block found no matches\n{diag}",
         },
     )
-    assert "spilled to" not in rendered
+    assert "Output exceeded threshold" not in rendered

@@ -427,7 +427,6 @@ def spill_inert_block(  # noqa: PLR0913
         head_lines=settings.head_lines,
         tail_lines=settings.tail_lines,
         elide_duplicates=settings.elide_duplicates,
-        scratch_rel_path=scratch_rel_path,
         max_line_width=settings.max_line_width,
         max_preview_bytes=settings.max_preview_bytes,
     )
@@ -435,7 +434,7 @@ def spill_inert_block(  # noqa: PLR0913
 
     remaining_lines = preview_res.omitted_lines
 
-    banner = f"Output exceeded threshold ({size_str}, {total_lines} lines); spilled to `{scratch_rel_path}`. {settings.describe()}."
+    banner = f"Output exceeded threshold ({size_str}, {total_lines} lines). {settings.describe()}."
     fence = _sized_backtick_fence(preview_body)
     info_parts = [
         language,
@@ -446,22 +445,16 @@ def spill_inert_block(  # noqa: PLR0913
         preview_res.range_summary,
     ]
     if remaining_lines > 0:
-        base_trailer = (
-            f"[{remaining_lines} lines remaining. "
-            f"Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path=\"{scratch_rel_path}\""
-        )
         if is_ephemeral:
-            trailer = (
-                f"{base_trailer}; "
-                "under single-turn ephemerality, sipping only the tail drops the previewed head unless persisted into state]"
+            trailer_head = (
+                f"{remaining_lines} lines remaining "
+                "(under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state) in:"
             )
         else:
-            trailer = f"{base_trailer}]"
+            trailer_head = f"{remaining_lines} lines remaining in:"
     else:
-        trailer = (
-            f"[Output truncated by byte size ({size_str}). "
-            f"Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path=\"{scratch_rel_path}\"]"
-        )
+        trailer_head = f"Truncated by byte size ({size_str}); full output in:"
+    trailer = f"{trailer_head}\n{scratch_rel_path}"
 
     spilled_text = f"{banner}\n\n{fence}{' '.join(info_parts)}\n{preview_body}{fence}\n{trailer}"
     return spilled_text, scratch_rel_path, effective_block_id
