@@ -274,6 +274,7 @@ def _isolated_user_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def isolate_user_config(monkeypatch: pytest.MonkeyPatch, _isolated_user_home: Path):
     """Isolate tests from developer's global user config files (~/.config/toas/config.toml, ~/.toas.toml)."""
     monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(_isolated_user_home / "system.toml"))
+    monkeypatch.delenv("TOAS_CONFIG_OVERRIDE", raising=False)
     monkeypatch.setenv("HOME", str(_isolated_user_home))
     monkeypatch.setenv("USERPROFILE", str(_isolated_user_home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(_isolated_user_home / ".config"))

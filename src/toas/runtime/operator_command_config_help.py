@@ -485,14 +485,7 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
         lines = header_lines + lines
 
     if filter_text is not None:
-        lines.extend(
-            [
-                "",
-                "next:",
-                f"  /config show {filter_text} --sources",
-                f"  /help config {filter_text}",
-            ]
-        )
+        lines.extend(["", "next:", f"  /config show {filter_text} --sources", f"  /help config {filter_text}"])
         return "\n".join(lines)
 
     lines.extend(
@@ -501,10 +494,11 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
             "precedence stack (highest to lowest):",
             "  1. transient (branch-local policy)",
             "  2. session (working transcript session.md)",
-            "  3. workspace (.toas/config.toml)",
-            "  4. user (~/.config/toas/config.toml)",
-            "  5. global (system config; relocatable with TOAS_SYSTEM_CONFIG)",
-            "  6. built-in defaults",
+            "  3. override (TOAS_CONFIG_OVERRIDE)",
+            "  4. workspace (.toas/config.toml)",
+            "  5. user (~/.config/toas/config.toml)",
+            "  6. global (system config; relocatable with TOAS_SYSTEM_CONFIG)",
+            "  7. built-in defaults",
             "",
             "timing semantics:",
             "  - session overrides (via /config set) are written to durable events when the current step completes.",

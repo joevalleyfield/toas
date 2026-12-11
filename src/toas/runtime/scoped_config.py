@@ -95,7 +95,7 @@ def _unset_nested_key(data: dict[str, Any], parts: list[str]) -> None:
 def resolve_scoped_config_path(scope: str, *, workdir: Path | None = None) -> Path:
     if scope not in CONFIG_FILE_SCOPES:
         raise ValueError(f"invalid file config scope: {scope}")
-    system, user, legacy_user, workspace, legacy_workspace = discover_config_paths(
+    system, user, legacy_user, workspace, legacy_workspace, *_ = discover_config_paths(
         workdir=(workdir or Path.cwd()).expanduser().resolve()
     )
     targets = {

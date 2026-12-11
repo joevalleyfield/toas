@@ -15,7 +15,7 @@ _END = "# END TOAS shell grants"
 
 
 def write_scoped_shell_grants(scope: str, action: str, grants: tuple[str, ...] = ()) -> Path:
-    system, user, legacy_user, workspace, legacy_workspace = discover_config_paths(workdir=Path.cwd())
+    system, user, legacy_user, workspace, legacy_workspace, *_ = discover_config_paths(workdir=Path.cwd())
     targets = {
         "global": system,
         "user": legacy_user if legacy_user.is_file() else user,

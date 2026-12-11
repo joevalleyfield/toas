@@ -424,6 +424,57 @@ def test_config_from_discovered_paths_precedence(tmp_path):
     assert cfg.llm.model == "project-root"
 
 
+def test_discover_config_paths_includes_override_last(tmp_path, monkeypatch):
+    system = tmp_path / "system.toml"
+    override = tmp_path / "override.toml"
+    monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(system))
+    monkeypatch.setenv("TOAS_CONFIG_OVERRIDE", str(override))
+    home = tmp_path / "home"
+    workdir = tmp_path / "workdir"
+    expected = (
+        system,
+        home / ".config" / "toas" / "config.toml",
+        home / ".toas.toml",
+        workdir / ".toas" / "config.toml",
+        workdir / "toas.toml",
+        override,
+    )
+    assert discover_config_paths(workdir=workdir, home=home) == expected
+
+
+def test_config_from_discovered_paths_override_wins_over_user_and_workdir(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    workdir = tmp_path / "workdir"
+    (home / ".config" / "toas").mkdir(parents=True)
+    (workdir / ".toas").mkdir(parents=True)
+    (home / ".config" / "toas" / "config.toml").write_text('[llm]\ntarget = "qwen38"\nmodel = "user-model"\n', encoding="utf-8")
+    (workdir / "toas.toml").write_text('[llm]\ntarget = "work-target"\nmodel = "project-root"\n', encoding="utf-8")
+    override = tmp_path / "override.toml"
+    override.write_text('[llm]\ntarget = ""\nmodel = "override-model"\n', encoding="utf-8")
+    monkeypatch.setenv("TOAS_CONFIG_OVERRIDE", str(override))
+
+    cfg = config_from_discovered_paths(workdir=workdir, home=home)
+    assert cfg.llm.target == ""
+    assert cfg.llm.model == "override-model"
+
+
+def test_config_override_blank_ignored_and_scoped_writers_accept_six_tuple(tmp_path, monkeypatch):
+    from toas.runtime.scoped_config import resolve_scoped_config_path
+    from toas.runtime.scoped_shell_config import write_scoped_shell_grants
+
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    monkeypatch.setenv("TOAS_CONFIG_OVERRIDE", "   ")
+    assert len(discover_config_paths(workdir=workdir, home=tmp_path)) == 5
+
+    override = tmp_path / "override.toml"
+    monkeypatch.setenv("TOAS_CONFIG_OVERRIDE", str(override))
+    monkeypatch.chdir(workdir)
+    assert resolve_scoped_config_path("workspace", workdir=workdir) == (workdir / ".toas" / "config.toml").resolve()
+    written = write_scoped_shell_grants("workspace", "allow", ("echo",))
+    assert written == (workdir / ".toas" / "config.toml").resolve()
+
+
 def test_config_from_discovered_paths_uses_hidden_project_without_root(tmp_path):
     home = tmp_path / "home"
     workdir = tmp_path / "workdir"

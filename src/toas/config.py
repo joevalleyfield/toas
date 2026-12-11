@@ -535,20 +535,13 @@ def load_file_config_with_diagnostics(path: Path) -> tuple[dict, tuple[ConfigDia
         m = re.search(r"\(at line (\d+), column (\d+)\)", msg)
         line = int(m.group(1)) if m else None
         col = int(m.group(2)) if m else None
-        diag = ConfigDiagnostic(
-            path=path.resolve(),
-            message=msg,
-            line=line,
-            column=col,
-            exception=exc,
-        )
+        diag = ConfigDiagnostic(path=path.resolve(), message=msg, line=line, column=col, exception=exc)
         return {}, (diag,)
 
 
 def load_file_config(path: Path) -> dict:
     """Load toas.toml and return its contents as a nested dict. Returns {} on any failure."""
-    data, _ = load_file_config_with_diagnostics(path)
-    return data
+    return load_file_config_with_diagnostics(path)[0]
 
 
 def config_from_file_with_diagnostics(path: Path) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
@@ -559,8 +552,7 @@ def config_from_file_with_diagnostics(path: Path) -> tuple[OperatorConfig, tuple
 
 
 def config_from_file(path: Path) -> OperatorConfig:
-    config, _ = config_from_file_with_diagnostics(path)
-    return config
+    return config_from_file_with_diagnostics(path)[0]
 
 
 def system_config_path() -> Path:
@@ -570,15 +562,22 @@ def system_config_path() -> Path:
     return root / "toas" / "config.toml"
 
 
+def override_config_path() -> Path | None:
+    configured = os.environ.get("TOAS_CONFIG_OVERRIDE", "").strip()
+    return Path(configured).expanduser().resolve() if configured else None
+
+
 def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[Path, ...]:
     wd = workdir.resolve()
     home_dir = (home or Path.home()).expanduser().resolve()
+    override = override_config_path()
     return (
         system_config_path(),
         home_dir / ".config" / "toas" / "config.toml",
         home_dir / ".toas.toml",
         wd / ".toas" / "config.toml",
         wd / "toas.toml",
+        *((override,) if override is not None else ()),
     )
 
 
@@ -596,5 +595,4 @@ def config_from_discovered_paths_with_diagnostics(
 
 
 def config_from_discovered_paths(*, workdir: Path, home: Path | None = None) -> OperatorConfig:
-    config, _ = config_from_discovered_paths_with_diagnostics(workdir=workdir, home=home)
-    return config
+    return config_from_discovered_paths_with_diagnostics(workdir=workdir, home=home)[0]
