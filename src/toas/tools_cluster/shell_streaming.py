@@ -223,13 +223,17 @@ def _reader_should_exit(*, proc: subprocess.Popen, pending: bytearray, events) -
     return bool(proc.poll() is not None and not pending and not events)
 
 
+def shell_timeout_error_message(timeout_s: int | None) -> str:
+    return f"tool shell timed out after {timeout_s}s; set timeout_s to allow more time"
+
+
 def _wait_for_process(*, proc: subprocess.Popen, timeout_s: int | None) -> int:
     try:
         return proc.wait(timeout=timeout_s)
     except subprocess.TimeoutExpired as exc:
         proc.kill()
         proc.wait()
-        raise RuntimeError(f"tool shell timed out after {timeout_s}s") from exc
+        raise RuntimeError(shell_timeout_error_message(timeout_s)) from exc
 
 
 def _drain_if_reader_alive(*, proc: subprocess.Popen, reader: threading.Thread, emit_chunk) -> None:

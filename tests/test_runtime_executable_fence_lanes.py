@@ -154,18 +154,28 @@ def test_other_script_fences_carry_timeout_attribute():
     ]
 
 
-def test_script_fences_reject_nonpositive_timeout_attribute():
-    bash = scan_markdown_fences("```bash exec timeout_s=0\necho hi\n```")[0]
-    python = scan_markdown_fences("```python exec timeout_s=nope\nprint(1)\n```")[0]
-    powershell = scan_markdown_fences("```powershell exec timeout_s=0\nWrite-Host hi\n```")[0]
-    interpreter = scan_markdown_fences(
-        "```sql exec runtime=sqlite3 timeout_s=nope\nselect 1;\n```"
-    )[0]
-
-    assert parse_script_exec_fence(bash, lane="bash") is None
-    assert parse_script_exec_fence(python, lane="python") is None
-    assert parse_script_exec_fence(powershell, lane="powershell") is None
-    assert parse_script_exec_fence(interpreter, lane="interpreter") is None
+def test_script_fences_warn_and_use_default_on_nonpositive_timeout_attribute():
+    cases = [
+        ("bash", "```bash exec timeout_s=0\necho hi\n```", "shell_script", {"script": "echo hi"}, "0"),
+        ("python", "```python exec timeout_s=nope\nprint(1)\n```", "python_script", {"script": "print(1)"}, "nope"),
+        ("powershell", "```powershell exec timeout_s=0\nWrite-Host hi\n```", "powershell_script", {"script": "Write-Host hi"}, "0"),
+        (
+            "interpreter",
+            "```sql exec runtime=sqlite3 timeout_s=nope\nselect 1;\n```",
+            "interpreter_script",
+            {"language": "sql", "script": "select 1;", "runtime": ["sqlite3"]},
+            "nope",
+        ),
+    ]
+    for lane, snippet, tool_name, expected_args, bad_val in cases:
+        fence = scan_markdown_fences(snippet)[0]
+        assert parse_script_exec_fence(fence, lane=lane) == [
+            {
+                "tool_name": tool_name,
+                "args": expected_args,
+                "warnings": [f"ignored invalid fence bound timeout_s={bad_val!r} (expected positive int); using default"],
+            }
+        ]
 
 
 def test_parse_python_exec_fence_rejects_empty_or_invalid_boolean_attributes():
@@ -723,12 +733,11 @@ def test_extract_plans_with_transcript_inert_block_stdin():
     [
         ("path=o.txt append=true", {"append": True}),
         ("path=o.txt mode=append", {"append": True}),
-        ("path=o.txt append=false", {}),
-        ("path=o.txt mode=overwrite", {}),
-        ("path=o.txt overwrite=maybe", {}),
+        ("path=o.txt append=false", {"append": False}),
+        ("path=o.txt mode=overwrite", {"append": False}),
     ],
 )
-def test_write_fence_lenient_flags_skip_invalid_values(info, write_args):
+def test_write_fence_append_and_mode_flags(info, write_args):
     plan = parse_write_fence(scan_markdown_fences(f"```text write {info}\nhi\n```")[0])
 
     assert plan == [
@@ -736,8 +745,100 @@ def test_write_fence_lenient_flags_skip_invalid_values(info, write_args):
     ]
 
 
-@pytest.mark.parametrize("language", ["json", "yaml"])
-def test_write_exec_fence_without_runnable_language_only_writes(language):
-    fence = scan_markdown_fences(f"```{language} write exec path=m.x\n{{}}\n```")[0]
+@pytest.mark.parametrize(
+    ("lane", "snippet", "expected_plan"),
+    [
+        (
+            "bash",
+            "```bash exec max_lines=200 max_bytes=12000 max_line_length=80 cwd=src\necho hi\n```",
+            [
+                {
+                    "tool_name": "shell_script",
+                    "args": {
+                        "script": "echo hi",
+                        "cwd": "src",
+                        "max_lines": 200,
+                        "max_bytes": 12000,
+                        "max_line_length": 80,
+                    },
+                }
+            ],
+        ),
+        (
+            "python",
+            "```python exec max_lines=150 max_bytes=8000\nprint(1)\n```",
+            [{"tool_name": "python_script", "args": {"script": "print(1)", "max_lines": 150, "max_bytes": 8000}}],
+        ),
+        (
+            "powershell",
+            "```powershell exec max_line_length=120\nWrite-Host 1\n```",
+            [{"tool_name": "powershell_script", "args": {"script": "Write-Host 1", "max_line_length": 120}}],
+        ),
+        (
+            "interpreter",
+            "```bc exec runtime=bc max_lines=50 timeout_s=10\n1+1\n```",
+            [
+                {
+                    "tool_name": "interpreter_script",
+                    "args": {"language": "bc", "script": "1+1", "runtime": ["bc"], "max_lines": 50, "timeout_s": 10},
+                }
+            ],
+        ),
+        (
+            "write",
+            "```bash write path=run.sh exec max_lines=200 max_bytes=9000 cwd=scripts\necho ok\n```",
+            [
+                {"tool_name": "write_file", "args": {"path": "run.sh", "content": "echo ok\n"}},
+                {
+                    "tool_name": "shell_script",
+                    "args": {"script": "echo ok", "cwd": "scripts", "max_lines": 200, "max_bytes": 9000},
+                },
+            ],
+        ),
+    ],
+)
+def test_extract_fence_plans_passes_bound_tokens_across_all_lanes(lane, snippet, expected_plan):
+    plans = extract_fence_plans(snippet, lane)
+    assert len(plans) == 1
+    assert plans[0][0] == expected_plan
 
-    assert [call["tool_name"] for call in parse_write_fence(fence)] == ["write_file"]
+
+@pytest.mark.parametrize(
+    ("lane", "snippet", "expected_plan"),
+    [
+        (
+            "bash",
+            "```bash exec max_lines=nope max_bytes=0 max_line_length=-1 timeout_s=abc\necho hi\n```",
+            [
+                {
+                    "tool_name": "shell_script",
+                    "args": {"script": "echo hi"},
+                    "warnings": [
+                        "ignored invalid fence bound max_lines='nope' (expected positive int); using default",
+                        "ignored invalid fence bound max_bytes='0' (expected positive int); using default",
+                        "ignored invalid fence bound max_line_length='-1' (expected positive int); using default",
+                        "ignored invalid fence bound timeout_s='abc' (expected positive int); using default",
+                    ],
+                }
+            ],
+        ),
+        (
+            "write",
+            "```python write path=app.py exec max_lines=bad max_bytes=4096\nprint(1)\n```",
+            [
+                {"tool_name": "write_file", "args": {"path": "app.py", "content": "print(1)\n"}},
+                {
+                    "tool_name": "python_script",
+                    "args": {"script": "print(1)", "path": "app.py", "persist": True, "max_bytes": 4096},
+                    "warnings": [
+                        "ignored invalid fence bound max_lines='bad' (expected positive int); using default",
+                    ],
+                },
+            ],
+        ),
+    ],
+)
+def test_extract_fence_plans_warns_and_uses_default_for_invalid_bounds(lane, snippet, expected_plan):
+    plans = extract_fence_plans(snippet, lane)
+    assert len(plans) == 1
+    assert plans[0][0] == expected_plan

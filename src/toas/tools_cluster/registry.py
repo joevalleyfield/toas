@@ -48,18 +48,27 @@ def validate_call(registry: Mapping[str, ToolSpec], call: dict) -> tuple[ToolSpe
     return tool, args
 
 
+def parse_spill_controls(args: Mapping[str, Any], *, tool_name: str) -> dict[str, int]:
+    declared = {name: args[name] for name in SPILL_CONTROLS if args.get(name) is not None}
+    for name, value in declared.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise RuntimeError(f"invalid arguments for tool {tool_name}: {name} must be a positive int")
+    return declared
+
+
+def apply_spill_controls(result: dict[str, Any], declared: Mapping[str, int]) -> None:
+    for name, value in declared.items():
+        result.update(dict.fromkeys(SPILL_CONTROLS[name], value))
+    if declared.keys() & _BOUNDING_CONTROLS:
+        result["bounded"] = True
+
+
 def execute_call(registry: Mapping[str, ToolSpec], call: dict) -> dict:
     tool, args = validate_call(registry, call)
     controls = spill_control_args(tool)
     if not controls:
         return tool.runner(args)
-    declared = {name: args[name] for name in controls if args.get(name) is not None}
-    for name, value in declared.items():
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            raise RuntimeError(f"invalid arguments for tool {tool.name}: {name} must be a positive int")
+    declared = parse_spill_controls(args, tool_name=tool.name)
     result = tool.runner({key: value for key, value in args.items() if key not in controls})
-    for name, value in declared.items():
-        result.update(dict.fromkeys(SPILL_CONTROLS[name], value))
-    if declared.keys() & _BOUNDING_CONTROLS:
-        result["bounded"] = True
+    apply_spill_controls(result, declared)
     return result

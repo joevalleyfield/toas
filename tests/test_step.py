@@ -4819,3 +4819,26 @@ def test_annotate_branch_parent_same_continuation_and_storage_tip():
         storage_tip_parent="abc123",
     )
     assert result is nodes  # identity check: same object returned
+
+
+def test_step_fence_bounds_warnings_and_bad_instruction_diagnostics(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    bounded = "## TOAS:USER\n```bash exec max_lines=200\nseq 1 5\n```\n"
+    _, out_bounded = step(bounded, [])
+    assert len(out_bounded) == 1
+    assert "Limits: 200 lines (declared)" in out_bounded[0]["content"]
+    assert out_bounded[0]["payload"]["threshold_lines"] == 200
+
+    warned = "## TOAS:USER\n```bash exec max_lines=nope\necho hi\n```\n"
+    _, out_warned = step(warned, [])
+    assert len(out_warned) == 1
+    warn_text = out_warned[0]["content"]
+    assert "[WARN] ignored invalid fence bound max_lines='nope' (expected positive int); using default" in warn_text
+    assert "[WARN]" not in warn_text.split("```", 1)[1]
+
+    refused = "## TOAS:USER\n```bash exec cwd=\necho hi\n```\n"
+    _, out_refused = step(refused, [])
+    assert len(out_refused) == 1
+    assert out_refused[0]["content"] == "[ERROR] executable fence `bash exec`: cwd value must not be empty"
+

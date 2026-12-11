@@ -190,3 +190,35 @@ def test_classify_fence_activation_validates_append_flags():
     assert bad_err.status == "unsupported"
     assert bad_err.reason == "append_err must be true or false"
 
+
+def test_classify_fence_activation_accepts_spill_bound_attributes_on_script_lanes():
+    for header in (
+        "bash exec max_lines=200 max_bytes=10000 max_line_length=80",
+        "python exec max_lines=100",
+        "powershell exec max_bytes=5000",
+        "bc exec runtime=bc max_line_length=120",
+        "python write path=app.py exec max_lines=50",
+    ):
+        result = classify_fence_activation(_fence(header))
+        assert result.status == "active", header
+
+
+def test_classify_fence_activation_rejects_non_toolset_attributes_on_structured_fences():
+    for header, expected_lang in (
+        ("json exec max_lines=200", "json"),
+        ("yaml exec timeout_s=10", "yaml"),
+        ("json exec max_lines=bad", "json"),
+        ("yaml exec cwd=.", "yaml"),
+        ("json write path=data.json exec", "json"),
+    ):
+        result = classify_fence_activation(_fence(header))
+        assert result.status == "unsupported", header
+        assert result.language == expected_lang
+        assert result.reason.startswith(f"structured {expected_lang} fence does not accept header attribute(s):")
+
+    pure_write = classify_fence_activation(_fence("json write path=data.json"))
+    assert pure_write.status == "active"
+    assert pure_write.has_write is True
+    assert pure_write.has_exec is False
+
+

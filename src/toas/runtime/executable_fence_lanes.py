@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from ..graph import normalize_tool_plan
-from .fence_activation import FenceActivation, classify_fence_activation
+from .fence_activation import BOUND_ATTRIBUTES, FenceActivation, classify_fence_activation
 from .markdown_fence import MarkdownFence, scan_markdown_fences
+
+_ACTIVATION_ATTRIBUTES = frozenset({"ref", "stdin", "out", "err", "append_out", "append_err", "toolset"})
 
 
 def _resolve_fence_script_ref(ref_str: str) -> str | None:
@@ -97,34 +99,47 @@ def _apply_activation_io_channels(call: dict[str, Any], activation: FenceActivat
         call["append_err"] = True
 
 
-def _positive_int(value: str) -> int:
-    if not value.isdigit() or int(value) <= 0:
-        raise ValueError(value)
-    return int(value)
+def _parse_runtime(value: str) -> list[str]:
+    try:
+        parts = shlex.split(value)
+    except ValueError as exc:
+        raise ValueError(f"invalid runtime value {value!r}: {exc}") from exc
+    if not parts:
+        raise ValueError("runtime value must not be empty")
+    return parts
 
 
-def _bool(value: str) -> bool:
+def _parse_nonempty(name: str, value: str) -> str:
+    if not value.strip():
+        raise ValueError(f"{name} value must not be empty")
+    return value
+
+
+def _parse_bool(name: str, value: str) -> bool:
     folded = value.casefold()
     if folded not in {"true", "false"}:
-        raise ValueError(value)
+        raise ValueError(f"{name} must be true or false (got {value!r})")
     return folded == "true"
 
 
-def _append(value: str) -> bool:
-    if value.casefold() not in {"true", "append"}:
-        raise ValueError(value)
-    return True
+def _parse_mode(value: str) -> bool:
+    folded = value.casefold()
+    if folded == "append":
+        return True
+    if folded == "overwrite":
+        return False
+    raise ValueError(f"mode must be append or overwrite (got {value!r})")
 
 
-_TOKEN_PARSERS: dict[str, Callable[[str], Any]] = {
-    "cwd": str,
-    "path": str,
-    "timeout_s": _positive_int,
-    "persist": _bool,
-    "overwrite": _bool,
-    "force": _bool,
-    "append": _append,
-    "mode": _append,
+_INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
+    "runtime": _parse_runtime,
+    "cwd": partial(_parse_nonempty, "cwd"),
+    "path": partial(_parse_nonempty, "path"),
+    "persist": partial(_parse_bool, "persist"),
+    "overwrite": partial(_parse_bool, "overwrite"),
+    "force": partial(_parse_bool, "force"),
+    "append": partial(_parse_bool, "append"),
+    "mode": _parse_mode,
 }
 
 
@@ -138,66 +153,155 @@ class _Lane:
 
     name: str
     tool_name: str
+    allowed_instructions: frozenset[str]
     args: dict[str, str]
     composite_args: dict[str, str]
-    shell_runtime: bool = False
+    supports_bounds: bool = True
+    requires_runtime: bool = False
     interpreter: bool = False
     composite_persists: bool = True
     strip_prompt: bool = False
 
 
-_SCRIPT_ARGS = _ident("runtime", "cwd", "path", "timeout_s", "persist", "overwrite")
-_SCRIPT_COMPOSITE_ARGS = {
-    **_ident("runtime", "cwd", "timeout_s", "overwrite"),
-    "force": "overwrite",
-}
+_SCRIPT_INSTRUCTIONS = frozenset({"runtime", "cwd", "path", "persist", "overwrite"})
+_SCRIPT_ARGS = _ident("runtime", "cwd", "path", "persist", "overwrite")
+_SCRIPT_COMPOSITE_ARGS = {**_SCRIPT_ARGS, "force": "overwrite"}
+_WRITE_INSTRUCTIONS = frozenset({"path", "overwrite", "force", "append", "mode"})
 _WRITE_ARGS = {"overwrite": "force", "force": "force", "append": "append", "mode": "append"}
 _LANES: dict[str, _Lane] = {
     "bash": _Lane(
         "bash",
         "shell_script",
-        _ident("runtime", "timeout_s"),
-        _ident("runtime", "timeout_s"),
-        shell_runtime=True,
+        frozenset({"runtime", "cwd"}),
+        _ident("runtime", "cwd"),
+        _ident("runtime", "cwd"),
         composite_persists=False,
         strip_prompt=True,
     ),
-    "python": _Lane("python", "python_script", _SCRIPT_ARGS, _SCRIPT_COMPOSITE_ARGS),
+    "python": _Lane("python", "python_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS, _SCRIPT_COMPOSITE_ARGS),
     "powershell": _Lane(
-        "powershell", "powershell_script", _SCRIPT_ARGS, _ident("runtime", "cwd", "timeout_s")
+        "powershell", "powershell_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS, _SCRIPT_COMPOSITE_ARGS
+    ),
+    "interpreter": _Lane(
+        "interpreter",
+        "interpreter_script",
+        _SCRIPT_INSTRUCTIONS,
+        _SCRIPT_ARGS,
+        _SCRIPT_COMPOSITE_ARGS,
+        requires_runtime=True,
+        interpreter=True,
+    ),
+    "write": _Lane(
+        "write",
+        "write_file",
+        _WRITE_INSTRUCTIONS,
+        {},
+        {},
+        supports_bounds=False,
+        composite_persists=False,
     ),
 }
-_INTERPRETER_LANE = _Lane(
-    "interpreter", "interpreter_script", _SCRIPT_ARGS, _ident("runtime"), interpreter=True
-)
 
 
-def _collect_args(
-    fence: MarkdownFence, arg_map: dict[str, str], *, shell_runtime: bool = False, strict: bool
-) -> dict[str, Any] | None:
-    """Map `key=value` info tokens through `arg_map`; None when a token is fatally invalid.
+@dataclass(frozen=True)
+class ParsedFenceHeader:
+    bounds: dict[str, int]
+    instructions: dict[str, Any]
+    warnings: list[str]
+    error: str | None = None
 
-    A bad `runtime` is always fatal; other bad values are fatal only when `strict`.
-    """
-    args: dict[str, Any] = {}
+
+def parse_fence_header_tokens(
+    fence: MarkdownFence,
+    *,
+    lane_key: str,
+    has_write: bool = False,
+    has_exec: bool = True,
+) -> ParsedFenceHeader:
+    """Parse executable/write fence header tokens via one shared lane descriptor table."""
+    spec = _LANES[lane_key]
+    supports_bounds = spec.supports_bounds and has_exec
+    allowed_instructions = spec.allowed_instructions | (_WRITE_INSTRUCTIONS if has_write else frozenset())
+    lane_label = (
+        f"{lane_key} write exec"
+        if (has_write and has_exec)
+        else ("write" if has_write else f"{lane_key} exec")
+    )
+    bounds: dict[str, int] = {}
+    instructions: dict[str, Any] = {}
+    warnings: list[str] = []
+
     for token in fence.info_tokens[1:]:
         key, sep, value = token.partition("=")
-        target = arg_map.get(key) if sep else None
-        if target is None:
+        if not sep or key in _ACTIVATION_ATTRIBUTES:
             continue
-        try:
-            if key == "runtime":
-                args[target] = shlex.split(value) if shell_runtime else value.split()
+        if key in BOUND_ATTRIBUTES:
+            if not supports_bounds:
+                return ParsedFenceHeader(
+                    bounds,
+                    instructions,
+                    warnings,
+                    error=f"{lane_label} fence does not support {key} attribute",
+                )
+            if value.isascii() and value.isdigit() and int(value) > 0:
+                bounds[key] = int(value)
             else:
-                args[target] = _TOKEN_PARSERS[key](value)
-        except ValueError:
-            if strict or key == "runtime":
-                return None
-    return args
+                warnings.append(
+                    f"ignored invalid fence bound {key}={value!r} (expected positive int); using default"
+                )
+            continue
+        if key not in allowed_instructions:
+            return ParsedFenceHeader(
+                bounds,
+                instructions,
+                warnings,
+                error=f"{lane_label} fence does not support {key} attribute",
+            )
+        try:
+            instructions[key] = _INSTRUCTION_PARSERS[key](value)
+        except ValueError as exc:
+            return ParsedFenceHeader(bounds, instructions, warnings, error=str(exc))
+
+    if spec.requires_runtime and "runtime" not in instructions:
+        return ParsedFenceHeader(
+            bounds,
+            instructions,
+            warnings,
+            error=f"{lane_label} fence requires runtime attribute",
+        )
+    return ParsedFenceHeader(bounds, instructions, warnings)
+
+
+def _resolve_lane_key(activation: FenceActivation) -> str | None:
+    if not activation.has_exec:
+        return "write"
+    if activation.language in {"json", "yaml"}:
+        return None
+    if activation.language in {"bash", "python", "powershell"}:
+        return activation.language
+    return "interpreter"
+
+
+def diagnose_executable_fence(fence: MarkdownFence, activation: FenceActivation) -> str | None:
+    """Return a header-instruction refusal diagnostic for an active fence, or None."""
+    lane_key = _resolve_lane_key(activation)
+    if lane_key is None:
+        return None
+    return parse_fence_header_tokens(
+        fence,
+        lane_key=lane_key,
+        has_write=activation.has_write,
+        has_exec=activation.has_exec,
+    ).error
 
 
 def _build_exec_call(
-    lane: _Lane, args: dict[str, Any], activation: FenceActivation, content: str | None
+    lane: _Lane,
+    args: dict[str, Any],
+    activation: FenceActivation,
+    content: str | None,
+    *,
+    warnings: list[str] | None = None,
 ) -> dict[str, Any] | None:
     if activation.stdin:
         resolved_stdin = _resolve_fence_stdin(activation.stdin, content=content)
@@ -205,6 +309,8 @@ def _build_exec_call(
             return None
         args["input"] = resolved_stdin
     call: dict[str, Any] = {"tool_name": lane.tool_name, "args": args}
+    if warnings:
+        call["warnings"] = list(warnings)
     _apply_activation_io_channels(call, activation)
     return call
 
@@ -213,6 +319,10 @@ def _base_exec_args(lane: _Lane, script: str, language: str | None) -> dict[str,
     if lane.interpreter:
         return {"language": language, "script": script, "runtime": None}
     return {"script": script}
+
+
+def _mapped_instructions(instructions: dict[str, Any], arg_map: dict[str, str]) -> dict[str, Any]:
+    return {target: instructions[key] for key, target in arg_map.items() if key in instructions}
 
 
 def parse_script_exec_fence(
@@ -225,10 +335,12 @@ def parse_script_exec_fence(
     activation = classify_fence_activation(fence)
     if activation.status != "active" or not activation.has_exec or activation.has_write:
         return None
-    spec = _LANES.get(activation.language or "")
-    if spec is None and activation.language not in {"json", "yaml"}:
-        spec = _INTERPRETER_LANE
-    if spec is None or (lane is not None and spec.name != lane):
+    lane_key = _resolve_lane_key(activation)
+    if lane_key is None or (lane is not None and lane_key != lane):
+        return None
+    spec = _LANES[lane_key]
+    parsed = parse_fence_header_tokens(fence, lane_key=lane_key, has_write=False, has_exec=True)
+    if parsed.error is not None:
         return None
     script = fence.body.rstrip("\r\n")
     nonempty = [line for line in fence.body.splitlines() if line.strip()]
@@ -239,15 +351,12 @@ def parse_script_exec_fence(
         if resolved is None or not resolved.strip():
             return None
         script = resolved.rstrip("\r\n")
-    collected = _collect_args(fence, spec.args, shell_runtime=spec.shell_runtime, strict=True)
-    if collected is None:
-        return None
-    call = _build_exec_call(
-        spec,
-        {**_base_exec_args(spec, script, activation.language), **collected},
-        activation,
-        content,
-    )
+    args = {
+        **_base_exec_args(spec, script, activation.language),
+        **_mapped_instructions(parsed.instructions, spec.args),
+        **parsed.bounds,
+    }
+    call = _build_exec_call(spec, args, activation, content, warnings=parsed.warnings)
     return None if call is None else [call]
 
 
@@ -291,31 +400,36 @@ def parse_write_fence(
     activation = classify_fence_activation(fence)
     if activation.status != "active" or not activation.has_write or not activation.path:
         return None
+    lane_key = _resolve_lane_key(activation)
+    assert lane_key is not None
+    parsed = parse_fence_header_tokens(
+        fence,
+        lane_key=lane_key,
+        has_write=True,
+        has_exec=activation.has_exec,
+    )
+    if parsed.error is not None:
+        return None
     fence_content = fence.body
     if not fence_content.strip() and activation.ref:
         resolved = _resolve_fence_script_ref(activation.ref)
         if resolved is None:
             return None
         fence_content = resolved
-    write_args = {"path": activation.path, "content": fence_content}
-    write_args.update(_collect_args(fence, _WRITE_ARGS, strict=False) or {})
+    write_args = {
+        "path": activation.path,
+        "content": fence_content,
+        **_mapped_instructions(parsed.instructions, _WRITE_ARGS),
+    }
     plan: list[dict[str, Any]] = [{"tool_name": "write_file", "args": write_args}]
     if not activation.has_exec:
         return plan
-    spec = _LANES.get(activation.language or "")
-    if spec is None and activation.predicate == "explicit-runtime":
-        spec = _INTERPRETER_LANE
-    if spec is None:
-        return plan
-    collected = _collect_args(
-        fence, spec.composite_args, shell_runtime=spec.shell_runtime, strict=False
-    )
-    if collected is None:
-        return None
+    spec = _LANES[lane_key]
     args = _base_exec_args(spec, fence_content.rstrip("\r\n"), activation.language)
     if spec.composite_persists:
         args |= {"path": activation.path, "persist": True}
-    exec_call = _build_exec_call(spec, {**args, **collected}, activation, content)
+    args |= _mapped_instructions(parsed.instructions, spec.composite_args) | parsed.bounds
+    exec_call = _build_exec_call(spec, args, activation, content, warnings=parsed.warnings)
     if exec_call is None:
         return None
     return [*plan, exec_call]
