@@ -5,11 +5,71 @@ FKA:
 AKA: state result import branch; duplicated state after projected results
 Legacy index:
 
-keywords: runtime, investigation, blocked, provenance, state, history, projection
+keywords: runtime, implementation, active, correctness, provenance, state, history, projection
 
 Related: `260926-state-step-requirements`; `261002-state-transcript-branching-and-modification`
 
-Status: OPEN; reproduced, awaiting an identity and lineage decision
+Status: OPEN; ready to implement first-inference lineage for adopted RESULT turns
+
+## Operator decision (2026-12-11)
+
+Resolve apparent contradictions by applying TOAS's hierarchy of principles
+before escalating a design choice. The submitted transcript governs the
+current step. The append-only journal is canonical for what already happened.
+Reconciliation reuses the matching prefix and branches at the first change.
+Projection, packet construction, and current implementation shortcuts must
+serve those guarantees. Infer the outcome from the established architecture
+when it resolves the question. Bring the operator choices that the
+architecture leaves genuinely open.
+
+When the operator submits RESULT-bearing USER turns and state inference uses
+them, reconcile and persist those turns on that first inference, including
+verbatim adoption. Parent the inferred successor after the submitted turns it
+used, in transcript order. Keep the previous state as the predecessor in the
+state transition. The original tool requests and results remain execution
+facts. The adopted USER turns carry the operator's choice of observation, even
+when that choice is to copy the output verbatim. The state packet's observation
+window governs model visibility and has no effect on durable message lineage.
+
+Start with inference parent selection in
+`src/toas/cli_session_commands.py` and the state-prefix cutoff in
+`src/toas/runtime/state_step.py`. The ID used when recording inference and the
+message written for its successor must agree. Preserve prior journal records,
+including lineages written before this fix.
+
+## Acceptance checks
+
+Use the standalone CLI reproduction below with a deterministic local
+provider. Check emitted stdout, captured model inputs, and the journal after
+each fresh invocation.
+
+- **Before adoption.** Execute the two authored shell commands. Confirm two
+  request/result pairs and two projected USER RESULT turns. The projected
+  turns enter message lineage only once submitted and stepped.
+- **Verbatim adoption.** Submit the two projected turns and step. The request
+  includes both bodies in order. The journal already contains both USER
+  turns in order under the command turn and one `STATE/2` under the last
+  RESULT turn. The accepted transition and snapshot refer to that same
+  successor ID, with `STATE/1` as the transition's prior state.
+- **Unchanged continuation and retry.** A fresh retry of the same inference
+  input with the same model response reuses all message IDs. Adopt the
+  returned `STATE/2` verbatim and step again. The new `STATE/3` descends from
+  that same `STATE/2`; neither the RESULT messages nor `STATE/2` gain a
+  second copy. The retry may record another inference attempt.
+- **Edited adoption.** Change the first RESULT body at the original inference
+  frontier. The request includes the edited body and unchanged second body.
+  The journal forks at the first edited turn from the same matching command
+  prefix. The new `STATE/2` has a distinct ID even if the stub returns the
+  same state text. Continue from the edited branch in a fresh process and
+  verify it retains its own `STATE/2` ID.
+- **Preservation.** Every step preserves the authored transcript and exact
+  prior journal bytes. Inference, retry, and successor adoption add no shell
+  request or result records. Verify a pre-fix journal remains readable and
+  can advance from its submitted transcript with its historical records
+  intact.
+
+Update the reproduction's expected post-fix outcome and run
+`./scripts/check.sh` before closure.
 
 ## Evidence
 
@@ -28,22 +88,6 @@ and `.toas/events.jsonl`, inspected 2026-10-10:
 
 Line numbers describe the inspected append-only file; message IDs and content
 are the durable evidence handles.
-
-## Disposition
-
-The operator considers the side-slip a likely known state-mode issue/quirk,
-with lower priority than inference resilience. This task preserves evidence
-for future review; it does not declare a new repair urgent or assume existing
-state-mode reconciliation should be redesigned. Keep the adjacent request/result
-audit mismatch distinct if it eventually receives its own investigation.
-
-## Future Questions
-
-- Is result re-import and state re-materialization intentional compatibility
-  behavior, or should projected results reconcile without becoming user events?
-- What should state identity and provenance mean across an unchanged projected
-  transcript, and which existing tasks already own that contract?
-- Does multi-command user-shell audit capture need an independent follow-on?
 
 ## Direct user-shell audit replay (2026-12-03)
 
@@ -180,25 +224,6 @@ assert sum(r.get("kind") == "tool_request" for r in rows) == 2
 print([(r["id"], r["parent"]) for r in states])
 PYTHON
 ```
-
-### Operator decision
-
-The state runtime currently uses the observation suffix in the inference
-packet while its message reconciliation materializes only the prefix
-through the active state. Once a newer state is submitted, that prefix
-includes the previously observed RESULT turns. Start with inference parent
-selection in `cli_session_commands.py` and the state prefix cut in
-`runtime/state_step.py`. Decide whether exact adopted
-results should participate in message lineage at the time of inference, or
-whether reconciliation should preserve the inferred state's original identity
-across unchanged result adoption and retain the observations in operational
-records. In the latter case, define when an edited or manually authored
-RESULT becomes a lineage turn and how to prove an exact match for legacy
-projections. Both policies must preserve the submitted text's authority,
-keep edited observations visible, and preserve prior journal bytes.
-The next implementation should exercise the inference and following
-successor adoption together, compare verbatim and edited cases, and preserve
-the two original shell audit pairs without rerunning those commands.
 
 Extended synthetic replay and captures:
 `/private/tmp/toas-cycle-01a26421.5OkYGHRD/sideslip-clean/`.
