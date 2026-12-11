@@ -11,7 +11,7 @@ from ..shell_intent import (
     shell_argv_from_command,
     strip_inert_regions,
 )
-from .executable_fence_lanes import extract_fence_plans
+from .executable_fence_lanes import diagnose_executable_fence, extract_fence_plans
 from .fence_activation import classify_fence_activation
 from .frontier_resolution import extract_operator_command_spans, yaml_sources_with_offsets
 from .markdown_fence import scan_markdown_fences
@@ -129,22 +129,25 @@ def _shell_candidates_from_content(content: str) -> list[tuple[dict, int]]:
 
 def _unsupported_exec_candidates(content: str) -> list[tuple[dict, int]]:
     candidates: list[tuple[dict, int]] = []
-    implemented_languages = {"bash", "json", "python", "yaml"}
     for fence in scan_markdown_fences(content):
         activation = classify_fence_activation(fence)
-        if (
-            activation.predicate in {"explicit-exec", "explicit-write", "explicit-write-exec"}
-            and (
-                activation.status == "unsupported"
-                or (activation.status == "active" and activation.has_exec and activation.language not in implemented_languages)
-            )
-        ):
+        if activation.status == "unsupported":
             candidates.append(
                 (
                     {"language": activation.language, "reason": activation.reason},
                     fence.opening_offset,
                 )
             )
+            continue
+        if activation.status == "active":
+            header_error = diagnose_executable_fence(fence, activation)
+            if header_error is not None:
+                candidates.append(
+                    (
+                        {"language": activation.language, "reason": header_error},
+                        fence.opening_offset,
+                    )
+                )
     return candidates
 
 

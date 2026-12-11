@@ -9,7 +9,7 @@ Depends on: `261210-spill-control-args-on-tools`
 
 # Fence info-string bound tokens through one shared parser
 
-Status: OPEN; follow-on, highest priority slice, not started
+Status: CLOSED; implemented in curated commits 2 and 10
 
 `src/toas/runtime/executable_fence_lanes.py` parses `timeout_s` and other
 info-string tokens in a separate loop per lane (bash, python, powershell,
@@ -56,3 +56,30 @@ rejection are **not** in this slice and remain open.
   write+exec skips bad non-runtime values but still rejects a bad `runtime`.
 - Remaining for this task: shared bound vocabulary, bad-bound warning,
   bad-instruction diagnostic, structured-fence header rejection.
+
+### Bound tokens, invalid-token rule, warnings, and diagnostics (curated commit 10)
+
+- Shared `BOUND_ATTRIBUTES = frozenset({"max_lines", "max_bytes", "max_line_length", "timeout_s"})`
+  defined once in `src/toas/runtime/fence_activation.py` and imported by
+  `src/toas/runtime/executable_fence_lanes.py`. Structured `json`/`yaml` exec
+  fences now reject non-`toolset` header attributes at activation.
+- Extended the table-driven fence parser (`parse_fence_header_tokens` /
+  `diagnose_executable_fence`) to accept `max_lines`, `max_bytes`,
+  `max_line_length`, and `timeout_s` across `bash`, `python`, `powershell`,
+  `interpreter`, and composite `write`+`exec` lanes, and wired user-context
+  shell execution (`shell_ops.py:execute_shell_call`) through the shared
+  `registry.py` spill-control helpers (`parse_spill_controls` /
+  `apply_spill_controls`).
+- Implemented the invalid-token rule: bad bounds run with defaults and attach
+  `call["warnings"]` (normalized/attached via shared helpers in
+  `src/toas/runtime/action_plan.py` and rendered once as `[WARN]` outside the
+  `toas-output` fence at `_shape_result_content_body` in
+  `src/toas/tools_cluster/rendering.py`); bad instructions or unsupported
+  headers refuse with `[ERROR] executable fence ...` via
+  `intent_arbitration_edges.py`.
+- Updated shell timeout errors in `shell_ops.py` and `shell_streaming.py` via
+  one shared `shell_timeout_error_message` helper to suggest setting
+  `timeout_s`.
+- Verified end-to-end with `toas step --offline` (`bash exec max_lines=200`,
+  `bash exec max_lines=5`, `bash exec max_lines=nope`, `bash exec cwd=`) and
+  full `./scripts/check.sh`.

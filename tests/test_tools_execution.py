@@ -531,6 +531,24 @@ def test_execute_plan_calls_io_redirection(tmp_path):
     assert "stderr redirected to artifacts/build.err" in res["content"]
 
 
+def test_execute_plan_calls_attaches_call_warnings_to_result():
+    plan = [
+        {
+            "tool_name": "echo",
+            "args": {"text": "hi"},
+            "warnings": ["ignored invalid fence bound max_lines='nope' (expected positive int); using default"],
+        }
+    ]
+    results = execute_plan_calls(
+        plan,
+        execute_call=lambda _call: {"tool_name": "echo", "ok": True, "summary": "hi"},
+    )
+    assert results[0]["warnings"] == [
+        "ignored invalid fence bound max_lines='nope' (expected positive int); using default"
+    ]
+
+
+
 
 
 

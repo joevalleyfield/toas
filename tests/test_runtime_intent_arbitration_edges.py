@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 import toas.runtime.intent_arbitration_edges as iae
 from toas.runtime.intent_arbitration_edges import select_user_intent_candidates
 
@@ -426,5 +428,77 @@ def test_intent_arbitration_edges_branch_coverage():
     candidates_non_plan = iae._plan_candidates_from_content(content_non_plan)
     assert len(candidates_non_plan) == 1
     assert candidates_non_plan[0][0][0]["tool_name"] == "echo"
+
+
+@pytest.mark.parametrize(
+    ("snippet", "expected_lang", "expected_substr"),
+    [
+        ("```bash exec cwd=\necho hi\n```", "bash", "cwd value must not be empty"),
+        ('```bash exec runtime="sh -e \'"\necho hi\n```', "bash", "invalid runtime value"),
+        ('```bash exec runtime="   "\necho hi\n```', "bash", "runtime value must not be empty"),
+        ("```bash exec persist=true\necho hi\n```", "bash", "bash exec fence does not support persist attribute"),
+        ("```python exec persist=maybe\nprint(1)\n```", "python", "persist must be true or false"),
+        ('```bc exec runtime=bc cwd=" "\n1+1\n```', "bc", "cwd value must not be empty"),
+        ("```sql exec\nselect 1;\n```", "sql", "interpreter exec fence requires runtime attribute"),
+        ("```python write path=a.py mode=bogus\nx = 1\n```", "python", "mode must be append or overwrite"),
+        ("```python write path=a.py overwrite=maybe\nx = 1\n```", "python", "overwrite must be true or false"),
+        ("```python write path=a.py timeout_s=5\nx = 1\n```", "python", "write fence does not support timeout_s attribute"),
+        ("```bash write path=a.sh exec persist=true\necho 1\n```", "bash", "bash write exec fence does not support persist attribute"),
+        ('```json exec max_lines=200\n{"tool_name":"echo","args":{"text":"hi"}}\n```', "json", "structured json fence"),
+        ("```yaml exec timeout_s=10\n- tool_name: echo\n  args: {text: hi}\n```", "yaml", "structured yaml fence"),
+        ("```bash exec bogus=1\necho hi\n```", "bash", "activation form has unknown attributes"),
+        ("```bash exec extra\necho hi\n```", "bash", "activation form has extra tokens"),
+    ],
+)
+def test_select_user_intent_candidates_refuses_bad_instructions_with_diagnostic(
+    snippet, expected_lang, expected_substr
+):
+    out = select_user_intent_candidates(
+        content=snippet,
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+    )
+    assert [c["kind"] for c in out] == ["unsupported_exec"]
+    assert out[0]["value"]["language"] == expected_lang
+    assert expected_substr in out[0]["value"]["reason"]
+
+
+def test_select_user_intent_candidates_powershell_and_bad_bounds_remain_executable():
+    ps = select_user_intent_candidates(
+        content='```powershell exec\nWrite-Output "ok"\n```',
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+    )
+    assert [c["kind"] for c in ps] == ["plan"]
+
+    warn_out = select_user_intent_candidates(
+        content="```bash exec max_lines=nope\necho hi\n```",
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+    )
+    assert [c["kind"] for c in warn_out] == ["plan"]
+    assert warn_out[0]["value"][0]["warnings"] == [
+        "ignored invalid fence bound max_lines='nope' (expected positive int); using default"
+    ]
+
+    empty_out = select_user_intent_candidates(
+        content="```bash exec\n\n```",
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+    )
+    assert empty_out == []
+
 
 

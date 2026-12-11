@@ -79,7 +79,7 @@ def test_run_streaming_subprocess_collects_stdout(tmp_path: Path) -> None:
 
 
 def test_run_streaming_subprocess_timeout_raises(tmp_path: Path) -> None:
-    with pytest.raises(RuntimeError, match="timed out"):
+    with pytest.raises(RuntimeError, match="timed out after 0s; set timeout_s"):
         shell_streaming.run_streaming_subprocess(
             argv=[sys.executable, "-c", "import time; time.sleep(0.3)"],
             cwd=tmp_path,

@@ -1913,3 +1913,35 @@ def test_read_file_result_reports_limits_outside_the_fence(extra, limits):
     assert (lines[1] if limits else None) == limits
     assert out.count("Limits:") == (1 if limits else 0)
     assert "Limits:" not in out.split("```", 1)[1]
+
+
+def test_shape_result_content_renders_warnings_once_outside_fence():
+    warning = "ignored invalid fence bound max_lines='nope' (expected positive int); using default"
+    with_stdout = shape_result_content(
+        {
+            "tool_name": "shell_script",
+            "ok": True,
+            "summary": "exit=0",
+            "stdout": "hello",
+            "stderr": "",
+            "warnings": [warning],
+        }
+    )
+    lines = with_stdout.splitlines()
+    assert lines[0] == "[OK] shell_script: exit=0"
+    assert lines[1] == f"[WARN] {warning}"
+    assert with_stdout.count("[WARN]") == 1
+    assert "[WARN]" not in with_stdout.split("```", 1)[1]
+
+    without_stdout = shape_result_content(
+        {
+            "tool_name": "shell_script",
+            "ok": True,
+            "summary": "exit=0",
+            "stdout": "",
+            "stderr": "",
+            "warnings": [warning],
+        }
+    )
+    assert without_stdout == f"[OK] shell_script: exit=0\n[WARN] {warning}"
+

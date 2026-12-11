@@ -38,6 +38,8 @@ class FenceActivation:
     append_err: bool = False
 
 
+BOUND_ATTRIBUTES: frozenset[str] = frozenset({"max_lines", "max_bytes", "max_line_length", "timeout_s"})
+
 _ALLOWED_ATTRIBUTES = {
     "append",
     "append_err",
@@ -53,9 +55,8 @@ _ALLOWED_ATTRIBUTES = {
     "ref",
     "runtime",
     "stdin",
-    "timeout_s",
     "toolset",
-}
+} | BOUND_ATTRIBUTES
 
 
 def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
@@ -165,8 +166,17 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
                     append_err=append_err_val,
                 )
             return FenceActivation("unsupported", language, predicate, "language is not registered")
-        if canonical in {"yaml", "json"} and toolset not in {None, "toas"}:
-            return FenceActivation("unsupported", canonical, predicate, "toolset is not registered")
+        if canonical in {"yaml", "json"}:
+            if toolset not in {None, "toas"}:
+                return FenceActivation("unsupported", canonical, predicate, "toolset is not registered")
+            disallowed = sorted(set(parsed_attributes) - {"toolset"})
+            if disallowed:
+                return FenceActivation(
+                    "unsupported",
+                    canonical,
+                    predicate,
+                    f"structured {canonical} fence does not accept header attribute(s): {', '.join(disallowed)}",
+                )
     else:
         canonical = canonical or language
 

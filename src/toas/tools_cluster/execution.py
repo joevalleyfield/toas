@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 
+from ..runtime.action_plan import attach_call_warnings
 from ..runtime.environment_policy import active_environment_overrides, active_stream_stdout
 from ..runtime.executable_grants import ExecutableGrantDenied, pauses_on_executable_grant_denial
 from ..runtime.tool_stream_context import (
@@ -221,7 +222,8 @@ def execute_plan_calls(
         total = len(plan)
         for idx, raw_call in enumerate(plan, start=1):
             started = monotonic()
-            def timed(result: dict, started_at: float = started) -> dict:
+            def timed(result: dict, started_at: float = started, call_entry: dict = raw_call) -> dict:
+                attach_call_warnings(result, call_entry.get("warnings"))
                 result["duration_ms"] = round((monotonic() - started_at) * 1000)
                 result["timestamp"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                 return result

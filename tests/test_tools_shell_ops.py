@@ -563,7 +563,7 @@ def test_run_subprocess_timeout(monkeypatch, tmp_path):
     monkeypatch.setattr("toas.tools_cluster.shell_ops.subprocess.run", _raise)
     from toas.tools_cluster.shell_ops import run_subprocess
 
-    with pytest.raises(RuntimeError, match="timed out"):
+    with pytest.raises(RuntimeError, match="timed out after 1s; set timeout_s"):
         run_subprocess(["echo", "hi"], cwd=tmp_path, timeout_s=1, stream_stdout_override=False)
 
 

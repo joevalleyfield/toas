@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from ..config import SpillPolicy
+from ..runtime.action_plan import normalize_warnings
 from ..shell_grants import compound_shell_command_count
 from .spill_ops import extract_spill_preview
 
@@ -1064,6 +1065,10 @@ def _scratch_block_id(path: object) -> str | None:
     return f"ib_{match.group(1)}" if match else None
 
 
+def _warning_lines(result: dict) -> list[str]:
+    return [f"[WARN] {warning}" for warning in normalize_warnings(result.get("warnings"))]
+
+
 def _shape_result_content_body(result: dict) -> str:
     token = _RESULT_SPILL.set(SpillRequest.from_result(result))
     try:
@@ -1071,10 +1076,14 @@ def _shape_result_content_body(result: dict) -> str:
             rendered = _render_result(result)
     finally:
         _RESULT_SPILL.reset(token)
+    extras = _warning_lines(result)
     if note := _limits_line(seen):
-        first, _, rest = rendered.partition("\n")
+        extras.append(note)
+    if extras:
+        first, sep, rest = rendered.partition("\n")
         if "```" not in first:
-            return f"{first}\n{note}\n{rest}"
+            block = "\n".join(extras)
+            return f"{first}\n{block}\n{rest}" if sep else f"{first}\n{block}"
     return rendered
 
 

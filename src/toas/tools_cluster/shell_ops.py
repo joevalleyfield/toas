@@ -29,8 +29,9 @@ from ..shell_grants import (
     shell_script_segment_commands,
     shell_tokens,
 )
+from .registry import apply_spill_controls, parse_spill_controls
 from .rendering import get_active_spill_policy
-from .shell_streaming import run_streaming_subprocess
+from .shell_streaming import run_streaming_subprocess, shell_timeout_error_message
 from .spill_ops import parse_spill_spec
 
 COMPOUND_SHELL_MAX_THRESHOLD_LINES = 500
@@ -253,7 +254,7 @@ def run_subprocess(
                 input=input,
             )
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"tool shell timed out after {timeout_s}s") from exc
+        raise RuntimeError(shell_timeout_error_message(timeout_s)) from exc
 
     result = _shape_subprocess_result(argv=list(launch.requested_argv), cwd=launch.cwd, completed=completed)
     emit_tool_done(
@@ -463,6 +464,7 @@ def execute_shell_call(
     base_cwd: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
 ) -> dict:
+    declared_controls = parse_spill_controls(args, tool_name="shell")
     spill_script = None
     if context == "assistant":
         started = time.time()
@@ -551,6 +553,7 @@ def execute_shell_call(
         tool_name="shell",
         script=spill_script,
     )
+    apply_spill_controls(result, declared_controls)
     return result
 
 

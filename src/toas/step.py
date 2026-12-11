@@ -20,6 +20,7 @@ from .backend_policy import generation_policy_from_config as _generation_policy_
 from .graph import extract_plan_with_status, project_llm_input_from_messages
 from .llm import Settings as _Settings
 from .prompts import list_prompt_assets, load_prompt_ref
+from .runtime.action_plan import attach_call_warnings
 from .runtime.context_assembly import build_context_packet, validate_context_packet
 from .runtime.frontier_resolution import (
     extract_staged_plan as _extract_staged_plan,
@@ -688,12 +689,15 @@ def _execute_plan_user_context(
             if not isinstance(args, dict):
                 nodes.append(
                     _render_executed_result(
-                        {
-                            "tool_name": str(call.get("tool_name") or "shell"),
-                            "ok": False,
-                            "summary": "invalid arguments",
-                            "error": "invalid arguments",
-                        },
+                        attach_call_warnings(
+                            {
+                                "tool_name": str(call.get("tool_name") or "shell"),
+                                "ok": False,
+                                "summary": "invalid arguments",
+                                "error": "invalid arguments",
+                            },
+                            call.get("warnings"),
+                        ),
                         origin_role=origin_role,
                     )
                 )
@@ -702,12 +706,15 @@ def _execute_plan_user_context(
             ):
                 nodes.append(
                     _render_executed_result(
-                        {
-                            "tool_name": "shell_script",
-                            "ok": False,
-                            "summary": "invalid arguments for tool shell_script: script must be a non-empty string",
-                            "error": "invalid arguments for tool shell_script: script must be a non-empty string",
-                        },
+                        attach_call_warnings(
+                            {
+                                "tool_name": "shell_script",
+                                "ok": False,
+                                "summary": "invalid arguments for tool shell_script: script must be a non-empty string",
+                                "error": "invalid arguments for tool shell_script: script must be a non-empty string",
+                            },
+                            call.get("warnings"),
+                        ),
                         origin_role=origin_role,
                     )
                 )
@@ -735,6 +742,7 @@ def _execute_plan_user_context(
                         base_cwd=command_cwd,
                         env_modifiers=env_modifiers,
                         stream_stdout_enabled=stream_stdout_enabled,
+                        warnings=call.get("warnings"),
                     )
                 )
             if _result_node_failed(nodes[-1]) and not call_continue_on_error:
@@ -829,6 +837,7 @@ def _execute_user_shell(
     base_cwd: str,
     env_modifiers: dict[str, str | None] | None = None,
     stream_stdout_enabled: bool | None = None,
+    warnings: list[str] | tuple[str, ...] | None = None,
 ) -> list[dict]:
     effective_env = dict(env_modifiers or {})
     started = monotonic()
@@ -838,6 +847,7 @@ def _execute_user_shell(
         base_cwd=base_cwd,
         env_overrides=effective_env,
     )
+    attach_call_warnings(result, warnings)
     result["duration_ms"] = round((monotonic() - started) * 1000)
     result["timestamp"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     return [

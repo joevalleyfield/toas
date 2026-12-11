@@ -5,6 +5,21 @@ from dataclasses import dataclass
 from typing import Any
 
 
+def normalize_warnings(raw: object) -> tuple[str, ...]:
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    return tuple(item.strip() for item in raw if isinstance(item, str) and item.strip())
+
+
+def attach_call_warnings(result: dict[str, Any], warnings: object) -> dict[str, Any]:
+    cleaned = normalize_warnings(warnings)
+    if cleaned:
+        existing = list(normalize_warnings(result.get("warnings")))
+        existing.extend(cleaned)
+        result["warnings"] = existing
+    return result
+
+
 @dataclass(frozen=True)
 class ToolRequest:
     """One normalized capability request offered to the execution path."""
@@ -12,11 +27,14 @@ class ToolRequest:
     capability: str
     arguments: dict[str, Any]
     stated_intention: str | None = None
+    warnings: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
-        request = {"tool_name": self.capability, "args": dict(self.arguments)}
+        request: dict[str, Any] = {"tool_name": self.capability, "args": dict(self.arguments)}
         if self.stated_intention is not None:
             request["intention"] = self.stated_intention
+        if self.warnings:
+            request["warnings"] = list(self.warnings)
         return request
 
 
@@ -49,6 +67,7 @@ class ActionPlan:
                 capability=str(request["tool_name"]),
                 arguments=dict(request.get("args", {})),
                 stated_intention=request.get("intention"),
+                warnings=normalize_warnings(request.get("warnings")),
             )
             for request in plan
         )
