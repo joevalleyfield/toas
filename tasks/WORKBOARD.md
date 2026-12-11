@@ -15,11 +15,22 @@ the same successor on retry and continuation, forked when an observation
 changed, and advanced a pre-fix journal with its prior bytes intact.
 Adoption and inference did not rerun the shell commands.
 
-The [declared output-bounds series](closed/261210-declared-output-bounds-parent.md)
-has landed. The [compact bounds follow-on](open/261211-compact-bounds-display-and-profile-regions.md)
-records routine unspilled output that restates its limits. Capture a fresh
-bounded read and a spilled result before settling which cases need an inline
-limits line. Keep profile region sizing tied to an observed preview problem.
+[Handoff restoration](closed/261211-deliberate-handoff-restoration-and-user-toas-md.md)
+stages the user instructions before repository instructions, keeps targeted
+reads editable, and waits for the operator's step. A fresh successor step
+verified the user instruction read, workspace instructions, and a targeted
+file slice. The predecessor transcript and journal prefix stayed intact.
+
+The [compact bounds follow-on](closed/261211-compact-bounds-display-and-profile-regions.md)
+has landed. Routine inline output stays quiet, brake clamps remain visible,
+and the spill path is on its own line for easy copying. Calls share the
+bounds contract. A fresh CLI comparison kept a three-line read quiet and put
+the limits and standalone scratch path on a 160-line spill. Revisit profile
+region sizing if a real preview exposes a concrete limitation.
+
+The [direct-argv tool rename](closed/261210-rename-shell-tool-to-exec.md)
+advertises `exec`. Existing `shell` tool calls and journals continue to resolve
+through the alias, and `/shell` still manages assistant grants.
 
 [Main-thread `/step` source selection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 now uses authored line positions. Closed sidebars before, between, and

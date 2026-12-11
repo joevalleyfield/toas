@@ -55,3 +55,6 @@ step preserved the authored transcript and prior journal bytes.
 
 Full `./scripts/check.sh` passed on Python 3.12 with 4,843 tests, nine skips,
 100.00% statement coverage, 17 acceptance scenarios, Ruff, and mypy.
+
+The [operator walkthrough](../../docs/compaction-projections.md#handoff-and-rehydration)
+documents which reads continuation stages and when the operator steps them.

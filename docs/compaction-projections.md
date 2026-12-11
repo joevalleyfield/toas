@@ -48,17 +48,31 @@ The handoff includes the active objective, working state, plans, observations,
 actions, change history, durable procedure updates, open questions, and one
 immediately executable next step. Its final verbatim section includes:
 
-- `#### Files to Restore`, rendered as editable `$ cat <filename>` commands
-- `#### Commands to Run`, rendered as editable `$ <command>` entries
+- `#### Files to Restore` lists editable reads. Use a narrow command such as
+  `$ sed -n '12,30p' notes.md` or `$ rg -n 'pattern' notes.md` when a slice or
+  symbol scan is enough. Use `$ cat <filename>` for small files and governing
+  documents that the successor needs in full.
+- `#### Commands to Run` lists editable `$ <command>` entries.
 
-When `AGENTS.md` governs the workspace, the prompt requires `$ cat AGENTS.md`
-even if it would otherwise be omitted. TOAS records this recipe but does not
-execute it implicitly; restoration remains direct, visible operator-controlled
-manipulation.
+The handoff prompt asks for `$ cat AGENTS.md` when that file governs the
+workspace. With `toas session continue`, TOAS stages the reads as editable
+commands. Review the successor's USER turn and step it when ready.
 
-When staging restoration entries into a successor transcript, TOAS:
-- appends a bash comment with `wc`-style file counts (`# <lines> lines, <words> words, <bytes> bytes`) for existing workspace files so you can judge size before running `cat`;
-- applies per-filetype structural compactors configured in `[session.restoration_compactors]` (for example `py = 'rg -n -A3 "def |class |import" {file}'` by default) when `session.restoration_compaction = true`, keeping `AGENTS.md` as `cat AGENTS.md`. Toggle globally with `session.restoration_compaction = false` or disable/override per extension with `py = ""` or a custom template.
+In the staged turn, TOAS:
+
+- Places an existing user-wide `~/.toas/TOAS.md` first and workspace
+  `AGENTS.md` next. It writes the user file's absolute path into the command,
+  so the read targets the profile used when the successor was created.
+- Preserves targeted `sed`, `head`, `tail`, `rg`, and `grep` reads from the
+  handoff. Existing workspace files get a comment with full-file line, word,
+  and byte counts to help you judge the source's size.
+- Applies structural compactors to eligible `cat` entries when
+  `session.restoration_compaction = true`. Both governing files retain their
+  full-file reads. Configure per-extension templates under
+  `[session.restoration_compactors]`, such as
+  `py = 'rg -n -A3 "def |class |import" {file}'`. Use `py = ""` to disable
+  that extension's compactor or set `session.restoration_compaction = false`
+  to disable all restoration compactors.
 
 ## Explicit Vim Successor Continuation
 
