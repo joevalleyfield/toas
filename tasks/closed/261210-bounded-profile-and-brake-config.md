@@ -9,7 +9,7 @@ Related: `261111-spill-threshold-tuning`; `261208-raise-default-spill-thresholds
 
 # Make the bounded profile and safety brake configurable
 
-Status: OPEN; follow-on, not started
+Status: CLOSED; implemented in commits 3 (`f97a5f7b`), 4 (`bda7cf1e`), and 5 (`9ce007e8`)
 
 `DEFAULT_BOUNDED_SPILL_THRESHOLD_*` (500/50,000) and
 `DEFAULT_SPILL_SAFETY_BRAKE_*` (1000/100,000) are hard-coded in
@@ -66,5 +66,11 @@ clamps`).
   clamps, banner vs inline placement, no duplication, and no noise for defaults.
 
 Acceptance: "a declaration past the brake is clamped and the banner says so" is
-now met, so every bullet is met. Only the 40 vs 80 default reconciliation
-remains, planned for commit 11, so the task stays OPEN.
+now met, so every bullet is met.
+
+Closure note (2026-12-11): the 40 vs 80 default mismatch between `SpillProfile`
+and `SpillPolicy` was already reconciled by commits 3 and 4 (`SpillProfile`
+fields are now `None` and fall through to `SpillPolicy`'s `80/4000`, and
+`DEFAULT_SPILL_THRESHOLD_LINES = 40` in `rendering.py` was deleted). Named
+profiles `test` and `raw` keep their explicit `40/30` values intentionally.
+All acceptance criteria are met; closing this follow-on.

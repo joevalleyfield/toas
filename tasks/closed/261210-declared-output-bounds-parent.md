@@ -3,12 +3,12 @@ FKA:
 AKA: a priori bounds; agent-declared spill control; bounds modifiers; fence bounds
 Legacy index:
 
-keywords: tooling, config, governance, contract, usability, inception, defaults, policy
+keywords: tooling, config, governance, contract, usability, historical, defaults, policy
 Related: `261111-spill-threshold-tuning`; `260803-language-exec-fenced-block-lane`; `261125-compound-shell-spill-budget`; `261208-raise-default-spill-thresholds`
 
 # Agent-declared output bounds and spill control (requirements parent)
 
-Status: INCEPTION; design agreed in conversation 2026-12-10, no implementation yet
+Status: CLOSED; all five implementation follow-ons landed and closed across the curated 2026-12-11 sequence (`881fc55d`..`211a3ae4`)
 
 ## Why
 
@@ -113,13 +113,16 @@ Priority: get something working for executable fences first (shell-like
 
 ## Follow-ons
 
-- `261210-spill-control-args-on-tools`
-- `261210-fence-bound-token-parser`
-- `261210-shell-script-boundedness-heuristics`
-- `261210-bounded-profile-and-brake-config`
-- `261210-spill-contract-prompt-sentence`
+- `261210-spill-control-args-on-tools` (closed in `690637aa`)
+- `261210-fence-bound-token-parser` (closed in `0796bfe3`)
+- `261210-shell-script-boundedness-heuristics` (closed in `e8f04629`)
+- `261210-bounded-profile-and-brake-config` (closed with parent)
+- `261210-spill-contract-prompt-sentence` (closed in `211a3ae4`)
 
-Related stub: `261210-rename-shell-tool-to-exec`.
+New follow-on opened from 2026-12-11 review:
+- `261211-compact-bounds-display-and-profile-regions`
+
+Related stub: `261210-rename-shell-tool-to-exec` (intentionally untouched).
 
 ## Evidence at filing
 
@@ -182,3 +185,27 @@ thresholds. This fixes the inconsistencies commit 4 pinned:
   beats detected boundedness.
 
 Pinned tests were updated to this order and extended with head/tail cases.
+
+### Closure (2026-12-11)
+
+All five follow-ons landed as a curated 11-commit sequence (`881fc55d` through
+`211a3ae4`, with `check.sh` 100% coverage, `ruff`, `mypy`, and acceptance tests
+green on every commit):
+
+- `881fc55d` `refactor(fence): table-driven lane specs behind one token parser`
+- `f97a5f7b` `refactor(config): move bounded profile and brake constants into SpillPolicy`
+- `bda7cf1e` `refactor(spill): one resolver for threshold and preview`
+- `cd80ba84` `fix(spill): declared settings beat the named profile`
+- `9ce007e8` `feat(spill): report effective limits, their source, and brake clamps`
+- `045607bc` `feat(tools): max_lines, max_bytes, max_line_length on rendered tools`
+- `25290ead` `fix(spill): scale head_tail preview to fill declared max_lines`
+- `c138cdf4` `feat(read_file)!: retire window-length max_lines`
+- `690637aa` `feat(spill): single bounded flag; search/find limit and ranged reads set it`
+- `e8f04629` `feat(shell): recognize head/tail/sed -n as bounded`
+- `0796bfe3` `feat(fence): max_lines, max_bytes, max_line_length bound tokens`
+- `211a3ae4` `docs(prompts): spill contract sentence across lanes; config help topic`
+
+The curated stack delivered the complete behavior at +438 net source lines
+(+1069/−631 across 27 files) versus +875 net (+1675/−800 across 30 files) in
+the proof-of-concept `spill-spike`. The two 2026-12-11 follow-up observations
+are carried forward in `261211-compact-bounds-display-and-profile-regions`.
