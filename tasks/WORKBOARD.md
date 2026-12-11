@@ -5,7 +5,18 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-10
+### Current focus — 2026-12-11
+
+[State RESULT adoption](open/261010-state-result-history-sideslip.md#successor-adoption-replay-2026-12-11)
+reproduces the extra lineage in fresh CLI processes. The first inference
+records STATE/2 under the original command turn. After STATE/2 is adopted,
+the next step materializes the two RESULT turns and records an identical
+STATE/2 under them before advancing to STATE/3. The authored transcript
+and prior journal bytes are preserved. The shell commands do not rerun.
+Decide whether the adopted RESULT turns should enter lineage at first
+inference or whether verbatim adoption should retain the original STATE/2
+identity. The declared output-bounds implementation is in progress
+separately.
 
 [Main-thread `/step` source selection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 now uses authored line positions. Closed sidebars before, between, and
