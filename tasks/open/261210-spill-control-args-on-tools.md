@@ -18,6 +18,8 @@ the shared spill-control args defined in the parent.
 - Retire `read_file`'s window-length `max_lines`; windowing stays
   `start_line` / `end_line`. Update its tests and prompt text.
 - Declaring one dimension takes the other from the bounded profile.
+- `max_lines` also sets the preview size, so an overflow never previews
+  fewer lines than declared.
 - `limit` on `search` / `find` selects the bounded profile.
 - Spill banner reports effective limits with their source and any brake
   clamp.

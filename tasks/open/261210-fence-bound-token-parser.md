@@ -18,8 +18,9 @@ also accepts `max_lines`, `max_bytes`, `max_line_length`, and maps them to the
 same tool args used by YAML/JSON. Start with `bash exec`; other lanes follow
 through the same parser.
 
-Decide, with the parent's lean toward a diagnostic: an invalid bound token
-fails loudly instead of making the fence inert.
+Invalid tokens follow the parent's rule: a bad bound (`max_*`, `timeout_s`)
+runs with the default and a visible warning; a bad instruction (`runtime`,
+`cwd`, `path`, `persist`, `overwrite`) refuses with a diagnostic.
 
 ## Acceptance
 
