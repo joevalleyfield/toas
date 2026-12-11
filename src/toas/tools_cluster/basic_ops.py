@@ -165,7 +165,6 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
         "path",
         "start_line",
         "end_line",
-        "max_lines",
         "show_line_numbers",
         "threshold_lines",
         "spill_mode",
@@ -194,13 +193,10 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
 
     start_line = normalized_args.get("start_line")
     end_line = normalized_args.get("end_line")
-    max_lines = normalized_args.get("max_lines")
     if start_line is not None and not isinstance(start_line, int):
         raise RuntimeError("invalid arguments for tool read_file: start_line must be a positive int")
     if end_line is not None and not isinstance(end_line, int):
         raise RuntimeError("invalid arguments for tool read_file: end_line must be a positive int")
-    if max_lines is not None and (isinstance(max_lines, bool) or not isinstance(max_lines, int) or max_lines <= 0):
-        raise RuntimeError("invalid arguments for tool read_file: max_lines must be a positive int")
     if start_line is not None and start_line < 1:
         raise RuntimeError("invalid arguments for tool read_file: start_line must be a positive int")
     if end_line is not None and end_line < 1:
@@ -218,26 +214,19 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
         raw_text = raw_text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
     lines = raw_text.splitlines(keepends=True)
     total_lines = len(lines)
-    if start_line is None and end_line is None and max_lines is None:
+    if start_line is None and end_line is None:
         content = "".join(lines)
         summary = path_arg
     else:
         effective_start = 1 if start_line is None else start_line
-        max_lines_end = effective_start + max_lines - 1 if max_lines is not None else None
-        if max_lines_end is not None and end_line is not None:
-            requested_end = min(end_line, max_lines_end)
-        elif max_lines_end is not None:
-            requested_end = max_lines_end
-        else:
-            requested_end = end_line
         if effective_start > total_lines:
             content = ""
-            if requested_end is not None:
-                summary = f"{path_arg}:{effective_start}-{requested_end} (0 lines; file has {total_lines} lines)"
+            if end_line is not None:
+                summary = f"{path_arg}:{effective_start}-{end_line} (0 lines; file has {total_lines} lines)"
             else:
                 summary = f"{path_arg}:{effective_start} (0 lines; file has {total_lines} lines)"
         else:
-            effective_end = total_lines if requested_end is None else min(requested_end, total_lines)
+            effective_end = total_lines if end_line is None else min(end_line, total_lines)
             content = "".join(lines[effective_start - 1 : effective_end])
             summary = f"{path_arg}:{effective_start}-{effective_end}"
 
@@ -257,7 +246,6 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
         "content": content,
         "display_content": display_content,
         "show_line_numbers": show_line_numbers,
-        "max_lines": max_lines,
     }
     if thresh is not None:
         result["threshold_lines"] = thresh

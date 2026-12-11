@@ -1238,7 +1238,6 @@ def test_read_file_tool_reads_workspace_file(tmp_path, monkeypatch):
         "content": "hello\n",
         "display_content": "hello\n",
         "show_line_numbers": False,
-        "max_lines": None,
     }
 
 
@@ -1249,7 +1248,7 @@ def test_read_file_tool_rejects_path_outside_workspace(tmp_path, monkeypatch):
         execute_call({"tool_name": "read_file", "args": {"path": "../note.txt"}})
 
 
-def test_read_file_tool_rejects_retired_number_lines_and_accepts_combined_bounds(tmp_path, monkeypatch):
+def test_read_file_tool_rejects_retired_number_lines_and_treats_max_lines_as_spill_control(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "note.txt").write_text("line 1\nline 2\nline 3\n", encoding="utf-8")
 
@@ -1259,7 +1258,8 @@ def test_read_file_tool_rejects_retired_number_lines_and_accepts_combined_bounds
     res = execute_call(
         {"tool_name": "read_file", "args": {"path": "note.txt", "start_line": 1, "end_line": 3, "max_lines": 2}}
     )
-    assert res["content"] == "line 1\nline 2\n"
+    assert res["content"] == "line 1\nline 2\nline 3\n"
+    assert (res["threshold_lines"], res["preview_lines"], res["bounded"]) == (2, 2, True)
 
 
 def test_search_tool_uses_rg_and_returns_matches(tmp_path, monkeypatch):

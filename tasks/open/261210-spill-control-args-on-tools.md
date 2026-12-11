@@ -59,8 +59,18 @@ the shared spill-control args defined in the parent.
   (e.g. default 10:30 with `max_lines=100` -> 25 head + 75 tail); tail-only
   ratios delegate cleanly to `_extract_tail`. When `preview_lines` or
   `threshold_bytes` is declared without an explicit `max_preview_bytes`,
-  `max_preview_bytes` lifts up to `threshold_bytes` so larger previews are not
-  silently chopped at the default 4000-byte cap.
+  `max_preview_bytes` lifts up to `threshold_bytes` so larger previews are not silently chopped at the default
+  4000-byte cap.
+- `read_file` window-length `max_lines` retired (commit 7, breaking): removed
+  `_OWN_MEANING` in `tools_cluster/registry.py`, removed `max_lines` slicing
+  from `run_read_file` and its hand-listed registration in `tools.py`, removed
+  the dead `result.get("max_lines")` guard in `rendering.py`, and updated
+  `capability_prompts.py`, `capability_help_ops.py`, and
+  `pragmatic-default_v2.golden.md`. `read_file(path, max_lines=N)` now uses the
+  uniform dispatcher spill-control path (spilling full file to scratch and
+  previewing `N` lines without dropping data); windowing stays
+  `start_line`/`end_line` (and `line_start`/`line_end` aliases). Remaining:
+  `limit` on `search`/`find` selecting the bounded profile (commit 8).
 
 ## Evidence
 
@@ -70,4 +80,6 @@ the shared spill-control args defined in the parent.
   the safety brake, and parametrized `head_tail` scaling (10:30 default, 1:1
   `wide`, head-only, tail-only, 0:0, below-default `max_lines`, above-brake
   clamping, explicit `head_lines` preservation, and `max_preview_bytes` lift vs
-  default cap).
+  default cap), plus end-to-end `read_file` spill-control cases (`max_lines=10`
+  spilling all 50 lines to scratch with a 10-line preview, ranged
+  `start_line`/`end_line` bounded reads, and unbounded default reads).

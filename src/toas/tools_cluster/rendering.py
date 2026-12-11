@@ -203,7 +203,6 @@ def render_read_file_success(
         result.get("bounded") is True
         or result.get("start_line") is not None
         or result.get("end_line") is not None
-        or result.get("max_lines") is not None
         or result.get("line_start") is not None
         or result.get("line_end") is not None
         or (rendered_path.startswith(f"{path}:") and _LINE_RANGE_SUFFIX.fullmatch(rendered_path[len(path):]) is not None)

@@ -15,7 +15,7 @@ When invoking workspace actions, use only the following effective tool signature
 
 ```yaml
 tools:
-- read_file (args: path, optional: start_line, end_line, max_lines, show_line_numbers, max_bytes, max_line_length)
+- read_file (args: path, optional: start_line, end_line, show_line_numbers, max_lines, max_bytes, max_line_length)
 - search (args: query, optional: path, limit, regex, timeout_s, max_lines, max_bytes, max_line_length)
   defaults: path=., limit=20, regex=false, timeout_s=shell.assistant_timeout_s
 - find (args: none, optional: path, pattern, kind, max_depth, limit, timeout_s, max_lines, max_bytes, max_line_length)

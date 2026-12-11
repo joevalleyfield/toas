@@ -35,25 +35,23 @@ def test_registry_registers_the_controls_once_with_int_types():
     assert {"shell", "read_file", "search", "procedure", "replace_block"} <= set(SPILL_TOOLS)
     assert "write_file" not in SPILL_TOOLS
     for name in SPILL_TOOLS:
-        assert {"max_bytes", "max_line_length"} <= set(REGISTRY[name].optional_args)
+        assert {"max_lines", "max_bytes", "max_line_length"} <= set(REGISTRY[name].optional_args)
+        assert all(REGISTRY[name].optional_args.count(arg) == 1 for arg in ("max_lines", "max_bytes", "max_line_length"))
         assert all(REGISTRY[name].arg_types[arg] == "int" for arg in _controls(name))
-    assert "max_lines" in REGISTRY["shell"].optional_args
-    assert REGISTRY["read_file"].optional_args.count("max_lines") == 1
 
 
 @pytest.mark.parametrize("name", SPILL_TOOLS)
 def test_controls_are_accepted_and_forwarded_to_the_renderer(monkeypatch, name):
     seen = _stub(monkeypatch, name)
-    own = {"max_lines": 7} if name == "read_file" else {}
-    result = _call(name, max_bytes=900, max_line_length=40, **own)
+    result = _call(name, max_lines=7, max_bytes=900, max_line_length=40)
+    assert (result["threshold_lines"], result["preview_lines"]) == (7, 7)
     assert result["threshold_bytes"] == 900
     assert result["max_line_width"] == 40
     assert result["bounded"] is True
-    assert seen[0].keys() & {"max_bytes", "max_line_length"} == set()
-    assert seen[0].get("max_lines") == own.get("max_lines")
+    assert seen[0].keys() & {"max_lines", "max_bytes", "max_line_length"} == set()
 
 
-@pytest.mark.parametrize("name", [tool for tool in SPILL_TOOLS if tool != "read_file"])
+@pytest.mark.parametrize("name", SPILL_TOOLS)
 def test_max_lines_sets_threshold_and_preview_and_bounds_the_call(monkeypatch, name):
     _stub(monkeypatch, name)
     result = _call(name, max_lines=12)
@@ -66,8 +64,6 @@ def test_max_lines_sets_threshold_and_preview_and_bounds_the_call(monkeypatch, n
 def test_bad_control_values_are_rejected_with_the_standard_message(monkeypatch, name, value):
     seen = _stub(monkeypatch, name)
     for arg in _controls(name):
-        if name == "read_file" and arg == "max_lines":
-            continue
         with pytest.raises(RuntimeError, match=f"invalid arguments for tool {name}: {arg} must be a positive int"):
             _call(name, **{arg: value})
     assert seen == []
@@ -176,3 +172,40 @@ def test_max_preview_bytes_lifts_for_declared_max_bytes_and_stays_default_when_u
     default_out = shape_result_content(_call("shell"))
     assert "spilled to" in default_out
     assert "preview capped at 4000 bytes" in default_out
+
+
+def test_read_file_max_lines_spills_full_file_and_previews_declared_lines(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fifty = tmp_path / "fifty.txt"
+    fifty.write_text("".join(f"row-{i:02d}\n" for i in range(1, 51)), encoding="utf-8")
+
+    result = execute_call({"tool_name": "read_file", "args": {"path": "fifty.txt", "max_lines": 10}})
+    assert len(result["content"].splitlines()) == 50
+    out = shape_result_content(result)
+    assert "Limits: 10 lines (declared), 50000 bytes (bounded profile), preview 10 lines (declared)" in out
+    assert "spilled to" in out
+    assert "lines=1..10 of 50" in out
+    assert len(re.findall(r"^row-\d{2}$", out, re.M)) == 10
+    match = re.search(r"spilled to `([^`]+)`", out)
+    assert match is not None
+    assert (tmp_path / match.group(1)).read_text(encoding="utf-8") == fifty.read_text(encoding="utf-8")
+
+
+def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    hundred = tmp_path / "hundred.txt"
+    hundred.write_text("".join(f"row-{i:03d}\n" for i in range(1, 101)), encoding="utf-8")
+
+    ranged = execute_call({"tool_name": "read_file", "args": {"path": "hundred.txt", "start_line": 5, "end_line": 15}})
+    assert ranged["summary"] == "hundred.txt:5-15"
+    assert ranged["content"].splitlines() == [f"row-{i:03d}" for i in range(5, 16)]
+    ranged_out = shape_result_content(ranged)
+    assert "spilled to" not in ranged_out
+    assert "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)" in ranged_out
+
+    unbounded = execute_call({"tool_name": "read_file", "args": {"path": "hundred.txt"}})
+    assert unbounded["summary"] == "hundred.txt"
+    assert len(unbounded["content"].splitlines()) == 100
+    unbounded_out = shape_result_content(unbounded)
+    assert "spilled to" in unbounded_out
+    assert "Limits: 80 lines (default), 4000 bytes (default)" in unbounded_out

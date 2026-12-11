@@ -254,54 +254,6 @@ def test_run_read_file_errors(tmp_path):
         run_read_file({"path": "missing.txt", "end_line": 0}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
     with pytest.raises(RuntimeError, match="end_line must be >= start_line"):
         run_read_file({"path": "missing.txt", "start_line": 2, "end_line": 1}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
-    for value in (True, 0, -1, 1.5):
-        with pytest.raises(RuntimeError, match="max_lines must be a positive int"):
-            run_read_file({"path": "missing.txt", "max_lines": value}, workspace_path_fn=lambda p: (tmp_path / p).resolve())
-
-
-def test_run_read_file_combined_max_lines_and_end_line(tmp_path):
-    path = tmp_path / "specimen.txt"
-    path.write_text("line 1\nline 2\nline 3\nline 4\nline 5\n", encoding="utf-8")
-
-    # max_lines bound comes first (lines 2..3, 2 lines)
-    out1 = run_read_file(
-        {"path": "specimen.txt", "start_line": 2, "end_line": 5, "max_lines": 2},
-        workspace_path_fn=lambda p: (tmp_path / p).resolve(),
-    )
-    assert out1["content"] == "line 2\nline 3\n"
-    assert out1["summary"] == "specimen.txt:2-3"
-
-    # end_line bound comes first (lines 2..3, 2 lines out of max 4)
-    out2 = run_read_file(
-        {"path": "specimen.txt", "start_line": 2, "end_line": 3, "max_lines": 4},
-        workspace_path_fn=lambda p: (tmp_path / p).resolve(),
-    )
-    assert out2["content"] == "line 2\nline 3\n"
-    assert out2["summary"] == "specimen.txt:2-3"
-
-    # both bounds exceed total file lines (stops at line 5)
-    out3 = run_read_file(
-        {"path": "specimen.txt", "start_line": 3, "end_line": 50, "max_lines": 40},
-        workspace_path_fn=lambda p: (tmp_path / p).resolve(),
-    )
-    assert out3["content"] == "line 3\nline 4\nline 5\n"
-    assert out3["summary"] == "specimen.txt:3-5"
-
-    # start_line omitted with both bounds (effective start 1)
-    out4 = run_read_file(
-        {"path": "specimen.txt", "end_line": 4, "max_lines": 2},
-        workspace_path_fn=lambda p: (tmp_path / p).resolve(),
-    )
-    assert out4["content"] == "line 1\nline 2\n"
-    assert out4["summary"] == "specimen.txt:1-2"
-
-    # effective_start > total_lines with combined bounds
-    out5 = run_read_file(
-        {"path": "specimen.txt", "start_line": 10, "end_line": 20, "max_lines": 5},
-        workspace_path_fn=lambda p: (tmp_path / p).resolve(),
-    )
-    assert out5["content"] == ""
-    assert out5["summary"] == "specimen.txt:10-14 (0 lines; file has 5 lines)"
 
 
 def test_run_read_file_line_window(tmp_path):
@@ -316,22 +268,21 @@ def test_run_read_file_line_window(tmp_path):
     assert out["summary"] == "x.txt:2-3"
 
 
-def test_run_read_file_max_lines_and_numbered_output_preserve_raw_content(tmp_path):
+def test_run_read_file_ranged_and_numbered_output_preserve_raw_content(tmp_path):
     path = tmp_path / "x.txt"
     path.write_text("alpha\nbeta\ngamma\n", encoding="utf-8")
 
     out = run_read_file(
-        {"path": "x.txt", "start_line": 2, "max_lines": 2, "show_line_numbers": True},
+        {"path": "x.txt", "start_line": 2, "end_line": 3, "show_line_numbers": True},
         workspace_path_fn=lambda p: (tmp_path / p).resolve(),
     )
 
     assert out["content"] == "beta\ngamma\n"
     assert out["display_content"] == "   2: beta\n   3: gamma\n"
     assert out["show_line_numbers"] is True
-    assert out["max_lines"] == 2
 
     short = run_read_file(
-        {"path": "x.txt", "start_line": 2, "max_lines": 20, "show_line_numbers": True},
+        {"path": "x.txt", "start_line": 2, "end_line": 20, "show_line_numbers": True},
         workspace_path_fn=lambda p: (tmp_path / p).resolve(),
     )
     assert short["content"] == "beta\ngamma\n"
@@ -380,14 +331,6 @@ def test_run_read_file_max_lines_and_numbered_output_preserve_raw_content(tmp_pa
     assert empty_ranged["ok"] is True
     assert empty_ranged["content"] == ""
     assert empty_ranged["summary"] == "empty.txt:1-5 (0 lines; file has 0 lines)"
-
-    empty_max_lines = run_read_file(
-        {"path": "empty.txt", "max_lines": 5},
-        workspace_path_fn=lambda p: (tmp_path / p).resolve(),
-    )
-    assert empty_max_lines["ok"] is True
-    assert empty_max_lines["content"] == ""
-    assert empty_max_lines["summary"] == "empty.txt:1-5 (0 lines; file has 0 lines)"
 
 
 def test_run_read_file_line_start_end_aliases_and_scratch_path(tmp_path):
