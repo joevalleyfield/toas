@@ -11,14 +11,7 @@ from ..shell_intent import (
     shell_argv_from_command,
     strip_inert_regions,
 )
-from .executable_fence_lanes import (
-    extract_bash_exec_plans,
-    extract_interpreter_exec_plans,
-    extract_json_exec_plans,
-    extract_powershell_exec_plans,
-    extract_python_exec_plans,
-    extract_write_fence_plans,
-)
+from .executable_fence_lanes import extract_fence_plans
 from .fence_activation import classify_fence_activation
 from .frontier_resolution import extract_operator_command_spans, yaml_sources_with_offsets
 from .markdown_fence import scan_markdown_fences
@@ -64,6 +57,24 @@ def _plan_position(content: str, *, plan: list[dict] | None, yaml_position: str)
     return None
 
 
+_FENCE_LANE_SOURCES = (
+    ("bash", None),
+    ("json", "toas"),
+    ("python", None),
+    ("powershell", None),
+    ("interpreter", None),
+    ("write", None),
+)
+
+
+def _fence_candidates(content: str) -> list[tuple[list[dict], int, str | None]]:
+    return [
+        (*candidate, source)
+        for lane, source in _FENCE_LANE_SOURCES
+        for candidate in extract_fence_plans(content, lane)
+    ] + [(*candidate, "toas") for candidate in extract_xml_tool_call_plans(content)]
+
+
 def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, str | None]]:
     sources = yaml_sources_with_offsets(content, _YAML_BLOCK_RE)
     if not sources:
@@ -75,17 +86,7 @@ def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, s
                 raw_candidates.append((candidate_plan, 0, "toas"))
         except yaml.YAMLError:
             pass
-        return raw_candidates + [(*candidate, None) for candidate in extract_bash_exec_plans(content)] + [
-            (*candidate, "toas") for candidate in extract_json_exec_plans(content)
-        ] + [(*candidate, None) for candidate in extract_python_exec_plans(content)] + [
-            (*candidate, None) for candidate in extract_powershell_exec_plans(content)
-        ] + [
-            (*candidate, None) for candidate in extract_interpreter_exec_plans(content)
-        ] + [
-            (*candidate, None) for candidate in extract_write_fence_plans(content)
-        ] + [
-            (*candidate, "toas") for candidate in extract_xml_tool_call_plans(content)
-        ]
+        return raw_candidates + _fence_candidates(content)
 
     candidates: list[tuple[list[dict], int, str | None]] = []
     fences = scan_markdown_fences(content)
@@ -108,16 +109,7 @@ def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, s
             continue
         candidates.append((candidate_plan, offset, "toas"))
 
-    return (
-        candidates
-        + [(*candidate, None) for candidate in extract_bash_exec_plans(content)]
-        + [(*candidate, "toas") for candidate in extract_json_exec_plans(content)]
-        + [(*candidate, None) for candidate in extract_python_exec_plans(content)]
-        + [(*candidate, None) for candidate in extract_powershell_exec_plans(content)]
-        + [(*candidate, None) for candidate in extract_interpreter_exec_plans(content)]
-        + [(*candidate, None) for candidate in extract_write_fence_plans(content)]
-        + [(*candidate, "toas") for candidate in extract_xml_tool_call_plans(content)]
-    )
+    return candidates + _fence_candidates(content)
 
 
 def _shell_candidates_from_content(content: str) -> list[tuple[dict, int]]:

@@ -29,3 +29,30 @@ runs with the default and a visible warning; a bad instruction (`runtime`,
 - All lanes accept the same tokens through the shared parser; the repeated
   per-lane `timeout_s` loops are gone.
 - Proven end to end by running `toas step` and inspecting the rendered result.
+
+## Progress and Evidence
+
+### Refactor slice (curated commit 2): table-driven lane specs
+
+Behavior-preserving; the new bound tokens (`max_lines`, `max_bytes`,
+`max_line_length`), warnings, diagnostics, and structured-fence header
+rejection are **not** in this slice and remain open.
+
+- `executable_fence_lanes.py`: the per-lane info-token loops (bash, python,
+  powershell, interpreter, and the composite write+exec path) are one
+  `_collect_args` driven by `_Lane` specs (`_LANES`, `_INTERPRETER_LANE`)
+  with standalone and composite token→arg maps; one `_build_exec_call` handles
+  stdin and I/O channels; one `extract_fence_plans(content, lane)` replaces
+  the six `extract_*_plans` loops. The four `parse_*_exec_fence` wrappers are
+  replaced by `parse_script_exec_fence(fence, content, *, lane=None)`; tests
+  and `intent_arbitration_edges.py` were renamed mechanically.
+- Normalized inconsistencies: none observable. (Interpreter lanes now take the
+  last of repeated `runtime=` tokens instead of the first, but activation
+  already rejects repeated attributes, so this is unreachable.) Added
+  `test_write_fence_lenient_flags_skip_invalid_values` to pin the lenient
+  write-flag quirk through the shared parser.
+- Preserved quirks (pinned by existing tests): bash uses `shlex` for
+  `runtime`, others split; standalone lanes reject bad values, composite
+  write+exec skips bad non-runtime values but still rejects a bad `runtime`.
+- Remaining for this task: shared bound vocabulary, bad-bound warning,
+  bad-instruction diagnostic, structured-fence header rejection.

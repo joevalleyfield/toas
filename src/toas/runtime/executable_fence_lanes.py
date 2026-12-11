@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 import re
 import shlex
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +55,9 @@ def _resolve_fence_stdin(
             except OSError:
                 return None
         if content:
-            pattern = re.compile(r'(?ms)^(`{3,})[^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*\n(.*?)\n\1$')
+            pattern = re.compile(
+                r'(?ms)^(`{3,})[^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*\n(.*?)\n\1$'
+            )
             for m in pattern.finditer(content):
                 if m.group(2) == block_id:
                     return m.group(3)
@@ -92,63 +97,158 @@ def _apply_activation_io_channels(call: dict[str, Any], activation: FenceActivat
         call["append_err"] = True
 
 
-def parse_bash_exec_fence(
-    fence: MarkdownFence,
-    content: str | None = None,
-) -> list[dict[str, Any]] | None:
-    activation = classify_fence_activation(fence)
-    if (
-        activation.status != "active"
-        or activation.language != "bash"
-        or not activation.has_exec
-        or activation.has_write
-    ):
-        return None
-    lines = fence.body.splitlines()
-    nonempty = [line for line in lines if line.strip()]
-    if nonempty and all(line.lstrip().startswith("$ ") for line in nonempty):
-        script = "\n".join(line.lstrip()[2:] for line in lines if line.strip())
-    else:
-        script = fence.body.rstrip("\r\n")
-    if not script.strip():
-        if activation.ref:
-            resolved = _resolve_fence_script_ref(activation.ref)
-            if resolved is not None and resolved.strip():
-                script = resolved.rstrip("\r\n")
-            else:
-                return None
-        else:
-            return None
-    args: dict[str, Any] = {"script": script}
+def _positive_int(value: str) -> int:
+    if not value.isdigit() or int(value) <= 0:
+        raise ValueError(value)
+    return int(value)
+
+
+def _bool(value: str) -> bool:
+    folded = value.casefold()
+    if folded not in {"true", "false"}:
+        raise ValueError(value)
+    return folded == "true"
+
+
+def _append(value: str) -> bool:
+    if value.casefold() not in {"true", "append"}:
+        raise ValueError(value)
+    return True
+
+
+_TOKEN_PARSERS: dict[str, Callable[[str], Any]] = {
+    "cwd": str,
+    "path": str,
+    "timeout_s": _positive_int,
+    "persist": _bool,
+    "overwrite": _bool,
+    "force": _bool,
+    "append": _append,
+    "mode": _append,
+}
+
+
+def _ident(*keys: str) -> dict[str, str]:
+    return {key: key for key in keys}
+
+
+@dataclass(frozen=True)
+class _Lane:
+    """Info-token to tool-arg maps for one execution lane (standalone and write+exec)."""
+
+    name: str
+    tool_name: str
+    args: dict[str, str]
+    composite_args: dict[str, str]
+    shell_runtime: bool = False
+    interpreter: bool = False
+    composite_persists: bool = True
+    strip_prompt: bool = False
+
+
+_SCRIPT_ARGS = _ident("runtime", "cwd", "path", "timeout_s", "persist", "overwrite")
+_SCRIPT_COMPOSITE_ARGS = {
+    **_ident("runtime", "cwd", "timeout_s", "overwrite"),
+    "force": "overwrite",
+}
+_WRITE_ARGS = {"overwrite": "force", "force": "force", "append": "append", "mode": "append"}
+_LANES: dict[str, _Lane] = {
+    "bash": _Lane(
+        "bash",
+        "shell_script",
+        _ident("runtime", "timeout_s"),
+        _ident("runtime", "timeout_s"),
+        shell_runtime=True,
+        composite_persists=False,
+        strip_prompt=True,
+    ),
+    "python": _Lane("python", "python_script", _SCRIPT_ARGS, _SCRIPT_COMPOSITE_ARGS),
+    "powershell": _Lane(
+        "powershell", "powershell_script", _SCRIPT_ARGS, _ident("runtime", "cwd", "timeout_s")
+    ),
+}
+_INTERPRETER_LANE = _Lane(
+    "interpreter", "interpreter_script", _SCRIPT_ARGS, _ident("runtime"), interpreter=True
+)
+
+
+def _collect_args(
+    fence: MarkdownFence, arg_map: dict[str, str], *, shell_runtime: bool = False, strict: bool
+) -> dict[str, Any] | None:
+    """Map `key=value` info tokens through `arg_map`; None when a token is fatally invalid.
+
+    A bad `runtime` is always fatal; other bad values are fatal only when `strict`.
+    """
+    args: dict[str, Any] = {}
     for token in fence.info_tokens[1:]:
-        if "=" in token:
-            key, value = token.split("=", 1)
+        key, sep, value = token.partition("=")
+        target = arg_map.get(key) if sep else None
+        if target is None:
+            continue
+        try:
             if key == "runtime":
-                try:
-                    args[key] = shlex.split(value)
-                except ValueError:
-                    return None
-            elif key == "timeout_s":
-                if not value.isdigit() or int(value) <= 0:
-                    return None
-                args[key] = int(value)
+                args[target] = shlex.split(value) if shell_runtime else value.split()
+            else:
+                args[target] = _TOKEN_PARSERS[key](value)
+        except ValueError:
+            if strict or key == "runtime":
+                return None
+    return args
+
+
+def _build_exec_call(
+    lane: _Lane, args: dict[str, Any], activation: FenceActivation, content: str | None
+) -> dict[str, Any] | None:
     if activation.stdin:
         resolved_stdin = _resolve_fence_stdin(activation.stdin, content=content)
         if resolved_stdin is None:
             return None
         args["input"] = resolved_stdin
-    call = {"tool_name": "shell_script", "args": args}
+    call: dict[str, Any] = {"tool_name": lane.tool_name, "args": args}
     _apply_activation_io_channels(call, activation)
-    return [call]
+    return call
 
 
-def extract_bash_exec_plans(content: str) -> list[tuple[list[dict[str, Any]], int]]:
-    plans: list[tuple[list[dict[str, Any]], int]] = []
-    for fence in scan_markdown_fences(content):
-        plan = parse_bash_exec_fence(fence, content=content)
-        if plan is not None:
-            plans.append((plan, fence.opening_offset))
-    return plans
+def _base_exec_args(lane: _Lane, script: str, language: str | None) -> dict[str, Any]:
+    if lane.interpreter:
+        return {"language": language, "script": script, "runtime": None}
+    return {"script": script}
+
+
+def parse_script_exec_fence(
+    fence: MarkdownFence,
+    content: str | None = None,
+    *,
+    lane: str | None = None,
+) -> list[dict[str, Any]] | None:
+    """Parse a standalone bash/python/powershell/interpreter exec fence; `lane` restricts the match."""
+    activation = classify_fence_activation(fence)
+    if activation.status != "active" or not activation.has_exec or activation.has_write:
+        return None
+    spec = _LANES.get(activation.language or "")
+    if spec is None and activation.language not in {"json", "yaml"}:
+        spec = _INTERPRETER_LANE
+    if spec is None or (lane is not None and spec.name != lane):
+        return None
+    script = fence.body.rstrip("\r\n")
+    nonempty = [line for line in fence.body.splitlines() if line.strip()]
+    if spec.strip_prompt and nonempty and all(line.lstrip().startswith("$ ") for line in nonempty):
+        script = "\n".join(line.lstrip()[2:] for line in nonempty)
+    if not script.strip():
+        resolved = _resolve_fence_script_ref(activation.ref) if activation.ref else None
+        if resolved is None or not resolved.strip():
+            return None
+        script = resolved.rstrip("\r\n")
+    collected = _collect_args(fence, spec.args, shell_runtime=spec.shell_runtime, strict=True)
+    if collected is None:
+        return None
+    call = _build_exec_call(
+        spec,
+        {**_base_exec_args(spec, script, activation.language), **collected},
+        activation,
+        content,
+    )
+    return None if call is None else [call]
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -184,192 +284,6 @@ def json_exec_fence_toolset(fence: MarkdownFence) -> str | None:
     return None
 
 
-def extract_json_exec_plans(content: str) -> list[tuple[list[dict[str, Any]], int]]:
-    plans: list[tuple[list[dict[str, Any]], int]] = []
-    for fence in scan_markdown_fences(content):
-        plan = parse_json_exec_fence(fence)
-        if plan is not None:
-            plans.append((plan, fence.opening_offset))
-    return plans
-
-
-def parse_python_exec_fence(
-    fence: MarkdownFence,
-    content: str | None = None,
-) -> list[dict[str, Any]] | None:
-    activation = classify_fence_activation(fence)
-    if (
-        activation.status != "active"
-        or activation.language != "python"
-        or not activation.has_exec
-        or activation.has_write
-    ):
-        return None
-    script = fence.body.rstrip("\r\n")
-    if not script.strip():
-        if activation.ref:
-            resolved = _resolve_fence_script_ref(activation.ref)
-            if resolved is not None and resolved.strip():
-                script = resolved.rstrip("\r\n")
-            else:
-                return None
-        else:
-            return None
-    args: dict[str, Any] = {"script": script}
-    for token in fence.info_tokens[1:]:
-        if "=" in token:
-            key, value = token.split("=", 1)
-            if key == "runtime":
-                args[key] = value.split()
-            elif key in {"cwd", "path"}:
-                args[key] = value
-            elif key == "timeout_s":
-                if not value.isdigit() or int(value) <= 0:
-                    return None
-                args[key] = int(value)
-            elif key in {"persist", "overwrite"}:
-                if value.casefold() not in {"true", "false"}:
-                    return None
-                args[key] = value.casefold() == "true"
-    if activation.stdin:
-        resolved_stdin = _resolve_fence_stdin(activation.stdin, content=content)
-        if resolved_stdin is None:
-            return None
-        args["input"] = resolved_stdin
-    call = {"tool_name": "python_script", "args": args}
-    _apply_activation_io_channels(call, activation)
-    return [call]
-
-
-def extract_python_exec_plans(content: str) -> list[tuple[list[dict[str, Any]], int]]:
-    plans: list[tuple[list[dict[str, Any]], int]] = []
-    for fence in scan_markdown_fences(content):
-        plan = parse_python_exec_fence(fence, content=content)
-        if plan is not None:
-            plans.append((plan, fence.opening_offset))
-    return plans
-
-
-def parse_powershell_exec_fence(
-    fence: MarkdownFence,
-    content: str | None = None,
-) -> list[dict[str, Any]] | None:
-    activation = classify_fence_activation(fence)
-    if (
-        activation.status != "active"
-        or activation.language != "powershell"
-        or not activation.has_exec
-        or activation.has_write
-    ):
-        return None
-    script = fence.body.rstrip("\r\n")
-    if not script.strip():
-        if activation.ref:
-            resolved = _resolve_fence_script_ref(activation.ref)
-            if resolved is not None and resolved.strip():
-                script = resolved.rstrip("\r\n")
-            else:
-                return None
-        else:
-            return None
-    args: dict[str, Any] = {"script": script}
-    for token in fence.info_tokens[1:]:
-        if "=" in token:
-            key, value = token.split("=", 1)
-            if key == "runtime":
-                args[key] = value.split()
-            elif key in {"cwd", "path"}:
-                args[key] = value
-            elif key == "timeout_s":
-                if not value.isdigit() or int(value) <= 0:
-                    return None
-                args[key] = int(value)
-            elif key in {"persist", "overwrite"}:
-                if value.casefold() not in {"true", "false"}:
-                    return None
-                args[key] = value.casefold() == "true"
-    if activation.stdin:
-        resolved_stdin = _resolve_fence_stdin(activation.stdin, content=content)
-        if resolved_stdin is None:
-            return None
-        args["input"] = resolved_stdin
-    call = {"tool_name": "powershell_script", "args": args}
-    _apply_activation_io_channels(call, activation)
-    return [call]
-
-
-def extract_powershell_exec_plans(content: str) -> list[tuple[list[dict[str, Any]], int]]:
-    plans: list[tuple[list[dict[str, Any]], int]] = []
-    for fence in scan_markdown_fences(content):
-        plan = parse_powershell_exec_fence(fence, content=content)
-        if plan is not None:
-            plans.append((plan, fence.opening_offset))
-    return plans
-
-
-def parse_interpreter_exec_fence(
-    fence: MarkdownFence,
-    content: str | None = None,
-) -> list[dict[str, Any]] | None:
-    activation = classify_fence_activation(fence)
-    if (
-        activation.status != "active"
-        or activation.language in {"bash", "json", "powershell", "python", "yaml"}
-        or not activation.has_exec
-        or activation.has_write
-    ):
-        return None
-    script = fence.body.rstrip("\r\n")
-    if not script.strip():
-        if activation.ref:
-            resolved = _resolve_fence_script_ref(activation.ref)
-            if resolved is not None and resolved.strip():
-                script = resolved.rstrip("\r\n")
-            else:
-                return None
-        else:
-            return None
-    runtime = next(
-        (
-            token.split("=", 1)[1].split()
-            for token in fence.info_tokens[1:]
-            if token.startswith("runtime=")
-        ),
-        None,
-    )
-    args: dict[str, Any] = {"language": activation.language, "script": script, "runtime": runtime}
-    for token in fence.info_tokens[1:]:
-        if "=" in token:
-            key, value = token.split("=", 1)
-            if key in {"cwd", "path"}:
-                args[key] = value
-            elif key == "timeout_s":
-                if not value.isdigit() or int(value) <= 0:
-                    return None
-                args[key] = int(value)
-            elif key in {"persist", "overwrite"}:
-                if value.casefold() not in {"true", "false"}:
-                    return None
-                args[key] = value.casefold() == "true"
-    if activation.stdin:
-        resolved_stdin = _resolve_fence_stdin(activation.stdin, content=content)
-        if resolved_stdin is None:
-            return None
-        args["input"] = resolved_stdin
-    call = {"tool_name": "interpreter_script", "args": args}
-    _apply_activation_io_channels(call, activation)
-    return [call]
-
-
-def extract_interpreter_exec_plans(content: str) -> list[tuple[list[dict[str, Any]], int]]:
-    plans: list[tuple[list[dict[str, Any]], int]] = []
-    for fence in scan_markdown_fences(content):
-        plan = parse_interpreter_exec_fence(fence, content=content)
-        if plan is not None:
-            plans.append((plan, fence.opening_offset))
-    return plans
-
-
 def parse_write_fence(
     fence: MarkdownFence,
     content: str | None = None,
@@ -380,104 +294,48 @@ def parse_write_fence(
     fence_content = fence.body
     if not fence_content.strip() and activation.ref:
         resolved = _resolve_fence_script_ref(activation.ref)
-        if resolved is not None:
-            fence_content = resolved
-        else:
+        if resolved is None:
             return None
-    write_args: dict[str, Any] = {
-        "path": activation.path,
-        "content": fence_content,
-    }
-    for token in fence.info_tokens[1:]:
-        if "=" in token:
-            key, value = token.split("=", 1)
-            if key in {"overwrite", "force"}:
-                if value.casefold() in {"true", "false"}:
-                    write_args["force"] = value.casefold() == "true"
-            elif key in {"append", "mode"}:
-                if value.casefold() in {"true", "append"}:
-                    write_args["append"] = True
+        fence_content = resolved
+    write_args = {"path": activation.path, "content": fence_content}
+    write_args.update(_collect_args(fence, _WRITE_ARGS, strict=False) or {})
     plan: list[dict[str, Any]] = [{"tool_name": "write_file", "args": write_args}]
-    if activation.has_exec:
-        script = fence_content.rstrip("\r\n")
-        exec_call: dict[str, Any] | None = None
-        if activation.language == "python":
-            py_args: dict[str, Any] = {
-                "script": script,
-                "path": activation.path,
-                "persist": True,
-            }
-            for token in fence.info_tokens[1:]:
-                if "=" in token:
-                    key, value = token.split("=", 1)
-                    if key == "runtime":
-                        py_args[key] = value.split()
-                    elif key == "cwd":
-                        py_args[key] = value
-                    elif key == "timeout_s" and value.isdigit() and int(value) > 0:
-                        py_args[key] = int(value)
-                    elif key in {"overwrite", "force"} and value.casefold() in {"true", "false"}:
-                        py_args["overwrite"] = value.casefold() == "true"
-            exec_call = {"tool_name": "python_script", "args": py_args}
-        elif activation.language == "bash":
-            sh_args: dict[str, Any] = {"script": script}
-            for token in fence.info_tokens[1:]:
-                if "=" in token:
-                    key, value = token.split("=", 1)
-                    if key == "runtime":
-                        try:
-                            sh_args[key] = shlex.split(value)
-                        except ValueError:
-                            return None
-                    elif key == "timeout_s" and value.isdigit() and int(value) > 0:
-                        sh_args[key] = int(value)
-            exec_call = {"tool_name": "shell_script", "args": sh_args}
-        elif activation.language == "powershell":
-            ps_args: dict[str, Any] = {"script": script, "path": activation.path, "persist": True}
-            for token in fence.info_tokens[1:]:
-                if "=" in token:
-                    key, value = token.split("=", 1)
-                    if key == "runtime":
-                        ps_args[key] = value.split()
-                    elif key == "cwd":
-                        ps_args[key] = value
-                    elif key == "timeout_s" and value.isdigit() and int(value) > 0:
-                        ps_args[key] = int(value)
-            exec_call = {"tool_name": "powershell_script", "args": ps_args}
-        elif activation.predicate == "explicit-runtime":
-            runtime = next(
-                (
-                    token.split("=", 1)[1].split()
-                    for token in fence.info_tokens[1:]
-                    if token.startswith("runtime=")
-                ),
-                None,
-            )
-            exec_call = {
-                "tool_name": "interpreter_script",
-                "args": {
-                    "language": activation.language,
-                    "script": script,
-                    "runtime": runtime,
-                    "path": activation.path,
-                    "persist": True,
-                },
-            }
-        if exec_call is not None:
-            if activation.stdin:
-                resolved_stdin = _resolve_fence_stdin(activation.stdin, content=content)
-                if resolved_stdin is None:
-                    return None
-                exec_call["args"]["input"] = resolved_stdin
-            _apply_activation_io_channels(exec_call, activation)
-            plan.append(exec_call)
-    return plan
+    if not activation.has_exec:
+        return plan
+    spec = _LANES.get(activation.language or "")
+    if spec is None and activation.predicate == "explicit-runtime":
+        spec = _INTERPRETER_LANE
+    if spec is None:
+        return plan
+    collected = _collect_args(
+        fence, spec.composite_args, shell_runtime=spec.shell_runtime, strict=False
+    )
+    if collected is None:
+        return None
+    args = _base_exec_args(spec, fence_content.rstrip("\r\n"), activation.language)
+    if spec.composite_persists:
+        args |= {"path": activation.path, "persist": True}
+    exec_call = _build_exec_call(spec, {**args, **collected}, activation, content)
+    if exec_call is None:
+        return None
+    return [*plan, exec_call]
 
 
-def extract_write_fence_plans(content: str) -> list[tuple[list[dict[str, Any]], int]]:
-    plans: list[tuple[list[dict[str, Any]], int]] = []
-    for fence in scan_markdown_fences(content):
-        plan = parse_write_fence(fence, content=content)
-        if plan is not None:
-            plans.append((plan, fence.opening_offset))
-    return plans
+_PLAN_PARSERS: dict[str, Callable[[MarkdownFence, str], list[dict[str, Any]] | None]] = {
+    **{
+        name: partial(parse_script_exec_fence, lane=name)
+        for name in ("bash", "python", "powershell", "interpreter")
+    },
+    "json": lambda fence, content: parse_json_exec_fence(fence),
+    "write": lambda fence, content: parse_write_fence(fence, content=content),
+}
+
+
+def extract_fence_plans(content: str, lane: str) -> list[tuple[list[dict[str, Any]], int]]:
+    """Plans with opening offsets for every fence in `content` that `lane` accepts."""
+    parse = _PLAN_PARSERS[lane]
+    return [
+        (plan, fence.opening_offset)
+        for fence in scan_markdown_fences(content)
+        if (plan := parse(fence, content)) is not None
+    ]

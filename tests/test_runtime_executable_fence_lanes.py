@@ -2,19 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from toas.runtime.executable_fence_lanes import (
-    extract_bash_exec_plans,
-    extract_interpreter_exec_plans,
-    extract_json_exec_plans,
-    extract_powershell_exec_plans,
-    extract_python_exec_plans,
-    extract_write_fence_plans,
+    extract_fence_plans,
     json_exec_fence_toolset,
-    parse_bash_exec_fence,
-    parse_interpreter_exec_fence,
     parse_json_exec_fence,
-    parse_powershell_exec_fence,
-    parse_python_exec_fence,
+    parse_script_exec_fence,
     parse_write_fence,
 )
 from toas.runtime.markdown_fence import scan_markdown_fences
@@ -23,7 +17,7 @@ from toas.runtime.markdown_fence import scan_markdown_fences
 def test_parse_bash_exec_fence_maps_prompted_lines_to_one_shell_script():
     fence = scan_markdown_fences("```bash exec\n$ echo one\n$ echo two\n```")[0]
 
-    assert parse_bash_exec_fence(fence) == [
+    assert parse_script_exec_fence(fence, lane="bash") == [
         {"tool_name": "shell_script", "args": {"script": "echo one\necho two"}}
     ]
 
@@ -31,7 +25,7 @@ def test_parse_bash_exec_fence_maps_prompted_lines_to_one_shell_script():
 def test_parse_bash_exec_fence_preserves_unprompted_multiline_body():
     fence = scan_markdown_fences("```sh exec\nset -e\necho $HOME\n```")[0]
 
-    assert parse_bash_exec_fence(fence) == [
+    assert parse_script_exec_fence(fence, lane="bash") == [
         {"tool_name": "shell_script", "args": {"script": "set -e\necho $HOME"}}
     ]
 
@@ -39,7 +33,7 @@ def test_parse_bash_exec_fence_preserves_unprompted_multiline_body():
 def test_parse_bash_exec_fence_carries_timeout_attribute():
     fence = scan_markdown_fences("```bash exec timeout_s=30\necho hi\n```")[0]
 
-    assert parse_bash_exec_fence(fence) == [
+    assert parse_script_exec_fence(fence, lane="bash") == [
         {"tool_name": "shell_script", "args": {"script": "echo hi", "timeout_s": 30}}
     ]
 
@@ -48,26 +42,26 @@ def test_parse_bash_exec_fence_rejects_inactive_or_non_bash_fences():
     inert = scan_markdown_fences("```bash\necho hi\n```")[0]
     python = scan_markdown_fences("```python exec\nprint('hi')\n```")[0]
 
-    assert parse_bash_exec_fence(inert) is None
-    assert parse_bash_exec_fence(python) is None
+    assert parse_script_exec_fence(inert, lane="bash") is None
+    assert parse_script_exec_fence(python, lane="bash") is None
 
 
 def test_parse_bash_exec_fence_rejects_empty_script():
     fence = scan_markdown_fences("```bash exec\n   \n```\n")[0]
 
-    assert parse_bash_exec_fence(fence) is None
+    assert parse_script_exec_fence(fence, lane="bash") is None
 
 
 def test_parse_bash_exec_fence_rejects_prompted_blank_script():
     fence = scan_markdown_fences("```bash exec\n$ \n```\n")[0]
 
-    assert parse_bash_exec_fence(fence) is None
+    assert parse_script_exec_fence(fence, lane="bash") is None
 
 
 def test_extract_bash_exec_plans_returns_source_positions_and_skips_empty_bodies():
     content = "```bash exec\n\n```\ntext\n```bash exec\necho hi\n```"
 
-    plans = extract_bash_exec_plans(content)
+    plans = extract_fence_plans(content, "bash")
 
     assert len(plans) == 1
     assert plans[0][0][0]["args"]["script"] == "echo hi"
@@ -107,7 +101,7 @@ def test_json_exec_fence_toolset_only_applies_to_active_json():
 def test_extract_json_exec_plans_returns_source_position():
     content = 'prefix\n```json exec\n{"tool_name":"echo","args":{"text":"hi"}}\n```'
 
-    plans = extract_json_exec_plans(content)
+    plans = extract_fence_plans(content, "json")
 
     assert plans[0][0] == [{"tool_name": "echo", "args": {"text": "hi"}}]
     assert plans[0][1] == content.index("```json exec")
@@ -118,7 +112,7 @@ def test_parse_python_exec_fence_carries_runtime_and_cwd_arguments():
         '```python exec runtime="uv run python" cwd="scripts"\nprint("hi")\n```'
     )[0]
 
-    assert parse_python_exec_fence(fence) == [
+    assert parse_script_exec_fence(fence, lane="python") == [
         {
             "tool_name": "python_script",
             "args": {
@@ -133,7 +127,7 @@ def test_parse_python_exec_fence_carries_runtime_and_cwd_arguments():
 def test_parse_python_exec_fence_carries_timeout_attribute():
     fence = scan_markdown_fences("```python exec timeout_s=30\nprint('hi')\n```")[0]
 
-    assert parse_python_exec_fence(fence) == [
+    assert parse_script_exec_fence(fence, lane="python") == [
         {"tool_name": "python_script", "args": {"script": "print('hi')", "timeout_s": 30}}
     ]
 
@@ -144,10 +138,10 @@ def test_other_script_fences_carry_timeout_attribute():
         0
     ]
 
-    assert parse_powershell_exec_fence(powershell) == [
+    assert parse_script_exec_fence(powershell, lane="powershell") == [
         {"tool_name": "powershell_script", "args": {"script": "Write-Host hi", "timeout_s": 30}}
     ]
-    assert parse_interpreter_exec_fence(interpreter) == [
+    assert parse_script_exec_fence(interpreter, lane="interpreter") == [
         {
             "tool_name": "interpreter_script",
             "args": {
@@ -168,10 +162,10 @@ def test_script_fences_reject_nonpositive_timeout_attribute():
         "```sql exec runtime=sqlite3 timeout_s=nope\nselect 1;\n```"
     )[0]
 
-    assert parse_bash_exec_fence(bash) is None
-    assert parse_python_exec_fence(python) is None
-    assert parse_powershell_exec_fence(powershell) is None
-    assert parse_interpreter_exec_fence(interpreter) is None
+    assert parse_script_exec_fence(bash, lane="bash") is None
+    assert parse_script_exec_fence(python, lane="python") is None
+    assert parse_script_exec_fence(powershell, lane="powershell") is None
+    assert parse_script_exec_fence(interpreter, lane="interpreter") is None
 
 
 def test_parse_python_exec_fence_rejects_empty_or_invalid_boolean_attributes():
@@ -180,16 +174,16 @@ def test_parse_python_exec_fence_rejects_empty_or_invalid_boolean_attributes():
     inert = scan_markdown_fences("```python\nprint(1)\n```")[0]
     write_fence = scan_markdown_fences("```python write path=foo.py\nprint(1)\n```")[0]
 
-    assert parse_python_exec_fence(empty) is None
-    assert parse_python_exec_fence(invalid) is None
-    assert parse_python_exec_fence(inert) is None
-    assert parse_python_exec_fence(write_fence) is None
+    assert parse_script_exec_fence(empty, lane="python") is None
+    assert parse_script_exec_fence(invalid, lane="python") is None
+    assert parse_script_exec_fence(inert, lane="python") is None
+    assert parse_script_exec_fence(write_fence, lane="python") is None
 
 
 def test_parse_python_exec_fence_accepts_false_boolean_attributes():
     fence = scan_markdown_fences("```python exec persist=false overwrite=false\nprint(1)\n```")[0]
 
-    assert parse_python_exec_fence(fence) == [
+    assert parse_script_exec_fence(fence, lane="python") == [
         {
             "tool_name": "python_script",
             "args": {"script": "print(1)", "persist": False, "overwrite": False},
@@ -202,7 +196,7 @@ def test_parse_powershell_exec_fence_maps_script_and_attributes():
         '```powershell exec cwd="scripts" path="hello###.ps1" persist=false\nWrite-Output "hi"\n```'
     )[0]
 
-    assert parse_powershell_exec_fence(fence) == [
+    assert parse_script_exec_fence(fence, lane="powershell") == [
         {
             "tool_name": "powershell_script",
             "args": {
@@ -224,24 +218,24 @@ def test_parse_powershell_exec_fence_accepts_runtime_and_rejects_empty_or_invali
     inert = scan_markdown_fences("```powershell\nWrite-Output hi\n```")[0]
     write_fence = scan_markdown_fences("```powershell write path=run.ps1\nWrite-Output hi\n```")[0]
 
-    assert parse_powershell_exec_fence(runtime)[0]["args"]["runtime"] == ["pwsh", "-NoProfile"]
-    assert parse_powershell_exec_fence(empty) is None
-    assert parse_powershell_exec_fence(invalid) is None
-    assert parse_powershell_exec_fence(inert) is None
-    assert parse_powershell_exec_fence(write_fence) is None
+    assert parse_script_exec_fence(runtime, lane="powershell")[0]["args"]["runtime"] == ["pwsh", "-NoProfile"]
+    assert parse_script_exec_fence(empty, lane="powershell") is None
+    assert parse_script_exec_fence(invalid, lane="powershell") is None
+    assert parse_script_exec_fence(inert, lane="powershell") is None
+    assert parse_script_exec_fence(write_fence, lane="powershell") is None
 
 
 def test_parse_interpreter_exec_fence_requires_explicit_runtime_for_bc():
     active = scan_markdown_fences("```bc exec runtime=bc\nscale=4\n1 / 3\n```")[0]
     unsupported = scan_markdown_fences("```bc exec\n1 / 3\n```")[0]
 
-    assert parse_interpreter_exec_fence(active) == [
+    assert parse_script_exec_fence(active, lane="interpreter") == [
         {
             "tool_name": "interpreter_script",
             "args": {"language": "bc", "script": "scale=4\n1 / 3", "runtime": ["bc"]},
         }
     ]
-    assert parse_interpreter_exec_fence(unsupported) is None
+    assert parse_script_exec_fence(unsupported, lane="interpreter") is None
 
 
 def test_parse_interpreter_exec_fence_carries_artifact_attributes_and_rejects_bad_forms():
@@ -252,7 +246,7 @@ def test_parse_interpreter_exec_fence_carries_artifact_attributes_and_rejects_ba
     no_runtime = scan_markdown_fences("```bc exec cwd=math\n1 / 3\n```")[0]
     invalid = scan_markdown_fences("```bc exec runtime=bc persist=maybe\n1 / 3\n```")[0]
 
-    assert parse_interpreter_exec_fence(fence)[0]["args"] == {
+    assert parse_script_exec_fence(fence, lane="interpreter")[0]["args"] == {
         "language": "bc",
         "script": "1 / 3",
         "runtime": ["bc"],
@@ -261,9 +255,9 @@ def test_parse_interpreter_exec_fence_carries_artifact_attributes_and_rejects_ba
         "persist": True,
         "overwrite": False,
     }
-    assert parse_interpreter_exec_fence(empty) is None
-    assert parse_interpreter_exec_fence(no_runtime) is None
-    assert parse_interpreter_exec_fence(invalid) is None
+    assert parse_script_exec_fence(empty, lane="interpreter") is None
+    assert parse_script_exec_fence(no_runtime, lane="interpreter") is None
+    assert parse_script_exec_fence(invalid, lane="interpreter") is None
 
 
 def test_resolve_fence_script_ref_and_error_handling(tmp_path, monkeypatch):
@@ -302,24 +296,24 @@ def test_parse_bash_exec_fence_handles_runtime_error_and_ref(tmp_path, monkeypat
 
     # ref resolution on empty body
     fence_ref = scan_markdown_fences("```bash exec ref=script.sh\n\n```")[0]
-    plan = parse_bash_exec_fence(fence_ref)
+    plan = parse_script_exec_fence(fence_ref, lane="bash")
     assert plan == [{"tool_name": "shell_script", "args": {"script": "echo from_file"}}]
 
     # ref missing
     fence_missing_ref = scan_markdown_fences("```bash exec ref=missing.sh\n\n```")[0]
-    assert parse_bash_exec_fence(fence_missing_ref) is None
+    assert parse_script_exec_fence(fence_missing_ref, lane="bash") is None
 
     # ref whitespace only
     sh_blank = tmp_path / "blank.sh"
     sh_blank.write_text("   \n", encoding="utf-8")
     fence_blank_ref = scan_markdown_fences("```bash exec ref=blank.sh\n\n```")[0]
-    assert parse_bash_exec_fence(fence_blank_ref) is None
+    assert parse_script_exec_fence(fence_blank_ref, lane="bash") is None
 
     # shlex runtime parse error
     fence_bad_runtime = scan_markdown_fences(
         '```bash exec runtime="bash -c \'unclosed"\necho hi\n```'
     )[0]
-    assert parse_bash_exec_fence(fence_bad_runtime) is None
+    assert parse_script_exec_fence(fence_bad_runtime, lane="bash") is None
 
 
 def test_parse_python_exec_fence_handles_ref_and_extract(tmp_path, monkeypatch):
@@ -328,13 +322,13 @@ def test_parse_python_exec_fence_handles_ref_and_extract(tmp_path, monkeypatch):
     py_file.write_text("print('resolved')", encoding="utf-8")
 
     fence_ref = scan_markdown_fences("```python exec ref=app.py\n\n```")[0]
-    plan = parse_python_exec_fence(fence_ref)
+    plan = parse_script_exec_fence(fence_ref, lane="python")
     assert plan == [{"tool_name": "python_script", "args": {"script": "print('resolved')"}}]
 
     fence_missing = scan_markdown_fences("```python exec ref=missing.py\n\n```")[0]
-    assert parse_python_exec_fence(fence_missing) is None
+    assert parse_script_exec_fence(fence_missing, lane="python") is None
 
-    plans = extract_python_exec_plans("```python exec\nprint(1)\n```")
+    plans = extract_fence_plans("```python exec\nprint(1)\n```", "python")
     assert len(plans) == 1
     assert plans[0][0][0]["args"]["script"] == "print(1)"
 
@@ -345,13 +339,13 @@ def test_parse_powershell_exec_fence_handles_ref_and_extract(tmp_path, monkeypat
     ps_file.write_text("Write-Host 'resolved'", encoding="utf-8")
 
     fence_ref = scan_markdown_fences("```powershell exec ref=run.ps1\n\n```")[0]
-    plan = parse_powershell_exec_fence(fence_ref)
+    plan = parse_script_exec_fence(fence_ref, lane="powershell")
     assert plan == [{"tool_name": "powershell_script", "args": {"script": "Write-Host 'resolved'"}}]
 
     fence_missing = scan_markdown_fences("```powershell exec ref=missing.ps1\n\n```")[0]
-    assert parse_powershell_exec_fence(fence_missing) is None
+    assert parse_script_exec_fence(fence_missing, lane="powershell") is None
 
-    plans = extract_powershell_exec_plans("```powershell exec\nWrite-Host 1\n```")
+    plans = extract_fence_plans("```powershell exec\nWrite-Host 1\n```", "powershell")
     assert len(plans) == 1
     assert plans[0][0][0]["args"]["script"] == "Write-Host 1"
 
@@ -362,7 +356,7 @@ def test_parse_interpreter_exec_fence_handles_ref_and_extract(tmp_path, monkeypa
     bc_file.write_text("scale=2; 1/2", encoding="utf-8")
 
     fence_ref = scan_markdown_fences("```bc exec runtime=bc ref=calc.bc\n\n```")[0]
-    plan = parse_interpreter_exec_fence(fence_ref)
+    plan = parse_script_exec_fence(fence_ref, lane="interpreter")
     assert plan == [
         {
             "tool_name": "interpreter_script",
@@ -371,9 +365,9 @@ def test_parse_interpreter_exec_fence_handles_ref_and_extract(tmp_path, monkeypa
     ]
 
     fence_missing = scan_markdown_fences("```bc exec runtime=bc ref=missing.bc\n\n```")[0]
-    assert parse_interpreter_exec_fence(fence_missing) is None
+    assert parse_script_exec_fence(fence_missing, lane="interpreter") is None
 
-    plans = extract_interpreter_exec_plans("```bc exec runtime=bc\n1+1\n```")
+    plans = extract_fence_plans("```bc exec runtime=bc\n1+1\n```", "interpreter")
     assert len(plans) == 1
     assert plans[0][0][0]["args"]["script"] == "1+1"
 
@@ -516,7 +510,7 @@ def test_extract_write_fence_plans():
         "middle\n"
         "```bash write path=b.sh exec\necho b\n```\n"
     )
-    plans = extract_write_fence_plans(content)
+    plans = extract_fence_plans(content, "write")
     assert len(plans) == 2
     assert plans[0][0][0]["args"]["path"] == "a.py"
     assert plans[0][1] == content.index("```python write")
@@ -595,7 +589,7 @@ def test_parse_bash_exec_fence_io_channels(tmp_path, monkeypatch):
         "cat\n"
         "```"
     )[0]
-    plan = parse_bash_exec_fence(fence)
+    plan = parse_script_exec_fence(fence, lane="bash")
     assert plan is not None
     assert len(plan) == 1
     call = plan[0]
@@ -610,7 +604,7 @@ def test_parse_bash_exec_fence_io_channels(tmp_path, monkeypatch):
 
     # Fail-closed when stdin cannot be resolved
     bad_fence = scan_markdown_fences("```bash exec stdin=missing.txt\ncat\n```")[0]
-    assert parse_bash_exec_fence(bad_fence) is None
+    assert parse_script_exec_fence(bad_fence, lane="bash") is None
 
 
 def test_parse_python_exec_fence_io_channels(tmp_path, monkeypatch):
@@ -622,7 +616,7 @@ def test_parse_python_exec_fence_io_channels(tmp_path, monkeypatch):
         "import sys\nprint(sys.stdin.read())\n"
         "```"
     )[0]
-    plan = parse_python_exec_fence(fence)
+    plan = parse_script_exec_fence(fence, lane="python")
     assert plan is not None
     call = plan[0]
     assert call["tool_name"] == "python_script"
@@ -634,7 +628,7 @@ def test_parse_python_exec_fence_io_channels(tmp_path, monkeypatch):
 
     # Fail closed
     missing_fence = scan_markdown_fences("```python exec stdin=missing.json\nprint(1)\n```")[0]
-    assert parse_python_exec_fence(missing_fence) is None
+    assert parse_script_exec_fence(missing_fence, lane="python") is None
 
 
 def test_parse_powershell_exec_fence_io_channels(tmp_path, monkeypatch):
@@ -642,7 +636,7 @@ def test_parse_powershell_exec_fence_io_channels(tmp_path, monkeypatch):
     (tmp_path / "input.txt").write_text("pwsh input", encoding="utf-8")
 
     fence = scan_markdown_fences("```powershell exec stdin=input.txt out=out.txt\nGet-Content\n```")[0]
-    plan = parse_powershell_exec_fence(fence)
+    plan = parse_script_exec_fence(fence, lane="powershell")
     assert plan is not None
     call = plan[0]
     assert call["tool_name"] == "powershell_script"
@@ -650,7 +644,7 @@ def test_parse_powershell_exec_fence_io_channels(tmp_path, monkeypatch):
     assert call["out"] == "out.txt"
 
     # Fail closed
-    assert parse_powershell_exec_fence(scan_markdown_fences("```powershell exec stdin=missing.txt\nGet-Content\n```")[0]) is None
+    assert parse_script_exec_fence(scan_markdown_fences("```powershell exec stdin=missing.txt\nGet-Content\n```")[0], lane="powershell") is None
 
 
 def test_parse_interpreter_exec_fence_io_channels(tmp_path, monkeypatch):
@@ -660,7 +654,7 @@ def test_parse_interpreter_exec_fence_io_channels(tmp_path, monkeypatch):
     # ref or script is needed for interpreter script; provide ref
     (tmp_path / "calc.bc").write_text("read()", encoding="utf-8")
     fence_with_body = scan_markdown_fences("```bc exec runtime=bc stdin=calc.in out=calc.out\nread()\n```")[0]
-    plan = parse_interpreter_exec_fence(fence_with_body)
+    plan = parse_script_exec_fence(fence_with_body, lane="interpreter")
     assert plan is not None
     call = plan[0]
     assert call["tool_name"] == "interpreter_script"
@@ -668,7 +662,7 @@ def test_parse_interpreter_exec_fence_io_channels(tmp_path, monkeypatch):
     assert call["out"] == "calc.out"
 
     # Fail closed
-    assert parse_interpreter_exec_fence(scan_markdown_fences("```bc exec runtime=bc stdin=missing.in\nread()\n```")[0]) is None
+    assert parse_script_exec_fence(scan_markdown_fences("```bc exec runtime=bc stdin=missing.in\nread()\n```")[0], lane="interpreter") is None
 
 
 def test_parse_write_fence_io_channels(tmp_path, monkeypatch):
@@ -714,10 +708,36 @@ def test_extract_plans_with_transcript_inert_block_stdin():
         'print(f"Count is {data[\'count\']}")\n'
         "```\n"
     )
-    plans = extract_python_exec_plans(transcript)
+    plans = extract_fence_plans(transcript, "python")
     assert len(plans) == 1
     call = plans[0][0][0]
     assert call["args"]["input"] == '{"count": 10}'
     assert call["stdin"] == "ib_records123"
     assert call["out"] == "scratch"
 
+
+
+
+@pytest.mark.parametrize(
+    ("info", "write_args"),
+    [
+        ("path=o.txt append=true", {"append": True}),
+        ("path=o.txt mode=append", {"append": True}),
+        ("path=o.txt append=false", {}),
+        ("path=o.txt mode=overwrite", {}),
+        ("path=o.txt overwrite=maybe", {}),
+    ],
+)
+def test_write_fence_lenient_flags_skip_invalid_values(info, write_args):
+    plan = parse_write_fence(scan_markdown_fences(f"```text write {info}\nhi\n```")[0])
+
+    assert plan == [
+        {"tool_name": "write_file", "args": {"path": "o.txt", "content": "hi\n", **write_args}}
+    ]
+
+
+@pytest.mark.parametrize("language", ["json", "yaml"])
+def test_write_exec_fence_without_runnable_language_only_writes(language):
+    fence = scan_markdown_fences(f"```{language} write exec path=m.x\n{{}}\n```")[0]
+
+    assert [call["tool_name"] for call in parse_write_fence(fence)] == ["write_file"]

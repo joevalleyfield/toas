@@ -64,18 +64,18 @@ def test_shell_script_registry_prefers_call_runtime_then_config(tmp_path, monkey
 
 
 def test_bash_fence_carries_runtime_override():
-    from toas.runtime.executable_fence_lanes import extract_bash_exec_plans
+    from toas.runtime.executable_fence_lanes import extract_fence_plans
 
-    plans = extract_bash_exec_plans('```sh exec runtime="/opt/own-sh/bin/sh -c"\necho hi\n```')
+    plans = extract_fence_plans('```sh exec runtime="/opt/own-sh/bin/sh -c"\necho hi\n```', "bash")
     assert plans[0][0][0]["args"]["runtime"] == ["/opt/own-sh/bin/sh", "-c"]
 
 
 def test_bash_fence_runtime_respects_inner_path_quotes():
-    from toas.runtime.executable_fence_lanes import extract_bash_exec_plans
+    from toas.runtime.executable_fence_lanes import extract_fence_plans
 
-    plans = extract_bash_exec_plans('```sh exec runtime="\'/opt/own sh/bin/sh\' -c"\necho hi\n```')
+    plans = extract_fence_plans('```sh exec runtime="\'/opt/own sh/bin/sh\' -c"\necho hi\n```', "bash")
     assert plans[0][0][0]["args"]["runtime"] == ["/opt/own sh/bin/sh", "-c"]
-    assert extract_bash_exec_plans('```sh exec runtime="\'broken"\necho hi\n```') == []
+    assert extract_fence_plans('```sh exec runtime="\'broken"\necho hi\n```', "bash") == []
 
 
 def test_transcript_config_override_selects_shell(tmp_path, monkeypatch):
