@@ -286,7 +286,6 @@ def test_shape_result_content_read_and_search_success():
     )
     assert numbered == (
         "[OK] read_file: a.txt\n"
-        "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)\n"
         f"```text toas-output kind=file source=workspace potency=inert path=a.txt:2-3 block_id={numbered_block_id}\n"
         "   2: beta\n"
         "   3: gamma\n"
@@ -312,7 +311,6 @@ def test_shape_result_content_read_and_search_success():
     )
     assert ranged == (
         "[OK] read_file: a.txt\n"
-        "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)\n"
         f"```text toas-output kind=file source=workspace potency=inert path=a.txt:2-3 block_id={ranged_block_id}\n"
         "beta\ngamma\n"
         "```"
@@ -1852,15 +1850,15 @@ def _shell(tmp_path, monkeypatch, line_count=3, **extra):
 @pytest.mark.parametrize(
     ("extra", "limits"),
     [
-        ({"threshold_lines": 100}, "Limits: 100 lines (declared), 4000 bytes (default)"),
-        ({"threshold_bytes": 900}, "Limits: 60 lines (default), 900 bytes (declared)"),
-        ({"spill_mode": "named"}, "Limits: 20 lines (named profile named), 4000 bytes (default), preview 7 lines (named profile named)"),
+        ({"threshold_lines": 100}, None),
+        ({"threshold_bytes": 900}, None),
+        ({"spill_mode": "named"}, None),
         ({"threshold_lines": 5000}, "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)"),
         ({"threshold_bytes": 9000}, "Limits: 60 lines (default), 5000 bytes (declared, clamped from 9000 by safety brake 5000)"),
         ({}, None),  # base defaults only: no noise
     ],
 )
-def test_unspilled_shell_result_reports_non_default_limits_once_outside_the_fence(tmp_path, monkeypatch, extra, limits):
+def test_unspilled_shell_result_reports_limits_only_when_clamped_by_brake(tmp_path, monkeypatch, extra, limits):
     out = _shell(tmp_path, monkeypatch, **extra)
     lines = out.splitlines()
     assert lines[0] == "[OK] shell: ran"
@@ -1897,12 +1895,13 @@ def test_spill_banner_states_effective_limits_sources_and_brake_clamps(tmp_path,
 @pytest.mark.parametrize(
     ("extra", "limits"),
     [
-        ({"bounded": True}, "Limits: 30 lines (bounded profile), 4000 bytes (default)"),
-        ({"bounded": True, "threshold_lines": 200}, "Limits: 200 lines (declared), 4000 bytes (default)"),
+        ({"bounded": True}, None),
+        ({"bounded": True, "threshold_lines": 200}, None),
+        ({"bounded": True, "threshold_lines": 5000}, "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)"),
         ({}, None),
     ],
 )
-def test_read_file_result_reports_limits_outside_the_fence(extra, limits):
+def test_read_file_result_reports_limits_only_when_clamped_by_brake(extra, limits):
     from toas.tools_cluster.rendering import active_spill_policy
 
     result = {"path": "a.txt", "content": "x\n", **extra}

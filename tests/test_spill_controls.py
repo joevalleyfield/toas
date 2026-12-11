@@ -79,9 +79,9 @@ def _shell_output(tmp_path, monkeypatch, mode="head", **controls):
     return shape_result_content(_call("shell", **controls))
 
 
-def test_max_lines_declaration_keeps_8kb_inline_and_states_limits(tmp_path, monkeypatch):
+def test_max_lines_declaration_keeps_8kb_inline_without_proactive_limits_note(tmp_path, monkeypatch):
     out = _shell_output(tmp_path, monkeypatch, max_lines=200)
-    assert out.splitlines()[1] == "Limits: 200 lines (declared), 50000 bytes (bounded profile), preview 200 lines (declared)"
+    assert "Limits:" not in out
     assert "spilled" not in out
     assert "200 " + "x" * 36 in out
 
@@ -203,7 +203,7 @@ def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(
     assert ranged["content"].splitlines() == [f"row-{i:03d}" for i in range(5, 16)]
     ranged_out = shape_result_content(ranged)
     assert "spilled to" not in ranged_out
-    assert "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)" in ranged_out
+    assert "Limits:" not in ranged_out
 
     unbounded = execute_call({"tool_name": "read_file", "args": {"path": "hundred.txt"}})
     assert "bounded" not in unbounded
@@ -238,8 +238,14 @@ def test_search_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_pa
     assert len(bounded["matches"]) == 120
     bounded_out = shape_result_content(bounded)
     assert "spilled to" not in bounded_out
-    assert "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)" in bounded_out
+    assert "Limits:" not in bounded_out
     assert "hit-120" in bounded_out
+
+    if mode == "normal":
+        clamped = execute_call({"tool_name": "search", "args": {"query": "hit-", "limit": 5, "max_lines": 5000}})
+        clamped_out = shape_result_content(clamped)
+        assert "spilled to" not in clamped_out
+        assert "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000)" in clamped_out
 
     unbounded = execute_call({"tool_name": "search", "args": {"query": "hit-", "limit": None}})
     assert "bounded" not in unbounded
@@ -290,7 +296,7 @@ def test_find_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path
     if mode != "timeout":
         bounded_out = shape_result_content(bounded)
         assert "spilled to" not in bounded_out
-        assert "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)" in bounded_out
+        assert "Limits:" not in bounded_out
         assert "120" in bounded_out
 
     omitted = execute_call({"tool_name": "find", "args": {**extra_args}})
