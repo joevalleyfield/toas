@@ -196,7 +196,7 @@ def _compact_shell_projection(call: dict) -> str | None:
     if not isinstance(args, dict):
         return None
 
-    if tool_name == "shell":
+    if tool_name in {"exec", "shell"}:
         argv = args.get("argv")
         if not (isinstance(argv, list) and argv and all(isinstance(part, str) and part for part in argv)):
             return None

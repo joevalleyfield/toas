@@ -7,7 +7,7 @@ protocol:
   instructions_ref: state/triage_instructions_v1
   tools:
     - read_file
-    - shell
+    - exec
 state_template:
   goal: ""
   status: investigating

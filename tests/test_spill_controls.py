@@ -36,7 +36,7 @@ def _call(name, **extra):
 
 
 def test_registry_keeps_tool_args_pure_and_declares_spill_controls_flag():
-    assert {"shell", "read_file", "search", "procedure", "replace_block"} <= set(SPILL_TOOLS)
+    assert {"exec", "read_file", "search", "procedure", "replace_block"} <= set(SPILL_TOOLS)
     assert "write_file" not in SPILL_TOOLS
     for tool in REGISTRY.values():
         assert set(tool.optional_args).isdisjoint(SPILL_CONTROLS)
@@ -166,8 +166,8 @@ STDOUT = "".join(f"{i} {'x' * 36}\n" for i in range(1, 201))
 
 def _shell_output(tmp_path, monkeypatch, mode="head", **controls):
     monkeypatch.chdir(tmp_path)
-    _stub(monkeypatch, "shell", {"stdout": STDOUT, "stderr": "", "spill_mode": mode})
-    return shape_result_content(_call("shell", **controls))
+    _stub(monkeypatch, "exec", {"stdout": STDOUT, "stderr": "", "spill_mode": mode})
+    return shape_result_content(_call("exec", **controls))
 
 
 def test_max_lines_declaration_keeps_8kb_inline_without_proactive_limits_note(tmp_path, monkeypatch):
@@ -229,9 +229,9 @@ def test_declared_max_lines_scales_head_tail_preview_and_lifts_byte_cap(
 ):
     monkeypatch.chdir(tmp_path)
     stdout = _numbered_lines(total_lines, width=34)
-    _stub(monkeypatch, "shell", {"stdout": stdout, "stderr": "", **extra_result})
+    _stub(monkeypatch, "exec", {"stdout": stdout, "stderr": "", **extra_result})
     with active_spill_policy(SpillPolicy(**policy_kwargs)):
-        out = shape_result_content(_call("shell", max_lines=max_lines))
+        out = shape_result_content(_call("exec", max_lines=max_lines))
     assert "Output exceeded threshold" in out
     assert expected_range in out
     assert "preview capped at" not in out
@@ -255,13 +255,13 @@ def test_max_preview_bytes_lifts_for_declared_max_bytes_and_stays_default_when_u
     monkeypatch.chdir(tmp_path)
     wide_stdout = _numbered_lines(60, width=380)  # ~23 KB total; 40-line preview ~15.6 KB
 
-    _stub(monkeypatch, "shell", {"stdout": wide_stdout, "stderr": ""})
-    declared_out = shape_result_content(_call("shell", max_bytes=20_000))
+    _stub(monkeypatch, "exec", {"stdout": wide_stdout, "stderr": ""})
+    declared_out = shape_result_content(_call("exec", max_bytes=20_000))
     assert "Output exceeded threshold" in declared_out
     assert "preview capped at" not in declared_out
     assert len(re.findall(r"^line-\d{4} x{380}$", declared_out, re.M)) == 40
 
-    default_out = shape_result_content(_call("shell"))
+    default_out = shape_result_content(_call("exec"))
     assert "Output exceeded threshold" in default_out
     assert "preview capped at 4000 bytes" in default_out
 

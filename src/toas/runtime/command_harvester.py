@@ -108,7 +108,7 @@ def extract_invocations_from_tool_call(
 
     results: list[HarvestedInvocation] = []
 
-    if tool_name == "shell":
+    if tool_name in {"exec", "shell"}:
         argv = args.get("argv")
         if isinstance(argv, list) and argv:
             inv = make_invocation(argv, origin=origin, tool_name=tool_name)

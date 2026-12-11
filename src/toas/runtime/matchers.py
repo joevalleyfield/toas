@@ -188,7 +188,7 @@ def legacy_shell_grants(allowed_commands: Sequence[str] | None = None) -> Payloa
 
             allowed = tools_mod._effective_shell_allowed()
 
-        if request.tool_name == "shell" and request.argv:
+        if request.tool_name in {"exec", "shell"} and request.argv:
             return True if shell_command_decision(request.argv[0], allowed).allowed else None
         if request.tool_name == "shell_script" and request.script:
             from ..tools_cluster.shell_ops import shell_script_segment_commands

@@ -25,7 +25,7 @@ template:
       options:
         profile: effective
         hidden_tools: effective
-        exclude_tools: [shell, shell_script, python_script, powershell_script]
+        exclude_tools: [exec, shell_script, python_script, powershell_script]
         inert_schema: true
         canonical_arguments_key: arguments
     - id: action-lane

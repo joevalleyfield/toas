@@ -166,10 +166,10 @@ def render_session_help_full() -> str:
     for name in sorted(TOOL_REGISTRY):
         tool = TOOL_REGISTRY[name]
         args_str = ", ".join(tool.required_args) if tool.required_args else "none"
-        if name == "shell":
+        if name == "exec":
             allowed = ", ".join(sorted(SHELL_ALLOWED))
             lines.append(f"  {name}  (args: {args_str})")
-            lines.append(f"    allowed commands: {allowed}")
+            lines.append(f"    allowed commands (shell.allowed_commands): {allowed}")
             lines.append("    timeout: any positive timeout_s; omitted values use shell.assistant_timeout_s")
             lines.append("    limits: workspace-bounded")
         else:
@@ -685,14 +685,14 @@ def _execute_plan_user_context(
         call_continue_on_error = bool(
             call.get("continue_on_error") if "continue_on_error" in call else continue_on_error
         )
-        if call.get("tool_name") in {"shell", "shell_script"}:
+        if call.get("tool_name") in {"exec", "shell", "shell_script"}:
             args = call.get("args")
             if not isinstance(args, dict):
                 nodes.append(
                     _render_executed_result(
                         attach_call_warnings(
                             {
-                                "tool_name": str(call.get("tool_name") or "shell"),
+                                "tool_name": str(call.get("tool_name") or "exec"),
                                 "ok": False,
                                 "summary": "invalid arguments",
                                 "error": "invalid arguments",
@@ -779,15 +779,15 @@ def _result_node_failed(node: dict) -> bool:
 
 
 def _plan_contains_shell(plan: list[dict]) -> bool:
-    return any(call.get("tool_name") in {"shell", "shell_script"} for call in plan if isinstance(call, dict))
+    return any(call.get("tool_name") in {"exec", "shell", "shell_script"} for call in plan if isinstance(call, dict))
 
 
 def _plan_is_single_shell(plan: list[dict]) -> bool:
-    return len(plan) == 1 and isinstance(plan[0], dict) and plan[0].get("tool_name") == "shell"
+    return len(plan) == 1 and isinstance(plan[0], dict) and plan[0].get("tool_name") in {"exec", "shell"}
 
 
 def _assistant_results_include_shell_block(results: list[dict]) -> bool:
-    shell_tool_names = {"shell", "shell_script"}
+    shell_tool_names = {"exec", "shell", "shell_script"}
 
     return any(
         (
@@ -799,7 +799,8 @@ def _assistant_results_include_shell_block(results: list[dict]) -> bool:
         or (
             isinstance(node.get("content"), str)
             and (
-                "tool shell disallows command" in str(node.get("content"))
+                "tool exec disallows command" in str(node.get("content"))
+                or "tool shell disallows command" in str(node.get("content"))
                 or "tool shell_script disallows command" in str(node.get("content"))
             )
         )

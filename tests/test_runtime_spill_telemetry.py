@@ -101,7 +101,7 @@ def test_aggregate_telemetry_is_bounded_deduplicated_and_matches_only_prior_exac
     assert report["tools"]["other"]["eligible_outputs"] == 1
     assert report["rereads"]["reference_pairs"] == 3
     assert report["rereads"]["read_file_confirmed_pairs"] == 1
-    assert report["rereads"]["by_tool"] == {"read_file": 1, "shell": 2, "shell_script": 0, "other": 0}
+    assert report["rereads"]["by_tool"] == {"read_file": 1, "exec": 0, "shell": 2, "shell_script": 0, "other": 0}
     exported = json.dumps(report)
     for secret in ("RAW_PRIVATE_OUTPUT", "REQUEST_SECRET", "LEGACY_SECRET", "DIRECT_OUTPUT_SECRET", "ib_known", "message-four"):
         assert secret not in exported

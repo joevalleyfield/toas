@@ -9,7 +9,7 @@ Related: `261128-native-tool-name-discoverability`; `261210-declared-output-boun
 
 # Rename the `shell` tool to `exec`
 
-Status: OPEN — contract agreed; ready to implement
+Status: CLOSED — implemented and verified
 
 ## Pressure
 
@@ -29,8 +29,13 @@ In `src/toas/tools.py`, `shell` takes `argv: list[str]` and runs a direct subpro
 
 ## Acceptance
 
-- [ ] `exec` is the registered, advertised tool in `REGISTRY`, capability prompts, `capability_help`, and tool guidance; `shell` is unadvertised.
-- [ ] Unadvertised `shell` calls and historical `events.jsonl` `tool_request`/`tool_result` records with `tool_name: "shell"` still normalize, authorize, execute/replay, and render without breaking.
-- [ ] `$ ...` shorthand and `xml_tool_call_lanes` follow the contract above (`exec` primary, `shell` unadvertised alias).
-- [ ] `[shell]` config keys, `/shell` operator commands, `shell_script`, and fence activation verbs remain intact, with updated descriptions clarifying that `shell.allowed_commands` governs `exec`.
-- [ ] Full `./scripts/check.sh` (including 100% coverage, `ruff`, `mypy`) passes.
+- [x] `exec` is the registered, advertised tool in `REGISTRY`, capability prompts, `capability_help`, and tool guidance; `shell` is unadvertised.
+- [x] Unadvertised `shell` calls and historical `events.jsonl` `tool_request`/`tool_result` records with `tool_name: "shell"` still normalize, authorize, execute/replay, and render without breaking.
+- [x] `$ ...` shorthand and `xml_tool_call_lanes` follow the contract above (`exec` primary, `shell` unadvertised alias).
+- [x] `[shell]` config keys, `/shell` operator commands, `shell_script`, and fence activation verbs remain intact, with updated descriptions clarifying that `shell.allowed_commands` governs `exec`.
+- [x] Full `./scripts/check.sh` (including 100% coverage, `ruff`, `mypy`) passes.
+
+## Verification
+
+- `./scripts/check.sh`: 4842 passed, 9 skipped, 17 deselected; 100.00% coverage (30,664 statements across 188 files); 17 acceptance tests passed; `ruff` and `mypy` (192 source files) passed.
+- Inspected rendered output of `render_capability_overview()` and `capability_help(topic="exec")`.

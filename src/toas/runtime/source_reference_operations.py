@@ -234,7 +234,7 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
             **run_context,
         )
 
-    if context.frontier_role == "user" and any(call.get("tool_name") in {"shell", "shell_script"} for call in plan):
+    if context.frontier_role == "user" and any(call.get("tool_name") in {"exec", "shell", "shell_script"} for call in plan):
         nodes = step_mod._execute_plan_user_context(
             plan,
             origin_role="user",
@@ -300,7 +300,7 @@ def _completed_shell_failure(node: dict) -> bool:
     payload = node.get("payload")
     return (
         isinstance(payload, dict)
-        and payload.get("tool_name") in {"shell", "shell_script"}
+        and payload.get("tool_name") in {"exec", "shell", "shell_script"}
         and type(payload.get("exit_code")) is int
     )
 

@@ -24,7 +24,7 @@ class _Tool:
 def _deps() -> CapabilityHelpDeps:
     return CapabilityHelpDeps(
         registry={
-            "shell": _Tool(("argv",)),
+            "exec": _Tool(("argv",)),
             "shell_script": _Tool(("script",)),
             "capability_help": _Tool(()),
             "replace_block": _Tool(("path", "search_block", "replacement_block")),
@@ -44,13 +44,13 @@ def test_capability_help_topic_resolution_and_selection():
     deps = _deps()
     assert resolve_capability_topic("tools", deps=deps) == "all"
     assert resolve_capability_topic("capaility_help", deps=deps) == "capability_help"
-    assert select_tools_for_topic("shell", deps=deps) == ("shell", "shell_script")
+    assert select_tools_for_topic("shell", deps=deps) == ("exec", "shell_script")
     assert select_tools_for_topic("all", deps=deps) == tuple(sorted(deps.registry))
 
 
 def test_capability_help_detail_lines_and_errors():
     deps = _deps()
-    lines = tool_detail_lines("shell", deps=deps)
+    lines = tool_detail_lines("exec", deps=deps)
     assert any("arguments.argv" in line for line in lines)
     assert any("default 900s" in line and "session_override" in line for line in lines)
     assert all("max 30" not in line for line in lines)
@@ -69,7 +69,7 @@ def test_run_capability_help_happy_and_error_paths():
     deps = _deps()
     out = run_capability_help({"topic": "shell"}, deps=deps)
     assert out["ok"] is True
-    assert out["tools"] == ["shell", "shell_script"]
+    assert out["tools"] == ["exec", "shell_script"]
 
     with pytest.raises(RuntimeError, match="unknown capability_help topic"):
         run_capability_help({"topic": "missing"}, deps=deps)
@@ -103,7 +103,7 @@ def test_tool_definitions_default_and_custom_registry():
     assert defs["search"]["required_args"] == ["query"]
     assert "default_args" in defs["search"]
     assert defs["read_file"]["arg_types"]["path"] == "str"
-    assert defs["shell"]["arg_types"]["argv"] == "list[str]"
+    assert defs["exec"]["arg_types"]["argv"] == "list[str]"
 
     # Custom registry with minimal ToolSpec
     from toas.tools_cluster.registry import ToolSpec

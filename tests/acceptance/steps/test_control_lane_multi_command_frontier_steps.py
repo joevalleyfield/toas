@@ -115,7 +115,7 @@ def then_verify_mixed_multi_instance_order(acceptance_state: dict) -> None:
     # Shell stdout is projected inside a `toas-output` fence; key on the fence
     # header so we anchor on the durable RESULT block rather than the streamed
     # stdout copy that precedes the result lanes.
-    i_shell1 = rendered.find("source=tool.shell potency=inert\nfirst-shell")
-    i_shell2 = rendered.find("source=tool.shell potency=inert\nsecond-shell")
+    i_shell1 = rendered.find("source=tool.exec potency=inert\nfirst-shell")
+    i_shell2 = rendered.find("source=tool.exec potency=inert\nsecond-shell")
     assert -1 not in (i_plan1, i_help, i_plan2, i_cli_help, i_shell1, i_shell2)
     assert i_plan1 < i_help < i_plan2 < i_cli_help < i_shell1 < i_shell2

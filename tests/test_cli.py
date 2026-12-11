@@ -1963,7 +1963,7 @@ def test_run_step_streaming_callable_result_includes_user_and_result_markers(fak
     out = capsys.readouterr().out
     assert "## TOAS:USER" in out
     assert "### RESULT" in out
-    assert "[OK] shell: exit=0" in out
+    assert "[OK] exec: exit=0" in out
 
 
 def test_stream_presenter_prompt_progress_dedupes_and_reports_diag(capsys):
@@ -2787,7 +2787,7 @@ def test_run_step_writes_shell_tool_request_and_result_records_for_dollar_tail(m
     n1_id = message_id_for(parent="n0", role="user", content="show cwd\n$ pwd")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
         {"id": n1_id, "parent": "n0", "role": "user", "content": "show cwd\n$ pwd", "metadata": {}},
-        {"kind": "tool_request", "related_to": n1_id, "payload": [{"tool_name": "shell", "args": {"argv": ["pwd"], "command": "pwd"}}]},
+        {"kind": "tool_request", "related_to": n1_id, "payload": [{"tool_name": "exec", "args": {"argv": ["pwd"], "command": "pwd"}}]},
         {
             "kind": "tool_result",
             "related_to": n1_id,
@@ -4829,7 +4829,7 @@ def test_mixed_step_recovers_partial_plan_and_later_shell(monkeypatch, tmp_path,
     cli.run_step()
     resumed = capsys.readouterr().out
     assert "echo: repaired" in resumed
-    assert "echo: shell-after" in resumed or "source=tool.shell potency=inert\nshell-after" in resumed
+    assert "echo: shell-after" in resumed or "source=tool.exec potency=inert\nshell-after" in resumed
     assert "ruby" in active_shell_scope_grants(read_log(str(events_path)))["session"]["removed"]
 
 
@@ -4893,7 +4893,7 @@ def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
     session.write_text(source, encoding="utf-8")
     cli.run_step()
     rendered = capsys.readouterr().out
-    assert "[OK] shell: exit=0" in rendered
+    assert "[OK] exec: exit=0" in rendered
     assert "[ERROR] /shell: invalid exact grant" in rendered
 
     events = read_log(str(events_path))
@@ -4904,7 +4904,7 @@ def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
 
     retry_marker = '\n\n## TOAS:USER\n\n/shell add "bad grant"'
     assert retry_marker in rendered
-    results_only = rendered[:rendered.rindex(retry_marker)].replace("[OK] shell: exit=0", "[OK] shell: victor-edited")
+    results_only = rendered[:rendered.rindex(retry_marker)].replace("[OK] exec: exit=0", "[OK] exec: victor-edited")
     session.write_text(f"{source}\n{results_only}\n\n## TOAS:USER\n\n/shell list\n", encoding="utf-8")
     cli.run_step()
     capsys.readouterr()
@@ -4961,7 +4961,7 @@ def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(mo
     )
     cli.run_step()
     fake_shell_subprocess.assert_called_once()
-    assert "[OK] shell" in capsys.readouterr().out
+    assert "[OK] exec" in capsys.readouterr().out
     assert events_path.read_bytes().startswith(original)
     events = _events_without_message_timestamps(events_path)
     assert sum(event.get("kind") == "command_request" and event["payload"]["args"][:1] == ["add"] for event in events) == 1

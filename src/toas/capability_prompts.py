@@ -10,7 +10,7 @@ _CORE_TOOLS = (
     "write_file",
     "replace_block",
     "apply_patch",
-    "shell",
+    "exec",
     "shell_script",
     "capability_help",
     "capture_task_thread",
@@ -38,8 +38,8 @@ def tool_summary(name: str) -> str:
         return "report largest Python files/functions/classes for decomposition planning"
     if name == "replace_range":
         return "replace an explicit line range in a workspace file; writes obey tool_writes.newline_style"
-    if name == "shell":
-        return "run bounded shell commands inside the workspace"
+    if name == "exec":
+        return "run bounded direct subprocess commands inside the workspace (argv without shell interpretation)"
     if name == "shell_script":
         return "run bounded shell scripts inside the workspace"
     if name == "replace_block":
@@ -59,8 +59,8 @@ def _shell_limits(
     commands = SHELL_ALLOWED if shell_allowed_commands is None else shell_allowed_commands
     allowed = ", ".join(sorted({str(cmd).strip() for cmd in commands if str(cmd).strip()})) or "(none)"
     return (
-        "shell/shell_script are workspace-bounded; timeout_s accepts any positive integer and omitted values use "
-        f"shell.assistant_timeout_s; allowed commands: {allowed}"
+        "exec/shell_script are workspace-bounded; timeout_s accepts any positive integer and omitted values use "
+        f"shell.assistant_timeout_s; allowed commands (shell.allowed_commands): {allowed}"
     )
 
 
@@ -90,8 +90,8 @@ def _tool_shape_hint(name: str) -> str:
         return "- operation: search\n  arguments:\n    query: TODO\n    path: ."
     if name == "find":
         return "- operation: find\n  arguments:\n    pattern: \"*.py\"\n    path: ."
-    if name == "shell":
-        return "- operation: shell\n  arguments:\n    argv: [\"pwd\"]"
+    if name == "exec":
+        return "- operation: exec\n  arguments:\n    argv: [\"pwd\"]"
     if name == "shell_script":
         return (
             "- operation: shell_script\n"
@@ -301,7 +301,7 @@ def render_capability_repo_work(
         lines.append("- `search` for searching workspace text (`arguments.query`, optional `arguments.path`) when explicit structured matches/limits are needed.")
     if "find" in visible:
         lines.append("- `find` for listing workspace files or directories (`arguments.path`, optional `arguments.pattern`, `arguments.kind`, `arguments.max_depth`, `arguments.limit`).")
-    if "shell" in visible:
+    if "exec" in visible or "shell_script" in visible:
         lines.append("- `shell` for bounded workspace-local commands (`arguments.argv` list[str], not `command`).")
         lines.append("- for fast first-pass repo discovery, prefer `$ rg ...` via user-shell shorthand before switching to structured `search`.")
     if "shell_script" in visible:

@@ -364,7 +364,7 @@ def _run_user_intent_candidate(  # noqa: PLR0913
         except RuntimeError as exc:
             detail = str(exc)
             payload = {
-                "tool_name": "shell",
+                "tool_name": "exec",
                 "ok": False,
                 "summary": detail,
                 "error": detail,
@@ -372,7 +372,7 @@ def _run_user_intent_candidate(  # noqa: PLR0913
             _append_nodes(
                 [
                     make_result_node(
-                        f"[ERROR] shell: {detail}",
+                        f"[ERROR] exec: {detail}",
                         origin_role=frontier_role,
                         origin_kind="user_shell",
                         payload=payload,
@@ -1179,7 +1179,7 @@ def _is_completed_shell_result(result: dict) -> bool:
     payload = result.get("payload")
     return (
         isinstance(payload, dict)
-        and payload.get("tool_name") in {"shell", "shell_script"}
+        and payload.get("tool_name") in {"exec", "shell", "shell_script"}
         and type(payload.get("exit_code")) is int
     )
 
@@ -1206,7 +1206,7 @@ def _append_plan_recovery_consequence(
         failed_result = results[failed_index]
         if _is_completed_shell_result(failed_result):
             payload = failed_result["payload"]
-            if payload["tool_name"] == "shell" and payload["exit_code"] != 0:
+            if payload["tool_name"] in {"exec", "shell"} and payload["exit_code"] != 0:
                 failed_result["_completed_command_failure"] = True
             return False
         source = extract_plan_source(frontier_content, plan=plan, isolate_flow=True)

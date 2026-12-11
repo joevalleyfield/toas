@@ -10,11 +10,11 @@ SCHEMA = "spill_telemetry.v0"
 _OBSERVATION_SCHEMA = "spill_observation.v0"
 _TOOL_BUCKETS = (
     "activate_skill", "apply_patch", "capability_help", "capture_task_thread", "code_survey",
-    "echo", "echo_block", "find", "get_structure", "interpreter_script", "powershell_script",
+    "echo", "echo_block", "exec", "find", "get_structure", "interpreter_script", "powershell_script",
     "procedure", "python_script", "read_file", "replace_block", "replace_range", "search",
     "shell", "shell_script", "skill", "write_file", "other",
 )
-_REFERENCE_TOOLS = frozenset({"read_file", "shell", "shell_script"})
+_REFERENCE_TOOLS = frozenset({"read_file", "exec", "shell", "shell_script"})
 _BLOCK_REFERENCE_RE = re.compile(r"\bib_[a-zA-Z0-9_-]+\b")
 _LINE_BUCKETS = ((0, 0, "0"), (1, 1, "1"), (2, 10, "2_10"), (11, 40, "11_40"), (41, 100, "41_100"), (101, 500, "101_500"), (501, None, "501_plus"))
 _BYTE_BUCKETS = ((0, 1023, "0_1k"), (1024, 4095, "1k_4k"), (4096, 16383, "4k_16k"), (16384, 65535, "16k_64k"), (65536, None, "64k_plus"))

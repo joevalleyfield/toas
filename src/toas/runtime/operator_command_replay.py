@@ -662,7 +662,7 @@ def _collect_replay_candidates(*, step_mod: Any, context: OperatorCommandContext
                             "index": idx,
                             "kind": "assistant_loose_command",
                             "preview": f"message #{idx} assistant loose command: $ {loose_command}",
-                            "plan": [{"tool_name": "shell", "args": {"argv": argv}}],
+                            "plan": [{"tool_name": "exec", "args": {"argv": argv}}],
                         }
                     )
     return replay_candidates

@@ -153,7 +153,7 @@ def test_state_templates_catalog_listing_and_loading():
     assert triage["name"] == "Triage State Template"
     assert triage["state_template"]["status"] == "investigating"
     assert "hypotheses" in triage["state_template"]
-    assert triage["protocol"]["tools"] == ["read_file", "shell"]
+    assert triage["protocol"]["tools"] == ["read_file", "exec"]
 
     # Loading with state/ prefix
     assert load_state_template("state/swe_v1") == swe
@@ -258,14 +258,14 @@ def test_expand_state_turn_protocol():
     assert set(expanded_swe["tools"].keys()) == {
         "read_file",
         "replace_block",
-        "shell",
+        "exec",
         "write_file",
     }
     assert expanded_swe["tools"]["read_file"]["required_args"] == ["path"]
     assert "start_line" in expanded_swe["tools"]["read_file"]["optional_args"]
     assert expanded_swe["tools"]["read_file"]["arg_types"]["path"] == "str"
-    assert expanded_swe["tools"]["shell"]["required_args"] == ["argv"]
-    assert expanded_swe["tools"]["shell"]["arg_types"]["argv"] == "list[str]"
+    assert expanded_swe["tools"]["exec"]["required_args"] == ["argv"]
+    assert expanded_swe["tools"]["exec"]["arg_types"]["argv"] == "list[str]"
     assert expanded_swe["schema"]["state_patch"] == "object"
     assert expanded_swe["schema"]["tool_calls"] == [
         {
@@ -280,9 +280,9 @@ def test_expand_state_turn_protocol():
     expanded_triage = expand_state_turn_protocol("triage_v1")
     assert expanded_triage["handle"] == "toas.state-step/triage_v1"
     assert "Maintain the minimal triage state" in expanded_triage["instructions"]
-    assert set(expanded_triage["tools"].keys()) == {"read_file", "shell"}
-    assert expanded_triage["tools"]["shell"]["required_args"] == ["argv"]
-    assert expanded_triage["tools"]["shell"]["arg_types"]["argv"] == "list[str]"
+    assert set(expanded_triage["tools"].keys()) == {"read_file", "exec"}
+    assert expanded_triage["tools"]["exec"]["required_args"] == ["argv"]
+    assert expanded_triage["tools"]["exec"]["arg_types"]["argv"] == "list[str]"
 
     # Target as None defaults to base
     expanded_none = expand_state_turn_protocol()

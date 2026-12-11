@@ -894,7 +894,7 @@ def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_pat
     nodes = parse_transcript(successor_file.read_text(encoding="utf-8"))
     roles = [node["role"] for node in nodes]
     assert roles == ["user", "user", "assistant", "user"]
-    assert "allowed commands: echo, pytest, uv" in nodes[0]["content"]
+    assert "allowed commands (shell.allowed_commands): echo, pytest, uv" in nodes[0]["content"]
     assert "/shell add pytest uv" in nodes[3]["content"]
     from toas.graph import project_llm_input_from_messages
     assert project_llm_input_from_messages(nodes)[-1]["content"] == (

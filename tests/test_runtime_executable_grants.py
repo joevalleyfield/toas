@@ -205,7 +205,7 @@ def test_tools_execute_plan_passes_execution_request_to_payload_hook(tmp_path, m
     assert seen[0][11] is None
     assert seen[2][0] == "shell_script"
     assert seen[2][2] == "echo hi"
-    assert seen[3][0] == "shell"
+    assert seen[3][0] == "exec"
     assert seen[3][1] == ("echo", "ok")
 
 

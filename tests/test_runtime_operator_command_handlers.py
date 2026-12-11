@@ -344,7 +344,7 @@ def test_prompt_workspace_prompt_renders_added_and_removed_shell_grants():
     from toas.tools import SHELL_ALLOWED
 
     expected_grants = ", ".join(sorted((SHELL_ALLOWED | {"git"}) - {"cat"}))
-    assert f"allowed commands: {expected_grants}" in out[0]["content"]
+    assert f"allowed commands (shell.allowed_commands): {expected_grants}" in out[0]["content"]
 
 
 def test_prompt_workspace_prompt_prefix_fallback_and_unknown(monkeypatch):

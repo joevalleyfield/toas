@@ -2035,14 +2035,14 @@ def test_extract_plan_accepts_argv_with_canonical_or_sibling_indentation(args_ke
         "```"
     )
     assert extract_plan(content) == [
-        {"tool_name": "shell", "args": {"argv": ["pwd"]}},
+        {"tool_name": "exec", "args": {"argv": ["pwd"]}},
         {"tool_name": "echo", "args": {"text": "next"}},
     ]
 
 
 def test_extract_plan_preserves_empty_arguments_in_recovered_argv():
     content = '```yaml\noperation: shell\narguments:\nargv: [echo, ""]\n```'
-    assert extract_plan(content) == [{"tool_name": "shell", "args": {"argv": ["echo", ""]}}]
+    assert extract_plan(content) == [{"tool_name": "exec", "args": {"argv": ["echo", ""]}}]
 
 
 @pytest.mark.parametrize("args_key,intent_key", [("arguments", "intent"), ("params", "intention")])
@@ -2092,13 +2092,13 @@ def test_extract_plan_does_not_recover_argv_in_provider_native_calls():
 def test_extract_plan_normalizes_command_sugar_to_shell_call():
     content = "```yaml\ncommand: pwd\n```"
 
-    assert extract_plan(content) == [{"tool_name": "shell", "args": {"argv": ["pwd"], "command": "pwd"}}]
+    assert extract_plan(content) == [{"tool_name": "exec", "args": {"argv": ["pwd"], "command": "pwd"}}]
 
 
 def test_extract_plan_normalizes_cmd_alias_to_shell_call():
     content = "```yaml\ncmd: pwd\n```"
 
-    assert extract_plan(content) == [{"tool_name": "shell", "args": {"argv": ["pwd"], "command": "pwd"}}]
+    assert extract_plan(content) == [{"tool_name": "exec", "args": {"argv": ["pwd"], "command": "pwd"}}]
 
 
 def test_extract_plan_rejects_conflicting_command_and_cmd_keys():
@@ -2150,7 +2150,7 @@ def test_extract_plan_normalizes_shell_command_inside_args():
         "```"
     )
 
-    assert extract_plan(content) == [{"tool_name": "shell", "args": {"argv": ["pwd"], "command": "pwd"}}]
+    assert extract_plan(content) == [{"tool_name": "exec", "args": {"argv": ["pwd"], "command": "pwd"}}]
 
 
 def test_extract_plan_rejects_conflicting_shell_argv_and_command():
@@ -2190,20 +2190,20 @@ def test_extract_plan_rejects_conflicting_callable_keys():
 
 def test_extract_user_shell_plan_supports_single_line_dollar_tail():
     content = "show cwd\n$ pwd"
-    assert extract_user_shell_plan(content) == [{"tool_name": "shell", "args": {"argv": ["pwd"], "command": "pwd"}}]
+    assert extract_user_shell_plan(content) == [{"tool_name": "exec", "args": {"argv": ["pwd"], "command": "pwd"}}]
 
 
 def test_extract_user_shell_plan_preserves_original_tail_command_text_for_globs():
     content = '$ cat "foo-*.md"'
     assert extract_user_shell_plan(content) == [
-        {"tool_name": "shell", "args": {"argv": ["cat", "foo-*.md"], "command": 'cat "foo-*.md"'}}
+        {"tool_name": "exec", "args": {"argv": ["cat", "foo-*.md"], "command": 'cat "foo-*.md"'}}
     ]
 
 
 def test_extract_user_shell_plan_supports_multiline_block_after_dollar():
     content = "$ cat <<'EOF'\nalpha\nEOF"
     assert extract_user_shell_plan(content) == [
-        {"tool_name": "shell", "args": {"argv": ["sh", "-lc", "cat <<'EOF'\nalpha\nEOF"], "command": "cat <<'EOF'\nalpha\nEOF"}}
+        {"tool_name": "exec", "args": {"argv": ["sh", "-lc", "cat <<'EOF'\nalpha\nEOF"], "command": "cat <<'EOF'\nalpha\nEOF"}}
     ]
 
 
@@ -2211,7 +2211,7 @@ def test_extract_user_shell_plan_preserves_multiline_quoted_argument_after_dolla
     content = '$ jj commit -m"subject\n\n- bullet one\n- bullet two"'
     assert extract_user_shell_plan(content) == [
         {
-            "tool_name": "shell",
+            "tool_name": "exec",
             "args": {
                 "argv": ["sh", "-lc", 'jj commit -m"subject\n\n- bullet one\n- bullet two"'],
                 "command": 'jj commit -m"subject\n\n- bullet one\n- bullet two"',
@@ -2223,7 +2223,7 @@ def test_extract_user_shell_plan_preserves_multiline_quoted_argument_after_dolla
 def test_extract_user_shell_plan_supports_tail_yaml_command_multiline():
     content = "```yaml\ncommand: |\n  cat <<'EOF'\n  alpha\n  EOF\n```"
     assert extract_user_shell_plan(content) == [
-        {"tool_name": "shell", "args": {"argv": ["sh", "-lc", "cat <<'EOF'\nalpha\nEOF"], "command": "cat <<'EOF'\nalpha\nEOF"}}
+        {"tool_name": "exec", "args": {"argv": ["sh", "-lc", "cat <<'EOF'\nalpha\nEOF"], "command": "cat <<'EOF'\nalpha\nEOF"}}
     ]
 
 
@@ -2844,22 +2844,22 @@ def test_graph_additional_coverage(tmp_path, monkeypatch):
     
     # structured command returning early because it matches a single shell tool plan
     assert extract_user_shell_plan("```yaml\ncommand: |\n  echo 1\n  echo 2\n```") == [
-        {"tool_name": "shell", "args": {"argv": ["sh", "-lc", "echo 1\necho 2"], "command": "echo 1\necho 2"}}
+        {"tool_name": "exec", "args": {"argv": ["sh", "-lc", "echo 1\necho 2"], "command": "echo 1\necho 2"}}
     ]
 
     # structured command containing newline (not returning early via plan_with_status because of name conflict)
     assert extract_user_shell_plan("```yaml\ntool_name: conflict\ncommand: |\n  echo 1\n  echo 2\n```") == [
-        {"tool_name": "shell", "args": {"argv": ["sh", "-lc", "echo 1\necho 2"], "command": "echo 1\necho 2"}}
+        {"tool_name": "exec", "args": {"argv": ["sh", "-lc", "echo 1\necho 2"], "command": "echo 1\necho 2"}}
     ]
 
     # structured command with parse failure
     assert extract_user_shell_plan("```yaml\ntool_name: conflict\ncommand: echo 'unclosed quote\n```") == [
-        {"tool_name": "shell", "args": {"argv": ["sh", "-lc", "echo 'unclosed quote"], "command": "echo 'unclosed quote"}}
+        {"tool_name": "exec", "args": {"argv": ["sh", "-lc", "echo 'unclosed quote"], "command": "echo 'unclosed quote"}}
     ]
 
     # structured command with successful parser output
     assert extract_user_shell_plan("```yaml\ntool_name: conflict\ncommand: echo 1\n```") == [
-        {"tool_name": "shell", "args": {"argv": ["echo", "1"], "command": "echo 1"}}
+        {"tool_name": "exec", "args": {"argv": ["echo", "1"], "command": "echo 1"}}
     ]
 
     # 9. append_nodes empty return

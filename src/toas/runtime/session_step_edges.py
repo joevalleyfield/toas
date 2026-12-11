@@ -203,7 +203,7 @@ def _write_ordered_intent_records(
             plan = intent["value"][:len(results)]
             toolset = intent.get("toolset")
         elif kind == "shell":
-            plan = [{"tool_name": "shell", "args": intent["value"]}]
+            plan = [{"tool_name": "exec", "args": intent["value"]}]
             toolset = None
         else:
             plan = {"unsupported_exec": intent["value"]}
@@ -291,13 +291,13 @@ def stitch_frontier_records(
             denial = payload.get("grant_denial")
             if (
                 denial is not None
-                and denial["tool_name"] == "shell"
+                and denial["tool_name"] in {"exec", "shell"}
                 and denial["plan_index"] == 0
                 and isinstance(persisted_plan, list)
                 and 0 <= denial["operation_index"] < len(persisted_plan)
             ):
                 operation = persisted_plan[denial["operation_index"]]
-                if operation.get("tool_name") == "shell" and operation.get("args", {}).get("argv") == denial["argv"]:
+                if operation.get("tool_name") in {"exec", "shell"} and operation.get("args", {}).get("argv") == denial["argv"]:
                     occurrence["command_decision"] = operation
                     node["_command_decision_id"] = execution_id
             write_tool_result_record(

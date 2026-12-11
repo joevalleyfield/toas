@@ -1964,12 +1964,12 @@ def test_execute_frontier_consequences_user_shell_runtime_error_becomes_projecta
     assert consequences == [
         {
             "role": "result",
-            "content": "[ERROR] shell: tool shell timed out after 1s",
+            "content": "[ERROR] exec: tool shell timed out after 1s",
             "origin_role": "user",
             "origin_kind": "user_shell",
             "projection_lane": "user",
             "payload": {
-                "tool_name": "shell",
+                "tool_name": "exec",
                 "ok": False,
                 "summary": "tool shell timed out after 1s",
                 "error": "tool shell timed out after 1s",
@@ -2708,11 +2708,11 @@ def test_append_plan_recovery_consequence_discards_staged_suffix_after_nonzero_s
 
 
 def test_append_plan_recovery_consequence_retries_shell_failure_without_completed_exit():
-    shell = {"tool_name": "shell", "args": {"argv": ["missing-command"]}}
+    shell = {"tool_name": "exec", "args": {"argv": ["missing-command"]}}
     result = _result(
         "launch failed",
         payload={
-            "tool_name": "shell",
+            "tool_name": "exec",
             "ok": False,
             "exit_code": None,
             "error": "launch failed",
@@ -3134,7 +3134,7 @@ def test_run_step_end_to_end_with_compact_telemetry(python_command):
     result_node = consequences[0]
     assert result_node["role"] == "result"
     assert result_node["turn_id"] == "alpha.p1.o1"
-    assert "### RESULT [alpha.p1.o1 OK shell" in result_node["result_marker"]
+    assert "### RESULT [alpha.p1.o1 OK exec" in result_node["result_marker"]
 
 
 def test_run_step_callable_near_miss_with_compact_telemetry():
@@ -3540,7 +3540,7 @@ def test_run_step_edits_result_turn_as_fresh_branch_and_attributes_result_to_it(
     assert edited_user["turn_id"] != "romeo-2"
     assert "### RESULT [romeo-2.p1.o1 OK write_file" in edited_user["content"]
     assert shell_result["turn_id"] == f"{edited_user['turn_id']}.p1.o1"
-    assert shell_result["result_marker"].startswith(f"### RESULT [{edited_user['turn_id']}.p1.o1 OK shell ")
+    assert shell_result["result_marker"].startswith(f"### RESULT [{edited_user['turn_id']}.p1.o1 OK exec ")
     assert log == original_log
 
 

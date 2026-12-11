@@ -47,7 +47,8 @@ def test_get_tool_returns_registered_tool():
 
 def test_registry_contains_echo():
     assert "echo" in REGISTRY
-    assert "shell" in REGISTRY
+    assert "exec" in REGISTRY
+    assert "shell" not in REGISTRY
     assert "shell_script" in REGISTRY
     assert "python_script" in REGISTRY
     assert "powershell_script" in REGISTRY
@@ -196,7 +197,7 @@ def test_execute_plan_applies_executable_grant_policy_to_shell_calls(fake_shell_
         shell_allowed_commands=["uv"],
     )
     assert denied[0]["ok"] is False
-    assert "tool shell disallows runtime: uv run pytest --network (grant policy matcher)" in denied[0]["error"]
+    assert "tool exec disallows runtime: uv run pytest --network (grant policy matcher)" in denied[0]["error"]
 
     allowed = execute_plan(
         [{"tool_name": "shell", "args": {"argv": ["uv", "run", "pytest"]}}],
@@ -320,7 +321,7 @@ def test_step_execute_plan_forwards_executable_grant_policy(fake_shell_subproces
         executable_grant_policy=deny_policy,
     )
     assert results[0]["payload"]["ok"] is False
-    assert "tool shell disallows runtime: echo hi (grant policy default)" in results[0]["payload"]["error"]
+    assert "tool exec disallows runtime: echo hi (grant policy default)" in results[0]["payload"]["error"]
 
 
 def test_phase0_contract_core_tool_required_args_are_stable():
@@ -329,7 +330,7 @@ def test_phase0_contract_core_tool_required_args_are_stable():
     assert REGISTRY["replace_block"].required_args == ("path", "search_block", "replacement_block")
     assert REGISTRY["apply_patch"].required_args == ("patch",)
     assert REGISTRY["code_survey"].required_args == ()
-    assert REGISTRY["shell"].required_args == ("argv",)
+    assert REGISTRY["exec"].required_args == ("argv",)
     assert REGISTRY["shell_script"].required_args == ("script",)
 
 
@@ -775,7 +776,7 @@ def test_capability_help_tool_returns_core_topic_details():
     result = execute_call({"tool_name": "capability_help", "args": {"topic": "core"}})
     assert result["ok"] is True
     assert result["topic"] == "core"
-    assert "shell" in result["tools"]
+    assert "exec" in result["tools"]
     assert "apply_patch" in result["tools"]
     assert "capability help: core" in result["content"]
     assert "tool_writes.newline_style" in result["content"]
@@ -791,7 +792,7 @@ def test_capability_help_tool_supports_single_tool_topic():
 def test_capability_help_shell_topic_includes_both_shell_lanes():
     result = execute_call({"tool_name": "capability_help", "args": {"topic": "shell"}})
     assert result["ok"] is True
-    assert result["tools"] == ["shell", "shell_script"]
+    assert result["tools"] == ["exec", "shell_script"]
     shell, shell_script = result["content"].split("- `shell_script`:", 1)
     for detail in (shell, shell_script):
         assert "optional `arguments.cwd`" in detail
@@ -943,7 +944,7 @@ def test_shell_tool_runs_allowed_command(monkeypatch, tmp_path):
         content = execute_call({"tool_name": "shell", "args": {"argv": argv}})
 
     assert content == {
-        "tool_name": "shell",
+        "tool_name": "exec",
         "ok": True,
         "summary": "exit=0",
         "argv": argv,
@@ -955,9 +956,19 @@ def test_shell_tool_runs_allowed_command(monkeypatch, tmp_path):
     }
 
 
+def test_shell_alias_resolves_to_exec_without_registry_advertisement():
+    from toas.tools import get_tool
+
+    assert "shell" not in REGISTRY
+    assert get_tool("shell") is REGISTRY["exec"]
+    result = execute_call({"tool_name": "shell", "args": {"argv": ["pwd"]}})
+    assert result["tool_name"] == "exec"
+    assert result["ok"] is True
+
+
 def test_shell_tool_rejects_disallowed_command():
-    with pytest.raises(RuntimeError, match="tool shell disallows command: python .*override needed"):
-        execute_call({"tool_name": "shell", "args": {"argv": ["python", "-V"]}})
+    with pytest.raises(RuntimeError, match="tool exec disallows command: python .*override needed"):
+        execute_call({"tool_name": "exec", "args": {"argv": ["python", "-V"]}})
 
 
 def test_shell_tool_accepts_prefix_grant():
@@ -968,8 +979,8 @@ def test_shell_tool_accepts_prefix_grant():
 
 
 def test_shell_tool_rejects_cwd_outside_workspace():
-    with pytest.raises(RuntimeError, match="tool shell disallows cwd outside workspace"):
-        execute_call({"tool_name": "shell", "args": {"argv": ["pwd"], "cwd": "../.."}})
+    with pytest.raises(RuntimeError, match="tool exec disallows cwd outside workspace"):
+        execute_call({"tool_name": "exec", "args": {"argv": ["pwd"], "cwd": "../.."}})
 
 
 def test_shell_tool_rejects_bad_timeout():
@@ -1062,7 +1073,7 @@ def test_shell_script_tool_rejects_disallowed_segmented_command():
 def test_user_shell_allows_unrestricted_command(fake_shell_subprocess):
     content = run_user_shell(["python", "-V"])
 
-    assert content["tool_name"] == "shell"
+    assert content["tool_name"] == "exec"
     assert content["argv"] == ["python", "-V"]
     assert content["exit_code"] == 0
 
@@ -1071,7 +1082,7 @@ def test_user_shell_allows_cwd_outside_workspace(fake_shell_subprocess):
     content = run_user_shell(["pwd"], cwd="/")
     expected_root = str(Path("/").resolve())
 
-    assert content["tool_name"] == "shell"
+    assert content["tool_name"] == "exec"
     # Validate the cwd was resolved correctly through the call chain
     call_kwargs = fake_shell_subprocess.call_args.kwargs
     assert str(call_kwargs["cwd"]) == expected_root
@@ -1080,7 +1091,7 @@ def test_user_shell_allows_cwd_outside_workspace(fake_shell_subprocess):
 def test_user_shell_allows_empty_string_argument(fake_shell_subprocess):
     content = run_user_shell(["printf", "%s", "", "ok"])
 
-    assert content["tool_name"] == "shell"
+    assert content["tool_name"] == "exec"
     assert content["ok"] is True
     assert content["argv"] == ["printf", "%s", "", "ok"]
 
@@ -1088,7 +1099,7 @@ def test_user_shell_allows_empty_string_argument(fake_shell_subprocess):
 def test_user_shell_reports_needs_shell_for_operator_tokens():
     content = run_user_shell(["find", ".", "-type", "f", "|", "head", "-5"])
 
-    assert content["tool_name"] == "shell"
+    assert content["tool_name"] == "exec"
     assert content["ok"] is False
     assert content["summary"] == "needs shell"
     assert "operator '|'" in content["stderr"]
@@ -1131,7 +1142,7 @@ def test_user_shell_auto_executes_with_shell_when_command_needs_shell(fake_shell
         command="find . -type f | head -1",
     )
 
-    assert content["tool_name"] == "shell"
+    assert content["tool_name"] == "exec"
     assert content["ok"] is True
     assert content["argv"][2] == "find . -type f | head -1"
     assert Path(content["argv"][0]).stem in {"sh", "bash"}
@@ -1145,7 +1156,7 @@ def test_user_shell_needs_shell_hint_preserves_escaped_grouping(fake_shell_subpr
         command=r"find . -type f \( -name \"*.py\" \) | head -1",
     )
 
-    assert content["tool_name"] == "shell"
+    assert content["tool_name"] == "exec"
     assert content["ok"] is True
     assert content["argv"][2] == r"find . -type f \( -name \"*.py\" \) | head -1"
     assert Path(content["argv"][0]).stem in {"sh", "bash"}
@@ -1158,7 +1169,7 @@ def test_execute_shell_call_user_accepts_command_without_argv(fake_shell_subproc
         base_cwd=".",
     )
 
-    assert result["tool_name"] == "shell"
+    assert result["tool_name"] == "exec"
     assert result["ok"] is True
     assert result["argv"] == ["printf", "hi"]
 
@@ -1170,7 +1181,7 @@ def test_execute_shell_call_user_command_with_shell_operator_without_argv(fake_s
         base_cwd=".",
     )
 
-    assert result["tool_name"] == "shell"
+    assert result["tool_name"] == "exec"
     assert result["ok"] is True
     assert result["argv"][2] == "printf 'alpha\\n' | head -1"
     assert Path(result["argv"][0]).stem in {"sh", "bash"}
@@ -2423,7 +2434,7 @@ def test_tool_definitions_exposed():
     assert defs["read_file"]["required_args"] == ["path"]
     assert "start_line" in defs["read_file"]["optional_args"]
     assert defs["read_file"]["arg_types"]["path"] == "str"
-    assert defs["shell"]["arg_types"]["argv"] == "list[str]"
+    assert defs["exec"]["arg_types"]["argv"] == "list[str]"
     assert defs["write_file"]["arg_types"]["content"] == "str"
     assert defs["replace_block"]["arg_types"]["ensure_trailing_newline"] == "bool"
 

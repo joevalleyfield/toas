@@ -86,7 +86,7 @@ def test_load_prompt_asset_renders_dynamic_capability_prompt():
     }
     assert "`read_file`" in asset.content
     assert "`search`" in asset.content
-    assert "`shell`" in asset.content
+    assert "`exec`" in asset.content
     assert "workspace-bounded" in asset.content
 
 
@@ -838,18 +838,18 @@ def test_prompt_ref_aliases_resolve_to_canonical_assets(alias: str, canonical: s
 
 def test_prompt_renders_effective_shell_allowed_commands():
     rendered = load_prompt_ref("code-fences", shell_allowed_commands=("git", "rg"))
-    assert "allowed commands: git, rg" in rendered
-    assert "allowed commands: awk, cat" not in rendered
+    assert "allowed commands (shell.allowed_commands): git, rg" in rendered
+    assert "allowed commands (shell.allowed_commands): awk, cat" not in rendered
 
     empty_rendered = load_prompt_ref("code-fences", shell_allowed_commands=())
-    assert "allowed commands: (none)" in empty_rendered
+    assert "allowed commands (shell.allowed_commands): (none)" in empty_rendered
 
     constrained = load_prompt_ref(
         "default",
         constraints=["tools-guidance-core"],
         shell_allowed_commands=("git", "rg"),
     )
-    assert constrained.count("allowed commands: git, rg") == 2
+    assert constrained.count("allowed commands (shell.allowed_commands): git, rg") == 2
 
 
 SPILL_CONTRACT_SENTENCE = (

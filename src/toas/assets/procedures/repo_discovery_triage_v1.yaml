@@ -1,12 +1,12 @@
 description: Repo-local discovery and quick triage for a new working session.
 steps:
-  - operation: shell
+  - operation: exec
     params:
       argv: ["pwd"]
-  - operation: shell
+  - operation: exec
     params:
       argv: ["ls", "-la"]
-  - operation: shell
+  - operation: exec
     params:
       argv: ["ls", "-1", "tasks/open"]
   - operation: search

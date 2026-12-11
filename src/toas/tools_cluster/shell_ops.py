@@ -52,7 +52,7 @@ def _append_shell_diag(entry: dict) -> None:
 def normalize_shell_argv(
     argv: Any,
     *,
-    tool_name: str = "shell",
+    tool_name: str = "exec",
     error_prefix: str | None = None,
 ) -> list[str]:
     prefix = error_prefix or f"invalid arguments for tool {tool_name}"
@@ -119,16 +119,16 @@ def validate_shell_args(
     workspace_path_fn,
     effective_shell_allowed,
 ) -> tuple[list[str], Path, int, dict[str, str] | None]:
-    argv = normalize_shell_argv(args.get("argv"), tool_name="shell")
+    argv = normalize_shell_argv(args.get("argv"), tool_name="exec")
     if effective_shell_allowed is not None and not shell_command_decision(argv[0], effective_shell_allowed).allowed:
         raise RuntimeError(
-            f"tool shell disallows command: {argv[0]} "
+            f"tool exec disallows command: {argv[0]} "
             "(override needed; stage in user context to run unbounded)"
         )
 
     cwd, timeout_s, env = _validate_workspace_exec_args(
         args,
-        tool_name="shell",
+        tool_name="exec",
         workspace_path_fn=workspace_path_fn,
     )
     return argv, cwd, timeout_s, env
@@ -223,7 +223,7 @@ def run_subprocess(
     timeout_s: int | None,
     env: dict[str, str] | None = None,
     stream_stdout_override: bool | None = None,
-    tool_name: str = "shell",
+    tool_name: str = "exec",
     input: str | None = None,
 ) -> dict:
     if isinstance(argv, PreparedLaunch):
@@ -274,7 +274,7 @@ def _shape_subprocess_result(*, argv: list[str], cwd: Path, completed: subproces
     if stderr:
         parts.append(f"stderr:\n{stderr}")
     return {
-        "tool_name": "shell",
+        "tool_name": "exec",
         "ok": completed.returncode == 0,
         "summary": f"exit={completed.returncode}",
         "argv": argv,
@@ -442,7 +442,7 @@ def _resolve_user_shell_execution(*, argv: list[str], command: str | None, workd
 
 def _needs_shell_result(*, argv: list[str], cwd: Path, hint: str) -> dict:
     return {
-        "tool_name": "shell",
+        "tool_name": "exec",
         "ok": False,
         "summary": "needs shell",
         "argv": argv,
@@ -465,7 +465,7 @@ def execute_shell_call(
     env_overrides: dict[str, str | None] | None = None,
     spill_controls: Mapping[str, Any] | None = None,
 ) -> dict:
-    declared_controls = extract_spill_controls(spill_controls or {}, args, tool_name="shell")
+    declared_controls = extract_spill_controls(spill_controls or {}, args, tool_name="exec")
     spill_script = None
     if context == "assistant":
         started = time.time()
@@ -551,7 +551,7 @@ def execute_shell_call(
     apply_shell_spill_options(
         result,
         args,
-        tool_name="shell",
+        tool_name="exec",
         script=spill_script,
     )
     apply_spill_controls(result, declared_controls)

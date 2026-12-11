@@ -53,7 +53,7 @@ def _parse_function_block(fn_name: str, body: str) -> dict[str, Any] | None:
         return {"tool_name": fn_name, "args": args}
 
     stripped = body.strip()
-    if fn_name == "shell" and stripped:
+    if fn_name in {"shell", "shell_script"} and stripped:
         return {"tool_name": "shell_script", "args": {"script": stripped}}
     if not stripped:
         return {"tool_name": fn_name, "args": {}}

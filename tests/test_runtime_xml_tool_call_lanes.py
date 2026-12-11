@@ -125,3 +125,17 @@ def test_xml_tool_call_integrates_with_intent_arbitration_and_frontier_extractio
     assert extracted_bad == []
     assert len(skipped_bad) == 1
     assert "unknown tool" in skipped_bad[0]
+
+
+def test_xml_tool_call_normalizes_exec_shell_and_shell_script():
+    content = (
+        '<tool_call>\n<function=exec>\n<parameter=argv>["pwd"]</parameter>\n</function>\n</tool_call>\n\n'
+        '<tool_call>\n<function=shell>\n<parameter=argv>["ls"]</parameter>\n</function>\n</tool_call>\n\n'
+        '<tool_call>\n<function=shell_script>\n<parameter=script>echo hi</parameter>\n</function>\n</tool_call>'
+    )
+    plans = extract_xml_tool_call_plans(content)
+    assert [p[0][0] for p in plans] == [
+        {"tool_name": "exec", "args": {"argv": ["pwd"]}},
+        {"tool_name": "exec", "args": {"argv": ["ls"]}},
+        {"tool_name": "shell_script", "args": {"script": "echo hi"}},
+    ]

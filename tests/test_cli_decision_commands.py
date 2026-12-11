@@ -57,7 +57,7 @@ def test_decision_start_adopts_completed_result_before_model_failure(decision_cl
     )
 
     def fail_generation(messages, **kwargs):
-        assert "[OK] shell" in messages[-1]["content"]
+        assert "[OK] exec" in messages[-1]["content"]
         raise RuntimeError("fixture model unavailable")
 
     monkeypatch.setattr(step_generation_runtime, "generate_assistant_message", fail_generation)
@@ -66,7 +66,7 @@ def test_decision_start_adopts_completed_result_before_model_failure(decision_cl
         run("start", "2")
 
     saved = transcript.read_text()
-    assert saved.count("[OK] shell") == 1
+    assert saved.count("[OK] exec") == 1
     assert "toas-command-decision" not in saved
     assert not Path("inbox").exists()
     marker = Path("prefix-marker")

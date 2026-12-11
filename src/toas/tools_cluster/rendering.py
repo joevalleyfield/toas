@@ -893,16 +893,16 @@ def _repair_hint_for_error(*, tool_name: str, detail: str) -> str | None:
                 ]
             )
 
-    if tool_name == "shell":
+    if tool_name in {"exec", "shell"}:
         if "argv must be a non-empty list[str]" in detail or "must be a string or scalar" in detail:
             return (
-                "- operation: shell\n"
+                f"- operation: {tool_name}\n"
                 "  arguments:\n"
                 "    argv: [\"pwd\"]"
             )
         if "cwd must be a string" in detail:
             return (
-                "- operation: shell\n"
+                f"- operation: {tool_name}\n"
                 "  arguments:\n"
                 "    argv: [\"pwd\"]\n"
                 "    cwd: \".\""
@@ -940,6 +940,11 @@ def _repair_hint_for_error(*, tool_name: str, detail: str) -> str | None:
 
 
 RESULT_RENDERERS: dict[str, Callable[[dict], str]] = {
+    "exec": lambda result: render_shell_result(
+        result,
+        status="OK" if result["ok"] else "ERROR",
+        tool_name=result["tool_name"],
+    ),
     "shell": lambda result: render_shell_result(
         result,
         status="OK" if result["ok"] else "ERROR",

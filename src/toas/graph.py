@@ -1625,7 +1625,10 @@ def _normalize_tool_call(item: object) -> tuple[dict | None, str | None]:
     if not isinstance(normalized_args, dict):
         return None, "arguments must be a mapping"
 
-    if name.strip() == "shell":
+    raw_name = name.strip()
+    canonical_name = "exec" if raw_name == "shell" else raw_name
+
+    if canonical_name == "exec":
         # A misplaced sequence can still be valid YAML, leaving the arguments
         # mapping empty. Recover only an explicit local shell call with no
         # other misplaced payload fields.
@@ -1677,7 +1680,7 @@ def _normalize_tool_call(item: object) -> tuple[dict | None, str | None]:
     if any(value != normalized_intent for value in intent_values):
         return None, "conflicting intent keys: intent and intention"
     normalized: dict = {
-        "tool_name": name.strip(),
+        "tool_name": canonical_name,
         "args": {
             key: value
             for key, value in normalized_args.items()
@@ -1741,7 +1744,7 @@ def _normalize_shell_call_from_command(command: str) -> tuple[dict | None, str |
     else:
         parsed = shell_argv_from_command(cleaned)
         argv = parsed if parsed is not None else ["sh", "-lc", cleaned]
-    return {"tool_name": "shell", "args": {"argv": argv, "command": cleaned}}, None
+    return {"tool_name": "exec", "args": {"argv": argv, "command": cleaned}}, None
 
 
 def normalize_tool_plan(parsed: object) -> tuple[list[dict] | None, str | None]:
@@ -1815,16 +1818,16 @@ def extract_user_shell_plan(content: str):
     tail_command, tail_complete = extract_user_tail_shell_command_with_status(content)
     if tail_command is not None and tail_complete:
         if "\n" in tail_command:
-            return [{"tool_name": "shell", "args": {"argv": ["sh", "-lc", tail_command], "command": tail_command}}]
+            return [{"tool_name": "exec", "args": {"argv": ["sh", "-lc", tail_command], "command": tail_command}}]
         argv = shell_argv_from_command(tail_command)
         if argv is None:
             return None
-        return [{"tool_name": "shell", "args": {"argv": argv, "command": tail_command}}]
+        return [{"tool_name": "exec", "args": {"argv": argv, "command": tail_command}}]
 
     plan, _ = extract_plan_with_status(content, yaml_position="tail")
     if isinstance(plan, list) and len(plan) == 1:
         call = plan[0]
-        if call.get("tool_name") == "shell":
+        if call.get("tool_name") == "exec":
             args = call.get("args")
             if isinstance(args, dict):
                 argv = args.get("argv")
@@ -1835,11 +1838,11 @@ def extract_user_shell_plan(content: str):
     if command is None:
         return None
     if "\n" in command:
-        return [{"tool_name": "shell", "args": {"argv": ["sh", "-lc", command], "command": command}}]
+        return [{"tool_name": "exec", "args": {"argv": ["sh", "-lc", command], "command": command}}]
     argv = shell_argv_from_command(command)
     if argv is None:
-        return [{"tool_name": "shell", "args": {"argv": ["sh", "-lc", command], "command": command}}]
-    return [{"tool_name": "shell", "args": {"argv": argv, "command": command}}]
+        return [{"tool_name": "exec", "args": {"argv": ["sh", "-lc", command], "command": command}}]
+    return [{"tool_name": "exec", "args": {"argv": argv, "command": command}}]
 
 
 _CROCKFORD_BASE32_TABLE = str.maketrans(

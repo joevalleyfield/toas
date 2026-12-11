@@ -586,10 +586,10 @@ def execute_shell_call(
 
     def authorize(launch: PreparedLaunch) -> None:
         assert policy is not None
-        request = _build_execution_request(launch, tool_name="shell")
+        request = _build_execution_request(launch, tool_name="exec")
         decision = policy.evaluate_request(request)
         if not decision.allowed:
-            raise ExecutableGrantDenied("shell", request.argv, decision)
+            raise ExecutableGrantDenied("exec", request.argv, decision)
 
     return execute_shell_call_cluster(
         args,
@@ -677,8 +677,8 @@ REGISTRY = {
         runner=_run_echo,
         arg_types={"text": "str"},
     ),
-    "shell": Tool(
-        name="shell",
+    "exec": Tool(
+        name="exec",
         required_args=("argv",),
         runner=_run_shell,
         spill_controls=True,

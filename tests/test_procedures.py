@@ -40,9 +40,9 @@ def test_migrated_repo_discovery_procedure_preserves_plan_and_listing():
     asset = load_procedure("repo_discovery_triage_v1")
     assert asset.description == "Repo-local discovery and quick triage for a new working session."
     assert asset.plan == [
-        {"tool_name": "shell", "args": {"argv": ["pwd"]}},
-        {"tool_name": "shell", "args": {"argv": ["ls", "-la"]}},
-        {"tool_name": "shell", "args": {"argv": ["ls", "-1", "tasks/open"]}},
+        {"tool_name": "exec", "args": {"argv": ["pwd"]}},
+        {"tool_name": "exec", "args": {"argv": ["ls", "-la"]}},
+        {"tool_name": "exec", "args": {"argv": ["ls", "-1", "tasks/open"]}},
         {
             "tool_name": "search",
             "args": {"query": "TODO|FIXME", "path": "src", "regex": True, "limit": 30},

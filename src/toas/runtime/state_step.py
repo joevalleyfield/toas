@@ -1186,7 +1186,7 @@ def pending_shell_commands(pending_tools: list[dict[str, Any]] | None) -> tuple[
 
     commands: list[str] = []
     for call in pending_tools or []:
-        if call.get("tool_name") != "shell":
+        if call.get("tool_name") not in {"exec", "shell"}:
             continue
         args = call.get("args") or {}
         argv = args.get("argv")

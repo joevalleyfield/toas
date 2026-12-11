@@ -1,6 +1,6 @@
 description: Pick the next task and generate an immediate first implementation action.
 steps:
-  - operation: shell
+  - operation: exec
     params:
       argv: ["ls", "-1", "tasks/open"]
   - operation: read_file

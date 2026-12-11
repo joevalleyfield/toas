@@ -111,7 +111,7 @@ def adapt_call_for_execution(
         base = Path(default_shell_cwd).expanduser().resolve() if default_shell_cwd is not None else None
 
         if "timeout_s" not in args:
-            if raw_call.get("tool_name") in {"shell", "shell_script"}:
+            if raw_call.get("tool_name") in {"exec", "shell", "shell_script"}:
                 if default_shell_timeout_s is not None:
                     args["timeout_s"] = default_shell_timeout_s
             elif default_timeout_s is None and raw_call.get("tool_name") in {
@@ -123,7 +123,7 @@ def adapt_call_for_execution(
             }:
                 args["timeout_s"] = default_timeout_s
 
-        if raw_call.get("tool_name") == "shell" and base is not None:
+        if raw_call.get("tool_name") in {"exec", "shell"} and base is not None:
             cwd_arg = args.get("cwd")
             if not isinstance(cwd_arg, str):
                 args["cwd"] = str(base)
@@ -321,7 +321,7 @@ def execute_plan_calls(
                         error_result[attr] = val
                 if grant_denial:
                     error_result["grant_denial"] = grant_denial
-                    if call.get("tool_name") == "shell" and default_shell_cwd is not None:
+                    if call.get("tool_name") in {"exec", "shell"} and default_shell_cwd is not None:
                         # The adapter resolved the path before the policy check.
                         error_result["grant_denial_cwd"] = call["args"]["cwd"]
                 results.append(timed(_apply_intention(error_result, raw_call)))

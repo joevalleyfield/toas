@@ -12,10 +12,10 @@ arguments:
   text: hi
 ```
 
-User: Return only a fenced yaml action block to run pwd via shell.
+User: Return only a fenced yaml action block to run pwd via exec.
 Assistant:
 ```yaml
-operation: shell
+operation: exec
 arguments:
   argv: ["pwd"]
 ```

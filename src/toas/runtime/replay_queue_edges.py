@@ -9,13 +9,15 @@ def is_shell_authorization_block(node: dict) -> bool:
     payload = node.get("payload")
     if isinstance(payload, dict):
         tool_name = payload.get("tool_name")
-        if tool_name in {"shell", "shell_script"} and not bool(payload.get("ok", True)):
+        if tool_name in {"exec", "shell", "shell_script"} and not bool(payload.get("ok", True)):
             error = str(payload.get("error", ""))
             return "disallows command" in error or "disallows cwd" in error
     content = str(node.get("content", ""))
     return (
-        "tool shell disallows command" in content
+        "tool exec disallows command" in content
+        or "tool shell disallows command" in content
         or "tool shell_script disallows command" in content
+        or "tool exec disallows cwd" in content
         or "tool shell disallows cwd" in content
         or "tool shell_script disallows cwd" in content
     )

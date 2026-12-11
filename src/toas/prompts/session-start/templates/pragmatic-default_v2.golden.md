@@ -26,7 +26,7 @@ tools:
   defaults: expected_count=1, match_mode=default, ensure_trailing_newline=true
 - apply_patch (args: patch, optional: atomic)
   defaults: atomic=true
-- shell (args: argv, optional: cwd, timeout_s, env)
+- exec (args: argv, optional: cwd, timeout_s, env)
   defaults: cwd=., timeout_s=shell.assistant_timeout_s
 - shell_script (args: script, optional: cwd, timeout_s, env, runtime, input)
   defaults: cwd=., timeout_s=shell.assistant_timeout_s
@@ -37,7 +37,7 @@ tools:
   defaults: arguments=""
 ```
 
-shell/shell_script are workspace-bounded; timeout_s accepts any positive integer and omitted values use shell.assistant_timeout_s; allowed commands: awk, basename, cat, command, cut, date, diff, dirname, echo, false, file, find, grep, head, id, ls, printenv, printf, pwd, readlink, realpath, rg, sed, set, sort, stat, tail, test, tr, tree, true, type, uname, uniq, wc, which, whoami
+exec/shell_script are workspace-bounded; timeout_s accepts any positive integer and omitted values use shell.assistant_timeout_s; allowed commands (shell.allowed_commands): awk, basename, cat, command, cut, date, diff, dirname, echo, false, file, find, grep, head, id, ls, printenv, printf, pwd, readlink, realpath, rg, sed, set, sort, stat, tail, test, tr, tree, true, type, uname, uniq, wc, which, whoami
 
 Schema format:
 

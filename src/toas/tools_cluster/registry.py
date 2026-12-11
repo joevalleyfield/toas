@@ -23,9 +23,15 @@ SPILL_CONTROLS = {
 _BOUNDING_CONTROLS = {"max_lines", "max_bytes"}
 
 
+_TOOL_ALIASES: dict[str, str] = {
+    "shell": "exec",
+}
+
+
 def get_tool(registry: Mapping[str, ToolSpec], name: str) -> ToolSpec:
+    resolved = _TOOL_ALIASES.get(name, name)
     try:
-        return registry[name]
+        return registry[resolved]
     except KeyError as exc:
         raise RuntimeError(f"unknown tool: {name}") from exc
 

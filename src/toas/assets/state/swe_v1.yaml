@@ -8,7 +8,7 @@ protocol:
     - read_file
     - replace_block
     - write_file
-    - shell
+    - exec
   schema:
     state_patch: object
     tool_calls:

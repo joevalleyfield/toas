@@ -22,7 +22,7 @@ def test_plan_recovery_projection_keeps_only_retry_callable_and_round_trips_rema
     retry = {"tool_name": "replace_block", "args": {"path": "a.py", "search_block": "old", "replacement_block": "new"}}
     remainder = [
         {"tool_name": "read_file", "args": {"path": "a.py"}},
-        {"tool_name": "shell", "args": {"argv": ["pytest", "-q"]}},
+        {"tool_name": "exec", "args": {"argv": ["pytest", "-q"]}},
     ]
 
     rendered = step_frontier.render_plan_recovery(retry, remainder)
@@ -82,7 +82,7 @@ def test_plan_recovery_preserves_authored_operation_spans():
     plan = step_frontier.extract_plan_source(
         content,
         plan=[
-            {"tool_name": "shell", "args": {"argv": ["rg", "--glob", "[", "src"], "command": "rg --glob '[' src"}},
+            {"tool_name": "exec", "args": {"argv": ["rg", "--glob", "[", "src"], "command": "rg --glob '[' src"}},
             {"tool_name": "echo", "args": {"text": "line one\nline two"}},
         ],
     )

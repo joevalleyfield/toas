@@ -120,15 +120,15 @@ def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, 
     outcome = step_bounded(max_turns=count, offline=offline, session_text=transcript, generate=generate)
     assert outcome.stop_reason == ("quiescent" if recover else "error")
     assert outcome.turns_executed == (2 if recover else 1)
-    assert "[ERROR] shell: exit=" in outcome.transcript
+    assert "[ERROR] exec: exit=" in outcome.transcript
     assert "absent-feedback-fixture" in outcome.transcript
     assert len(requests) == int(recover)
     if recover:
-        assert "[ERROR] shell: exit=" in requests[0][-1]["content"]
+        assert "[ERROR] exec: exit=" in requests[0][-1]["content"]
         assert "absent-feedback-fixture" in requests[0][-1]["content"]
         if multi_operation:
             feedback = "\n".join(message["content"] for message in requests[0] if message["role"] == "user")
-            assert feedback.index("completed-prefix") < feedback.index("[ERROR] shell:")
+            assert feedback.index("completed-prefix") < feedback.index("[ERROR] exec:")
             assert "later-operation" not in feedback
     records = [json.loads(line) for line in (workspace / "events.jsonl").read_text().splitlines()]
     results = [record["payload"] for record in records if record.get("kind") == "tool_result"]
@@ -167,7 +167,7 @@ def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_tu
     expected_denial = {
         "plan_index": 0,
         "operation_index": 1,
-        "tool_name": "shell",
+        "tool_name": "exec",
         "argv": ["echo", "denied argument"],
         "source": "matcher",
         "prefix": "echo",
@@ -181,7 +181,7 @@ def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_tu
     assert "prefix-ran" in outcome.rendered_text
     assert "suffix-ran" not in outcome.rendered_text
     assert "Retry failed operation" not in outcome.rendered_text
-    assert "[BLOCKED] shell:" in outcome.rendered_text
+    assert "[BLOCKED] exec:" in outcome.rendered_text
     assert "disallows runtime: echo denied argument" in outcome.error
     journal = workspace / "events.jsonl"
     records = [json.loads(line) for line in journal.read_text().splitlines()]
@@ -1608,7 +1608,7 @@ def test_prompt_text_resolves_with_configured_constraints(tmp_path, monkeypatch,
     _write_events(events_path, [json.dumps(message) for message in messages])
     out = prompt_text(events_path=events_path, ref="default")
     expected = "pwd, uname" if declaration else "pwd"
-    assert re.findall(r"allowed commands: ([^\n]+)", out.text) == [expected, expected]
+    assert re.findall(r"allowed commands \(shell\.allowed_commands\): ([^\n]+)", out.text) == [expected, expected]
 
 
 def test_prompt_list_lines_lists_assets():

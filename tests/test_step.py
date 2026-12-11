@@ -379,7 +379,7 @@ run shell
 
     assert len(out) == 2
     assert out[0]["role"] == "result"
-    assert "tool shell disallows command: sh" in out[0]["content"]
+    assert "tool exec disallows command: sh" in out[0]["content"]
     assert "override needed" in out[0]["content"]
     assert out[1] == {"role": "user", "content": "$ echo hi", "provenance": {"source": "adopted"}}
     assert new_nodes[-2:] == out
@@ -403,7 +403,7 @@ run shell
 
     assert len(out) == 2
     assert out[0]["role"] == "result"
-    assert "tool shell disallows command: sh" in out[0]["content"]
+    assert "tool exec disallows command: sh" in out[0]["content"]
     assert "override needed" in out[0]["content"]
     assert out[1] == {"role": "user", "content": "$ echo hi", "provenance": {"source": "adopted"}}
     assert new_nodes[-2:] == out
@@ -427,7 +427,7 @@ run shell
 
     assert len(out) == 2
     assert out[0]["role"] == "result"
-    assert "tool shell disallows command: grep -nE" in out[0]["content"]
+    assert "tool exec disallows command: grep -nE" in out[0]["content"]
     assert out[1] == {
         "role": "user",
         "content": "$ grep -nE 'def (run_step|run_heads|run_history|run_rebuild)_local' src/toas/cli.py",
@@ -454,13 +454,13 @@ run shell
 
     assert _without_execution_timing(out) == [
         _tool_result(
-            "[ERROR] shell: tool shell disallows command: sh (override needed; stage in user context to run unbounded)",
+            "[ERROR] exec: tool exec disallows command: sh (override needed; stage in user context to run unbounded)",
             origin_role="assistant",
             payload={
-                "tool_name": "shell",
+                "tool_name": "exec",
                 "ok": False,
-                    "summary": "tool shell disallows command: sh (override needed; stage in user context to run unbounded)",
-                    "error": "tool shell disallows command: sh (override needed; stage in user context to run unbounded)",
+                    "summary": "tool exec disallows command: sh (override needed; stage in user context to run unbounded)",
+                    "error": "tool exec disallows command: sh (override needed; stage in user context to run unbounded)",
                     "failure_kind": "authorization",
                     "outcome": "blocked",
                 },
@@ -546,7 +546,7 @@ run shell
     assert staged["role"] == "user"
     assert staged["provenance"] == {"source": "adopted"}
     assert staged["content"].startswith("```yaml\n")
-    assert "tool_name: shell" in staged["content"]
+    assert "tool_name: exec" in staged["content"]
     assert new_nodes[-2:] == out
 
 
@@ -772,7 +772,7 @@ def test_chained_shell_allow_and_run_uses_user_authority():
     assert "shell grant updated: add whoami" in out[0]["content"]
     assert out[1]["role"] == "result"
     assert out[1]["payload"].get("ok") is True
-    assert "[OK] shell:" in out[1]["content"]
+    assert "[OK] exec:" in out[1]["content"]
 
 
 def test_chained_shell_deny_does_not_block_explicit_user_run():
@@ -796,7 +796,7 @@ def test_chained_shell_deny_does_not_block_explicit_user_run():
     assert "shell grant updated: remove echo" in out[0]["content"]
     assert out[1]["role"] == "result"
     assert out[1]["payload"].get("ok") is True
-    assert "[OK] shell:" in out[1]["content"]
+    assert "[OK] exec:" in out[1]["content"]
 
 
 def test_operator_shell_config_add_update_confirmation_contract():
@@ -922,7 +922,7 @@ arguments:
     result = out[0]
     assert result["role"] == "result"
     payload = result["payload"]
-    assert payload["tool_name"] == "shell"
+    assert payload["tool_name"] == "exec"
     assert payload["ok"] is True
     assert payload["summary"] == "exit=0"
     from toas.tools_cluster.shell_ops import shell_launcher_argv
@@ -988,7 +988,7 @@ run shell
 """
     _, callable_out = step(callable_transcript, [{"role": "user", "content": "run shell"}])
     assert callable_out[0]["role"] == "result"
-    assert "tool shell disallows command: sh" in callable_out[0]["content"]
+    assert "tool exec disallows command: sh" in callable_out[0]["content"]
 
 
 def test_direct_user_read_file_is_unbounded_even_when_session_workspace_is_strict(tmp_path):
@@ -1163,7 +1163,7 @@ command: pwd
 
     assert new_nodes[0] == {"role": "user", "content": "```yaml\ncommand: pwd\n```", "provenance": {"source": "user_authored"}}
     assert out and out[0]["role"] == "result"
-    assert "[OK] shell: exit=0" in out[0]["content"]
+    assert "[OK] exec: exit=0" in out[0]["content"]
 
 
 def test_user_tail_with_shell_shorthand_executes_result_without_generation(fake_shell_subprocess):
@@ -1186,7 +1186,7 @@ $ pwd
         "provenance": {"source": "user_authored"},
     }
     assert new_nodes[1]["role"] == "result"
-    assert new_nodes[1]["payload"]["tool_name"] == "shell"
+    assert new_nodes[1]["payload"]["tool_name"] == "exec"
     assert new_nodes[1]["payload"]["argv"] == ["pwd"]
     assert new_nodes[1]["payload"]["ok"] is True
     assert out == [new_nodes[-1]]
@@ -1469,7 +1469,7 @@ run this
     assert new_nodes[0]["role"] == "user"
     result_node = new_nodes[1]
     assert result_node["role"] == "result"
-    assert result_node["payload"]["tool_name"] == "shell"
+    assert result_node["payload"]["tool_name"] == "exec"
     assert result_node["payload"]["ok"] is True
     assert result_node["payload"]["argv"] == ["echo", "hi"]
     assert result_node["payload"]["exit_code"] == 0
@@ -1566,7 +1566,7 @@ run this
     _, out = step(transcript, [], command_cwd=str(workdir))
 
     assert out[0]["role"] == "result"
-    assert out[0]["payload"]["tool_name"] == "shell"
+    assert out[0]["payload"]["tool_name"] == "exec"
     assert out[0]["payload"]["argv"] == ["pwd"]
     assert out[0]["payload"]["cwd"] == str(workdir)
     assert out[0]["payload"]["ok"] is True
@@ -1677,7 +1677,7 @@ def test_operator_prompt_reflects_added_and_removed_shell_grants():
     transcript = "## TOAS:USER\n/prompt code-fences\n"
     _, out = step(transcript, [], config=config)
     content = out[0]["content"]
-    assert "allowed commands: awk, echo, find, git, head, ls, pwd, rg, sed, tail, wc" in content
+    assert "allowed commands (shell.allowed_commands): awk, echo, find, git, head, ls, pwd, rg, sed, tail, wc" in content
 
 
 def test_operator_prompts_supports_top_level_browse():
@@ -2683,7 +2683,7 @@ def test_operator_extract_preview_verbose_shows_yaml_for_compactable_shell_plan(
                 "extract candidates from latest assistant message:\n"
                 "1. tool_plan [#d1]\n"
                 "```yaml\n"
-                "- tool_name: shell\n"
+                "- tool_name: exec\n"
                 "  args:\n"
                 "    argv:\n"
                 "    - pwd\n"
@@ -2714,7 +2714,7 @@ def test_operator_extract_preview_shape_yaml_forces_yaml_without_verbose():
                 "extract candidates from latest assistant message:\n"
                 "1. tool_plan [#d1]\n"
                 "```yaml\n"
-                "- tool_name: shell\n"
+                "- tool_name: exec\n"
                 "  args:\n"
                 "    argv:\n"
                 "    - pwd\n"
@@ -2742,7 +2742,7 @@ def test_operator_extract_selection_verbose_adopts_yaml_for_compactable_shell_pl
     assert out == [
         {
             "role": "user",
-            "content": "```yaml\n- tool_name: shell\n  args:\n    argv:\n    - pwd\n```",
+            "content": "```yaml\n- tool_name: exec\n  args:\n    argv:\n    - pwd\n```",
             "provenance": {"source": "adopted"},
         }
     ]

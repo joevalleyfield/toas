@@ -285,7 +285,7 @@ def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_
     out = run_step(
         session_path=str(session_path), session_text=transcript, on_projection_nodes=projected.extend,
     )
-    assert "[OK] shell: exit=0" in (out.rendered_text or "")
+    assert "[OK] exec: exit=0" in (out.rendered_text or "")
     assert "Darwin" in (out.rendered_text or "") or "Linux" in (out.rendered_text or "")
 
     assert out.rendered_text is not None
@@ -337,7 +337,7 @@ def test_approve_directive_grants_path_executable(tmp_path, monkeypatch):
     )
     session_path.write_text(transcript, encoding="utf-8")
     out = run_step(session_path=str(session_path), session_text=transcript)
-    assert "[OK] shell: exit=0" in (out.rendered_text or "")
+    assert "[OK] exec: exit=0" in (out.rendered_text or "")
     assert "path-ok" in (out.rendered_text or "")
 
     records = [json.loads(line) for line in events_path.read_bytes().splitlines()]
@@ -403,7 +403,7 @@ def test_approve_directive_noop_when_already_allowed(tmp_path, monkeypatch):
     )
     session_path.write_text(transcript, encoding="utf-8")
     out = run_step(session_path=str(session_path), session_text=transcript)
-    assert "[OK] shell: exit=0" in (out.rendered_text or "")
+    assert "[OK] exec: exit=0" in (out.rendered_text or "")
 
 
 def test_approve_grant_is_detached_when_approve_turn_is_deleted(tmp_path, monkeypatch):
@@ -420,7 +420,7 @@ def test_approve_grant_is_detached_when_approve_turn_is_deleted(tmp_path, monkey
     with_approve = base_state + "\n## TOAS:CONTROL\n\n/approve\n"
     session_path.write_text(with_approve, encoding="utf-8")
     out1 = run_step(session_path=str(session_path), session_text=with_approve)
-    assert "[OK] shell: exit=0" in (out1.rendered_text or "")
+    assert "[OK] exec: exit=0" in (out1.rendered_text or "")
 
     # Delete /approve from the transcript and step on STATE [[alpha]] again:
     # the grant must NOT persist on STATE [[alpha]].

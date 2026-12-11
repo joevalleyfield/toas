@@ -185,7 +185,7 @@ def fake_shell_subprocess():
     """
     from toas.tools_cluster import shell_ops
 
-    def _fake(argv, *, cwd, timeout_s=None, env=None, stream_stdout_override=None, tool_name="shell"):
+    def _fake(argv, *, cwd, timeout_s=None, env=None, stream_stdout_override=None, tool_name="exec"):
         if isinstance(argv, shell_ops.PreparedLaunch):
             argv = argv.requested_argv
         return {

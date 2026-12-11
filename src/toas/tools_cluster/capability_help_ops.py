@@ -6,9 +6,9 @@ from difflib import SequenceMatcher
 from typing import Any
 
 CAPABILITY_TOPICS: dict[str, tuple[str, ...]] = {
-    "core": ("read_file", "search", "find", "replace_block", "apply_patch", "shell", "shell_script", "procedure"),
+    "core": ("read_file", "search", "find", "replace_block", "apply_patch", "exec", "shell_script", "procedure"),
     "editing": ("read_file", "search", "find", "replace_block", "apply_patch", "replace_range", "write_file"),
-    "shell": ("shell", "shell_script"),
+    "shell": ("exec", "shell_script"),
     "debug": ("capability_help", "echo_block", "get_structure", "code_survey", "replace_range"),
 }
 
@@ -41,8 +41,8 @@ TOOL_EXAMPLES: dict[str, str] = {
         "      def new_fn():\n"
         "          return 1"
     ),
-    "shell": (
-        "- operation: shell\n"
+    "exec": (
+        "- operation: exec\n"
         "  arguments:\n"
         '    argv: ["git", "log", "--oneline", "-10"]\n'
         "    cwd: path/to/nested-repo"
@@ -125,8 +125,8 @@ def tool_summary(name: str) -> str:
         return "report largest Python files/functions/classes for decomposition planning"
     if name == "replace_range":
         return "replace an explicit line range in a workspace file"
-    if name == "shell":
-        return "run bounded shell commands inside the workspace"
+    if name == "exec":
+        return "run bounded direct subprocess commands inside the workspace (argv without shell interpretation)"
     if name == "shell_script":
         return "run bounded shell scripts inside the workspace"
     if name == "replace_block":
@@ -180,13 +180,13 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
     required = ", ".join(deps.registry[name].required_args) or "none"
     timeout_label = "unbounded" if deps.assistant_timeout_s is None else f"{deps.assistant_timeout_s}s"
     lines = [f"- `{name}`: {tool_summary(name)}", f"  required args: {required}"]
-    if name in {"shell", "shell_script"}:
-        if name == "shell":
+    if name in {"exec", "shell_script"}:
+        if name == "exec":
             lines.append(
-                "  callable shape: use `arguments.argv` as list[str] (not `command`/`cmd` in action lane); "
-                "use `shell_script` for operators like `&&` and `|`"
+                "  callable shape: use `arguments.argv` as list[str] (direct subprocess without shell interpretation; "
+                "use `shell_script` for operators like `&&` and `|`)"
             )
-            limit = "allowed commands"
+            limit = "allowed commands (shell.allowed_commands)"
         else:
             lines.append("  callable shape: use `arguments.script` as shell text for multiline/operators")
             limit = "leading command must be allowed"
@@ -230,7 +230,7 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
     example = TOOL_EXAMPLES.get(name)
     if example:
         label = "  example:"
-        if name == "shell":
+        if name == "exec":
             label += " Replace `path/to/nested-repo` with the path to your repository relative to the workspace root."
         lines.extend([label, f"```yaml\n{example}\n```"])
     return lines
