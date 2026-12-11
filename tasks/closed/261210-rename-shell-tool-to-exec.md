@@ -39,3 +39,5 @@ In `src/toas/tools.py`, `shell` takes `argv: list[str]` and runs a direct subpro
 
 - `./scripts/check.sh`: 4842 passed, 9 skipped, 17 deselected; 100.00% coverage (30,664 statements across 188 files); 17 acceptance tests passed; `ruff` and `mypy` (192 source files) passed.
 - Inspected rendered output of `render_capability_overview()` and `capability_help(topic="exec")`.
+
+- The README now uses the advertised `exec` name in its policy and callable examples and explains how older `shell` records and `/shell` grants relate to it.

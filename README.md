@@ -251,7 +251,7 @@ Editor ownership behavior:
 
 - A frontier line of the form `$ ...` is treated as explicit user shell intent.
 - That user-shell path is not restricted by TOAS command allowlists or workspace fences.
-- The registry `shell` tool remains bounded because it is model-addressable capability rather than direct user intent.
+- The model-addressable `exec` and `shell_script` tools use the effective assistant shell grants.
 - Assistant loose `command:` proposals project as:
   - single-line: `$ ...`
   - multiline: preserved multiline command text (not flattened to one line)
@@ -341,10 +341,12 @@ Compatibility aliases are accepted and normalized:
 - `params`, `args`, or `arguments`
 - `intent` or `intention`
 
-For `shell` operations, avoid ambiguous mixes:
+For `exec` operations, choose one input form:
 - use `params.argv` for explicit argv execution
 - or use `params.command` / `params.cmd` string sugar
-- do not provide `argv` with `command`/`cmd` in the same call
+
+Existing `shell` tool calls and journal entries still resolve through the
+compatibility alias. The `/shell` commands still manage assistant grants.
 
 ## Tool Notes
 
