@@ -2733,7 +2733,7 @@ def test_step_respects_compound_shell_spill_budget(role, tool_name, options, thr
     assert result["ok"]
     assert result.get("threshold_lines") == threshold
     assert result.get("threshold_bytes") == (8000 if threshold == 160 else None)
-    assert ("spilled to" in rendered) is spills
+    assert ("Output exceeded threshold" in rendered) is spills
     assert "kind=stdout" in rendered
     assert "kind=file" not in rendered
     files = list(Path(".toas/scratch").glob("ib_*.txt"))

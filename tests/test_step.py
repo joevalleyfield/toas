@@ -3620,8 +3620,8 @@ arguments:
     _, out = step(transcript, [], command_cwd=str(tmp_path), config=config)
 
     assert [node["intent_execution"]["kind"] for node in out] == ["operator", "plan", "operator", "plan"]
-    assert "spilled to" in out[1]["content"]
-    assert "spilled to" in out[3]["content"]
+    assert "Output exceeded threshold" in out[1]["content"]
+    assert "Output exceeded threshold" in out[3]["content"]
 
 
 def test_step_user_tool_uses_snapshot_spill_config(tmp_path, monkeypatch):
@@ -3652,7 +3652,7 @@ def test_step_user_tool_uses_snapshot_spill_config(tmp_path, monkeypatch):
     _, out = step(transcript, [], command_cwd=str(tmp_path), config=config)
     reads = [node["content"] for node in out if node.get("payload", {}).get("tool_name") == "read_file"]
     assert len(reads) == 2
-    assert all("spilled to" in read for read in reads)
+    assert all("Output exceeded threshold" in read for read in reads)
 
 
 def test_step_control_multi_slash_command_runs_in_source_order_by_default():

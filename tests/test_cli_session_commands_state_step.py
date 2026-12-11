@@ -1724,7 +1724,7 @@ def test_state_pending_tool_uses_workspace_spill_config(monkeypatch, tmp_path, c
     cli_session_commands.run_step(session_path=str(session))
 
     out = capsys.readouterr().out
-    assert "spilled to" in out
+    assert "Output exceeded threshold" in out
     assert "lines=1..10 of 30" in out
     assert "data line 010" in out
     assert "data line 011" not in out

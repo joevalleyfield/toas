@@ -108,9 +108,9 @@ def test_extract_spill_preview_head_mode():
 
 def test_extract_spill_preview_tail_mode():
     raw = [f"line_{i}" for i in range(1, 101)]
-    res = extract_spill_preview(raw, mode="tail", preview_lines=30, scratch_rel_path=".toas/scratch/tail.txt")
+    res = extract_spill_preview(raw, mode="tail", preview_lines=30)
     assert len(res.lines) == 31  # 1 omission divider + 30 tail lines
-    assert res.lines[0] == "--- [70 lines omitted; full output in .toas/scratch/tail.txt] ---"
+    assert res.lines[0] == "--- [70 lines omitted] ---"
     assert res.lines[1] == "line_71"
     assert res.lines[-1] == "line_100"
     assert res.range_summary == "lines=71..100 of 100"
@@ -127,12 +127,11 @@ def test_extract_spill_preview_head_tail_acceptance_criterion_1():
         preview_lines=30,
         head_lines=10,
         tail_lines=20,
-        scratch_rel_path=".toas/scratch/ac1.txt",
     )
     assert len(res.lines) == 31  # 10 head + 1 divider + 20 tail
     assert res.lines[0] == "line_1"
     assert res.lines[9] == "line_10"
-    assert res.lines[10] == "--- [170 lines omitted; full output in .toas/scratch/ac1.txt] ---"
+    assert res.lines[10] == "--- [170 lines omitted] ---"
     assert res.lines[11] == "line_181"
     assert res.lines[-1] == "line_200"
     assert res.range_summary == "lines=1..10,181..200 of 200"
@@ -147,7 +146,6 @@ def test_extract_spill_preview_head_tail_no_tail_budget_falls_back_to_head():
         preview_lines=10,
         head_lines=10,
         tail_lines=0,
-        scratch_path="scratch.txt",
     )
     assert res.range_summary == "lines=1..10 of 49"
 
@@ -160,11 +158,10 @@ def test_extract_spill_preview_head_tail_small_omitted_boundary():
         preview_lines=30,
         head_lines=10,
         tail_lines=20,
-        scratch_rel_path="scratch.txt",
     )
     assert res.lines[0] == "line_1"
     assert res.lines[9] == "line_10"
-    assert res.lines[10] == "--- [4 lines omitted; full output in scratch.txt] ---"
+    assert res.lines[10] == "--- [4 lines omitted] ---"
     assert res.lines[11] == "line_15"
     assert res.lines[-1] == "line_34"
     assert res.range_summary == "lines=1..10,15..34 of 34"
@@ -185,7 +182,6 @@ def test_extract_spill_preview_error_focus_with_traceback():
         raw,
         mode="error_focus",
         preview_lines=30,
-        scratch_rel_path=".toas/scratch/err.txt",
     )
     # The traceback begins at 0-based index 100 (line 101).
     # 5 lead lines -> starts at index 95 (line 96).
@@ -204,7 +200,6 @@ def test_extract_spill_preview_error_focus_fallback_when_no_anchor():
         preview_lines=30,
         head_lines=10,
         tail_lines=20,
-        scratch_rel_path="scratch.txt",
     )
     # Falls back to head_tail
     assert res.range_summary == "lines=1..10,181..200 of 200"
@@ -212,7 +207,7 @@ def test_extract_spill_preview_error_focus_fallback_when_no_anchor():
 
 def test_extract_spill_preview_error_focus_near_start():
     raw = ["FAILED test_one"] + [f"line_{i}" for i in range(1, 100)]
-    res = extract_spill_preview(raw, mode="error_focus", preview_lines=20, scratch_rel_path="scratch.txt")
+    res = extract_spill_preview(raw, mode="error_focus", preview_lines=20)
     assert res.lines[0] == "FAILED test_one"
     assert res.range_summary == "lines=1..20 of 100"
     assert res.omitted_lines == 80
@@ -224,7 +219,6 @@ def test_extract_spill_preview_head_shuf_tail():
         raw,
         mode="head_shuf_tail",
         preview_lines=20,
-        scratch_rel_path=".toas/scratch/shuf.txt",
     )
     assert res.lines[0] == "data_row_1"
     assert res.lines[-1] == "data_row_100"
@@ -236,27 +230,27 @@ def test_extract_spill_preview_head_shuf_tail():
 def test_extract_spill_preview_error_focus_at_very_end():
     raw = [f"line_{i}" for i in range(1, 100)]
     raw.append("panic: runtime error")
-    res = extract_spill_preview(raw, mode="error_focus", preview_lines=30, scratch_rel_path="err.txt")
+    res = extract_spill_preview(raw, mode="error_focus", preview_lines=30)
     assert res.lines[-1] == "panic: runtime error"
     assert res.range_summary == "lines=71..100 of 100"
     assert res.omitted_lines == 70
 
 
 def test_extract_head_shuf_tail_empty_indices():
-    res = _extract_head_shuf_tail([], total_lines=0, preview_lines=0, scratch_path="test.txt")
+    res = _extract_head_shuf_tail([], total_lines=0, preview_lines=0)
     assert res.range_summary == "lines=0..0 of 0"
 
 
 def test_extract_tail_empty_slice():
     from toas.tools_cluster.spill_ops import _extract_tail
-    res = _extract_tail([], total_lines=0, preview_lines=0, scratch_path="test.txt")
+    res = _extract_tail([], total_lines=0, preview_lines=0)
     assert res.range_summary == "lines=0..0 of 0"
 
 
 def test_extract_head_shuf_tail_leading_and_trailing_gaps():
     items = [LineMeta("row", i, i) for i in range(10, 30)]
     # total lines is 50, so orig_start 10 > 1 and orig_end 29 < 50
-    res = _extract_head_shuf_tail(items, total_lines=50, preview_lines=10, scratch_path="test.txt")
+    res = _extract_head_shuf_tail(items, total_lines=50, preview_lines=10)
     assert "lines=" in res.range_summary
     assert res.omitted_lines > 0
 
@@ -385,12 +379,11 @@ def test_extract_spill_preview_max_preview_bytes_backstop():
         preview_lines=20,
         max_line_width=400,
         max_preview_bytes=500,
-        scratch_rel_path=".toas/scratch/capped.txt",
     )
     # Total preview bytes must be <= 500
     total_bytes = sum(len(l.encode("utf-8")) + 1 for l in res.lines)
     assert total_bytes <= 500
-    assert any("--- [preview capped at 500 bytes; full output in .toas/scratch/capped.txt] ---" in l for l in res.lines)
+    assert any("--- [preview capped at 500 bytes] ---" in l for l in res.lines)
     assert res.omitted_lines > 0
 
 
@@ -403,24 +396,22 @@ def test_extract_spill_preview_max_preview_bytes_single_line_cap():
         raw,
         max_line_width=400,
         max_preview_bytes=200,
-        scratch_rel_path=".toas/scratch/single.txt",
     )
     total_bytes = sum(len(l.encode("utf-8")) + 1 for l in res.lines)
     assert total_bytes <= 200
     assert len(res.lines) == 2
-    assert "--- [preview capped at 200 bytes" in res.lines[-1]
+    assert res.lines[-1] == "--- [preview capped at 200 bytes] ---"
 
 
 def test_extract_spill_preview_empty_and_zero_byte_cap():
     from toas.tools_cluster.spill_ops import extract_spill_preview
 
-    empty_res = extract_spill_preview([], scratch_rel_path=".toas/scratch/empty.txt")
+    empty_res = extract_spill_preview([])
     assert empty_res.lines == []
 
     zero_cap_res = extract_spill_preview(
         ["line 1", "line 2"],
         max_preview_bytes=0,
-        scratch_rel_path=".toas/scratch/zero.txt",
     )
     assert zero_cap_res.lines == ["line 1", "line 2"]
 

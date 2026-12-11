@@ -919,9 +919,10 @@ def test_spill_scratch_path_is_portable(tmp_path, monkeypatch, windows_path):
     portable_path = f".toas/scratch/{scratch_file.name}"
 
     assert scratch_file.read_text(encoding="utf-8") == content
-    assert f"spilled to `{portable_path}`" in rendered
+    assert "Output exceeded threshold (" in rendered
+    assert "spilled to" not in rendered
     assert f'path="{portable_path}"' in rendered.splitlines()[2]
-    assert f'path="{portable_path}"' in rendered.splitlines()[-1]
+    assert rendered.splitlines()[-1] == portable_path
 
 
 def test_spill_inert_block_lines_threshold(tmp_path):
@@ -938,12 +939,14 @@ def test_spill_inert_block_lines_threshold(tmp_path):
     assert (scratch_dir / f"{block_id}.txt").read_text(encoding="utf-8") == content
 
     assert "Output exceeded threshold (" in spilled
-    assert f"100 lines); spilled to `{rel_path}`." in spilled
+    assert "100 lines). Limits:" in spilled
+    assert "spilled to" not in spilled
     assert f'```text toas-output kind=result block_id={block_id} path="{rel_path}" lines=1..30 of 100' in spilled
     assert "symbol_1\n" in spilled
     assert "symbol_30\n" in spilled
     assert "symbol_31" not in spilled
-    assert f'[70 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path="{rel_path}"]' in spilled
+    assert spilled.endswith(f"70 lines remaining in:\n{rel_path}")
+    assert spilled.splitlines()[-1] == rel_path
     assert "under single-turn ephemerality" not in spilled
 
     # When single_turn_ephemeral=True is explicitly passed, the comment appears
@@ -954,7 +957,12 @@ def test_spill_inert_block_lines_threshold(tmp_path):
         spill=SpillRequest(preview_lines=30),
         single_turn_ephemeral=True,
     )
-    assert f'[70 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path="{rel_path}"; under single-turn ephemerality, sipping only the tail drops the previewed head unless persisted into state]' in spilled_ephemeral
+    assert spilled_ephemeral.endswith(
+        "70 lines remaining "
+        "(under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state) in:\n"
+        f"{rel_path}"
+    )
+    assert spilled_ephemeral.splitlines()[-1] == rel_path
 
     # When wrapped in active_single_turn_ephemeral(True), the comment appears
     with active_single_turn_ephemeral(True):
@@ -964,7 +972,8 @@ def test_spill_inert_block_lines_threshold(tmp_path):
             scratch_dir=scratch_dir,
             spill=SpillRequest(preview_lines=30),
         )
-        assert "under single-turn ephemerality, sipping only the tail drops the previewed head unless persisted into state" in spilled_ctx
+        assert "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state" in spilled_ctx
+        assert spilled_ctx.splitlines()[-1] == rel_path
 
     # When explicit single_turn_ephemeral=False overrides active context, comment does not appear
     with active_single_turn_ephemeral(True):
@@ -998,7 +1007,7 @@ def test_spill_inert_block_normalizes_crlf_and_writes_lf_bytes(tmp_path):
     disk_bytes = scratch_file.read_bytes()
     assert b"\r" not in disk_bytes
     assert disk_bytes == lf_content.encode("utf-8")
-    assert "100 lines); spilled" in spilled
+    assert "100 lines). Limits:" in spilled
     assert "\r" not in spilled
 
 
@@ -1040,9 +1049,10 @@ def test_spill_inert_block_bytes_threshold(tmp_path):
     )
     assert block_id.startswith("ib_")
     assert (scratch_dir / f"{block_id}.txt").read_text(encoding="utf-8") == content
-    assert "5 lines); spilled to" in spilled
+    assert "5 lines). Limits:" in spilled
     assert f'```text toas-output kind=stdout block_id={block_id} path="{rel_path}" lines=1..5 of 5' in spilled
-    assert f'[Output truncated by byte size (5 KB). Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path="{rel_path}"]' in spilled
+    assert spilled.endswith(f"Truncated by byte size (5 KB); full output in:\n{rel_path}")
+    assert spilled.splitlines()[-1] == rel_path
 
 
 def test_render_fenced_output_spillover_and_opt_out(tmp_path):
@@ -1095,7 +1105,7 @@ def test_default_python_probe_spill_respects_line_and_byte_budgets(tmp_path, mon
         rendered = shape_result_content(result, collect_spill_telemetry=True)
         [telemetry] = result_spill_telemetry(result)
 
-    assert ("spilled to" in rendered) is spilled
+    assert ("Output exceeded threshold" in rendered) is spilled
     assert "kind=stdout" in rendered
     [observation] = telemetry["outputs"]
     assert (observation["original_lines"], observation["original_bytes"]) == (line_count, len(stdout))
@@ -1125,13 +1135,14 @@ def test_shape_result_content_get_structure_spills_oversized(tmp_path, monkeypat
     }
     rendered = shape_result_content(result)
     assert rendered.startswith("[OK] get_structure: found 100 symbols\nOutput exceeded threshold (")
-    assert "100 lines); spilled to `.toas/scratch/ib_" in rendered
+    assert "100 lines). Limits:" in rendered
     assert "lines=1..40 of 100" in rendered
-    assert "[60 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path=\".toas/scratch/ib_" in rendered
+    assert "60 lines remaining in:\n.toas/scratch/ib_" in rendered
+    assert rendered.splitlines()[-1].startswith(".toas/scratch/ib_")
     assert "under single-turn ephemerality" not in rendered
 
     rendered_ephem = shape_result_content(result, single_turn_ephemeral=True)
-    assert "under single-turn ephemerality, sipping only the tail drops the previewed head unless persisted into state" in rendered_ephem
+    assert "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state" in rendered_ephem
     assert "def.func_1 (10-15) mod.py" in rendered
     assert "def.func_40 (400-405) mod.py" in rendered
     assert "def.func_41" not in rendered
@@ -1153,13 +1164,14 @@ def test_shape_result_content_shell_stdout_spills_oversized(tmp_path, monkeypatc
     assert "lines=1..10,52..81 of 81" in rendered
     assert "stdout_line_10\n" in rendered
     assert "stdout_line_52\n" in rendered
-    assert "--- [41 lines omitted;" in rendered
-    assert "[41 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path=\".toas/scratch/ib_" in rendered
+    assert "--- [41 lines omitted] ---" in rendered
+    assert "41 lines remaining in:\n.toas/scratch/ib_" in rendered
+    assert rendered.splitlines()[-1].startswith(".toas/scratch/ib_")
     assert "under single-turn ephemerality" not in rendered
 
     with active_single_turn_ephemeral(True):
         rendered_ephem = shape_result_content(result)
-        assert "under single-turn ephemerality, sipping only the tail drops the previewed head unless persisted into state" in rendered_ephem
+        assert "under single-turn ephemerality, reading only the tail drops the previewed head unless persisted into state" in rendered_ephem
 
     result_with_flag = dict(result, single_turn_ephemeral=True)
     rendered_flag = shape_result_content(result_with_flag)
@@ -1342,7 +1354,7 @@ def test_render_read_file_intentional_bounded_spill_policy(tmp_path):
         unbounded_result, status="OK", tool_name="read_file", scratch_dir=scratch_dir
     )
     assert "Output exceeded threshold (" in rendered_unbounded
-    assert "90 lines); spilled to `" in rendered_unbounded
+    assert "90 lines). Limits:" in rendered_unbounded
     assert "lines=1..40 of 90" in rendered_unbounded
 
     # 2. Intentional bounded read of 100 lines: allowed under 500 lines, does NOT spill!
@@ -1376,7 +1388,7 @@ def test_render_read_file_intentional_bounded_spill_policy(tmp_path):
         bounded_result_600, status="OK", tool_name="read_file", scratch_dir=scratch_dir
     )
     assert "Output exceeded threshold (" in rendered_bounded_600
-    assert "600 lines); spilled to `" in rendered_bounded_600
+    assert "600 lines). Limits:" in rendered_bounded_600
 
     # 4. Soft-bounded empty read: renders cleanly with actual bounds in header
     soft_bounded_empty = {
@@ -1545,11 +1557,8 @@ def test_spill_inert_block_with_max_line_width_and_max_preview_bytes(tmp_path):
     assert scratch_file.read_text(encoding="utf-8") == content
 
     # 2. Preview line width: preview lines must be clamped to 100 chars
-    preview_data_lines = [
-        line
-        for line in spilled.splitlines()
-        if line.strip() and not (line.startswith("```") or line.startswith("Output exceeded") or line.startswith("[") or line.startswith("--- ["))
-    ]
+    fenced_body = spilled.split("```")[1].splitlines()[1:]
+    preview_data_lines = [line for line in fenced_body if line.strip() and not line.startswith("--- [")]
     assert len(preview_data_lines) > 0
     for line in preview_data_lines:
         assert len(line) <= 100
@@ -1558,6 +1567,7 @@ def test_spill_inert_block_with_max_line_width_and_max_preview_bytes(tmp_path):
 
     # Preview byte safety: preview must be capped
     assert "preview capped at 800 bytes" in spilled
+    assert spilled.splitlines()[-1] == rel_path
 
 
 def test_default_spill_preserves_long_lines_within_byte_budget(tmp_path):

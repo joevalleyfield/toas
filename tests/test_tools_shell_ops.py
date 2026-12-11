@@ -995,7 +995,7 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
         assert bounded_result["ok"] is True
         assert bounded_result["bounded"] is True
         bounded_rendered = shape_result_content(bounded_result)
-        assert "spilled to " not in bounded_rendered
+        assert "Output exceeded threshold" not in bounded_rendered
         assert "Limits:" not in bounded_rendered
         assert "line 200 " in bounded_rendered
 
@@ -1011,7 +1011,7 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
         assert unbounded_result["ok"] is True
         assert "bounded" not in unbounded_result
         unbounded_rendered = shape_result_content(unbounded_result)
-        assert "spilled to " in unbounded_rendered
+        assert "Output exceeded threshold" in unbounded_rendered
 
         over_brake_result = execute_call(
             {
@@ -1025,7 +1025,7 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
         assert over_brake_result["ok"] is True
         assert over_brake_result["bounded"] is True
         over_brake_rendered = shape_result_content(over_brake_result)
-        assert "spilled to " in over_brake_rendered
+        assert "Output exceeded threshold" in over_brake_rendered
         assert "500 lines (bounded profile)" in over_brake_rendered
 
         declared_override_result = execute_call(
@@ -1042,7 +1042,7 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
         assert declared_override_result["bounded"] is True
         assert declared_override_result["threshold_lines"] == 50
         declared_override_rendered = shape_result_content(declared_override_result)
-        assert "spilled to " in declared_override_rendered
+        assert "Output exceeded threshold" in declared_override_rendered
         assert "50 lines (declared)" in declared_override_rendered
 
 

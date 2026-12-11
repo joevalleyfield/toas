@@ -71,7 +71,7 @@ def test_large_skill_instructions_project_inline(tool_name, monkeypatch, tmp_pat
 
     assert rendered.startswith("[OK] skill: Activated skill: long-example\n")
     assert instructions in rendered
-    assert "spilled to" not in rendered
+    assert "Output exceeded threshold" not in rendered
     assert not list(tmp_path.glob(".toas/scratch/*.txt"))
 
 

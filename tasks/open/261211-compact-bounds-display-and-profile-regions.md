@@ -8,7 +8,7 @@ Related: `261210-declared-output-bounds-parent`; `261111-spill-threshold-tuning`
 
 # Compact bounds presentation and fixed-vs-expanding profile regions
 
-Status: OPEN; working through slices serially (Slice 1 implemented)
+Status: OPEN; working through slices serially (Slices 1-2 implemented)
 
 ## Pressure
 
@@ -58,3 +58,23 @@ Two presentation and profile-shaping observations surfaced while landing
 - Updated `tests/test_spill_controls.py`, `tests/test_tools_rendering.py`,
   and `tests/test_step.py` to verify normal unspilled calls emit no `Limits:`
   line while brake-clamped unspilled calls and spill banners still report it.
+
+### Slice 2: Spill postfix path on its own line
+
+- `src/toas/tools_cluster/rendering.py`: reshaped `spill_inert_block` banner
+  (`Output exceeded threshold ({size_str}, {total_lines} lines). {settings.describe()}.`)
+  and trailer (`{remaining_lines} lines remaining in:\n{scratch_rel_path}`,
+  ephemeral variant, and `Truncated by byte size ({size_str}); full output in:\n{scratch_rel_path}`)
+  so the bare scratch path sits alone on the final line without repeating the
+  path or per-spill tool tutorial boilerplate.
+- `src/toas/tools_cluster/spill_ops.py`: shortened omission dividers to
+  `--- [{count} lines omitted] ---` and preview-cap divider to
+  `--- [preview capped at {max_preview_bytes} bytes] ---`, removing now-unused
+  `scratch_path` / `scratch_rel_path` parameters across preview helpers and
+  `extract_spill_preview`.
+- Updated spill assertions across `tests/test_tools_rendering.py`,
+  `tests/test_tools_spill_ops.py`, `tests/test_spill_controls.py`,
+  `tests/test_tools_shell_ops.py`, `tests/test_cli.py`,
+  `tests/test_cli_session_commands_state_step.py`, `tests/test_step.py`,
+  `tests/test_skills_tools.py`, and `tests/test_tools_file_match_ops.py`,
+  explicitly verifying `out.splitlines()[-1] == scratch_rel_path`.
