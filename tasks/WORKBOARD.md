@@ -524,7 +524,6 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
-- **[T261211-deliberate-handoff-restoration-and-user-toas-md]** Status: OPEN — implemented and verified in isolated scratch workspace; ready to integrate
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -589,11 +588,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261211-deliberate-handoff-restoration-and-user-toas-md]** Status: CLOSED — restoration shipped in `334ca51a` and the staged user profile command now executes on explicit adoption
 - **[T261211-compact-bounds-display-and-profile-regions]** Status: CLOSED; Slices 1-3 landed (`8647bab0`, `add1838d`, `41909660`); Slice 4 (`expand_region`) dropped as unmotivated speculative generality
 - **[T261210-spill-control-args-on-tools]** Status: CLOSED; completed across commits 5, 6, 6b, 7, and 8
 - **[T261210-spill-contract-prompt-sentence]** Status: CLOSED
 - **[T261210-shell-script-boundedness-heuristics]** Status: CLOSED; implemented positive-only head/tail/sed -n boundedness detection in shell_ops
-- **[T261210-rename-shell-tool-to-exec]** Status: CLOSED — implemented and verified
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

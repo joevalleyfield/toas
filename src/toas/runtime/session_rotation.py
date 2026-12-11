@@ -128,7 +128,7 @@ def _file_wc_comment(workdir: Path, rel_path: str) -> str:
 
 def _restoration_file_command(path: str, *, config: OperatorConfig | None) -> str:
     if path == _USER_TOAS_MD_TOKEN:
-        return f"cat {_USER_TOAS_MD_TOKEN}"
+        return shlex.join(["cat", _user_toas_md_path().as_posix()])
     quoted = shlex.quote(path)
     session_cfg = config.session if config is not None else None
     compaction_enabled = session_cfg.restoration_compaction if session_cfg is not None else True
