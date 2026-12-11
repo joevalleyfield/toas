@@ -1,6 +1,6 @@
 import os
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import cast
 
@@ -275,18 +275,21 @@ class DiagnosticsPolicy:
 
 @dataclass(frozen=True)
 class SpillProfile:
-    mode: str = "head_tail"
-    head_lines: int = 10
-    tail_lines: int = 20
-    elide_duplicates: bool = True
-    threshold_lines: int = 40
-    threshold_bytes: int = 4000
-    preview_lines: int = 30
-    max_line_width: int = 0
-    max_preview_bytes: int = 4000
+    """Named spill settings; a None field falls through to the base SpillPolicy."""
+
+    mode: str | None = None
+    head_lines: int | None = None
+    tail_lines: int | None = None
+    elide_duplicates: bool | None = None
+    threshold_lines: int | None = None
+    threshold_bytes: int | None = None
+    preview_lines: int | None = None
+    max_line_width: int | None = None
+    max_preview_bytes: int | None = None
 
 
 DEFAULT_SPILL_PROFILES: dict[str, SpillProfile] = {
+    "bounded": SpillProfile(threshold_lines=500, threshold_bytes=50_000),
     "test": SpillProfile(
         mode="error_focus",
         head_lines=10,
@@ -345,7 +348,31 @@ class SpillPolicy:
     preview_lines: int = 40
     max_line_width: int = 0
     max_preview_bytes: int = 4000
+    safety_brake_lines: int = 1000
+    safety_brake_bytes: int = 100_000
     profiles: dict[str, SpillProfile] = field(default_factory=lambda: dict(DEFAULT_SPILL_PROFILES))
+
+    def __post_init__(self) -> None:
+        for name in ("safety_brake_lines", "safety_brake_bytes"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"spill.{name} must be a positive integer, got {value!r}")
+
+    def resolve_profile(self, name: str) -> SpillProfile:
+        """Return the named profile with every unset field filled from the base policy."""
+        profile = self.profiles.get(name, SpillProfile())
+        base = SpillProfile(
+            mode=self.default_mode,
+            head_lines=self.head_lines,
+            tail_lines=self.tail_lines,
+            elide_duplicates=self.elide_duplicates,
+            threshold_lines=self.threshold_lines,
+            threshold_bytes=self.threshold_bytes,
+            preview_lines=self.preview_lines,
+            max_line_width=self.max_line_width,
+            max_preview_bytes=self.max_preview_bytes,
+        )
+        return replace(base, **{k: v for k, v in vars(profile).items() if v is not None})
 
 
 

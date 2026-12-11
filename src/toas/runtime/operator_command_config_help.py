@@ -539,6 +539,8 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
             "  /config set runtime.prompt_progress_mode enabled",
             "  /config set shell.assistant_timeout_s 120",
             "  /config set shell.allowed_commands echo,pwd,rg",
+            "  /config set spill.safety_brake_lines 1000",
+            "  /config set spill.safety_brake_bytes 100000",
             "  /config set tool_writes.newline_style auto",
             "  /config set tool_writes.newline_style lf",
             "  /config set tool_writes.newline_style crlf",

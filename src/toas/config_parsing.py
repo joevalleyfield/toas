@@ -237,6 +237,8 @@ def parse_config_value(
                 raise ValueError(f"{dotted_key}: expected non-empty extension before '='")
             return {norm_ext: tmpl.strip()}
         raise ValueError(f"{dotted_key}: expected '<ext>=<command>' or JSON object; or edit toas.toml")
+    if dotted_key in {"spill.safety_brake_lines", "spill.safety_brake_bytes"}:
+        return _parse_int_positive(raw, dotted_key=dotted_key)
     if dotted_key in {
         "spill.head_lines",
         "spill.tail_lines",

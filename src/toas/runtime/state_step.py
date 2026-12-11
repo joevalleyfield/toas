@@ -1595,10 +1595,7 @@ def _resolve_reference_target(
                 else (Path(".toas/scratch") / f"{effective_block_id}.txt")
             )
             if scratch_file.is_file():
-                from ..tools_cluster.rendering import (
-                    DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES,
-                    render_import_block,
-                )
+                from ..tools_cluster.rendering import get_active_spill_policy, render_import_block
 
                 content = (
                     scratch_file.read_bytes()
@@ -1612,22 +1609,19 @@ def _resolve_reference_target(
                     path=f".toas/scratch/{effective_block_id}.txt",
                     kind="result",
                     block_id=effective_block_id,
-                    threshold_lines=DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES,
+                    threshold_lines=get_active_spill_policy().resolve_profile("bounded").threshold_lines,
                     single_turn_ephemeral=True,
                 )
         target_path = _safe_existing_file(target, workspace_root)
         if target_path is not None:
-            from ..tools_cluster.rendering import (
-                DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES,
-                render_import_block,
-            )
+            from ..tools_cluster.rendering import get_active_spill_policy, render_import_block
 
             content = target_path.read_text(encoding="utf-8")
             return render_import_block(
                 content=content,
                 path=target,
                 kind="file",
-                threshold_lines=DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES,
+                threshold_lines=get_active_spill_policy().resolve_profile("bounded").threshold_lines,
                 single_turn_ephemeral=True,
             )
         return None

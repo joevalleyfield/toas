@@ -204,10 +204,9 @@ def render_read_file_success(
     threshold_lines = result.get("threshold_lines")
     threshold_bytes = result.get("threshold_bytes")
     if ingestion_read:
-        if threshold_lines is None:
-            threshold_lines = DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES
-        if threshold_bytes is None:
-            threshold_bytes = DEFAULT_BOUNDED_SPILL_THRESHOLD_BYTES
+        bounded = get_active_spill_policy().resolve_profile("bounded")
+        threshold_lines = bounded.threshold_lines if threshold_lines is None else threshold_lines
+        threshold_bytes = bounded.threshold_bytes if threshold_bytes is None else threshold_bytes
     spill_mode = result.get("spill_mode") or result.get("mode")
     head_lines = result.get("head_lines", 10)
     tail_lines = result.get("tail_lines", 20)
@@ -231,10 +230,6 @@ def infer_fence_language(path: str | None) -> str:
 
 DEFAULT_SPILL_THRESHOLD_LINES = 40
 DEFAULT_SPILL_THRESHOLD_BYTES = 4000
-DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES = 500
-DEFAULT_BOUNDED_SPILL_THRESHOLD_BYTES = 50_000
-DEFAULT_SPILL_SAFETY_BRAKE_LINES = 1000
-DEFAULT_SPILL_SAFETY_BRAKE_BYTES = 100_000
 
 
 def _format_size(byte_count: int) -> str:
@@ -301,7 +296,7 @@ def spill_inert_block(  # noqa: PLR0913
     if preview_lines is None:
         preview_lines = policy.preview_lines
     if chosen_mode and chosen_mode in policy.profiles:
-        profile = policy.profiles[chosen_mode]
+        profile = policy.resolve_profile(chosen_mode)
         chosen_mode = profile.mode
         head_lines = profile.head_lines
         tail_lines = profile.tail_lines
@@ -409,7 +404,7 @@ def render_fenced_output(  # noqa: PLR0913
     effective_max_line_width = max_line_width
     effective_max_preview_bytes = max_preview_bytes
     if effective_mode and effective_mode in policy.profiles:
-        profile = policy.profiles[effective_mode]
+        profile = policy.resolve_profile(effective_mode)
         base_thresh_lines = profile.threshold_lines
         base_thresh_bytes = profile.threshold_bytes
         if effective_max_line_width is None:
@@ -424,8 +419,8 @@ def render_fenced_output(  # noqa: PLR0913
         if effective_max_preview_bytes is None:
             effective_max_preview_bytes = policy.max_preview_bytes
 
-    effective_threshold_lines = min(base_thresh_lines, DEFAULT_SPILL_SAFETY_BRAKE_LINES)
-    effective_threshold_bytes = min(base_thresh_bytes, DEFAULT_SPILL_SAFETY_BRAKE_BYTES)
+    effective_threshold_lines = min(base_thresh_lines, policy.safety_brake_lines)
+    effective_threshold_bytes = min(base_thresh_bytes, policy.safety_brake_bytes)
     should_allow_spill = (kind in {"result", "stdout", "stderr"} and not source.startswith("command.")) if allow_spill is None else allow_spill
     spilled = should_allow_spill and (total_lines > effective_threshold_lines or total_bytes > effective_threshold_bytes)
     observations = _SPILL_OBSERVATIONS.get()
@@ -533,10 +528,9 @@ def render_import_block(  # noqa: PLR0913
     effective_source = source or "workspace"
     is_bounded = line_start is not None or line_end is not None or (isinstance(path, str) and _LINE_RANGE_SUFFIX.search(path) is not None)
     if is_bounded:
-        if threshold_lines is None:
-            threshold_lines = DEFAULT_BOUNDED_SPILL_THRESHOLD_LINES
-        if threshold_bytes is None:
-            threshold_bytes = DEFAULT_BOUNDED_SPILL_THRESHOLD_BYTES
+        bounded = get_active_spill_policy().resolve_profile("bounded")
+        threshold_lines = bounded.threshold_lines if threshold_lines is None else threshold_lines
+        threshold_bytes = bounded.threshold_bytes if threshold_bytes is None else threshold_bytes
     return render_fenced_output(
         content=content,
         kind=kind,
