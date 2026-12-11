@@ -120,3 +120,33 @@ Related stub: `261210-rename-shell-tool-to-exec`.
 - Fence parsers in `src/toas/runtime/executable_fence_lanes.py` read only
   `timeout_s`, `runtime`, `cwd`, `path`, `persist`, `overwrite` tokens; the
   `timeout_s` loop is repeated per lane.
+
+## Progress and Evidence
+
+### Resolver refactor (spill series commit 4)
+
+`render_fenced_output`, `render_import_block` and `spill_inert_block` no longer
+take nine individual spill kwargs. A frozen `SpillRequest` (declared fields plus
+a `bounded` hint) is built once from the result (`SpillRequest.from_result`) and
+carried end to end; `resolve_spill_settings` picks each field once and feeds both
+threshold checking and preview extraction. Output is unchanged: a 1,050-case
+render matrix (3 policies x 14 declared shapes x 5 sizes x 5 tools) hashed
+identically before and after. The resolver replaces the duplicated profile /
+bounded / policy / brake ladders in `render_fenced_output`,
+`spill_inert_block`, `render_import_block` and `render_read_file_success`.
+
+Today's precedence is preserved, not the order decided above. Inconsistencies
+pinned by tests for a later commit to normalize:
+
+- Thresholds: a named profile beats a declared threshold (declared beats the
+  profile only for line width and preview bytes).
+- Preview layout: a named profile beats declared `preview_lines`,
+  `head_lines`, `tail_lines`, `elide_duplicates`; with no mode, declared
+  head/tail/dedupe are ignored; only an explicit non-profile mode (for example
+  `head`) honors them, falling back to 10/20/dedupe rather than the policy.
+- Declared `preview_lines=0` falls back to the policy when no mode is named
+  but is honored with an explicit non-profile mode.
+- The bounded profile fills thresholds only, never preview settings.
+- Compound scaling is not in the render path: `shell_ops` writes it into the
+  result as ordinary declared thresholds, so the request carries no compound hint yet.
+- `spill_inert_block` accepted thresholds it never read; they are gone.

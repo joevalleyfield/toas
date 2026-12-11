@@ -4,10 +4,13 @@ import shlex
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
+from typing import Any
 from uuid import uuid4
 
+from ..config import SpillPolicy, SpillProfile
 from ..shell_grants import compound_shell_command_count
 from .spill_ops import extract_spill_preview
 
@@ -121,30 +124,7 @@ def render_shell_result(result: dict, *, status: str, tool_name: str) -> str:
             lines.append("next valid shape:")
             lines.append(hint)
 
-    threshold_lines = result.get("threshold_lines")
-    threshold_bytes = result.get("threshold_bytes")
-    spill_mode = result.get("spill_mode") or result.get("mode")
-    head_lines = result.get("head_lines")
-    tail_lines = result.get("tail_lines")
-    elide_duplicates = result.get("elide_duplicates")
-
-    spill_kwargs: dict = {}
-    if threshold_lines is not None:
-        spill_kwargs["threshold_lines"] = int(threshold_lines)
-    if threshold_bytes is not None:
-        spill_kwargs["threshold_bytes"] = int(threshold_bytes)
-    if spill_mode is not None:
-        spill_kwargs["spill_mode"] = str(spill_mode)
-    if head_lines is not None:
-        spill_kwargs["head_lines"] = int(head_lines)
-    if tail_lines is not None:
-        spill_kwargs["tail_lines"] = int(tail_lines)
-    if elide_duplicates is not None:
-        spill_kwargs["elide_duplicates"] = bool(elide_duplicates)
-    if result.get("max_line_width") is not None:
-        spill_kwargs["max_line_width"] = int(result["max_line_width"])
-    if result.get("max_preview_bytes") is not None:
-        spill_kwargs["max_preview_bytes"] = int(result["max_preview_bytes"])
+    spill = SpillRequest.from_result(result)
 
     if result.get("out_redirected"):
         lines.append(f"stdout redirected to {result['out_target']}")
@@ -160,7 +140,7 @@ def render_shell_result(result: dict, *, status: str, tool_name: str) -> str:
                     kind="stdout",
                     source=f"tool.{tool_name}",
                     potency="inert",
-                    **spill_kwargs,
+                    spill=spill,
                 )
             )
     if result.get("err_redirected"):
@@ -173,7 +153,7 @@ def render_shell_result(result: dict, *, status: str, tool_name: str) -> str:
                 kind="stderr",
                 source=f"tool.{tool_name}",
                 potency="inert",
-                **spill_kwargs,
+                spill=spill,
             )
         )
     return "\n".join(lines)
@@ -201,21 +181,10 @@ def render_read_file_success(
     )
     is_scratch = Path(path).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
     ingestion_read = is_bounded or is_scratch
-    threshold_lines = result.get("threshold_lines")
-    threshold_bytes = result.get("threshold_bytes")
-    if ingestion_read:
-        bounded = get_active_spill_policy().resolve_profile("bounded")
-        threshold_lines = bounded.threshold_lines if threshold_lines is None else threshold_lines
-        threshold_bytes = bounded.threshold_bytes if threshold_bytes is None else threshold_bytes
-    spill_mode = result.get("spill_mode") or result.get("mode")
-    head_lines = result.get("head_lines", 10)
-    tail_lines = result.get("tail_lines", 20)
-    elide_duplicates = result.get("elide_duplicates", True)
-    max_line_width = result.get("max_line_width")
-    max_preview_bytes = result.get("max_preview_bytes")
+    spill = SpillRequest.from_result(result, bounded=ingestion_read)
     return (
         f"[{status}] {tool_name}: {path}\n"
-        f"{render_import_block(content=content, path=rendered_path, source='workspace', line_start=result.get('line_start'), line_end=result.get('line_end'), allow_spill=allow_spill, threshold_lines=threshold_lines, threshold_bytes=threshold_bytes, scratch_dir=scratch_dir, spill_mode=spill_mode, head_lines=head_lines, tail_lines=tail_lines, elide_duplicates=elide_duplicates, max_line_width=max_line_width, max_preview_bytes=max_preview_bytes)}"
+        f"{render_import_block(content=content, path=rendered_path, source='workspace', line_start=result.get('line_start'), line_end=result.get('line_end'), allow_spill=allow_spill, scratch_dir=scratch_dir, spill=spill)}"
     )
 
 
@@ -228,8 +197,91 @@ def infer_fence_language(path: str | None) -> str:
     return _LANGUAGE_BY_EXTENSION.get(PurePosixPath(path).suffix.lower(), "text")
 
 
-DEFAULT_SPILL_THRESHOLD_LINES = 40
-DEFAULT_SPILL_THRESHOLD_BYTES = 4000
+@dataclass(frozen=True)
+class SpillRequest:
+    """Declared spill settings for one render; None means undeclared (fall through)."""
+
+    threshold_lines: int | None = None
+    threshold_bytes: int | None = None
+    preview_lines: int | None = None
+    spill_mode: str | None = None
+    head_lines: int | None = None
+    tail_lines: int | None = None
+    elide_duplicates: bool | None = None
+    max_line_width: int | None = None
+    max_preview_bytes: int | None = None
+    bounded: bool = False
+
+    @classmethod
+    def from_result(cls, result: dict, *, bounded: bool = False) -> "SpillRequest":
+        ints = ("threshold_lines", "threshold_bytes", "head_lines", "tail_lines", "max_line_width", "max_preview_bytes")
+        declared: dict = {key: int(result[key]) for key in ints if result.get(key) is not None}
+        if result.get("elide_duplicates") is not None:
+            declared["elide_duplicates"] = bool(result["elide_duplicates"])
+        spill_mode = result.get("spill_mode") or result.get("mode")
+        if spill_mode is not None:
+            declared["spill_mode"] = str(spill_mode)
+        return cls(bounded=bounded, **declared)
+
+
+@dataclass(frozen=True)
+class ResolvedSpill:
+    threshold_lines: int
+    threshold_bytes: int
+    mode: str
+    head_lines: int
+    tail_lines: int
+    elide_duplicates: bool
+    preview_lines: int
+    max_line_width: int
+    max_preview_bytes: int
+
+
+# Head/tail/dedupe an explicit non-profile spill mode falls back to when undeclared.
+_EXPLICIT_MODE_LAYOUT = SpillProfile(head_lines=10, tail_lines=20, elide_duplicates=True)
+
+
+def _pick(field: str, *layers: object) -> Any:
+    return next(value for layer in layers if layer is not None and (value := getattr(layer, field)) is not None)
+
+
+def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPolicy | None = None) -> ResolvedSpill:
+    """Pick each spill setting once, for thresholding and for preview extraction alike.
+
+    Thresholds: a named profile wins, else the declared value, else the bounded
+    profile when boundedness was detected, else the base policy; the safety brake
+    then clamps. Line width and preview bytes: declared, then named profile, then
+    base. Preview layout: a named profile; with no mode, the base policy; with an
+    explicit non-profile mode, declared values then fixed layout defaults.
+    """
+    policy = policy or get_active_spill_policy()
+    spill_mode = request.spill_mode
+    named = policy.resolve_profile(spill_mode) if spill_mode and spill_mode in policy.profiles else None
+    bounded = policy.resolve_profile("bounded") if request.bounded else None
+    threshold_layers = (named,) if named else (request, bounded, policy)
+    sized_layers = (request, named or policy)
+    layout: tuple[object, ...]
+    mode: Any
+    preview_lines: Any
+    if named:
+        mode, layout, preview_lines = named.mode, (named,), named.preview_lines
+    elif spill_mode:
+        mode, layout = spill_mode, (request, _EXPLICIT_MODE_LAYOUT)
+        preview_lines = _pick("preview_lines", request, policy)
+    else:
+        mode = policy.default_mode if kind in {"stdout", "stderr", "shell"} else "head"
+        layout, preview_lines = (policy,), request.preview_lines or policy.preview_lines
+    return ResolvedSpill(
+        threshold_lines=min(_pick("threshold_lines", *threshold_layers), policy.safety_brake_lines),
+        threshold_bytes=min(_pick("threshold_bytes", *threshold_layers), policy.safety_brake_bytes),
+        mode=mode,
+        head_lines=_pick("head_lines", *layout),
+        tail_lines=_pick("tail_lines", *layout),
+        elide_duplicates=_pick("elide_duplicates", *layout),
+        preview_lines=preview_lines,
+        max_line_width=_pick("max_line_width", *sized_layers),
+        max_preview_bytes=_pick("max_preview_bytes", *sized_layers),
+    )
 
 
 def _format_size(byte_count: int) -> str:
@@ -250,19 +302,10 @@ def spill_inert_block(  # noqa: PLR0913
     kind: str,
     language: str = "text",
     scratch_dir: Path | None = None,
-    threshold_lines: int = DEFAULT_SPILL_THRESHOLD_LINES,
-    threshold_bytes: int = DEFAULT_SPILL_THRESHOLD_BYTES,
-    preview_lines: int | None = None,
     block_id: str | None = None,
     single_turn_ephemeral: bool | None = None,
     ephemeral: bool | None = None,
-    mode: str | None = None,
-    spill_mode: str | None = None,
-    head_lines: int = 10,
-    tail_lines: int = 20,
-    elide_duplicates: bool = True,
-    max_line_width: int | None = None,
-    max_preview_bytes: int | None = None,
+    spill: SpillRequest | None = None,
 ) -> tuple[str, str, str]:
     """Spill an oversized inert block to a scratch file and return (spilled_text, rel_path, block_id)."""
     if single_turn_ephemeral is None:
@@ -291,43 +334,18 @@ def spill_inert_block(  # noqa: PLR0913
     total_bytes = len(content.encode("utf-8"))
     size_str = _format_size(total_bytes)
 
-    policy = get_active_spill_policy()
-    chosen_mode = spill_mode or mode
-    if preview_lines is None:
-        preview_lines = policy.preview_lines
-    if chosen_mode and chosen_mode in policy.profiles:
-        profile = policy.resolve_profile(chosen_mode)
-        chosen_mode = profile.mode
-        head_lines = profile.head_lines
-        tail_lines = profile.tail_lines
-        elide_duplicates = profile.elide_duplicates
-        preview_lines = profile.preview_lines
-        default_width = profile.max_line_width
-        default_bytes = profile.max_preview_bytes
-    else:
-        if not chosen_mode:
-            chosen_mode = policy.default_mode if kind in {"stdout", "stderr", "shell"} else "head"
-            head_lines = policy.head_lines
-            tail_lines = policy.tail_lines
-            elide_duplicates = policy.elide_duplicates
-            preview_lines = preview_lines or policy.preview_lines
-        default_width = policy.max_line_width
-        default_bytes = policy.max_preview_bytes
-
-    effective_max_line_width = default_width if max_line_width is None else max_line_width
-    effective_max_preview_bytes = default_bytes if max_preview_bytes is None else max_preview_bytes
-
+    settings = resolve_spill_settings(spill or SpillRequest(), kind=kind)
 
     preview_res = extract_spill_preview(
         lines,
-        mode=chosen_mode,
-        preview_lines=preview_lines,
-        head_lines=head_lines,
-        tail_lines=tail_lines,
-        elide_duplicates=elide_duplicates,
+        mode=settings.mode,
+        preview_lines=settings.preview_lines,
+        head_lines=settings.head_lines,
+        tail_lines=settings.tail_lines,
+        elide_duplicates=settings.elide_duplicates,
         scratch_rel_path=scratch_rel_path,
-        max_line_width=effective_max_line_width,
-        max_preview_bytes=effective_max_preview_bytes,
+        max_line_width=settings.max_line_width,
+        max_preview_bytes=settings.max_preview_bytes,
     )
     preview_body = "\n".join(preview_res.lines) + "\n" if preview_res.lines else ""
 
@@ -379,18 +397,9 @@ def render_fenced_output(  # noqa: PLR0913
     block_id: str | None = None,
     allow_spill: bool | None = None,
     scratch_dir: Path | None = None,
-    threshold_lines: int | None = None,
-    threshold_bytes: int | None = None,
-    preview_lines: int | None = None,
     single_turn_ephemeral: bool | None = None,
     ephemeral: bool | None = None,
-    mode: str | None = None,
-    spill_mode: str | None = None,
-    head_lines: int = 10,
-    tail_lines: int = 20,
-    elide_duplicates: bool = True,
-    max_line_width: int | None = None,
-    max_preview_bytes: int | None = None,
+    spill: SpillRequest | None = None,
 ) -> str:
     original_bytes = len(content.encode("utf-8"))
     original_lines = len(content.splitlines())
@@ -399,30 +408,10 @@ def render_fenced_output(  # noqa: PLR0913
     total_lines = len(lines)
     total_bytes = len(content.encode("utf-8"))
 
-    policy = get_active_spill_policy()
-    effective_mode = spill_mode or mode
-    effective_max_line_width = max_line_width
-    effective_max_preview_bytes = max_preview_bytes
-    if effective_mode and effective_mode in policy.profiles:
-        profile = policy.resolve_profile(effective_mode)
-        base_thresh_lines = profile.threshold_lines
-        base_thresh_bytes = profile.threshold_bytes
-        if effective_max_line_width is None:
-            effective_max_line_width = profile.max_line_width
-        if effective_max_preview_bytes is None:
-            effective_max_preview_bytes = profile.max_preview_bytes
-    else:
-        base_thresh_lines = policy.threshold_lines if threshold_lines is None else threshold_lines
-        base_thresh_bytes = policy.threshold_bytes if threshold_bytes is None else threshold_bytes
-        if effective_max_line_width is None:
-            effective_max_line_width = policy.max_line_width
-        if effective_max_preview_bytes is None:
-            effective_max_preview_bytes = policy.max_preview_bytes
-
-    effective_threshold_lines = min(base_thresh_lines, policy.safety_brake_lines)
-    effective_threshold_bytes = min(base_thresh_bytes, policy.safety_brake_bytes)
+    spill = spill or SpillRequest()
+    settings = resolve_spill_settings(spill, kind=kind)
     should_allow_spill = (kind in {"result", "stdout", "stderr"} and not source.startswith("command.")) if allow_spill is None else allow_spill
-    spilled = should_allow_spill and (total_lines > effective_threshold_lines or total_bytes > effective_threshold_bytes)
+    spilled = should_allow_spill and (total_lines > settings.threshold_lines or total_bytes > settings.threshold_bytes)
     observations = _SPILL_OBSERVATIONS.get()
     if should_allow_spill and observations is not None:
         obs = {
@@ -441,19 +430,10 @@ def render_fenced_output(  # noqa: PLR0913
             kind=kind,
             language=language,
             scratch_dir=scratch_dir,
-            threshold_lines=effective_threshold_lines,
-            threshold_bytes=effective_threshold_bytes,
-            preview_lines=preview_lines,
             block_id=block_id,
             single_turn_ephemeral=single_turn_ephemeral,
             ephemeral=ephemeral,
-            mode=mode,
-            spill_mode=spill_mode,
-            head_lines=head_lines,
-            tail_lines=tail_lines,
-            elide_duplicates=elide_duplicates,
-            max_line_width=effective_max_line_width,
-            max_preview_bytes=effective_max_preview_bytes,
+            spill=spill,
         )
         return spilled_text
 
@@ -467,11 +447,11 @@ def render_fenced_output(  # noqa: PLR0913
         except OSError:
             pass
 
-    if kind in {"result", "stdout", "stderr"} and effective_max_line_width and effective_max_line_width > 0:
-        if any(len(line) > effective_max_line_width for line in lines):
+    if kind in {"result", "stdout", "stderr"} and settings.max_line_width and settings.max_line_width > 0:
+        if any(len(line) > settings.max_line_width for line in lines):
             from .spill_ops import truncate_line
 
-            truncated_lines = [truncate_line(line, effective_max_line_width) for line in lines]
+            truncated_lines = [truncate_line(line, settings.max_line_width) for line in lines]
             content = "\n".join(truncated_lines)
             if not content.endswith("\n") and lines:
                 content += "\n"
@@ -511,26 +491,14 @@ def render_import_block(  # noqa: PLR0913
     block_id: str | None = None,
     allow_spill: bool | None = None,
     scratch_dir: Path | None = None,
-    threshold_lines: int | None = None,
-    threshold_bytes: int | None = None,
-    preview_lines: int | None = None,
     single_turn_ephemeral: bool | None = None,
     ephemeral: bool | None = None,
-    mode: str | None = None,
-    spill_mode: str | None = None,
-    head_lines: int = 10,
-    tail_lines: int = 20,
-    elide_duplicates: bool = True,
-    max_line_width: int | None = None,
-    max_preview_bytes: int | None = None,
+    spill: SpillRequest | None = None,
 ) -> str:
     content = content.replace("\r\n", "\n").replace("\r", "\n")
     effective_source = source or "workspace"
     is_bounded = line_start is not None or line_end is not None or (isinstance(path, str) and _LINE_RANGE_SUFFIX.search(path) is not None)
-    if is_bounded:
-        bounded = get_active_spill_policy().resolve_profile("bounded")
-        threshold_lines = bounded.threshold_lines if threshold_lines is None else threshold_lines
-        threshold_bytes = bounded.threshold_bytes if threshold_bytes is None else threshold_bytes
+    spill = replace(spill or SpillRequest(), bounded=is_bounded or bool(spill and spill.bounded))
     return render_fenced_output(
         content=content,
         kind=kind,
@@ -550,18 +518,9 @@ def render_import_block(  # noqa: PLR0913
         ),
         allow_spill=allow_spill,
         scratch_dir=scratch_dir,
-        threshold_lines=threshold_lines,
-        threshold_bytes=threshold_bytes,
-        preview_lines=preview_lines,
         single_turn_ephemeral=single_turn_ephemeral,
         ephemeral=ephemeral,
-        mode=mode,
-        spill_mode=spill_mode,
-        head_lines=head_lines,
-        tail_lines=tail_lines,
-        elide_duplicates=elide_duplicates,
-        max_line_width=max_line_width,
-        max_preview_bytes=max_preview_bytes,
+        spill=spill,
     )
 
 
@@ -800,7 +759,7 @@ def render_default_success(result: dict, *, status: str, tool_name: str) -> str:
                 source=f"tool.{tool_name}",
                 potency="inert",
                 allow_spill=False if is_skill else None,
-                max_line_width=0 if is_skill else None,
+                spill=SpillRequest(max_line_width=0) if is_skill else None,
             )
             detail = f"{summary}\n{fenced_content}" if summary else fenced_content
         else:
@@ -831,7 +790,7 @@ def render_default_error(result: dict, *, status: str, tool_name: str) -> str:
                 source=f"tool.{tool_name}",
                 potency="inert",
                 status="error",
-                spill_mode=spill_mode,
+                spill=SpillRequest(spill_mode=spill_mode),
             )
     intention = result.get("intention")
     if not isinstance(intention, str) or not intention.strip():
