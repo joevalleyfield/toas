@@ -1121,7 +1121,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
         return results
 
 
-    def _render_infer_turns(infer_payload: dict[str, Any]) -> tuple[str, list[dict[str, Any]], str | None]:
+    def _render_inferred_state(infer_payload: dict[str, Any]) -> str:
         prior_state_number = parsed_turn.get("state_number", 1)
         prior_handle = parsed_turn.get("handle") or str(prior_state_number)
         tool_calls = infer_payload.get("tool_calls") or None
@@ -1129,7 +1129,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             ref_handle = prior_handle
         else:
             ref_handle = f"STATE/{prior_state_number}"
-        rendered = render_state_turn(
+        return render_state_turn(
             infer_payload["state"],
             observation=None,
             format=parsed_turn.get("format", "markdown"),
@@ -1140,33 +1140,25 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             outcome=infer_payload.get("outcome") if infer_payload.get("outcome") == "complete" else None,
             report=infer_payload.get("report"),
         )
-        inferred_parent_id = current_state_message_id
-        if reconciliation.lcp > state_index + 1 and reconciliation.lineage:
-            candidate_id = reconciliation.lineage[reconciliation.lcp - 1].get("id")
-            if candidate_id:
-                inferred_parent_id = candidate_id
-        inferred_parsed = parse_transcript(rendered)
-        inferred_turn = dict(inferred_parsed[0])
-        prose = infer_payload.get("prose")
-        turns_to_materialize = (
-            [{"role": "assistant", "content": prose}, inferred_turn] if prose else [inferred_turn]
+
+    def _persist_inferred_state(infer_payload: dict[str, Any]) -> str:
+        # Write the authored suffix and successor in one lineage. The
+        # observation window and the previous state's ID remain independent.
+        matched_through = max(reconciliation.lcp, state_index + 1)
+        parent_id = (
+            reconciliation.lineage[reconciliation.lcp - 1]["id"]
+            if reconciliation.lcp > state_index + 1
+            else current_state_message_id
         )
-        return rendered, turns_to_materialize, inferred_parent_id
-
-    def _resolve_infer_message_id(infer_payload: dict[str, Any]) -> str | None:
-        from .graph import message_id_for
-
-        _rendered, turns_to_materialize, parent_id = _render_infer_turns(infer_payload)
-        current_parent = parent_id
-        current_id: str | None = None
-        for turn in turns_to_materialize:
-            current_id = message_id_for(
-                parent=current_parent,
-                role=turn.get("role", "state"),
-                content=turn.get("content", ""),
-            )
-            current_parent = current_id
-        return current_id
+        generated_turns = parse_transcript(_render_inferred_state(infer_payload))
+        if prose := infer_payload.get("prose"):
+            generated_turns.insert(0, {"role": "assistant", "content": prose})
+        written = materialize_state_turns(
+            events_path=events_path,
+            unmaterialized_turns=[*turns[matched_through:], *generated_turns],
+            parent_id=parent_id,
+        )
+        return written[-1]["id"]
 
     try:
         result = step_state(
@@ -1179,7 +1171,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             reopen_terminal=bool(cleaned_input_turns),
             generate=generate_state_packet, execute_call=execute_call,
             message_id=None,
-            resolve_infer_message_id=_resolve_infer_message_id,
+            resolve_infer_message_id=_persist_inferred_state,
             state_message_id=current_state_message_id,
             infer_from=effective_infer_from,
             transcript_turns=cleaned_all_turns if effective_infer_from else None,
@@ -1217,13 +1209,7 @@ def _run_state_step_impl(*, deps, events_path: Path, session_path: Path, normali
             sys.stdout.flush()
         raise
     if result["phase"] == "infer":
-        rendered, turns_to_materialize, inferred_parent_id = _render_infer_turns(result)
-        if not preview and not preview_response and turns_to_materialize:
-            materialize_state_turns(
-                events_path=events_path,
-                unmaterialized_turns=turns_to_materialize,
-                parent_id=inferred_parent_id,
-            )
+        rendered = _render_inferred_state(result)
         if prose := result.get("prose"):
             rendered = f"## TOAS:ASSISTANT\n\n{prose}\n\n{rendered}"
         transcript = normalized_transcript
