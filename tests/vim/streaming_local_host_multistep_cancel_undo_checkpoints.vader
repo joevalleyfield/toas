@@ -1,0 +1,128 @@
+Before:
+  set nocompatible
+  let g:toas_step_nonblocking = 1
+  let g:toas_workdir = getcwd()
+  let g:toas_notice_enabled = 0
+  let g:toas_transport_mode = 'rpc_local_backend'
+  let g:_toas_ms_undo_watch_i = 0
+
+  redir => g:_toas_ms_funcs
+  silent function /toas_watch_tick
+  redir END
+  let g:_toas_ms_watch_tick_fn = matchstr(g:_toas_ms_funcs, '<SNR>\d\+_toas_watch_tick')
+
+  function! g:ToasMultistepUndoRpc(op, payload, timeout_s) abort
+    if a:op ==# 'step_async'
+      return {'payload': {'run_id': 'rmsundo1', 'status': 'running', 'stream_policy': {}}}
+    endif
+    if a:op ==# 'watch'
+      let g:_toas_ms_undo_watch_i += 1
+      if g:_toas_ms_undo_watch_i == 1
+        return {
+              \ 'payload': {
+              \   'run_id': 'rmsundo1',
+              \   'status': 'running',
+              \   'next_offset': 20,
+              \   'next_seq': 1,
+              \   'events': [
+              \     {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': "partial token\n"}},
+              \   ],
+              \ },
+              \ }
+      endif
+      if g:_toas_ms_undo_watch_i == 2
+        return {
+              \ 'payload': {
+              \   'run_id': 'rmsundo1',
+              \   'status': 'running',
+              \   'next_offset': 60,
+              \   'next_seq': 2,
+              \   'events': [
+              \     {'type': 'projection', 'lane': 'projection', 'phase': 'delta', 'seq': 2, 'payload': {'text': "## TOAS:ASSISTANT\n\n```yaml\noperation: exec\narguments:\n  command: echo hi\n```\n\n## TOAS:USER\n\n### RESULT\n\nhi\n"}},
+              \   ],
+              \ },
+              \ }
+      endif
+      if g:_toas_ms_undo_watch_i == 3
+        return {
+              \ 'payload': {
+              \   'run_id': 'rmsundo1',
+              \   'status': 'running',
+              \   'next_offset': 80,
+              \   'next_seq': 4,
+              \   'events': [
+              \     {'type': 'llm_start', 'lane': 'llm_answer', 'phase': 'start', 'seq': 3, 'payload': {}},
+              \     {'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 4, 'payload': {'text': "next turn partial\n"}},
+              \   ],
+              \ },
+              \ }
+      endif
+      return {
+            \ 'payload': {
+            \   'run_id': 'rmsundo1',
+            \   'status': 'cancelled',
+            \   'next_offset': 80,
+            \   'next_seq': 4,
+            \   'events': [],
+            \ },
+            \ }
+    endif
+    if a:op ==# 'cancel'
+      return {'payload': {'run_id': 'rmsundo1', 'status': 'cancelled', 'error': 'cancelled by user'}}
+    endif
+    throw 'unexpected op: ' . a:op
+  endfunction
+
+  let g:ToasTestRpcRequestFn = function('g:ToasMultistepUndoRpc')
+
+After:
+  unlet! g:ToasTestRpcRequestFn
+  unlet! g:ToasMultistepUndoRpc
+  unlet! g:_toas_ms_undo_watch_i
+  unlet! g:_toas_ms_funcs
+  unlet! g:_toas_ms_watch_tick_fn
+  unlet! g:toas_transport_mode
+  unlet! g:ms_cancelled_buf
+  unlet! g:ms_undo1_buf
+  unlet! g:ms_undo2_buf
+  unlet! g:ms_undo3_lines
+
+Execute (multi-step projection compaction and terminal cancel each create distinct undo checkpoints):
+  let g:toas_test_session = tempname() . '.md'
+  call writefile(['## TOAS:USER', '', 'run a bounded multi-step'], g:toas_test_session)
+  execute 'edit ' . fnameescape(g:toas_test_session)
+  call ToasStep(4)
+
+  " Tick 1: Turn 1 raw streaming
+  call call(function(g:_toas_ms_watch_tick_fn), ['rmsundo1', 0])
+  " Tick 2: Turn 1 projection compaction (checkpoint)
+  call call(function(g:_toas_ms_watch_tick_fn), ['rmsundo1', 0])
+  " Tick 3: Turn 2 streaming
+  call call(function(g:_toas_ms_watch_tick_fn), ['rmsundo1', 0])
+  " Cancel: terminal cancelled finalization (checkpoint)
+  call ToasCancel('rmsundo1')
+
+  let g:ms_cancelled_buf = join(getline(1, '$'), "\n")
+  undo
+  let g:ms_undo1_buf = join(getline(1, '$'), "\n")
+  undo
+  let g:ms_undo2_buf = join(getline(1, '$'), "\n")
+  undo
+  let g:ms_undo3_lines = getline(1, '$')
+
+Then:
+  Assert g:ms_cancelled_buf =~# 'status: cancelled'
+  Assert g:ms_cancelled_buf =~# 'operation: exec'
+  Assert g:ms_cancelled_buf =~# 'next turn partial'
+
+  " 1st undo reverts terminal cancel finalization back to running Turn 2
+  Assert g:ms_undo1_buf =~# 'status: running'
+  Assert g:ms_undo1_buf =~# 'operation: exec'
+  Assert g:ms_undo1_buf =~# 'next turn partial'
+
+  " 2nd undo reverts Turn 1 projection compaction back to Turn 1 raw streaming
+  Assert g:ms_undo2_buf =~# 'partial token'
+  Assert g:ms_undo2_buf !~# 'operation: exec'
+
+  " 3rd undo reverts to pre-run buffer
+  AssertEqual ['## TOAS:USER', '', 'run a bounded multi-step'], g:ms_undo3_lines

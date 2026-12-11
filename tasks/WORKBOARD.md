@@ -7,6 +7,13 @@
 
 ### Current focus — 2026-12-11
 
+[Vim bounded-run cancellation](closed/261211-vim-cancel-double-finalization.md)
+keeps completed turns when the timer watcher finalizes before the cancel
+reply arrives. The deterministic replay lost the command and RESULT on the
+old plugin and preserved both in the run region with the fix. Undo stepped
+through terminal cancellation and the prior projection before returning to
+the authored transcript. All 19 cancellation Vader cases passed.
+
 [State RESULT adoption](closed/261010-state-result-history-sideslip.md)
 now persists submitted RESULT turns on the first accepted inference.
 The successor follows those turns in transcript order, while its state
@@ -599,11 +606,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261211-vim-cancel-double-finalization]** Status: CLOSED — cancellation and undo checkpoints verified on 2026-12-11
 - **[T261211-deliberate-handoff-restoration-and-user-toas-md]** Status: CLOSED — restoration shipped in `334ca51a` and the staged user profile command now executes on explicit adoption
 - **[T261211-compact-bounds-display-and-profile-regions]** Status: CLOSED; Slices 1-3 landed (`8647bab0`, `add1838d`, `41909660`); Slice 4 (`expand_region`) dropped as unmotivated speculative generality
 - **[T261210-spill-control-args-on-tools]** Status: CLOSED; completed across commits 5, 6, 6b, 7, and 8
 - **[T261210-spill-contract-prompt-sentence]** Status: CLOSED
-- **[T261210-shell-script-boundedness-heuristics]** Status: CLOSED; implemented positive-only head/tail/sed -n boundedness detection in shell_ops
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

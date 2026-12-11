@@ -1,0 +1,90 @@
+Before:
+  let g:toas_transport_mode = 'rpc_local_backend'
+  redir => g:_toas_double_cancel_functions
+  silent function /toas_watch_tick
+  redir END
+  let g:_toas_double_cancel_tick = matchstr(g:_toas_double_cancel_functions, '<SNR>\d\+_toas_watch_tick')
+  let g:_toas_double_cancel_watch_calls = 0
+
+  function! g:ToasDoubleCancelRequest(op, payload, timeout_s) abort
+    if a:op ==# 'step_async'
+      return {'ok': v:true, 'payload': {'run_id': 'rdoublecancel1', 'status': 'running', 'stream_policy': {}}}
+    endif
+    if a:op ==# 'watch'
+      let g:_toas_double_cancel_watch_calls += 1
+      if g:_toas_double_cancel_watch_calls == 1
+        return {
+              \ 'ok': v:true,
+              \ 'payload': {
+              \   'run_id': 'rdoublecancel1',
+              \   'status': 'running',
+              \   'next_offset': 100,
+              \   'next_seq': 3,
+              \   'events': [
+              \     {'type': 'projection', 'lane': 'projection', 'phase': 'delta', 'seq': 1, 'payload': {'text': "## TOAS:ASSISTANT\n\n```yaml\noperation: exec\narguments:\n  command: echo hi\n```\n"}},
+              \     {'type': 'projection', 'lane': 'projection', 'phase': 'delta', 'seq': 2, 'payload': {'text': "\n## TOAS:USER\n\n### RESULT\n\nhi\n"}},
+              \     {'type': 'llm_start', 'lane': 'llm_answer', 'phase': 'start', 'seq': 3, 'payload': {}},
+              \   ],
+              \ },
+              \ }
+      endif
+      return {
+            \ 'ok': v:true,
+            \ 'payload': {
+            \   'run_id': 'rdoublecancel1',
+            \   'status': 'cancelled',
+            \   'next_offset': 100,
+            \   'next_seq': 4,
+            \   'events': [
+            \     {'lane': 'run', 'phase': 'end', 'seq': 4, 'payload': {'status': 'cancelled', 'error': 'cancelled by user'}},
+            \   ],
+            \ },
+            \ }
+    endif
+    if a:op ==# 'cancel'
+      " Simulate watch finalizing the run while cancel RPC is in flight.
+      call call(function(g:_toas_double_cancel_tick), ['rdoublecancel1', 0])
+      let g:_toas_double_cancel_before_reply = getline(1, '$')
+      return {'ok': v:true, 'payload': {'run_id': 'rdoublecancel1', 'status': 'cancelled', 'already_terminal': v:true}}
+    endif
+    throw 'unexpected op: ' . a:op
+  endfunction
+
+  let g:ToasTestRpcRequestFn = function('g:ToasDoubleCancelRequest')
+
+After:
+  unlet! g:ToasTestRpcRequestFn
+  unlet! g:ToasDoubleCancelRequest
+  unlet! g:_toas_double_cancel_watch_calls
+  unlet! g:_toas_double_cancel_functions
+  unlet! g:_toas_double_cancel_tick
+  unlet! g:_toas_double_cancel_before_reply
+  unlet! g:_toas_double_cancel_authored
+  unlet! g:toas_transport_mode
+
+Execute (ToasCancel after watch already finalized cancelled multi-step must preserve prior turns):
+  let g:toas_test_session = tempname() . '.md'
+  let g:_toas_double_cancel_authored = ['## TOAS:USER', '', 'run a bounded multi-step']
+  call writefile(g:_toas_double_cancel_authored, g:toas_test_session)
+  execute 'edit ' . fnameescape(g:toas_test_session)
+  call ToasStep(4)
+  " First watch delivers Turn 1 + Turn 2 projections and Turn 3 llm_start.
+  call call(function(g:_toas_double_cancel_tick), ['rdoublecancel1', 0])
+
+  " Now cancel; watch runs while cancel is in flight and finalizes first,
+  " then ToasCancel returns status=cancelled. Accumulated turns must remain.
+  call ToasCancel('rdoublecancel1')
+
+Then:
+  Assert get(g:, 'toas_last_run_status', '') ==# 'cancelled'
+  let run_start = search('^## TOAS:RUN rdoublecancel1$', 'nw')
+  let run_end = search('^## /TOAS:RUN rdoublecancel1$', 'nw')
+  Assert run_start > 0 && run_end > run_start
+  let region = getline(run_start, run_end)
+  Assert region[1] =~# '^status: cancelled\>'
+  Assert index(region, 'operation: exec') >= 0
+  Assert index(region, '### RESULT') >= 0
+  Assert index(region, 'hi') >= 0
+  AssertEqual g:_toas_double_cancel_before_reply, getline(1, '$')
+  AssertEqual g:_toas_double_cancel_authored, getline(1, 3)
+  AssertEqual g:_toas_double_cancel_authored, readfile(g:toas_test_session)

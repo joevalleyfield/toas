@@ -55,6 +55,8 @@ let s:toas_run_last_elapsed_label = {}
 let s:toas_watch_empty_streak = {}
 let s:toas_watch_pump = {}
 let s:toas_run_watch_stop_requested = {}
+let s:toas_run_finalized = {}
+let s:toas_run_finalizing = {}
 let s:toas_run_pending_append = {}
 let s:toas_run_last_rendered_text = {}
 let s:toas_run_region_cache = {}
@@ -1225,6 +1227,12 @@ function! s:toas_apply_watch_events(run_id, events) abort
         \ }
 endfunction
 
+function! s:toas_run_has_content(run_id) abort
+  return get(s:toas_run_projection_text, a:run_id, '') !=# ''
+        \ || get(s:toas_run_text, a:run_id, '') !=# ''
+        \ || get(s:toas_run_tool_text, a:run_id, '') !=# ''
+endfunction
+
 function! s:toas_run_display_text(run_id) abort
   let l:projection = get(s:toas_run_projection_text, a:run_id, '')
   let l:kind = get(s:toas_run_kind, a:run_id, '')
@@ -1867,6 +1875,11 @@ function! s:toas_replace_run_region_with_canonical(run_id, status, raw_text, can
 endfunction
 
 function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...) abort
+  if get(s:toas_run_finalized, a:run_id, 0) || get(s:toas_run_finalizing, a:run_id, 0)
+    return 0
+  endif
+  let s:toas_run_finalizing[a:run_id] = 1
+  try
   let l:force_success_backfill = a:0 >= 1 ? a:1 : 0
   let l:backfill_timeout_s = a:0 >= 2 ? a:2 : 1.0
   let l:leave_watcher_on_incomplete_success = a:0 >= 3 ? a:3 : 0
@@ -1881,7 +1894,7 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
           \ )
     let s:toas_run_pending_append[a:run_id] = ''
   endif
-  if s:toas_run_display_text(a:run_id) ==# '' || (a:status ==# 'succeeded' && l:force_success_backfill)
+  if !s:toas_run_has_content(a:run_id) || (a:status ==# 'succeeded' && l:force_success_backfill)
     try
       let l:backfill_payload = {
             \ 'workdir': s:toas_workdir(),
@@ -1977,16 +1990,28 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
     endif
   elseif a:status ==# 'failed' && get(s:toas_run_replacement_projection, a:run_id, 0)
     let l:projection = get(s:toas_run_projection_text, a:run_id, '')
-    call s:toas_replace_run_region(a:run_id, a:status, l:projection, 0)
+    let &undolevels = &undolevels
+    call s:toas_replace_run_region(a:run_id, a:status, l:projection, 0, 0)
   else
     let l:render_text = s:toas_run_display_text(a:run_id)
     if (a:status ==# 'failed' || a:status ==# 'cancelled') && a:error_summary !=# ''
       let l:render_text = s:toas_append_terminal_error_summary(l:render_text, a:status, a:error_summary)
     endif
-    call s:toas_replace_run_region(a:run_id, a:status, l:render_text, 1)
+    if a:status ==# 'failed' || a:status ==# 'cancelled'
+      let &undolevels = &undolevels
+      call s:toas_replace_run_region(a:run_id, a:status, l:render_text, 1, 0)
+    else
+      call s:toas_replace_run_region(a:run_id, a:status, l:render_text, 1)
+    endif
   endif
+  let s:toas_run_finalized[a:run_id] = 1
   call s:toas_stop_run_watcher(a:run_id)
   return 1
+  finally
+    if has_key(s:toas_run_finalizing, a:run_id)
+      call remove(s:toas_run_finalizing, a:run_id)
+    endif
+  endtry
 endfunction
 
 function! s:toas_append_run_region_chunk(run_id, status, chunk) abort
@@ -2744,7 +2769,7 @@ function! s:toas_watch_tick(run_id, timer_id) abort
   let l:phase_parse_done_ms = l:tick_start_ms
   let l:phase_apply_done_ms = l:tick_start_ms
   let l:phase_render_done_ms = l:tick_start_ms
-  if s:toas_run_watcher_stop_requested(a:run_id)
+  if s:toas_run_watcher_stop_requested(a:run_id) || get(s:toas_run_finalized, a:run_id, 0) || get(s:toas_run_finalizing, a:run_id, 0)
     return
   endif
   if get(s:toas_run_watch_ticks, a:run_id, 0) == 0
@@ -2797,7 +2822,7 @@ function! s:toas_watch_tick(run_id, timer_id) abort
       let l:t_request_ms = s:toas_ms_since(l:phase_start)
       let l:phase_request_done_ms = float2nr(reltimefloat(reltime()) * 1000.0)
     endif
-    if s:toas_run_watcher_stop_requested(a:run_id)
+    if s:toas_run_watcher_stop_requested(a:run_id) || get(s:toas_run_finalized, a:run_id, 0) || get(s:toas_run_finalizing, a:run_id, 0)
       call s:toas_wire_log('WATCH_TICK_ABORT_STOP run_id=' . a:run_id . ' phase=post-request')
       return
     endif
@@ -2941,7 +2966,12 @@ function! s:toas_watch_tick(run_id, timer_id) abort
       else
         let l:render_path_start = reltime()
         let l:render_mode = 'replace'
-        call s:toas_replace_run_region(a:run_id, l:status, l:render_text, 1)
+        let l:join_undo = 1
+        if (l:status ==# 'running' && l:projection_changed) || l:status ==# 'failed' || l:status ==# 'cancelled'
+          let &undolevels = &undolevels
+          let l:join_undo = 0
+        endif
+        call s:toas_replace_run_region(a:run_id, l:status, l:render_text, 1, l:join_undo)
         let l:t_render_path_ms = s:toas_ms_since(l:render_path_start)
       endif
       let l:t_render_commit_ms = s:toas_ms_since(l:render_commit_start)
@@ -4183,7 +4213,7 @@ function! ToasCancel(...) abort
       let s:toas_run_error_summary[l:run_id] = l:error_summary
     endif
     call s:toas_nudge_cancel_watch_pump(l:run_id, l:status)
-    if has_key(s:toas_run_buffers, l:run_id)
+    if has_key(s:toas_run_buffers, l:run_id) && !get(s:toas_run_finalized, l:run_id, 0)
       if s:toas_is_terminal_status(l:status)
         if l:status ==# 'succeeded'
           call s:toas_finalize_terminal_run_region(l:run_id, l:status, l:error_summary, 1, 0.02, 1)
@@ -4333,6 +4363,8 @@ function! s:toas_reset_runtime_state() abort
   let s:toas_step_counter = 0
   let s:toas_run_started_reltime = {}
   let s:toas_run_last_elapsed_label = {}
+  let s:toas_run_finalized = {}
+  let s:toas_run_finalizing = {}
   let g:toas_active_run_id = ''
   let g:toas_last_run_status = ''
 endfunction
