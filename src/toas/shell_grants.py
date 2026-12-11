@@ -74,9 +74,9 @@ class ShellScriptCommandSegmenter:
         if not stripped:
             return []
         commands: list[str] = []
-        for span in _iter_logical_shell_spans(stripped):
+        for span in iter_logical_shell_spans(stripped):
             try:
-                tokens = _shell_tokens(span)
+                tokens = shell_tokens(span)
             except ValueError:
                 return []
             expect_command = True
@@ -94,7 +94,7 @@ class ShellScriptCommandSegmenter:
                     in_for_header = True
                     continue
                 if expect_command and (
-                    token in self._CONTROL_WORDS or token in self._GROUPING_TOKENS or _is_assignment_word(token)
+                    token in self._CONTROL_WORDS or token in self._GROUPING_TOKENS or is_assignment_word(token)
                 ):
                     continue
                 if expect_command:
@@ -103,7 +103,7 @@ class ShellScriptCommandSegmenter:
         return commands
 
 
-def _iter_logical_shell_spans(script: str) -> list[str]:
+def iter_logical_shell_spans(script: str) -> list[str]:
     spans: list[str] = []
     current: list[str] = []
     state = _ShellScanState()
@@ -122,14 +122,14 @@ def _iter_logical_shell_spans(script: str) -> list[str]:
     return spans
 
 
-def _shell_tokens(script: str) -> list[str]:
+def shell_tokens(script: str) -> list[str]:
     lexer = shlex.shlex(script, posix=False, punctuation_chars="|&;()")
     lexer.whitespace_split = True
     lexer.commenters = "#"
     return list(lexer)
 
 
-def _is_assignment_word(token: str) -> bool:
+def is_assignment_word(token: str) -> bool:
     return bool(_ASSIGNMENT_RE.fullmatch(token))
 
 

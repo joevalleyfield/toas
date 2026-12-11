@@ -2705,7 +2705,7 @@ def test_run_step_prints_user_bridge_before_result_for_user_callable_tail(monkey
 )
 def test_step_respects_compound_shell_spill_budget(role, tool_name, options, threshold, spills, monkeypatch, capsys):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
-    command = "head -30 first.txt && head -30 second.txt"
+    command = "cat first.txt && cat second.txt"
     for source in ("first", "second"):
         Path(f"{source}.txt").write_text("".join(f"{source}-{n:02d}\n" for n in range(30)), encoding="utf-8")
     if options in {"spill: tail", "threshold_lines: 40"}:
