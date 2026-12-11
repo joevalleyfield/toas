@@ -3,6 +3,7 @@ from pathlib import Path, PureWindowsPath
 import pytest
 
 from toas.tools_cluster.rendering import (
+    SpillRequest,
     _infer_shell_file_output_path,
     _make_relative,
     _parse_search_match,
@@ -930,8 +931,7 @@ def test_spill_inert_block_lines_threshold(tmp_path):
         content,
         kind="result",
         scratch_dir=scratch_dir,
-        threshold_lines=40,
-        preview_lines=30,
+        spill=SpillRequest(preview_lines=30),
     )
     assert block_id.startswith("ib_")
     assert (scratch_dir / f"{block_id}.txt").is_file()
@@ -951,8 +951,7 @@ def test_spill_inert_block_lines_threshold(tmp_path):
         content,
         kind="result",
         scratch_dir=scratch_dir,
-        threshold_lines=40,
-        preview_lines=30,
+        spill=SpillRequest(preview_lines=30),
         single_turn_ephemeral=True,
     )
     assert f'[70 lines remaining. Read full output (up to 500 lines without spilling) or inspect with `read_file`, `grep`, or script via path="{rel_path}"; under single-turn ephemerality, sipping only the tail drops the previewed head unless persisted into state]' in spilled_ephemeral
@@ -963,8 +962,7 @@ def test_spill_inert_block_lines_threshold(tmp_path):
             content,
             kind="result",
             scratch_dir=scratch_dir,
-            threshold_lines=40,
-            preview_lines=30,
+            spill=SpillRequest(preview_lines=30),
         )
         assert "under single-turn ephemerality, sipping only the tail drops the previewed head unless persisted into state" in spilled_ctx
 
@@ -974,8 +972,7 @@ def test_spill_inert_block_lines_threshold(tmp_path):
             content,
             kind="result",
             scratch_dir=scratch_dir,
-            threshold_lines=40,
-            preview_lines=30,
+            spill=SpillRequest(preview_lines=30),
             single_turn_ephemeral=False,
         )
         assert "under single-turn ephemerality" not in spilled_override
@@ -993,8 +990,7 @@ def test_spill_inert_block_normalizes_crlf_and_writes_lf_bytes(tmp_path):
         crlf_content,
         kind="result",
         scratch_dir=scratch_dir,
-        threshold_lines=40,
-        preview_lines=30,
+        spill=SpillRequest(preview_lines=30),
     )
     assert block_id == expected_id
     scratch_file = scratch_dir / f"{block_id}.txt"
@@ -1040,9 +1036,7 @@ def test_spill_inert_block_bytes_threshold(tmp_path):
         content,
         kind="stdout",
         scratch_dir=scratch_dir,
-        threshold_lines=40,
-        threshold_bytes=4000,
-        preview_lines=30,
+        spill=SpillRequest(preview_lines=30),
     )
     assert block_id.startswith("ib_")
     assert (scratch_dir / f"{block_id}.txt").read_text(encoding="utf-8") == content
@@ -1204,7 +1198,7 @@ def test_spill_inert_block_named_profile(tmp_path):
         content,
         kind="stdout",
         scratch_dir=scratch_dir,
-        spill_mode="test",
+        spill=SpillRequest(spill_mode="test"),
     )
     assert "FAILED test_suite" in spilled
 
@@ -1236,7 +1230,7 @@ def test_safety_brake_clamping():
         content=content,
         kind="stdout",
         source="tool.shell",
-        threshold_lines=50000,
+        spill=SpillRequest(threshold_lines=50000),
     )
     assert "Output exceeded threshold" in spilled
 
@@ -1245,7 +1239,7 @@ def test_safety_brake_clamping():
         content=content,
         kind="stdout",
         source="tool.shell",
-        spill_mode="wide",
+        spill=SpillRequest(spill_mode="wide"),
     )
     assert "Output exceeded threshold" in spilled_wide
 
@@ -1424,7 +1418,7 @@ def test_render_fenced_output_scratch_addressability_and_safety_brake(tmp_path):
     rendered_spill = render_fenced_output(
         content=oversized,
         kind="result",
-        threshold_lines=2000,
+        spill=SpillRequest(threshold_lines=2000),
         scratch_dir=scratch_dir,
     )
     assert "Output exceeded threshold" in rendered_spill
@@ -1451,29 +1445,29 @@ def test_single_turn_ephemerality_conditions(tmp_path, monkeypatch):
     # 2. Environment variable TOAS_SINGLE_TURN_EPHEMERAL activates it
     monkeypatch.setenv("TOAS_SINGLE_TURN_EPHEMERAL", "1")
     assert is_single_turn_ephemeral() is True
-    spilled_env, _, _ = spill_inert_block(content, kind="result", scratch_dir=scratch_dir, threshold_lines=40)
+    spilled_env, _, _ = spill_inert_block(content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40))
     assert "under single-turn ephemerality" in spilled_env
     monkeypatch.delenv("TOAS_SINGLE_TURN_EPHEMERAL")
     assert is_single_turn_ephemeral() is False
 
     # 3. render_fenced_output with explicit single_turn_ephemeral or ephemeral
-    fenced_default = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, threshold_lines=40)
+    fenced_default = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40))
     assert "under single-turn ephemerality" not in fenced_default
 
-    fenced_ephem = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, threshold_lines=40, single_turn_ephemeral=True)
+    fenced_ephem = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40), single_turn_ephemeral=True)
     assert "under single-turn ephemerality" in fenced_ephem
 
-    fenced_alias = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, threshold_lines=40, ephemeral=True)
+    fenced_alias = render_fenced_output(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40), ephemeral=True)
     assert "under single-turn ephemerality" in fenced_alias
 
     # 4. render_import_block with explicit single_turn_ephemeral
-    import_default = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, threshold_lines=40)
+    import_default = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40))
     assert "under single-turn ephemerality" not in import_default
 
-    import_ephem = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, threshold_lines=40, single_turn_ephemeral=True)
+    import_ephem = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40), single_turn_ephemeral=True)
     assert "under single-turn ephemerality" in import_ephem
 
-    import_alias = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, threshold_lines=40, ephemeral=True)
+    import_alias = render_import_block(content=content, kind="result", scratch_dir=scratch_dir, spill=SpillRequest(threshold_lines=40), ephemeral=True)
     assert "under single-turn ephemerality" in import_alias
 
     # 5. shape_result_content with ephemeral alias or result dict
@@ -1542,10 +1536,7 @@ def test_spill_inert_block_with_max_line_width_and_max_preview_bytes(tmp_path):
         content,
         kind="stdout",
         scratch_dir=scratch_dir,
-        threshold_lines=40,
-        threshold_bytes=4000,
-        max_line_width=100,
-        max_preview_bytes=800,
+        spill=SpillRequest(max_line_width=100, max_preview_bytes=800),
     )
 
     # 1. Full fidelity invariant: scratch file on disk is completely untouched
@@ -1583,8 +1574,7 @@ def test_default_spill_preserves_long_lines_within_byte_budget(tmp_path):
         many_lines,
         kind="stdout",
         scratch_dir=scratch_dir,
-        threshold_bytes=1000,
-        max_preview_bytes=1500,
+        spill=SpillRequest(max_preview_bytes=1500),
     )
     assert long_line in spilled
     assert "preview capped at 1500 bytes" in spilled
@@ -1602,7 +1592,7 @@ def test_spill_inert_block_named_profile_caps(tmp_path):
         content,
         kind="result",
         scratch_dir=scratch_dir,
-        spill_mode="wide",
+        spill=SpillRequest(spill_mode="wide"),
     )
     # Each line should be truncated to 800 chars
     for line in spilled_wide.splitlines():
@@ -1615,7 +1605,7 @@ def test_spill_inert_block_named_profile_caps(tmp_path):
         content,
         kind="result",
         scratch_dir=scratch_dir,
-        spill_mode="raw",
+        spill=SpillRequest(spill_mode="raw"),
     )
     for line in spilled_raw.splitlines():
         if line.startswith("```") or line.startswith("Output exceeded") or line.startswith("[") or line.startswith("--- ["):
@@ -1632,7 +1622,7 @@ def test_render_fenced_output_unspilled_line_width_truncation():
         kind="stdout",
         source="tool.test",
         allow_spill=False,
-        max_line_width=150,
+        spill=SpillRequest(max_line_width=150),
     )
     assert "Output exceeded threshold" not in rendered
     assert "first" in rendered
@@ -1743,5 +1733,64 @@ def test_unset_bounded_profile_fields_fall_through_to_base_policy(tmp_path):
     assert policy.resolve_profile("missing").threshold_lines == 7
     content = "".join(f"l{i}\n" for i in range(10))
     with active_spill_policy(policy):
-        out = render_fenced_output(content=content, kind="result", source="tool.x", potency="inert", mode="bounded", scratch_dir=tmp_path)
+        out = render_fenced_output(content=content, kind="result", source="tool.x", potency="inert", spill=SpillRequest(spill_mode="bounded"), scratch_dir=tmp_path)
     assert "scratch" in out
+
+
+_PRECEDENCE_POLICY = {
+    "threshold_lines": 60,
+    "threshold_bytes": 10**7,
+    "preview_lines": 9,
+    "safety_brake_lines": 1000,
+    "profiles": {
+        "bounded": _bounded(threshold_lines=30),
+        "named": _bounded(mode="head", threshold_lines=20, preview_lines=7),
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("request_kwargs", "line_count", "spilled"),
+    [
+        ({}, 60, False),
+        ({}, 61, True),
+        ({"bounded": True}, 30, False),
+        ({"bounded": True}, 31, True),
+        ({"threshold_lines": 10}, 11, True),
+        ({"threshold_lines": 45, "bounded": True}, 45, False),
+        ({"threshold_lines": 45, "bounded": True}, 46, True),
+        ({"spill_mode": "named", "bounded": True}, 20, False),
+        ({"spill_mode": "named", "bounded": True}, 21, True),
+        ({"spill_mode": "named", "threshold_lines": 100}, 21, True),  # profile beats declared today
+        ({"threshold_lines": 5000}, 1000, False),
+        ({"threshold_lines": 5000}, 1001, True),  # safety brake clamps
+    ],
+)
+def test_spill_threshold_precedence_through_render(tmp_path, request_kwargs, line_count, spilled):
+    from toas.tools_cluster.rendering import active_spill_policy
+
+    content = "".join(f"l{i}\n" for i in range(line_count))
+    with active_spill_policy(_spill_policy(**_PRECEDENCE_POLICY)):
+        out = render_fenced_output(content=content, kind="result", scratch_dir=tmp_path, spill=SpillRequest(**request_kwargs))
+    assert ("Output exceeded threshold" in out) is spilled
+
+
+@pytest.mark.parametrize(
+    ("request_kwargs", "preview_lines"),
+    [
+        ({}, 9),
+        ({"bounded": True}, 9),
+        ({"preview_lines": 5}, 5),
+        ({"preview_lines": 5, "spill_mode": "head"}, 5),
+        ({"spill_mode": "head"}, 9),
+        ({"spill_mode": "named"}, 7),
+        ({"spill_mode": "named", "preview_lines": 5}, 7),  # profile beats declared today
+    ],
+)
+def test_spill_preview_precedence_through_render(tmp_path, request_kwargs, preview_lines):
+    from toas.tools_cluster.rendering import active_spill_policy
+
+    content = "".join(f"l{i}\n" for i in range(100))
+    with active_spill_policy(_spill_policy(**_PRECEDENCE_POLICY)):
+        out = render_fenced_output(content=content, kind="result", scratch_dir=tmp_path, spill=SpillRequest(threshold_lines=10, **request_kwargs))
+    assert f"lines=1..{preview_lines} of 100" in out
