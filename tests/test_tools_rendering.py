@@ -1897,8 +1897,8 @@ def test_spill_banner_states_effective_limits_sources_and_brake_clamps(tmp_path,
 @pytest.mark.parametrize(
     ("extra", "limits"),
     [
-        ({"start_line": 2, "end_line": 3}, "Limits: 30 lines (bounded profile), 4000 bytes (default)"),
-        ({"start_line": 2, "threshold_lines": 200}, "Limits: 200 lines (declared), 4000 bytes (default)"),
+        ({"bounded": True}, "Limits: 30 lines (bounded profile), 4000 bytes (default)"),
+        ({"bounded": True, "threshold_lines": 200}, "Limits: 200 lines (declared), 4000 bytes (default)"),
         ({}, None),
     ],
 )

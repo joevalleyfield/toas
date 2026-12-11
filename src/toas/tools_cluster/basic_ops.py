@@ -214,7 +214,8 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
         raw_text = raw_text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
     lines = raw_text.splitlines(keepends=True)
     total_lines = len(lines)
-    if start_line is None and end_line is None:
+    is_ranged = start_line is not None or end_line is not None
+    if not is_ranged:
         content = "".join(lines)
         summary = path_arg
     else:
@@ -247,6 +248,8 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
         "display_content": display_content,
         "show_line_numbers": show_line_numbers,
     }
+    if is_ranged:
+        result["bounded"] = True
     if thresh is not None:
         result["threshold_lines"] = thresh
     if mode is not None:
@@ -263,9 +266,11 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
     if not isinstance(path_arg, str):
         raise RuntimeError("invalid arguments for tool search: path must be a string")
 
+    explicit_limit = args.get("limit") is not None
     limit = args.get("limit", 20)
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
         raise RuntimeError("invalid arguments for tool search: limit must be a positive int")
+    bounded_flag = {"bounded": True} if explicit_limit else {}
     regex = args.get("regex", False)
     if not isinstance(regex, bool):
         raise RuntimeError("invalid arguments for tool search: regex must be a bool")
@@ -307,6 +312,7 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
             "matches": matches,
             "stderr": stderr,
             "content": output,
+            **bounded_flag,
         }
     except FileNotFoundError:
         matches = _fallback_search_matches(path=path, query=query, regex=regex, limit=limit)
@@ -320,6 +326,7 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
             "path": path_arg,
             "matches": matches,
             "content": output,
+            **bounded_flag,
         }
     if completed.returncode not in (0, 1):
         stderr = _captured_text(completed.stderr).strip() or "rg failed"
@@ -341,6 +348,7 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
         "path": path_arg,
         "matches": matches,
         "content": output,
+        **bounded_flag,
     }
 
 
@@ -457,8 +465,8 @@ def _validate_find_pos_int(value: object, *, name: str) -> int | None:
     return value
 
 
-def _find_ok_result(*, path_arg: str, pattern: str, kind: str, paths: list[str]) -> dict:
-    return {
+def _find_ok_result(*, path_arg: str, pattern: str, kind: str, paths: list[str], bounded: bool = False) -> dict:
+    result: dict[str, Any] = {
         "tool_name": "find",
         "ok": True,
         "summary": f"{len(paths)} matches",
@@ -468,6 +476,9 @@ def _find_ok_result(*, path_arg: str, pattern: str, kind: str, paths: list[str])
         "paths": paths,
         "content": "\n".join(paths),
     }
+    if bounded:
+        result["bounded"] = True
+    return result
 
 
 def run_find(args: dict, *, workspace_path_fn) -> dict:
@@ -484,13 +495,14 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
         raise RuntimeError("invalid arguments for tool find: kind must be 'file', 'dir', or 'any'")
 
     max_depth = _validate_find_pos_int(args.get("max_depth"), name="max_depth")
+    explicit_limit = args.get("limit") is not None
     limit = _validate_find_pos_int(args.get("limit", 100), name="limit")
     timeout_s = _validate_find_pos_int(args.get("timeout_s", 5), name="timeout_s")
 
     path = workspace_path_fn(path_arg)
     if kind != "file":
         paths = _fallback_find_paths(path=path, pattern=pattern, kind=kind, max_depth=max_depth, limit=limit)
-        return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths)
+        return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit)
 
     command = ["rg", "--files", "--color=never"]
     if pattern != "*":
@@ -524,10 +536,11 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
             "paths": paths,
             "stderr": _captured_text(getattr(exc, "stderr", None)).strip(),
             "content": "\n".join(paths),
+            **({"bounded": True} if explicit_limit else {}),
         }
     except FileNotFoundError:
         paths = _fallback_find_paths(path=path, pattern=pattern, kind=kind, max_depth=max_depth, limit=limit)
-        return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths)
+        return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit)
 
     if completed.returncode not in (0, 1):
         stderr = _captured_text(completed.stderr).strip() or "rg failed"
@@ -535,7 +548,7 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
 
     raw_lines = sorted(line for line in _captured_text(completed.stdout).splitlines() if line)
     paths = raw_lines[:limit] if limit is not None else raw_lines
-    return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths)
+    return _find_ok_result(path_arg=path_arg, pattern=pattern, kind=kind, paths=paths, bounded=explicit_limit)
 
 
 def _fallback_find_paths(

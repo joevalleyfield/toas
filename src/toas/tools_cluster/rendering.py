@@ -199,17 +199,8 @@ def render_read_file_success(
     path = str(result["path"])
     rendered_path = str(result.get("summary") or path)
     content = str(result.get("display_content", result["content"]))
-    is_bounded = (
-        result.get("bounded") is True
-        or result.get("start_line") is not None
-        or result.get("end_line") is not None
-        or result.get("line_start") is not None
-        or result.get("line_end") is not None
-        or (rendered_path.startswith(f"{path}:") and _LINE_RANGE_SUFFIX.fullmatch(rendered_path[len(path):]) is not None)
-    )
     is_scratch = Path(path).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
-    ingestion_read = is_bounded or is_scratch
-    spill = SpillRequest.from_result(result, bounded=ingestion_read)
+    spill = SpillRequest.from_result(result, bounded=is_scratch)
     with _limits_report() as seen:
         block = render_import_block(
             content=content,
@@ -1076,9 +1067,15 @@ def _scratch_block_id(path: object) -> str | None:
 def _shape_result_content_body(result: dict) -> str:
     token = _RESULT_SPILL.set(SpillRequest.from_result(result))
     try:
-        return _render_result(result)
+        with _limits_report() as seen:
+            rendered = _render_result(result)
     finally:
         _RESULT_SPILL.reset(token)
+    if note := _limits_line(seen):
+        first, _, rest = rendered.partition("\n")
+        if "```" not in first:
+            return f"{first}\n{note}\n{rest}"
+    return rendered
 
 
 def _render_result(result: dict) -> str:

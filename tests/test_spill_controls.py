@@ -1,4 +1,5 @@
 import re
+import subprocess
 from dataclasses import replace
 
 import pytest
@@ -197,6 +198,7 @@ def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(
     hundred.write_text("".join(f"row-{i:03d}\n" for i in range(1, 101)), encoding="utf-8")
 
     ranged = execute_call({"tool_name": "read_file", "args": {"path": "hundred.txt", "start_line": 5, "end_line": 15}})
+    assert ranged["bounded"] is True
     assert ranged["summary"] == "hundred.txt:5-15"
     assert ranged["content"].splitlines() == [f"row-{i:03d}" for i in range(5, 16)]
     ranged_out = shape_result_content(ranged)
@@ -204,8 +206,96 @@ def test_read_file_ranged_and_unbounded_reads_keep_bounded_and_default_profiles(
     assert "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)" in ranged_out
 
     unbounded = execute_call({"tool_name": "read_file", "args": {"path": "hundred.txt"}})
+    assert "bounded" not in unbounded
     assert unbounded["summary"] == "hundred.txt"
     assert len(unbounded["content"].splitlines()) == 100
     unbounded_out = shape_result_content(unbounded)
     assert "spilled to" in unbounded_out
     assert "Limits: 80 lines (default), 4000 bytes (default)" in unbounded_out
+
+
+@pytest.mark.parametrize("mode", ["normal", "fallback", "timeout"])
+def test_search_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path, monkeypatch, mode):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "hits.txt"
+    target.write_text("".join(f"hit-{i:03d} {'x' * 50}\n" for i in range(1, 131)), encoding="utf-8")
+
+    if mode == "fallback":
+        def raise_not_found(*args, **kwargs):
+            raise FileNotFoundError("rg")
+
+        monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", raise_not_found)
+    elif mode == "timeout":
+        partial_stdout = "".join(f"{target}:{i}:hit-{i:03d} {'x' * 50}\n" for i in range(1, 121))
+
+        def raise_timeout(*args, **kwargs):
+            raise subprocess.TimeoutExpired(cmd=["rg"], timeout=5, output=partial_stdout, stderr="")
+
+        monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", raise_timeout)
+
+    bounded = execute_call({"tool_name": "search", "args": {"query": "hit-", "limit": 120}})
+    assert bounded["bounded"] is True
+    assert len(bounded["matches"]) == 120
+    bounded_out = shape_result_content(bounded)
+    assert "spilled to" not in bounded_out
+    assert "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)" in bounded_out
+    assert "hit-120" in bounded_out
+
+    unbounded = execute_call({"tool_name": "search", "args": {"query": "hit-", "limit": None}})
+    assert "bounded" not in unbounded
+    unbounded_out = shape_result_content(unbounded)
+    assert "spilled to" in unbounded_out
+    assert "Limits: 80 lines (default), 4000 bytes (default)" in unbounded_out
+
+
+def test_search_omitted_limit_is_unbounded(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "hits.txt").write_text("".join(f"hit-{i:03d} {'x' * 250}\n" for i in range(1, 25)), encoding="utf-8")
+
+    res = execute_call({"tool_name": "search", "args": {"query": "hit-"}})
+    assert "bounded" not in res
+    out = shape_result_content(res)
+    assert "spilled to" in out
+    assert "Limits: 80 lines (default), 4000 bytes (default)" in out
+
+
+@pytest.mark.parametrize("mode", ["normal", "fallback", "dir_kind", "timeout"])
+def test_find_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path, monkeypatch, mode):
+    monkeypatch.chdir(tmp_path)
+    if mode == "dir_kind":
+        for i in range(1, 131):
+            (tmp_path / f"dir_{i:03d}_{'x' * 40}").mkdir()
+        extra_args = {"kind": "dir"}
+    else:
+        for i in range(1, 131):
+            (tmp_path / f"file_{i:03d}_{'x' * 40}.txt").write_text("", encoding="utf-8")
+        extra_args = {}
+
+    if mode == "fallback":
+        def raise_not_found(*args, **kwargs):
+            raise FileNotFoundError("rg")
+
+        monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", raise_not_found)
+    elif mode == "timeout":
+        partial_stdout = "".join(f"{tmp_path}/file_{i:03d}_{'x' * 40}.txt\n" for i in range(1, 121))
+
+        def raise_timeout(*args, **kwargs):
+            raise subprocess.TimeoutExpired(cmd=["rg"], timeout=5, output=partial_stdout, stderr="")
+
+        monkeypatch.setattr("toas.tools_cluster.basic_ops.subprocess.run", raise_timeout)
+
+    bounded = execute_call({"tool_name": "find", "args": {"limit": 120, **extra_args}})
+    assert bounded["bounded"] is True
+    assert len(bounded["paths"]) == 120
+    if mode != "timeout":
+        bounded_out = shape_result_content(bounded)
+        assert "spilled to" not in bounded_out
+        assert "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)" in bounded_out
+        assert "120" in bounded_out
+
+    omitted = execute_call({"tool_name": "find", "args": {**extra_args}})
+    assert "bounded" not in omitted
+    if mode != "timeout":
+        omitted_out = shape_result_content(omitted)
+        assert "spilled to" in omitted_out
+        assert "Limits: 80 lines (default), 4000 bytes (default)" in omitted_out

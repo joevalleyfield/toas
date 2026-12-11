@@ -8,7 +8,7 @@ Parent: `261210-declared-output-bounds-parent`
 
 # `max_lines` / `max_bytes` / `max_line_length` spill-control args on tools
 
-Status: OPEN; follow-on, not started
+Status: CLOSED; completed across commits 5, 6, 6b, 7, and 8
 
 Give the shell family, `read_file`, `search`, `find` and other rendered tools
 the shared spill-control args defined in the parent.
@@ -69,8 +69,19 @@ the shared spill-control args defined in the parent.
   `pragmatic-default_v2.golden.md`. `read_file(path, max_lines=N)` now uses the
   uniform dispatcher spill-control path (spilling full file to scratch and
   previewing `N` lines without dropping data); windowing stays
-  `start_line`/`end_line` (and `line_start`/`line_end` aliases). Remaining:
-  `limit` on `search`/`find` selecting the bounded profile (commit 8).
+  `start_line`/`end_line` (and `line_start`/`line_end` aliases).
+- Unified boundedness signaling around `result["bounded"]` and completed
+  `search`/`find` `limit` support (commit 8): `run_read_file` sets
+  `result["bounded"] = True` on ranged reads (`start_line`/`end_line`), and
+  `run_search`/`run_find` set `result["bounded"] = True` across all return
+  paths (normal, fallback, timeout-partial) when `limit` is explicitly passed
+  (`args.get("limit") is not None`). `render_read_file_success` drops its
+  redundant `start_line`/`end_line`/`line_start`/`line_end`/summary checks in
+  favor of `result["bounded"]` (plus `is_scratch`, with legacy ranged summaries
+  still handled by `render_import_block`). `_shape_result_content_body` now
+  runs `_limits_report()` uniformly so inline non-default `search`/`find`
+  results also emit the `Limits:` line outside the fence without duplicating
+  renderer logic.
 
 ## Evidence
 
@@ -80,6 +91,14 @@ the shared spill-control args defined in the parent.
   the safety brake, and parametrized `head_tail` scaling (10:30 default, 1:1
   `wide`, head-only, tail-only, 0:0, below-default `max_lines`, above-brake
   clamping, explicit `head_lines` preservation, and `max_preview_bytes` lift vs
-  default cap), plus end-to-end `read_file` spill-control cases (`max_lines=10`
+  default cap), end-to-end `read_file` spill-control cases (`max_lines=10`
   spilling all 50 lines to scratch with a 10-line preview, ranged
-  `start_line`/`end_line` bounded reads, and unbounded default reads).
+  `start_line`/`end_line` bounded reads setting `bounded=True`, and unbounded
+  default reads), and parametrized `search`/`find` explicit-`limit` vs
+  omitted/`None` tests across normal, fallback, `dir` kind, and timeout-partial
+  paths.
+- Rendered artifact inspection verified `search(limit=120)` and
+  `find(limit=120)` stay inline past 80 lines / 4 KB with
+  `Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)`, while
+  unbounded `search`/`find` spill at 80 lines / 4 KB with
+  `Limits: 80 lines (default), 4000 bytes (default)`.

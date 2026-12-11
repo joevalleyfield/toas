@@ -529,7 +529,6 @@ Neither dated vote is a literal current queue.
 - **[T261210-rename-shell-tool-to-exec]** 
 - **[T261210-shell-script-boundedness-heuristics]** Status: OPEN; follow-on, not started
 - **[T261210-spill-contract-prompt-sentence]** Status: OPEN; follow-on, blocked until the runtime behavior ships
-- **[T261210-spill-control-args-on-tools]** Status: OPEN; follow-on, not started
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -594,11 +593,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261210-spill-control-args-on-tools]** Status: CLOSED; completed across commits 5, 6, 6b, 7, and 8
 - **[T261210-allow-slash-in-shell-grants]** Allow `/` in exact and prefix shell grants
 - **[T261209-yaml-healing-indicator-scalars]** Add a targeted scalar-quoting pass in `src/toas/runtime/yaml_healing.py` for unquoted YAML mapping/list values starting with reserved indicator charac...
 - **[T261209-configurable-readonly-readable-paths]** Add a `workspace.readable_paths` configuration list with sensible defaults for advertised skill directories (`~/.agents/skills`, `~/.gemini/antigravit...
 - **[T261209-clear-yaml-parse-diagnostics]** Format `yaml.YAMLError` failures in `/state` seed generation (`src/toas/runtime/operator_command_transcript.py`) and state-turn parsing (`src/toas/run...
-- **[T261208-vim-patch-user-marker-decorations]** Emit decorated `USER` turn markers (`## TOAS:USER [...]` with 7-char `*` ID hints) as soon as `step` resolves LCP—before model generation streams—and ...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
