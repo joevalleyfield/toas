@@ -13,10 +13,10 @@ records STATE/2 under the original command turn. After STATE/2 is adopted,
 the next step materializes the two RESULT turns and records an identical
 STATE/2 under them before advancing to STATE/3. The authored transcript
 and prior journal bytes are preserved. The shell commands do not rerun.
-Decide whether the adopted RESULT turns should enter lineage at first
-inference or whether verbatim adoption should retain the original STATE/2
-identity. The declared output-bounds implementation is in progress
-separately.
+The operator decided to record adopted RESULT turns at the first
+inference that uses them and parent STATE/2 after those turns. The task
+is ready for implementation and includes acceptance checks. The declared
+output-bounds implementation is in progress separately.
 
 [Main-thread `/step` source selection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 now uses authored line positions. Closed sidebars before, between, and
@@ -505,7 +505,7 @@ Neither dated vote is a literal current queue.
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
-- **[T261010-state-result-history-sideslip]** Status: OPEN; reproduced, awaiting an identity and lineage decision
+- **[T261010-state-result-history-sideslip]** Status: OPEN; ready to implement first-inference lineage for adopted RESULT turns
 - **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results.... ⚠️ Stale
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
