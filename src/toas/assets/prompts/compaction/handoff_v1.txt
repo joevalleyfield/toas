@@ -62,10 +62,15 @@ Include short exact snippets ONLY when wording matters: commands, error
 messages, config fragments, API contracts, and user constraints.
 
 #### Files to Restore
-List each file whose contents should be restored into the next working context.
-Include `AGENTS.md` whenever it governs the active workspace, even if the
+List only the files or slices the successor genuinely needs to resume work,
+avoiding full-file reads when a targeted slice or symbol scan suffices.
+Prefer the narrowest editable shell command:
+- `$ sed -n '<start>,<end>p' <filename>` or `$ head -n <N> <filename>` / `$ tail -n <N> <filename>` for a specific section or line range
+- `$ rg -n '<pattern>' <filename>` when only structure or symbol anchors are needed
+- `$ cat <filename>` only for small files or governing docs needed in full
+Include `$ cat AGENTS.md` whenever it governs the active workspace, even if the
 transcript did not otherwise mention it. Render each entry as an editable shell
-command: `$ cat <filename>`.
+command beginning with `$ `.
 
 #### Commands to Run
 List commands to execute after the files are restored. Render each entry as an

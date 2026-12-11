@@ -34,6 +34,12 @@ from .session_step_edges import extract_operator_command_tail
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ACTIVE_RUN_STATUSES = {"accepted", "starting", "running", "cancelling"}
 _ACTIVE_QUEUE_STATUSES = {"pending", "running", "blocked", "awaiting_approval"}
+_DELIBERATE_READ_COMMANDS = frozenset({"sed", "head", "tail", "rg", "grep"})
+_USER_TOAS_MD_TOKEN = "~/.toas/TOAS.md"
+
+
+def _user_toas_md_path() -> Path:
+    return Path.home() / ".toas" / "TOAS.md"
 
 
 def _latest_statuses(events: list[dict], kind: str, id_key: str) -> dict[str, str]:
@@ -105,10 +111,11 @@ def _shell_entries(content: str, heading: str) -> list[str]:
 
 
 def _file_wc_comment(workdir: Path, rel_path: str) -> str:
-    target = workdir / rel_path
+    is_user_toas = rel_path == _USER_TOAS_MD_TOKEN
+    target = _user_toas_md_path() if is_user_toas else (workdir / rel_path)
     try:
         resolved = target.resolve()
-        if not resolved.is_relative_to(workdir.resolve()) or not resolved.is_file():
+        if (not is_user_toas and not resolved.is_relative_to(workdir.resolve())) or not resolved.is_file():
             return ""
         raw = resolved.read_bytes()
     except OSError:
@@ -120,6 +127,8 @@ def _file_wc_comment(workdir: Path, rel_path: str) -> str:
 
 
 def _restoration_file_command(path: str, *, config: OperatorConfig | None) -> str:
+    if path == _USER_TOAS_MD_TOKEN:
+        return f"cat {_USER_TOAS_MD_TOKEN}"
     quoted = shlex.quote(path)
     session_cfg = config.session if config is not None else None
     compaction_enabled = session_cfg.restoration_compaction if session_cfg is not None else True
@@ -134,27 +143,46 @@ def _restoration_file_command(path: str, *, config: OperatorConfig | None) -> st
 
 def restoration_commands(handoff: str, *, workdir: Path, config: OperatorConfig | None = None) -> list[str]:
     file_commands = _shell_entries(handoff, "### Files to Restore")
-    files: list[str] = []
+    user_toas_path = _user_toas_md_path()
+    user_toas_tokens = {_USER_TOAS_MD_TOKEN, "$HOME/.toas/TOAS.md", user_toas_path.as_posix()}
+    entries: list[tuple[str, str]] = []
     for command in file_commands:
+        normalized_cmd = command.replace("\\", "/") if command.startswith("cat ") else command
         try:
-            argv = shlex.split(command.replace("\\", "/"))
+            argv = shlex.split(normalized_cmd)
         except ValueError:
             continue
-        if len(argv) != 2 or argv[0] != "cat" or argv[1].startswith("-"):
+        if len(argv) == 2 and argv[0] == "cat" and not argv[1].startswith("-"):
+            path = argv[1].replace("\\", "/")
+            if path in user_toas_tokens:
+                continue
+            item = ("cat", path)
+        elif argv and argv[0] in _DELIBERATE_READ_COMMANDS and len(argv) >= 2:
+            item = ("cmd", command)
+        else:
             continue
-        path = argv[1].replace("\\", "/")
-        if path not in files:
-            files.append(path)
+        if item not in entries:
+            entries.append(item)
 
     agents_path = workdir / "AGENTS.md"
-    agents_entries = [item for item in files if item.rsplit("/", 1)[-1] == "AGENTS.md"]
-    files = [item for item in files if item.rsplit("/", 1)[-1] != "AGENTS.md"]
+    agents_entries = [item for item in entries if item[0] == "cat" and item[1].rsplit("/", 1)[-1] == "AGENTS.md"]
+    entries = [item for item in entries if not (item[0] == "cat" and item[1].rsplit("/", 1)[-1] == "AGENTS.md")]
     if agents_entries:
-        files.insert(0, agents_entries[0])
+        entries.insert(0, agents_entries[0])
     elif agents_path.is_file():
-        files.insert(0, "AGENTS.md")
+        entries.insert(0, ("cat", "AGENTS.md"))
 
-    commands = [f"{_restoration_file_command(path, config=config)}{_file_wc_comment(workdir, path)}" for path in files]
+    if user_toas_path.is_file():
+        entries.insert(0, ("cat", _USER_TOAS_MD_TOKEN))
+
+    commands: list[str] = []
+    for kind, value in entries:
+        if kind == "cat":
+            commands.append(f"{_restoration_file_command(value, config=config)}{_file_wc_comment(workdir, value)}")
+            continue
+        tail = shlex.split(value)[-1].replace("\\", "/")
+        wc_comment = "" if tail.startswith("-") else _file_wc_comment(workdir, tail)
+        commands.append(f"{value}{wc_comment}")
     commands.extend(_shell_entries(handoff, "### Commands to Run"))
     return commands
 
