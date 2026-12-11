@@ -3,12 +3,12 @@ FKA:
 AKA: compact bounds display; quiet inline limits; fixed vs expanding spill regions
 Legacy index:
 
-keywords: projection, usability, active, defaults, policy
+keywords: projection, usability, historical, defaults, policy
 Related: `261210-declared-output-bounds-parent`; `261111-spill-threshold-tuning`
 
 # Compact bounds presentation and fixed-vs-expanding profile regions
 
-Status: OPEN; working through slices serially (Slices 1-3 implemented)
+Status: CLOSED; Slices 1-3 landed (`8647bab0`, `add1838d`, `41909660`); Slice 4 (`expand_region`) dropped as unmotivated speculative generality
 
 ## Pressure
 
@@ -108,3 +108,13 @@ Two presentation and profile-shaping observations surfaced while landing
   `tests/test_runtime_executable_fence_lanes.py` with public-seam tests for
   pure tool args, YAML/JSON envelope normalization, native tool schema/ingress,
   clean tool definitions, and user/assistant `bash exec` fence bounds.
+
+### Closure (2026-12-11)
+
+- Landed Slices 1-3 as `8647bab0`, `add1838d`, and `41909660` (each verified
+  with `./scripts/check.sh`, 100.00% coverage, `ruff`, `mypy`, acceptance
+  tests, and end-to-end rendered output inspection).
+- Dropped Slice 4 (`expand_region` fixed-vs-expanding profile regions) rather
+  than building unmotivated speculative generality or holding the task open;
+  revisit in a fresh task if real session usage shows proportional `head_tail`
+  scaling falling short.

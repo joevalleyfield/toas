@@ -525,7 +525,6 @@ Neither dated vote is a literal current queue.
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
 - **[T261210-rename-shell-tool-to-exec]** 
-- **[T261211-compact-bounds-display-and-profile-regions]** Status: OPEN; working through slices serially (Slice 1 implemented)
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -590,11 +589,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261211-compact-bounds-display-and-profile-regions]** Status: CLOSED; Slices 1-3 landed (`8647bab0`, `add1838d`, `41909660`); Slice 4 (`expand_region`) dropped as unmotivated speculative generality
 - **[T261210-spill-control-args-on-tools]** Status: CLOSED; completed across commits 5, 6, 6b, 7, and 8
 - **[T261210-spill-contract-prompt-sentence]** Status: CLOSED
 - **[T261210-shell-script-boundedness-heuristics]** Status: CLOSED; implemented positive-only head/tail/sed -n boundedness detection in shell_ops
 - **[T261210-fence-bound-token-parser]** Status: CLOSED; implemented in curated commits 2 and 10
-- **[T261210-declared-output-bounds-parent]** Status: CLOSED; all five implementation follow-ons landed and closed across the curated 2026-12-11 sequence (`881fc55d`..`211a3ae4`)
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
