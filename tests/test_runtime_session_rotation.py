@@ -339,6 +339,60 @@ def test_restoration_commands_compactors_toggle_per_filetype_and_wc_comments(tmp
     ]
 
 
+def test_restoration_commands_preserve_deliberate_reads_and_stage_user_toas_md(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from toas.config import OperatorConfig, SessionPolicy
+
+    fake_home = tmp_path / "home"
+    user_toas = fake_home / ".toas" / "TOAS.md"
+    user_toas.parent.mkdir(parents=True)
+    user_toas.write_text("# User Rules\nAlways be direct.\n", encoding="utf-8")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+    (tmp_path / "AGENTS.md").write_text("# Repo Rules\nBe concise.\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text("import os\n\ndef main():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "notes.md").write_text("# Notes\nhello world\n", encoding="utf-8")
+
+    handoff = _handoff(
+        files="\n".join(
+            [
+                "$ cat ~/.toas/TOAS.md",
+                "$ cat $HOME/.toas/TOAS.md",
+                "$ sed -n '2,4p' app.py",
+                "$ sed -n '2,4p' app.py",
+                "$ head -n 1 notes.md",
+                '$ rg -n "def main" app.py',
+                "$ ls -la",
+                "$ cat notes.md",
+            ]
+        ),
+        commands="$ jj status",
+    )
+    cfg = OperatorConfig(
+        session=SessionPolicy(
+            restoration_compaction=True,
+            restoration_compactors={"md": 'rg -n "^#" {file}'},
+        )
+    )
+    assert restoration_commands(handoff, workdir=tmp_path, config=cfg) == [
+        "cat ~/.toas/TOAS.md  # 2 lines, 6 words, 31 bytes",
+        "cat AGENTS.md  # 2 lines, 5 words, 25 bytes",
+        "sed -n '2,4p' app.py  # 4 lines, 6 words, 36 bytes",
+        "head -n 1 notes.md  # 2 lines, 4 words, 20 bytes",
+        'rg -n "def main" app.py  # 4 lines, 6 words, 36 bytes',
+        'rg -n "^#" notes.md  # 2 lines, 4 words, 20 bytes',
+        "jj status",
+    ]
+
+    # When ~/.toas/TOAS.md does not exist, it is omitted even if listed.
+    user_toas.unlink()
+    assert restoration_commands(_handoff(files="$ cat ~/.toas/TOAS.md"), workdir=tmp_path) == [
+        "cat AGENTS.md  # 2 lines, 5 words, 25 bytes",
+        "jj status",
+    ]
+
+
 def test_suggested_continuation_name_is_deterministic_and_has_fallback():
     assert suggested_continuation_name(_handoff(), today=date(2026, 8, 4)) == (
         "260804-0000-implement-explicit-transcript-continuation-witho"
