@@ -26,7 +26,7 @@ from ..shell_grants import (
     shell_command_decision,
     shell_script_segment_commands,
 )
-from .rendering import DEFAULT_SPILL_SAFETY_BRAKE_BYTES, get_active_spill_policy
+from .rendering import get_active_spill_policy
 from .shell_streaming import run_streaming_subprocess
 from .spill_ops import parse_spill_spec
 
@@ -571,7 +571,7 @@ def apply_shell_spill_options(
         if span_count > 1:
             policy = get_active_spill_policy()
             result["threshold_lines"] = min(policy.threshold_lines * span_count, COMPOUND_SHELL_MAX_THRESHOLD_LINES)
-            result["threshold_bytes"] = min(policy.threshold_bytes * span_count, DEFAULT_SPILL_SAFETY_BRAKE_BYTES)
+            result["threshold_bytes"] = min(policy.threshold_bytes * span_count, policy.safety_brake_bytes)
     if mode is not None:
         result["spill_mode"] = mode
 

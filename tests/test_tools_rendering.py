@@ -1689,3 +1689,59 @@ def test_render_shell_result_io_redirection():
     assert "raw error that should be suppressed" not in rendered
 
 
+
+
+def _spill_policy(**kwargs):
+    from toas.config import SpillPolicy
+
+    return SpillPolicy(**kwargs)
+
+
+def _bounded(**kwargs):
+    from toas.config import SpillProfile
+
+    return SpillProfile(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("policy_kwargs", "line_count", "spilled"),
+    [
+        ({}, 400, False),
+        ({}, 501, True),
+        ({"profiles": {"bounded": _bounded(threshold_lines=50)}}, 51, True),
+        ({"profiles": {"bounded": _bounded(threshold_lines=2000, threshold_bytes=10**6)}, "safety_brake_lines": 3000, "safety_brake_bytes": 10**7}, 1500, False),
+    ],
+)
+def test_bounded_import_block_thresholds_come_from_spill_policy(tmp_path, policy_kwargs, line_count, spilled):
+    from toas.tools_cluster.rendering import active_spill_policy
+
+    content = "".join(f"l{i}\n" for i in range(line_count))
+    with active_spill_policy(_spill_policy(**policy_kwargs)):
+        out = render_import_block(content=content, path="a.txt", line_start=1, kind="result", scratch_dir=tmp_path)
+    assert ("spilled" in out or "scratch" in out) is spilled
+
+
+@pytest.mark.parametrize(
+    ("brake_lines", "line_count", "spilled"),
+    [(1000, 900, False), (100, 900, True)],
+)
+def test_safety_brake_comes_from_spill_policy(tmp_path, brake_lines, line_count, spilled):
+    from toas.tools_cluster.rendering import active_spill_policy
+
+    content = "".join(f"l{i}\n" for i in range(line_count))
+    with active_spill_policy(_spill_policy(threshold_lines=5000, threshold_bytes=10**7, safety_brake_lines=brake_lines)):
+        out = render_fenced_output(content=content, kind="result", source="tool.x", potency="inert", scratch_dir=tmp_path)
+    assert ("scratch" in out) is spilled
+
+
+def test_unset_bounded_profile_fields_fall_through_to_base_policy(tmp_path):
+    from toas.config import SpillProfile
+    from toas.tools_cluster.rendering import active_spill_policy
+
+    policy = _spill_policy(profiles={"bounded": SpillProfile()}, threshold_lines=7)
+    assert policy.resolve_profile("bounded").threshold_lines == 7
+    assert policy.resolve_profile("missing").threshold_lines == 7
+    content = "".join(f"l{i}\n" for i in range(10))
+    with active_spill_policy(policy):
+        out = render_fenced_output(content=content, kind="result", source="tool.x", potency="inert", mode="bounded", scratch_dir=tmp_path)
+    assert "scratch" in out

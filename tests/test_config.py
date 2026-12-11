@@ -1205,3 +1205,39 @@ def test_workspace_readable_paths_defaults_and_exact_replacement(tmp_path):
     toml = tmp_path / "toas.toml"
     toml.write_text('[workspace]\nreadable_paths = ["/only/this/dir"]\n', encoding="utf-8")
     assert config_from_file(toml).workspace.readable_paths == ("/only/this/dir",)
+
+
+def test_spill_bounded_profile_and_brake_defaults():
+    from toas.config import SpillPolicy
+
+    spill = OperatorConfig().spill
+    bounded = spill.resolve_profile("bounded")
+    assert (bounded.threshold_lines, bounded.threshold_bytes) == (500, 50_000)
+    assert (spill.safety_brake_lines, spill.safety_brake_bytes) == (1000, 100_000)
+    assert bounded.head_lines == spill.head_lines
+    assert SpillPolicy().resolve_profile("raw").head_lines == 30
+
+
+def test_spill_profiles_from_toml_keep_default_bounded_profile():
+    updated = apply_overrides(OperatorConfig(), {"spill": {"profiles": {"mine": {"threshold_lines": 9}}}})
+    assert updated.spill.profiles["mine"].threshold_lines == 9
+    assert updated.spill.profiles["bounded"].threshold_lines == 500
+    updated = apply_overrides(OperatorConfig(), {"spill": {"profiles": {"bounded": {"threshold_lines": 9}}}})
+    assert updated.spill.resolve_profile("bounded").threshold_lines == 9
+    assert updated.spill.resolve_profile("bounded").threshold_bytes == 50_000
+
+
+@pytest.mark.parametrize("key", ["spill.safety_brake_lines", "spill.safety_brake_bytes"])
+@pytest.mark.parametrize(("raw", "ok"), [("250", True), ("0", False), ("-1", False), ("abc", False)])
+def test_spill_safety_brake_keys_require_positive_ints(key, raw, ok):
+    if ok:
+        assert getattr(apply_dotted_override(OperatorConfig(), key, raw).spill, key.split(".")[1]) == int(raw)
+    else:
+        with pytest.raises(ValueError):
+            apply_dotted_override(OperatorConfig(), key, raw)
+
+
+@pytest.mark.parametrize("bad", [0, -5, True, "10"])
+def test_spill_policy_rejects_invalid_brake_values_from_toml(bad):
+    with pytest.raises(ValueError, match="safety_brake_lines"):
+        apply_overrides(OperatorConfig(), {"spill": {"safety_brake_lines": bad}})

@@ -163,6 +163,26 @@ topics:
           - "/config show execution --flat"
           - "/config show execution --sources"
           - "/shell list"
+  - id: spill
+    aliases: [spillage, bounded, brake, safety-brake]
+    summary: "Spill policy governs inline output thresholds, the bounded profile, and the safety brake."
+    facets:
+      plain:
+        summary: "Tool output below the inline thresholds stays in the transcript; larger output spills to a scratch file with a preview. Bounded reads (ranged read_file, scratch re-reads) use [spill.profiles.bounded] instead of the base thresholds, and spill.safety_brake_lines / spill.safety_brake_bytes cap every effective threshold."
+        next_actions:
+          - "/config show spill"
+          - "/config show spill --sources"
+      config:
+        summary: "Set the base thresholds and the safety brake with /config set; edit [spill.profiles.bounded] in toas.toml or .toas/config.toml. Unset profile fields fall through to the base spill policy."
+        related_keys:
+          - spill.threshold_lines
+          - spill.threshold_bytes
+          - spill.safety_brake_lines
+          - spill.safety_brake_bytes
+          - spill.profiles
+        next_actions:
+          - "/config show spill"
+          - "/config set spill.safety_brake_lines 1000"
 key_descriptions:
   llm.target: "Selects the active named model target."
   llm.model: "Selects the active model for generation."
@@ -195,3 +215,8 @@ key_descriptions:
   backend.mode: "Selects the model execution backend mode."
   backend.managed_local: "Configures managed local backend process spawning."
   tool_writes.newline_style: "Controls newline normalization for tool file writes."
+  spill.threshold_lines: "Line-count threshold above which unbounded tool output spills to a scratch file."
+  spill.threshold_bytes: "Byte-size threshold above which unbounded tool output spills to a scratch file."
+  spill.safety_brake_lines: "Upper line-count ceiling applied to every effective spill threshold (positive integer)."
+  spill.safety_brake_bytes: "Upper byte-size ceiling applied to every effective spill threshold (positive integer)."
+  spill.profiles: "Named spill profiles from toas.toml / .toas/config.toml, including [spill.profiles.bounded] (default 500 lines / 50000 bytes); unset fields fall through to the base policy."
