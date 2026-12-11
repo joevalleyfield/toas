@@ -35,3 +35,26 @@ the shared spill-control args defined in the parent.
 - Effective-limits reporting is done (commit 5): the banner and an inline
   `Limits:` line state each limit's source and any brake clamp. The new
   `max_*` args still need adding and wiring to the existing `declared` source.
+- `max_lines`, `max_bytes`, `max_line_length` landed on the rendered tools
+  (commit 6): a `spill_controls` flag on `Tool` registers them once, and the
+  registry dispatcher (`tools_cluster/registry.execute_call`) validates them
+  before the run and attaches `threshold_lines`/`preview_lines`,
+  `threshold_bytes`, `max_line_width` and `bounded` to the result after it.
+  Runners never see them. Declaring `max_lines` or `max_bytes` marks the call
+  bounded, so the other dimension comes from the bounded profile; the shell
+  `threshold_lines` / `spill` declaration now does the same instead of
+  leaving bytes at the default.
+- Staging: `read_file` keeps its window-length `max_lines` untouched and only
+  gains `max_bytes` / `max_line_length`; the dispatcher skips its `max_lines`
+  until the retirement commit. `search` / `find` `limit` is unchanged.
+- Meets so far: a shell `max_lines=200` call with 8 KB stays inline and states
+  `Limits: 200 lines (declared), 50000 bytes (bounded profile), preview 200
+  lines (declared)`. Open: `read_file` `max_lines` retirement, `limit`
+  selecting the bounded profile.
+
+## Evidence
+
+- `tests/test_spill_controls.py`: one registry-wide parametrization for
+  accepted/forwarded/rejected values, plus shell render cases for
+  `max_lines=200`, a lower `max_lines`, `max_bytes` alone, `max_line_length`
+  and the safety brake.

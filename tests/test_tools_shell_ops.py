@@ -752,6 +752,7 @@ def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_
     )
     assert out_ast["ok"] is True
     assert out_ast["threshold_lines"] == 150
+    assert out_ast["bounded"] is True
     assert out_ast["spill_mode"] == "tail"
 
     # User context with dense spill string
@@ -781,6 +782,7 @@ def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_
     )
     assert out_compound["threshold_lines"] == 240
     assert out_compound["threshold_bytes"] == 12000
+    assert "bounded" not in out_compound
 
 
 def test_execute_shell_call_user_applies_and_validates_env(monkeypatch, tmp_path):

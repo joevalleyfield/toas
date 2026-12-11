@@ -39,6 +39,7 @@ from .tools_cluster.powershell_ops import run_powershell_script as run_powershel
 from .tools_cluster.python_ops import run_python_script as run_python_script_cluster
 from .tools_cluster.registry import (
     ToolSpec,
+    spill_control_args,
 )
 from .tools_cluster.registry import (
     execute_call as execute_registered_call,
@@ -70,6 +71,12 @@ class Tool:
     optional_args: tuple[str, ...] = ()
     default_args: tuple[str, ...] = ()
     arg_types: dict[str, str] = field(default_factory=dict)
+    spill_controls: bool = False
+
+    def __post_init__(self) -> None:
+        names = spill_control_args(self)
+        object.__setattr__(self, "optional_args", self.optional_args + names)
+        object.__setattr__(self, "arg_types", {**self.arg_types, **dict.fromkeys(names, "int")})
 
 
 def _run_echo(args: dict) -> dict:
@@ -680,6 +687,7 @@ REGISTRY = {
         name="shell",
         required_args=("argv",),
         runner=_run_shell,
+        spill_controls=True,
         optional_args=("cwd", "timeout_s", "env"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
@@ -693,6 +701,7 @@ REGISTRY = {
         name="shell_script",
         required_args=("script",),
         runner=_run_shell_script,
+        spill_controls=True,
         optional_args=("cwd", "timeout_s", "env", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
@@ -708,6 +717,7 @@ REGISTRY = {
         name="python_script",
         required_args=("script",),
         runner=_run_python_script,
+        spill_controls=True,
         optional_args=("cwd", "timeout_s", "runtime", "persist", "path", "overwrite", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
@@ -725,6 +735,7 @@ REGISTRY = {
         name="powershell_script",
         required_args=("script",),
         runner=_run_powershell_script,
+        spill_controls=True,
         optional_args=("cwd", "timeout_s", "runtime", "persist", "path", "overwrite", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
@@ -742,6 +753,7 @@ REGISTRY = {
         name="interpreter_script",
         required_args=("language", "script", "runtime"),
         runner=_run_interpreter_script,
+        spill_controls=True,
         optional_args=("cwd", "timeout_s", "persist", "path", "overwrite", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
@@ -760,6 +772,7 @@ REGISTRY = {
         name="read_file",
         required_args=("path",),
         runner=_run_read_file,
+        spill_controls=True,
         optional_args=("start_line", "end_line", "max_lines", "show_line_numbers"),
         arg_types={
             "path": "str",
@@ -773,6 +786,7 @@ REGISTRY = {
         name="search",
         required_args=("query",),
         runner=_run_search,
+        spill_controls=True,
         optional_args=("path", "limit", "regex", "timeout_s"),
         default_args=("path=.", "limit=20", "regex=false", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
@@ -787,6 +801,7 @@ REGISTRY = {
         name="find",
         required_args=(),
         runner=_run_find,
+        spill_controls=True,
         optional_args=("path", "pattern", "kind", "max_depth", "limit", "timeout_s"),
         default_args=("path=.", "pattern=*", "kind=file", "limit=100", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
@@ -815,12 +830,14 @@ REGISTRY = {
         name="echo_block",
         required_args=("block",),
         runner=_run_echo_block,
+        spill_controls=True,
         arg_types={"block": "str"},
     ),
     "capability_help": Tool(
         name="capability_help",
         required_args=(),
         runner=_run_capability_help,
+        spill_controls=True,
         optional_args=("topic",),
         arg_types={"topic": "str"},
     ),
@@ -828,6 +845,7 @@ REGISTRY = {
         name="procedure",
         required_args=("name",),
         runner=_run_procedure,
+        spill_controls=True,
         optional_args=("arguments", "dry_run"),
         default_args=("arguments={}", "dry_run=false"),
         arg_types={
@@ -840,12 +858,14 @@ REGISTRY = {
         name="get_structure",
         required_args=("path",),
         runner=_run_get_structure,
+        spill_controls=True,
         arg_types={"path": "str"},
     ),
     "code_survey": Tool(
         name="code_survey",
         required_args=(),
         runner=_run_code_survey,
+        spill_controls=True,
         optional_args=("path", "top_n"),
         default_args=("path=src", "top_n=20"),
         arg_types={"path": "str", "top_n": "int"},
@@ -870,6 +890,7 @@ REGISTRY = {
         name="replace_block",
         required_args=("path", "search_block", "replacement_block"),
         runner=_run_replace_block,
+        spill_controls=True,
         optional_args=(
             "expected_count",
             "match_mode",

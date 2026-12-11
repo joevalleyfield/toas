@@ -15,22 +15,22 @@ When invoking workspace actions, use only the following effective tool signature
 
 ```yaml
 tools:
-- read_file (args: path, optional: start_line, end_line, max_lines, show_line_numbers)
-- search (args: query, optional: path, limit, regex, timeout_s)
+- read_file (args: path, optional: start_line, end_line, max_lines, show_line_numbers, max_bytes, max_line_length)
+- search (args: query, optional: path, limit, regex, timeout_s, max_lines, max_bytes, max_line_length)
   defaults: path=., limit=20, regex=false, timeout_s=shell.assistant_timeout_s
-- find (args: none, optional: path, pattern, kind, max_depth, limit, timeout_s)
+- find (args: none, optional: path, pattern, kind, max_depth, limit, timeout_s, max_lines, max_bytes, max_line_length)
   defaults: path=., pattern=*, kind=file, limit=100, timeout_s=shell.assistant_timeout_s
 - write_file (args: path, content, optional: append, force)
   defaults: append=false, force=false
-- replace_block (args: path, search_block, replacement_block, optional: expected_count, match_mode, search_indent, replacement_indent, ensure_trailing_newline)
+- replace_block (args: path, search_block, replacement_block, optional: expected_count, match_mode, search_indent, replacement_indent, ensure_trailing_newline, max_lines, max_bytes, max_line_length)
   defaults: expected_count=1, match_mode=default, ensure_trailing_newline=true
 - apply_patch (args: patch, optional: atomic)
   defaults: atomic=true
-- shell (args: argv, optional: cwd, timeout_s, env)
+- shell (args: argv, optional: cwd, timeout_s, env, max_lines, max_bytes, max_line_length)
   defaults: cwd=., timeout_s=shell.assistant_timeout_s
-- shell_script (args: script, optional: cwd, timeout_s, env, runtime, input)
+- shell_script (args: script, optional: cwd, timeout_s, env, runtime, input, max_lines, max_bytes, max_line_length)
   defaults: cwd=., timeout_s=shell.assistant_timeout_s
-- capability_help (args: none, optional: topic)
+- capability_help (args: none, optional: topic, max_lines, max_bytes, max_line_length)
 - capture_task_thread (args: title, kind, optional: evidence, blocks_progress, active_task_id, scope_hint, capture_id)
   defaults: evidence="", blocks_progress=false, active_task_id=null, scope_hint="", capture_id=null
 - skill (args: name, optional: arguments)
