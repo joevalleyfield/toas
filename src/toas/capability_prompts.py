@@ -295,7 +295,7 @@ def render_capability_repo_work(
         lines.append(
             "- `read_file` for reading workspace files (`arguments.path`), optionally windowed by "
             "`arguments.start_line`/`arguments.end_line`, optionally spill-bounded by "
-            "`arguments.max_lines`/`arguments.max_bytes`/`arguments.max_line_length`, and optionally numbered with `arguments.show_line_numbers`."
+            "`max_lines`/`max_bytes`/`max_line_length` on the call envelope, and optionally numbered with `arguments.show_line_numbers`."
         )
     if "search" in visible:
         lines.append("- `search` for searching workspace text (`arguments.query`, optional `arguments.path`) when explicit structured matches/limits are needed.")

@@ -4,8 +4,15 @@ from dataclasses import replace
 
 import pytest
 
+from toas.capability_prompts import render_tool_definitions
 from toas.config import SpillPolicy
+from toas.graph import normalize_tool_plan
+from toas.runtime.action_plan import ActionPlan
+from toas.runtime.model_invocation_contracts import _native_tool_schema
+from toas.runtime.native_tool_ingress import normalize_native_tool_calls
+from toas.step import step
 from toas.tools import REGISTRY, execute_call, shape_result_content
+from toas.tools_cluster.registry import SPILL_CONTROLS
 from toas.tools_cluster.rendering import SpillRequest, active_spill_policy, render_fenced_output
 
 SPILL_TOOLS = sorted(name for name, tool in REGISTRY.items() if tool.spill_controls)
@@ -25,20 +32,104 @@ def _stub(monkeypatch, name, result=None):
 
 def _call(name, **extra):
     required = dict.fromkeys(REGISTRY[name].required_args, "x")
-    return execute_call({"tool_name": name, "args": {**required, **extra}})
+    return execute_call({"tool_name": name, "args": required, **extra})
 
 
-def _controls(name):
-    return [arg for arg in ("max_lines", "max_bytes", "max_line_length") if arg in REGISTRY[name].optional_args]
-
-
-def test_registry_registers_the_controls_once_with_int_types():
+def test_registry_keeps_tool_args_pure_and_declares_spill_controls_flag():
     assert {"shell", "read_file", "search", "procedure", "replace_block"} <= set(SPILL_TOOLS)
     assert "write_file" not in SPILL_TOOLS
-    for name in SPILL_TOOLS:
-        assert {"max_lines", "max_bytes", "max_line_length"} <= set(REGISTRY[name].optional_args)
-        assert all(REGISTRY[name].optional_args.count(arg) == 1 for arg in ("max_lines", "max_bytes", "max_line_length"))
-        assert all(REGISTRY[name].arg_types[arg] == "int" for arg in _controls(name))
+    for tool in REGISTRY.values():
+        assert set(tool.optional_args).isdisjoint(SPILL_CONTROLS)
+        assert set(tool.arg_types).isdisjoint(SPILL_CONTROLS)
+
+
+def test_non_spill_tool_rejects_spill_controls_on_envelope_and_in_args():
+    for call in (
+        {"tool_name": "echo", "args": {"text": "hi"}, "max_lines": 5},
+        {"tool_name": "echo", "args": {"text": "hi", "max_lines": 5}},
+    ):
+        with pytest.raises(RuntimeError, match=r"invalid arguments for tool echo: spill controls not supported"):
+            execute_call(call)
+
+
+def test_execute_call_accepts_legacy_nested_args_and_rejects_conflicts(monkeypatch):
+    seen = _stub(monkeypatch, "read_file")
+    result = execute_call({"tool_name": "read_file", "args": {"path": "x", "max_lines": 7}})
+    assert (result["threshold_lines"], result["preview_lines"], result["bounded"]) == (7, 7, True)
+    assert seen[0] == {"path": "x"}
+
+    with pytest.raises(RuntimeError, match="conflicting spill control key: max_lines"):
+        execute_call({"tool_name": "read_file", "args": {"path": "x", "max_lines": 7}, "max_lines": 9})
+
+
+def test_normalize_tool_plan_lifts_spill_controls_onto_call_envelope():
+    top_level, err = normalize_tool_plan({"operation": "read_file", "arguments": {"path": "a.py"}, "max_lines": 200})
+    assert err is None
+    assert top_level == [{"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 200}]
+
+    nested, err = normalize_tool_plan(
+        {"operation": "read_file", "arguments": {"path": "a.py", "max_lines": 200, "max_bytes": 4096}}
+    )
+    assert err is None
+    assert nested == [{"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 200, "max_bytes": 4096}]
+
+    matching, err = normalize_tool_plan(
+        {"operation": "read_file", "arguments": {"path": "a.py", "max_lines": 200}, "max_lines": 200}
+    )
+    assert err is None
+    assert matching == [{"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 200}]
+
+    conflict, err = normalize_tool_plan(
+        {"operation": "read_file", "arguments": {"path": "a.py", "max_lines": 100}, "max_lines": 200}
+    )
+    assert conflict is None
+    assert err == "conflicting spill control key: max_lines"
+
+    round_tripped = ActionPlan.from_normalized_plan(top_level).as_normalized_plan()
+    assert round_tripped == top_level
+
+
+def test_native_tool_schema_and_ingress_bridge_spill_controls():
+    read_schema = _native_tool_schema("read_file")["parameters"]["properties"]
+    assert all(read_schema[key] == {"type": "integer"} for key in SPILL_CONTROLS)
+
+    echo_schema = _native_tool_schema("echo")["parameters"]["properties"]
+    assert set(echo_schema).isdisjoint(SPILL_CONTROLS)
+
+    write_schema = _native_tool_schema("write_file")["parameters"]["properties"]
+    assert set(write_schema).isdisjoint(SPILL_CONTROLS)
+
+    plan = normalize_native_tool_calls(
+        [{"type": "function", "function": {"name": "read_file", "arguments": '{"path": "a.py", "max_lines": 15}'}}]
+    )
+    assert plan == [{"tool_name": "read_file", "args": {"path": "a.py"}, "max_lines": 15}]
+
+
+def test_render_tool_definitions_does_not_repeat_spill_controls_per_tool():
+    rendered = render_tool_definitions()
+    for control in SPILL_CONTROLS:
+        assert control not in rendered
+
+
+def test_bash_exec_fence_spill_controls_work_in_user_and_assistant_contexts(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    user_transcript = "## TOAS:USER\n```bash exec max_lines=5\nseq 1 10\n```\n"
+    _, user_nodes = step(user_transcript, [])
+    assert len(user_nodes) == 1
+    assert user_nodes[0]["payload"]["threshold_lines"] == 5
+    assert "Output exceeded threshold" in user_nodes[0]["content"]
+    assert "5 lines (declared)" in user_nodes[0]["content"]
+
+    assistant_transcript = (
+        "## TOAS:USER\nrun it\n\n"
+        "## TOAS:ASSISTANT\n```bash exec max_lines=5\nawk 'BEGIN { for (i=1; i<=10; i++) print i }'\n```\n"
+    )
+    _, assistant_nodes = step(assistant_transcript, [])
+    assert len(assistant_nodes) == 1
+    assert assistant_nodes[0]["payload"]["threshold_lines"] == 5
+    assert "Output exceeded threshold" in assistant_nodes[0]["content"]
+    assert "5 lines (declared)" in assistant_nodes[0]["content"]
 
 
 @pytest.mark.parametrize("name", SPILL_TOOLS)
@@ -64,7 +155,7 @@ def test_max_lines_sets_threshold_and_preview_and_bounds_the_call(monkeypatch, n
 @pytest.mark.parametrize("name", SPILL_TOOLS)
 def test_bad_control_values_are_rejected_with_the_standard_message(monkeypatch, name, value):
     seen = _stub(monkeypatch, name)
-    for arg in _controls(name):
+    for arg in SPILL_CONTROLS:
         with pytest.raises(RuntimeError, match=f"invalid arguments for tool {name}: {arg} must be a positive int"):
             _call(name, **{arg: value})
     assert seen == []

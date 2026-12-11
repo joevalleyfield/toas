@@ -754,25 +754,22 @@ def test_write_fence_append_and_mode_flags(info, write_args):
             [
                 {
                     "tool_name": "shell_script",
-                    "args": {
-                        "script": "echo hi",
-                        "cwd": "src",
-                        "max_lines": 200,
-                        "max_bytes": 12000,
-                        "max_line_length": 80,
-                    },
+                    "args": {"script": "echo hi", "cwd": "src"},
+                    "max_lines": 200,
+                    "max_bytes": 12000,
+                    "max_line_length": 80,
                 }
             ],
         ),
         (
             "python",
             "```python exec max_lines=150 max_bytes=8000\nprint(1)\n```",
-            [{"tool_name": "python_script", "args": {"script": "print(1)", "max_lines": 150, "max_bytes": 8000}}],
+            [{"tool_name": "python_script", "args": {"script": "print(1)"}, "max_lines": 150, "max_bytes": 8000}],
         ),
         (
             "powershell",
             "```powershell exec max_line_length=120\nWrite-Host 1\n```",
-            [{"tool_name": "powershell_script", "args": {"script": "Write-Host 1", "max_line_length": 120}}],
+            [{"tool_name": "powershell_script", "args": {"script": "Write-Host 1"}, "max_line_length": 120}],
         ),
         (
             "interpreter",
@@ -780,7 +777,8 @@ def test_write_fence_append_and_mode_flags(info, write_args):
             [
                 {
                     "tool_name": "interpreter_script",
-                    "args": {"language": "bc", "script": "1+1", "runtime": ["bc"], "max_lines": 50, "timeout_s": 10},
+                    "args": {"language": "bc", "script": "1+1", "runtime": ["bc"], "timeout_s": 10},
+                    "max_lines": 50,
                 }
             ],
         ),
@@ -791,7 +789,9 @@ def test_write_fence_append_and_mode_flags(info, write_args):
                 {"tool_name": "write_file", "args": {"path": "run.sh", "content": "echo ok\n"}},
                 {
                     "tool_name": "shell_script",
-                    "args": {"script": "echo ok", "cwd": "scripts", "max_lines": 200, "max_bytes": 9000},
+                    "args": {"script": "echo ok", "cwd": "scripts"},
+                    "max_lines": 200,
+                    "max_bytes": 9000,
                 },
             ],
         ),
@@ -829,7 +829,8 @@ def test_extract_fence_plans_passes_bound_tokens_across_all_lanes(lane, snippet,
                 {"tool_name": "write_file", "args": {"path": "app.py", "content": "print(1)\n"}},
                 {
                     "tool_name": "python_script",
-                    "args": {"script": "print(1)", "path": "app.py", "persist": True, "max_bytes": 4096},
+                    "args": {"script": "print(1)", "path": "app.py", "persist": True},
+                    "max_bytes": 4096,
                     "warnings": [
                         "ignored invalid fence bound max_lines='bad' (expected positive int); using default",
                     ],

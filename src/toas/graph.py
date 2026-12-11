@@ -165,6 +165,7 @@ from .shell_intent import (
     shell_argv_from_command,
     strip_inert_regions,
 )
+from .tools_cluster.registry import SPILL_CONTROLS
 from .transcript import _lcp, render_transcript
 
 _AUTO_GIT_SHA = object()
@@ -1639,7 +1640,7 @@ def _normalize_tool_call(item: object) -> tuple[dict | None, str | None]:
             and {"args", "arguments", "params", "parameters"} & item.keys()
             and item.keys() <= {
                 "operation", "tool_name", "args", "arguments", "params", "parameters",
-                "argv", "intent", "intention",
+                "argv", "intent", "intention", *SPILL_CONTROLS,
             }
         ):
             normalized_args = {"argv": misplaced_argv}
@@ -1677,7 +1678,11 @@ def _normalize_tool_call(item: object) -> tuple[dict | None, str | None]:
         return None, "conflicting intent keys: intent and intention"
     normalized: dict = {
         "tool_name": name.strip(),
-        "args": {key: value for key, value in normalized_args.items() if key not in ("intent", "intention")},
+        "args": {
+            key: value
+            for key, value in normalized_args.items()
+            if key not in ("intent", "intention") and key not in SPILL_CONTROLS
+        },
     }
     if normalized_intent is not None:
         if not isinstance(normalized_intent, str):
@@ -1685,6 +1690,14 @@ def _normalize_tool_call(item: object) -> tuple[dict | None, str | None]:
         trimmed = normalized_intent.strip()
         if trimmed:
             normalized["intention"] = trimmed
+    for spill_key in SPILL_CONTROLS:
+        top_val = item.get(spill_key)
+        arg_val = normalized_args.get(spill_key)
+        if top_val is not None and arg_val is not None and top_val != arg_val:
+            return None, f"conflicting spill control key: {spill_key}"
+        val = top_val if top_val is not None else arg_val
+        if val is not None:
+            normalized[spill_key] = val
     label = item.get("label")
     if label is not None:
         if not isinstance(label, str) or not label.strip():

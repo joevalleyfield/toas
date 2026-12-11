@@ -214,7 +214,7 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
     if name == "read_file":
         lines.append(
             "  callable shape: use `arguments.path` plus optional `arguments.start_line`, `arguments.end_line`, "
-            "`arguments.show_line_numbers`, and spill bounds (`arguments.max_lines`, `arguments.max_bytes`, `arguments.max_line_length`)"
+            "`arguments.show_line_numbers`, and call-envelope spill bounds (`max_lines`, `max_bytes`, `max_line_length`)"
         )
         lines.append(
             "  behavior: `start_line`/`end_line` define the line window; "
