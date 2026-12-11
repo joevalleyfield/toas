@@ -1807,9 +1807,10 @@ def test_source_reference_recovery_stops_later_in_order_commands():
 def test_user_dollar_command_sequence_continues_after_nonzero_result():
     calls: list[str] = []
 
-    def execute_user_shell(shell, **_kwargs):
-        calls.append(shell["command"])
-        if shell["command"] == "false":
+    def execute_user_shell(shell, *, shell_script, **_kwargs):
+        assert shell_script is True
+        calls.append(shell["script"])
+        if shell["script"] == "false":
             return [_result("exit=1", origin_kind="user_shell", payload={"tool_name": "shell", "ok": False, "exit_code": 1})]
         return [_result("exit=0", origin_kind="user_shell", payload={"tool_name": "shell", "ok": True, "exit_code": 0})]
 

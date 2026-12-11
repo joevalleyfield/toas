@@ -18,17 +18,17 @@ Status: CLOSED — restoration shipped in `334ca51a` and the staged user profile
 
 - [x] `compaction/handoff_v1` and `compaction/handoff_v2` instruct the handoff writer to be deliberate in `#### Files to Restore`, preferring narrow `sed`/`head`/`tail`/`rg` reads over full `cat` except for small files and governing docs like `AGENTS.md`.
 - [x] `restoration_commands()` preserves deliberate targeted read commands (`sed`, `head`, `tail`, `rg`, `grep`) from `### Files to Restore` (appending `wc` metadata when the trailing target is a workspace file) while continuing to compact `cat` entries when configured and skipping malformed entries.
-- [x] When `~/.toas/TOAS.md` exists, `restoration_commands()` stages a quoted `cat` command for its absolute path immediately before `AGENTS.md`, with file counts. It skips compaction for the profile file and deduplicates the tilde, `$HOME`, and absolute `cat` spellings.
+- [x] When `~/.toas/TOAS.md` exists, `restoration_commands()` stages `cat ~/.toas/TOAS.md` immediately before `AGENTS.md`, with file counts. It skips compaction for the profile file and deduplicates the tilde, `$HOME`, and absolute `cat` spellings.
 - [x] Targeted 100% coverage and full `./scripts/check.sh` pass.
 
 ## CLI verification — 2026-12-11
 
 Baseline `433b9b84` staged `cat ~/.toas/TOAS.md` with accurate file counts.
 An explicit step sent the tilde path literally to `cat`, which reported
-`cat: ~/.toas/TOAS.md: No such file or directory`. Stage the quoted absolute
-path so the direct command receives one usable argument, including when the
-profile path contains spaces. The command displays the source path, which
-the operator can edit if reusing a staged transcript with another profile.
+`cat: ~/.toas/TOAS.md: No such file or directory`. Commit `fe788e60` worked
+around it by staging a quoted absolute path. The
+[shorthand follow-on](261211-user-shell-shorthand-as-script.md) restored
+the tilde form after moving user shorthand onto the shell launcher.
 
 To reproduce, use an isolated workspace and set `HOME` to an absolute
 disposable profile directory containing `.toas/TOAS.md`. Put an `AGENTS.md`

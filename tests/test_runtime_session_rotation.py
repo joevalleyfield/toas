@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import shlex
+import sys
 from datetime import date, datetime
 from pathlib import Path
 
@@ -377,7 +377,7 @@ def test_restoration_commands_preserve_deliberate_reads_and_stage_user_toas_md(t
         )
     )
     assert restoration_commands(handoff, workdir=tmp_path, config=cfg) == [
-        f"cat {shlex.quote(user_toas.as_posix())}  # 2 lines, 6 words, 31 bytes",
+        "cat ~/.toas/TOAS.md  # 2 lines, 6 words, 31 bytes",
         "cat AGENTS.md  # 2 lines, 5 words, 25 bytes",
         "sed -n '2,4p' app.py  # 4 lines, 6 words, 36 bytes",
         "head -n 1 notes.md  # 2 lines, 4 words, 20 bytes",
@@ -394,24 +394,38 @@ def test_restoration_commands_preserve_deliberate_reads_and_stage_user_toas_md(t
     ]
 
 
-def test_explicit_successor_step_passes_user_toas_path_to_cat(tmp_path, fake_shell_subprocess, monkeypatch):
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX tilde expansion")
+def test_explicit_successor_step_reads_staged_user_toas_md(tmp_path, monkeypatch, capsys):
     from toas import cli
 
     fake_home = tmp_path / "home with spaces"
     user_toas = fake_home / ".toas" / "TOAS.md"
     user_toas.parent.mkdir(parents=True)
     user_toas.write_text("User rules.\n", encoding="utf-8")
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setenv("HOME", str(fake_home))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     session_path, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
 
     result = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="user-rules")
 
-    assert not fake_shell_subprocess.called
+    journal = tmp_path / ".toas/events.jsonl"
+    successor = tmp_path / result["successor_path"]
+    before_step = journal.read_bytes()
+    assert read_log(str(journal))[-1]["kind"] == "session_successor"
+    startup = successor.read_text(encoding="utf-8").rsplit("## TOAS:USER", 1)[1]
+    assert startup.strip() == "$ cat ~/.toas/TOAS.md  # 1 lines, 2 words, 12 bytes"
+
     cli.run_step(session_path=result["successor_path"])
-    fake_shell_subprocess.assert_called_once()
-    assert fake_shell_subprocess.call_args.args[0] == ["cat", user_toas.as_posix()]
+
+    assert "User rules." in capsys.readouterr().out
+    assert journal.read_bytes().startswith(before_step)
+    request, outcome = read_log(str(journal))[-2:]
+    assert request["kind"] == "tool_request"
+    assert request["payload"][0]["args"]["script"] == startup.strip()[2:]
+    assert outcome["kind"] == "tool_result"
+    assert outcome["payload"]["ok"] is True
+    assert outcome["payload"]["stdout"] == "User rules."
 
 
 def test_suggested_continuation_name_is_deterministic_and_has_fallback():

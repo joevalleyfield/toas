@@ -21,7 +21,7 @@ In `src/toas/tools.py`, `shell` takes `argv: list[str]` and runs a direct subpro
    - `exec` replaces `shell` as the public tool name in `REGISTRY`, capability prompts, `capability_help`, tool guidance, procedure/state assets, and rendering.
    - `shell` remains an unadvertised, backwards-compatible alias (deprecated from day 1; formal deprecation mechanism deferred) across normalization, execution, policy/matchers, and history/replay so existing `events.jsonl` logs and stray `shell` calls continue to resolve cleanly.
 2. **User `$ ...` shorthand and XML tool-call lanes**:
-   - Keep `$ ...` conversion and `sh -lc` fallback heuristics as-is for this task, targeting `exec` instead of `shell`. (Follow-on: shift `$ ...` to behave like a user-domain fenced `bash exec` / `shell_script` so shell heuristics are no longer needed.)
+   - Keep `$ ...` conversion and `sh -lc` fallback heuristics as-is for this task, targeting `exec` instead of `shell`. The [user shell shorthand follow-on](261211-user-shell-shorthand-as-script.md) tracks shell interpretation equivalent to a user-authored `bash exec` fence.
    - In `xml_tool_call_lanes`, `exec` maps to `exec`, `shell_script` maps to `shell_script`, and `shell` maps to `exec` as an unadvertised alias.
 3. **Adjacent `shell` surfaces remain unchanged, with clearer descriptions**:
    - Leave `[shell]` config (`shell.allowed_commands`, `shell.assistant_timeout_s`), `/shell` operator commands, `shell_script`, and `bash exec` / `shell exec` fence activation verbs untouched.

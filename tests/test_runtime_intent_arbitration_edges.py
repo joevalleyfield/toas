@@ -144,8 +144,8 @@ def test_select_user_intent_candidates_in_order_includes_multiple_shell_lines():
         yaml_position="tail",
     )
     assert [item["kind"] for item in out] == ["shell", "operator", "shell"]
-    assert out[0]["value"]["command"] == "echo one"
-    assert out[2]["value"]["command"] == "echo two"
+    assert out[0]["value"]["script"] == "echo one"
+    assert out[2]["value"]["script"] == "echo two"
 
 
 def test_select_user_intent_candidates_keeps_shell_after_inert_result():
@@ -169,7 +169,7 @@ def test_select_user_intent_candidates_keeps_shell_after_inert_result():
     )
 
     assert [item["kind"] for item in out] == ["shell"]
-    assert out[0]["value"]["command"] == 'find . -name "README.md"'
+    assert out[0]["value"]["script"] == 'find . -name "README.md"'
     assert out[0]["position"] == content.index("$ find")
 
 

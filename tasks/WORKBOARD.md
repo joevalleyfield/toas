@@ -38,6 +38,9 @@ region sizing if a real preview exposes a concrete limitation.
 The [direct-argv tool rename](closed/261210-rename-shell-tool-to-exec.md)
 advertises `exec`. Existing `shell` tool calls and journals continue to resolve
 through the alias, and `/shell` still manages assistant grants.
+The [user shell shorthand follow-on](closed/261211-user-shell-shorthand-as-script.md)
+shares the launcher used by user-authored `bash exec` fences. A fresh step
+verified tilde expansion, quoting, redirection, and backslash continuations.
 
 [Main-thread `/step` source selection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 now uses authored line positions. Closed sidebars before, between, and
@@ -607,10 +610,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261211-vim-cancel-double-finalization]** Status: CLOSED — cancellation and undo checkpoints verified on 2026-12-11
+- **[T261211-user-shell-shorthand-as-script]** Status: CLOSED — shorthand uses the user-authored shell fence launcher
 - **[T261211-deliberate-handoff-restoration-and-user-toas-md]** Status: CLOSED — restoration shipped in `334ca51a` and the staged user profile command now executes on explicit adoption
 - **[T261211-compact-bounds-display-and-profile-regions]** Status: CLOSED; Slices 1-3 landed (`8647bab0`, `add1838d`, `41909660`); Slice 4 (`expand_region`) dropped as unmotivated speculative generality
 - **[T261210-spill-control-args-on-tools]** Status: CLOSED; completed across commits 5, 6, 6b, 7, and 8
-- **[T261210-spill-contract-prompt-sentence]** Status: CLOSED
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

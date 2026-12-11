@@ -37,6 +37,7 @@ from toas.step import (
 )
 from toas.tools import REGISTRY as TOOL_REGISTRY
 from toas.tools import SHELL_ALLOWED
+from toas.tools_cluster.shell_ops import shell_launcher_argv
 
 
 def _tool_result(content: str, *, origin_role: str = "user", **fields) -> dict:
@@ -925,7 +926,6 @@ arguments:
     assert payload["tool_name"] == "exec"
     assert payload["ok"] is True
     assert payload["summary"] == "exit=0"
-    from toas.tools_cluster.shell_ops import shell_launcher_argv
     assert payload["argv"] == shell_launcher_argv("printf hi")
     assert payload["exit_code"] == 0
 
@@ -973,7 +973,7 @@ $ sh -c 'echo hi'
 """
     _, user_out = step(user_transcript, [])
     assert user_out[0]["payload"]["ok"] is True
-    assert user_out[0]["payload"]["argv"] == ["sh", "-c", "echo hi"]
+    assert user_out[0]["payload"]["argv"] == shell_launcher_argv("sh -c 'echo hi'")
 
     callable_transcript = """\
 ## TOAS:USER
@@ -1187,7 +1187,7 @@ $ pwd
     }
     assert new_nodes[1]["role"] == "result"
     assert new_nodes[1]["payload"]["tool_name"] == "exec"
-    assert new_nodes[1]["payload"]["argv"] == ["pwd"]
+    assert new_nodes[1]["payload"]["argv"] == shell_launcher_argv("pwd")
     assert new_nodes[1]["payload"]["ok"] is True
     assert out == [new_nodes[-1]]
 
@@ -1754,7 +1754,6 @@ EOF
     assert len(out) == 1
     assert out[0]["role"] == "result"
     assert out[0]["origin_kind"] == "user_shell"
-    from toas.tools_cluster.shell_ops import shell_launcher_argv
     assert out[0]["payload"]["argv"] == shell_launcher_argv("cat <<'EOF'\nalpha\nEOF")
     assert out[0]["payload"]["stdout"] == "alpha"
 

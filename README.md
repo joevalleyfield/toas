@@ -56,7 +56,8 @@ trailing `MAJOR.MINOR.PATCH` components carry TOAS's SemVer-style meaning.
 
 - `toas step`
   Accept transcript edits, append new durable state, and print only newly produced consequences.
-  If the frontier message ends with a line of the form `$ some_shell_command`, TOAS executes that command as an explicit user shell action and prints its result as a `RESULT` block.
+  A frontier line of the form `$ some_shell_command` runs as explicit user intent with the same shell interpretation as a user-authored `bash exec` fence. TOAS prints the result as a `RESULT` block.
+  End each continued line with a backslash to write one command across several lines.
   Session target can be selected per call with `--session <transcript_path>`.
 - `toas step N --offline`
   Run up to `N` steps locally. When an assistant tool plan stops on a shell

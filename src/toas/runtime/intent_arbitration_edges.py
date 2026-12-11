@@ -120,10 +120,9 @@ def _shell_candidates_from_content(content: str) -> list[tuple[dict, int]]:
             continue
         if any(fence.opening_offset < position < fence.closing_offset for fence in fences):
             continue
-        argv = ["sh", "-lc", command] if "\n" in command else shell_argv_from_command(command)
-        if argv is None:
+        if "\n" not in command and shell_argv_from_command(command) is None:
             continue
-        candidates.append(({"argv": argv, "command": command}, position))
+        candidates.append(({"script": command}, position))
     return candidates
 
 
@@ -217,7 +216,7 @@ def select_user_intent_candidates(
         all_candidates.append(
             {
                 "kind": "shell",
-                "value": {"argv": shell_argv, "command": shell_command},
+                "value": {"script": shell_command},
                 "position": positions["shell"],
                 "initial_index": len(all_candidates),
             }

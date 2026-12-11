@@ -2745,6 +2745,27 @@ def test_step_respects_compound_shell_spill_budget(role, tool_name, options, thr
         assert result["stdout"] in rendered
 
 
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX tilde expansion")
+def test_run_step_expands_tilde_in_user_shell_shorthand(monkeypatch, tmp_path, capsys):
+    home = tmp_path / "profile with spaces"
+    profile = home / ".toas" / "TOAS.md"
+    profile.parent.mkdir(parents=True)
+    profile.write_text("user-profile-marker\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    session.write_text("## TOAS:USER\n\n$ cat ~/.toas/TOAS.md\n", encoding="utf-8")
+
+    cli.run_step()
+
+    rendered = capsys.readouterr().out
+    assert "[OK] exec" in rendered
+    assert "user-profile-marker" in rendered
+    _, request, result = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    assert request["payload"] == [{"tool_name": "shell_script", "args": {"script": "cat ~/.toas/TOAS.md"}}]
+    assert result["payload"]["stdout"] == "user-profile-marker"
+
+
 def test_run_step_writes_shell_tool_request_and_result_records_for_dollar_tail(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     Path(".toas/session.md").write_text(
@@ -2787,7 +2808,7 @@ def test_run_step_writes_shell_tool_request_and_result_records_for_dollar_tail(m
     n1_id = message_id_for(parent="n0", role="user", content="show cwd\n$ pwd")
     assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
         {"id": n1_id, "parent": "n0", "role": "user", "content": "show cwd\n$ pwd", "metadata": {}},
-        {"kind": "tool_request", "related_to": n1_id, "payload": [{"tool_name": "exec", "args": {"argv": ["pwd"], "command": "pwd"}}]},
+        {"kind": "tool_request", "related_to": n1_id, "payload": [{"tool_name": "shell_script", "args": {"script": "pwd"}}]},
         {
             "kind": "tool_result",
             "related_to": n1_id,

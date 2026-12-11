@@ -203,7 +203,7 @@ def _write_ordered_intent_records(
             plan = intent["value"][:len(results)]
             toolset = intent.get("toolset")
         elif kind == "shell":
-            plan = [{"tool_name": "exec", "args": intent["value"]}]
+            plan = [{"tool_name": "shell_script", "args": intent["value"]}]
             toolset = None
         else:
             plan = {"unsupported_exec": intent["value"]}

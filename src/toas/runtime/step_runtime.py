@@ -355,6 +355,7 @@ def _run_user_intent_candidate(  # noqa: PLR0913
             _append_nodes(
                 step_mod._execute_user_shell(
                     candidate["value"],
+                    shell_script=True,
                     origin_role=frontier_role,
                     base_cwd=command_cwd,
                     env_modifiers=env_modifiers,

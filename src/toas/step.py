@@ -721,14 +721,8 @@ def _execute_plan_user_context(
                 )
             else:
                 shell_args = dict(args)
-                if call.get("tool_name") == "shell_script":
-                    from .tools_cluster.shell_ops import shell_launcher_argv
-
-                    shell_args["argv"] = shell_launcher_argv(
-                        args["script"], runtime=args.get("runtime"), workdir=Path(command_cwd)
-                    )
-                    shell_args.pop("command", None)
-                else:
+                shell_script = call.get("tool_name") == "shell_script"
+                if not shell_script:
                     command = args.get("command")
                     if not isinstance(command, str) or not command.strip():
                         argv = args.get("argv")
@@ -739,6 +733,7 @@ def _execute_plan_user_context(
                 nodes.extend(
                     _execute_user_shell(
                         shell_args,
+                        shell_script=shell_script,
                         origin_role=origin_role,
                         base_cwd=command_cwd,
                         env_modifiers=env_modifiers,
@@ -838,11 +833,20 @@ def _execute_user_shell(
     *,
     origin_role: str,
     base_cwd: str,
+    shell_script: bool = False,
     env_modifiers: dict[str, str | None] | None = None,
     stream_stdout_enabled: bool | None = None,
     warnings: list[str] | tuple[str, ...] | None = None,
     spill_controls: Mapping[str, Any] | None = None,
 ) -> list[dict]:
+    if shell_script:
+        from .tools_cluster.shell_ops import shell_launcher_argv
+
+        shell_args = dict(shell_args)
+        shell_args["argv"] = shell_launcher_argv(
+            shell_args["script"], runtime=shell_args.get("runtime"), workdir=Path(base_cwd)
+        )
+        shell_args.pop("command", None)
     effective_env = dict(env_modifiers or {})
     started = monotonic()
     result = execute_shell_call(

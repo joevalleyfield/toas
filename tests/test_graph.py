@@ -2190,20 +2190,20 @@ def test_extract_plan_rejects_conflicting_callable_keys():
 
 def test_extract_user_shell_plan_supports_single_line_dollar_tail():
     content = "show cwd\n$ pwd"
-    assert extract_user_shell_plan(content) == [{"tool_name": "exec", "args": {"argv": ["pwd"], "command": "pwd"}}]
+    assert extract_user_shell_plan(content) == [{"tool_name": "shell_script", "args": {"script": "pwd"}}]
 
 
 def test_extract_user_shell_plan_preserves_original_tail_command_text_for_globs():
     content = '$ cat "foo-*.md"'
     assert extract_user_shell_plan(content) == [
-        {"tool_name": "exec", "args": {"argv": ["cat", "foo-*.md"], "command": 'cat "foo-*.md"'}}
+        {"tool_name": "shell_script", "args": {"script": 'cat "foo-*.md"'}}
     ]
 
 
 def test_extract_user_shell_plan_supports_multiline_block_after_dollar():
     content = "$ cat <<'EOF'\nalpha\nEOF"
     assert extract_user_shell_plan(content) == [
-        {"tool_name": "exec", "args": {"argv": ["sh", "-lc", "cat <<'EOF'\nalpha\nEOF"], "command": "cat <<'EOF'\nalpha\nEOF"}}
+        {"tool_name": "shell_script", "args": {"script": "cat <<'EOF'\nalpha\nEOF"}}
     ]
 
 
@@ -2211,10 +2211,9 @@ def test_extract_user_shell_plan_preserves_multiline_quoted_argument_after_dolla
     content = '$ jj commit -m"subject\n\n- bullet one\n- bullet two"'
     assert extract_user_shell_plan(content) == [
         {
-            "tool_name": "exec",
+            "tool_name": "shell_script",
             "args": {
-                "argv": ["sh", "-lc", 'jj commit -m"subject\n\n- bullet one\n- bullet two"'],
-                "command": 'jj commit -m"subject\n\n- bullet one\n- bullet two"',
+                "script": 'jj commit -m"subject\n\n- bullet one\n- bullet two"',
             },
         }
     ]

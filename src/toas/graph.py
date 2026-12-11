@@ -1817,12 +1817,9 @@ def extract_plan(content: str, *, yaml_position: str = "tail"):
 def extract_user_shell_plan(content: str):
     tail_command, tail_complete = extract_user_tail_shell_command_with_status(content)
     if tail_command is not None and tail_complete:
-        if "\n" in tail_command:
-            return [{"tool_name": "exec", "args": {"argv": ["sh", "-lc", tail_command], "command": tail_command}}]
-        argv = shell_argv_from_command(tail_command)
-        if argv is None:
+        if "\n" not in tail_command and shell_argv_from_command(tail_command) is None:
             return None
-        return [{"tool_name": "exec", "args": {"argv": argv, "command": tail_command}}]
+        return [{"tool_name": "shell_script", "args": {"script": tail_command}}]
 
     plan, _ = extract_plan_with_status(content, yaml_position="tail")
     if isinstance(plan, list) and len(plan) == 1:

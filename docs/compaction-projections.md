@@ -60,9 +60,9 @@ commands. Review the successor's USER turn and step it when ready.
 
 In the staged turn, TOAS:
 
-- Places an existing user-wide `~/.toas/TOAS.md` first and workspace
-  `AGENTS.md` next. It writes the user file's absolute path into the command,
-  so the read targets the profile used when the successor was created.
+- Stages `$ cat ~/.toas/TOAS.md` first when the user instructions exist, then
+  stages workspace `AGENTS.md`. The shell expands `~` when you step the
+  successor.
 - Preserves targeted `sed`, `head`, `tail`, `rg`, and `grep` reads from the
   handoff. Existing workspace files get a comment with full-file line, word,
   and byte counts to help you judge the source's size.
