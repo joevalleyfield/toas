@@ -7,16 +7,19 @@
 
 ### Current focus — 2026-12-11
 
-[State RESULT adoption](open/261010-state-result-history-sideslip.md#successor-adoption-replay-2026-12-11)
-reproduces the extra lineage in fresh CLI processes. The first inference
-records STATE/2 under the original command turn. After STATE/2 is adopted,
-the next step materializes the two RESULT turns and records an identical
-STATE/2 under them before advancing to STATE/3. The authored transcript
-and prior journal bytes are preserved. The shell commands do not rerun.
-The operator decided to record adopted RESULT turns at the first
-inference that uses them and parent STATE/2 after those turns. The task
-is ready for implementation and includes acceptance checks. The declared
-output-bounds implementation is in progress separately.
+[State RESULT adoption](closed/261010-state-result-history-sideslip.md)
+now persists submitted RESULT turns on the first accepted inference.
+The successor follows those turns in transcript order, while its state
+reference still points to the preceding state. Fresh CLI replays reused
+the same successor on retry and continuation, forked when an observation
+changed, and advanced a pre-fix journal with its prior bytes intact.
+Adoption and inference did not rerun the shell commands.
+
+The [declared output-bounds series](closed/261210-declared-output-bounds-parent.md)
+has landed. The [compact bounds follow-on](open/261211-compact-bounds-display-and-profile-regions.md)
+records routine unspilled output that restates its limits. Capture a fresh
+bounded read and a spilled result before settling which cases need an inline
+limits line. Keep profile region sizing tied to an observed preview problem.
 
 [Main-thread `/step` source selection](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#closed-channel-source-lookup)
 now uses authored line positions. Closed sidebars before, between, and
@@ -191,12 +194,11 @@ a shell effect with an uncertain audit. Explicit historical selection still
 needs a decision on whether the journal suffices or a matching predecessor
 is required.
 
-The [direct user-shell audit replay](open/261010-state-result-history-sideslip.md#direct-user-shell-audit-replay-2026-12-03)
+The [direct user-shell audit replay](closed/261010-state-result-history-sideslip.md#direct-user-shell-audit-replay-2026-12-03)
 found one matching journal request and result for each attempted command
 in ordinary and state-seeded transcripts. A mixed turn staged its retry
 at the first failure, and a fresh step after adoption preserved the
-original journal. No audit follow-on is needed on this evidence. The
-state-lineage question remains open at its existing priority.
+original journal. The adoption fix preserved that execution history.
 
 [Offline stopped-plan feedback](open/261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
 is verified with local Qwen. One bounded offline run sent the completed
@@ -565,8 +567,8 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `bf441558` on 2026-12-10
-  with 4,536 passes, nine skips, 100.00% statement coverage, all 17
+- **macOS:** Full `scripts/check.sh` passed at `d88a824a` on 2026-12-11
+  with 4,832 passes, nine skips, 100.00% statement coverage, all 17
   acceptance scenarios, Ruff, and mypy. The
   [Gemini REST replay](closed/261202-advertise-gemini-rest-native-tools.md)
   separately checked fresh CLI processes, request bodies, stdout, and journal history.

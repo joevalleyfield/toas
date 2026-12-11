@@ -56,7 +56,7 @@ explain the inventory and does not impose a universal execution order.
 - [261010-direct-tool-artifact-capture](../open/261010-direct-tool-artifact-capture.md)
 - [261010-rolling-tool-failure-memory](../open/261010-rolling-tool-failure-memory.md)
 - [261010-state-inference-response-resilience](../open/261010-state-inference-response-resilience.md)
-- [261010-state-result-history-sideslip](../open/261010-state-result-history-sideslip.md)
+- [261010-state-result-history-sideslip](261010-state-result-history-sideslip.md)
 
 ### Policy, authority, and explicit objectives (5)
 
