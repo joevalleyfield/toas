@@ -18,7 +18,7 @@ TOOL_EXAMPLES: dict[str, str] = {
         "  arguments:\n"
         "    path: src/toas/step.py\n"
         "    start_line: 10\n"
-        "    max_lines: 5\n"
+        "    end_line: 20\n"
         "    show_line_numbers: true"
     ),
     "search": '- operation: search\n  arguments:\n    query: TODO\n    path: .',
@@ -212,8 +212,15 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
         lines.append("  callable shape: use `arguments.path` (optional, default `src`) and `arguments.top_n` (optional, default 20)")
         lines.append("  behavior: Python-only AST survey; skips files with parse errors and reports them")
     if name == "read_file":
-        lines.append("  callable shape: use `arguments.path` plus optional `arguments.start_line`, `arguments.end_line`, `arguments.max_lines`, and `arguments.show_line_numbers`")
-        lines.append("  behavior: `max_lines` is a positive bounded window and cannot be combined with `end_line`; `show_line_numbers` affects display only")
+        lines.append(
+            "  callable shape: use `arguments.path` plus optional `arguments.start_line`, `arguments.end_line`, "
+            "`arguments.show_line_numbers`, and spill bounds (`arguments.max_lines`, `arguments.max_bytes`, `arguments.max_line_length`)"
+        )
+        lines.append(
+            "  behavior: `start_line`/`end_line` define the line window; "
+            "`max_lines`/`max_bytes`/`max_line_length` control inline spill/truncation without dropping data; "
+            "`show_line_numbers` affects display only"
+        )
     if name == "replace_block":
         lines.append("  indentation: in default mode, when direct matching fails and `search_indent` is omitted, one uniform extra leading prefix is inferred and retained; strict/lax modes and explicit indent controls remain authoritative")
     if name in {"write_file", "replace_range", "replace_block", "apply_patch"}:

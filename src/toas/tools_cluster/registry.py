@@ -21,14 +21,11 @@ SPILL_CONTROLS = {
     "max_line_length": ("max_line_width",),
 }
 _BOUNDING_CONTROLS = {"max_lines", "max_bytes"}
-_OWN_MEANING = {"read_file": {"max_lines"}}
 
 
 def spill_control_args(tool: Any) -> tuple[str, ...]:
     """The spill controls the dispatcher registers, validates and applies for this tool."""
-    if not tool.spill_controls:
-        return ()
-    return tuple(name for name in SPILL_CONTROLS if name not in _OWN_MEANING.get(tool.name, ()))
+    return tuple(SPILL_CONTROLS) if tool.spill_controls else ()
 
 
 def get_tool(registry: Mapping[str, ToolSpec], name: str) -> ToolSpec:

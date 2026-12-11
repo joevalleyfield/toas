@@ -83,7 +83,7 @@ def _tool_shape_hint(name: str) -> str:
             "  arguments:\n"
             "    path: src/toas/step.py\n"
             "    start_line: 10\n"
-            "    max_lines: 5\n"
+            "    end_line: 20\n"
             "    show_line_numbers: true"
         )
     if name == "search":
@@ -292,7 +292,11 @@ def render_capability_repo_work(
     visible = set(_visible_tool_names(profile, hidden_tools))
     lines: list[str] = []
     if "read_file" in visible:
-        lines.append("- `read_file` for reading workspace files (`arguments.path`), optionally bounded by `arguments.start_line`/`arguments.end_line` or `arguments.max_lines`, and optionally numbered with `arguments.show_line_numbers`.")
+        lines.append(
+            "- `read_file` for reading workspace files (`arguments.path`), optionally windowed by "
+            "`arguments.start_line`/`arguments.end_line`, optionally spill-bounded by "
+            "`arguments.max_lines`/`arguments.max_bytes`/`arguments.max_line_length`, and optionally numbered with `arguments.show_line_numbers`."
+        )
     if "search" in visible:
         lines.append("- `search` for searching workspace text (`arguments.query`, optional `arguments.path`) when explicit structured matches/limits are needed.")
     if "find" in visible:

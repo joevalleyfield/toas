@@ -773,12 +773,11 @@ REGISTRY = {
         required_args=("path",),
         runner=_run_read_file,
         spill_controls=True,
-        optional_args=("start_line", "end_line", "max_lines", "show_line_numbers"),
+        optional_args=("start_line", "end_line", "show_line_numbers"),
         arg_types={
             "path": "str",
             "start_line": "int",
             "end_line": "int",
-            "max_lines": "int",
             "show_line_numbers": "bool",
         },
     ),
