@@ -996,8 +996,7 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
         assert bounded_result["bounded"] is True
         bounded_rendered = shape_result_content(bounded_result)
         assert "spilled to " not in bounded_rendered
-        assert "500 lines (bounded profile)" in bounded_rendered
-        assert "50000 bytes (bounded profile)" in bounded_rendered
+        assert "Limits:" not in bounded_rendered
         assert "line 200 " in bounded_rendered
 
         unbounded_result = execute_call(

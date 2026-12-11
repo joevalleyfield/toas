@@ -37,10 +37,10 @@ def _limits_report() -> Iterator[list[tuple[bool, "ResolvedSpill"]]]:
 
 
 def _limits_line(seen: list[tuple[bool, "ResolvedSpill"]]) -> str | None:
-    """The limits note for a result, unless a spill banner already states them or all are defaults."""
+    """The limits note for an unspilled result, emitted only when a safety brake clamped a limit."""
     if any(spilled for spilled, _ in seen):
         return None
-    notes = dict.fromkeys(settings.describe() for _, settings in seen if settings.non_default)
+    notes = dict.fromkeys(settings.describe() for _, settings in seen if settings.clamped_from)
     return "\n".join(notes) or None
 
 
@@ -274,10 +274,6 @@ class ResolvedSpill:
     sources: dict[str, str] = field(default_factory=dict)
     clamped_from: dict[str, int] = field(default_factory=dict)
     safety_brakes: dict[str, int] = field(default_factory=dict)
-
-    @property
-    def non_default(self) -> bool:
-        return bool(self.clamped_from) or any(src != "default" for src in self.sources.values())
 
     def describe(self) -> str:
         """`Limits: ...` text: thresholds always; preview limits only when not the default."""

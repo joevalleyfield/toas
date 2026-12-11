@@ -525,7 +525,7 @@ Neither dated vote is a literal current queue.
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
 - **[T261210-rename-shell-tool-to-exec]** 
-- **[T261211-compact-bounds-display-and-profile-regions]** Status: INCEPTION; follow-on captured during the 2026-12-11 spill series landing
+- **[T261211-compact-bounds-display-and-profile-regions]** Status: OPEN; working through slices serially (Slice 1 implemented)
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

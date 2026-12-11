@@ -4827,7 +4827,7 @@ def test_step_fence_bounds_warnings_and_bad_instruction_diagnostics(tmp_path, mo
     bounded = "## TOAS:USER\n```bash exec max_lines=200\nseq 1 5\n```\n"
     _, out_bounded = step(bounded, [])
     assert len(out_bounded) == 1
-    assert "Limits: 200 lines (declared)" in out_bounded[0]["content"]
+    assert "Limits:" not in out_bounded[0]["content"]
     assert out_bounded[0]["payload"]["threshold_lines"] == 200
 
     warned = "## TOAS:USER\n```bash exec max_lines=nope\necho hi\n```\n"

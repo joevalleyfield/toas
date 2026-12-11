@@ -3,12 +3,12 @@ FKA:
 AKA: compact bounds display; quiet inline limits; fixed vs expanding spill regions
 Legacy index:
 
-keywords: projection, usability, inception, defaults, policy
+keywords: projection, usability, active, defaults, policy
 Related: `261210-declared-output-bounds-parent`; `261111-spill-threshold-tuning`
 
 # Compact bounds presentation and fixed-vs-expanding profile regions
 
-Status: INCEPTION; follow-on captured during the 2026-12-11 spill series landing
+Status: OPEN; working through slices serially (Slice 1 implemented)
 
 ## Pressure
 
@@ -28,11 +28,33 @@ Two presentation and profile-shaping observations surfaced while landing
    making the model specify everything: future profiles may want one region
    that stays fixed-size while another expands to absorb extra budget.
 
-## Exit from inception
+3. **Spill postfix path on its own line.** In the spill trailer/postfix,
+   putting the scratch path on its own line makes user-staging of spill
+   expansion much easier because cut/paste works at line boundaries.
 
-- Decide when `Limits:` should be shown (e.g. only on spills, brake clamps, or
-  explicit overrides, rather than routine bounded reads) and how compact
-  range/attribute syntax should look.
-- Decide whether `SpillProfile` needs a region-sizing policy (e.g. fixed head +
-  expanding tail) once real session usage shows proportional scaling falling
-  short.
+## Planned slices
+
+1. **Quiet inline limits (Option A).** Show `Limits:` inside spill banners,
+   and inline on unspilled results *only* when the safety brake actually
+   clamped a declaration. Normal unspilled calls stay quiet.
+2. **Spill postfix path on its own line.** Put the scratch path on a
+   standalone line in the spill trailer so cut/paste is line-boundary clean.
+3. **Tool-definition prompt cleanliness and compact range forms.** Stop
+   repeating `max_lines, max_bytes, max_line_length` across every tool line
+   in `### TOAS TOOL DEFINITIONS` (relying on the shared spill-contract
+   sentence) and keep compact range display like `:100-120,130-140`.
+4. **Fixed-vs-expanding profile regions.** Add an optional `expand_region`
+   policy (`proportional` / `tail` / `head`) on `SpillProfile`/`SpillPolicy`
+   so profiles can hold one region fixed while expanding the other.
+
+## Progress and Evidence
+
+### Slice 1: Quiet inline limits (Option A)
+
+- `src/toas/tools_cluster/rendering.py`: `_limits_line` now emits an inline
+  `Limits:` note on unspilled results only when `settings.clamped_from` is
+  non-empty; deleted unused `ResolvedSpill.non_default`. Spill banners keep
+  reporting `{settings.describe()}.`.
+- Updated `tests/test_spill_controls.py`, `tests/test_tools_rendering.py`,
+  and `tests/test_step.py` to verify normal unspilled calls emit no `Limits:`
+  line while brake-clamped unspilled calls and spill banners still report it.
