@@ -18,6 +18,7 @@ _SINGLE_TURN_EPHEMERAL: ContextVar[bool] = ContextVar("toas_single_turn_ephemera
 _ACTIVE_SPILL_POLICY: ContextVar[object | None] = ContextVar("toas_active_spill_policy", default=None)
 _SPILL_OBSERVATIONS: ContextVar[list[dict] | None] = ContextVar("toas_spill_observations", default=None)
 _SPILL_TOOL_NAME: ContextVar[str | None] = ContextVar("toas_spill_tool_name", default=None)
+_RESULT_SPILL: ContextVar["SpillRequest | None"] = ContextVar("toas_result_spill", default=None)
 _LIMITS_SEEN: ContextVar[list[tuple[bool, "ResolvedSpill"]] | None] = ContextVar("toas_limits_seen", default=None)
 _SPILL_RESULTS: ContextVar[dict[int, tuple[dict, dict]] | None] = ContextVar("toas_spill_results", default=None)
 _LINE_RANGE_SUFFIX = re.compile(r":[0-9]+-[0-9]+(?: \(0 lines; file has [0-9]+ lines\))?\Z")
@@ -251,14 +252,13 @@ class SpillRequest:
 
     @classmethod
     def from_result(cls, result: dict, *, bounded: bool = False) -> "SpillRequest":
-        ints = ("threshold_lines", "threshold_bytes", "head_lines", "tail_lines", "max_line_width", "max_preview_bytes")
+        ints = ("threshold_lines", "threshold_bytes", "preview_lines", "head_lines", "tail_lines", "max_line_width", "max_preview_bytes")
         declared: dict = {key: int(result[key]) for key in ints if result.get(key) is not None}
         if result.get("elide_duplicates") is not None:
             declared["elide_duplicates"] = bool(result["elide_duplicates"])
-        spill_mode = result.get("spill_mode") or result.get("mode")
-        if spill_mode is not None:
-            declared["spill_mode"] = str(spill_mode)
-        return cls(bounded=bounded, **declared)
+        if result.get("spill_mode") is not None:
+            declared["spill_mode"] = str(result["spill_mode"])
+        return cls(bounded=bounded or result.get("bounded") is True, **declared)
 
 
 _LIMIT_ROWS = (
@@ -472,7 +472,7 @@ def render_fenced_output(  # noqa: PLR0913
     total_lines = len(lines)
     total_bytes = len(content.encode("utf-8"))
 
-    spill = spill or SpillRequest()
+    spill = spill or _RESULT_SPILL.get() or SpillRequest()
     settings = resolve_spill_settings(spill, kind=kind)
     should_allow_spill = (kind in {"result", "stdout", "stderr"} and not source.startswith("command.")) if allow_spill is None else allow_spill
     spilled = should_allow_spill and (total_lines > settings.threshold_lines or total_bytes > settings.threshold_bytes)
@@ -1042,6 +1042,14 @@ def _scratch_block_id(path: object) -> str | None:
 
 
 def _shape_result_content_body(result: dict) -> str:
+    token = _RESULT_SPILL.set(SpillRequest.from_result(result))
+    try:
+        return _render_result(result)
+    finally:
+        _RESULT_SPILL.reset(token)
+
+
+def _render_result(result: dict) -> str:
     tool_name = result["tool_name"]
     if "grant_denial" in result:
         return render_shell_result(result, status="BLOCKED", tool_name=tool_name)

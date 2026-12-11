@@ -123,6 +123,8 @@ def test_native_tool_advertisement_on_step_wire(
                     "end_line": {"type": "integer"},
                     "max_lines": {"type": "integer"},
                     "show_line_numbers": {"type": "boolean"},
+                    "max_bytes": {"type": "integer"},
+                    "max_line_length": {"type": "integer"},
                 },
                 "required": ["path"],
                 "additionalProperties": False,

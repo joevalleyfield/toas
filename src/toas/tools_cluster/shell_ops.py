@@ -566,6 +566,7 @@ def apply_shell_spill_options(
     )
     if thresh is not None:
         result["threshold_lines"] = thresh
+        result["bounded"] = True
     elif script and args.get("spill") is None:
         span_count = compound_shell_command_count(script)
         if span_count > 1:
