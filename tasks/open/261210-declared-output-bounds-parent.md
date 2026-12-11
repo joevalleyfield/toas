@@ -150,3 +150,23 @@ pinned by tests for a later commit to normalize:
 - Compound scaling is not in the render path: `shell_ops` writes it into the
   result as ordinary declared thresholds, so the request carries no compound hint yet.
 - `spill_inert_block` accepted thresholds it never read; they are gone.
+
+### Declared settings beat the named profile (spill series commit 4b)
+
+`resolve_spill_settings` now applies one order to every field: declared value,
+then the named profile, then (thresholds only, when boundedness was detected)
+the bounded profile, then the base policy; the safety brake still clamps
+thresholds. This fixes the inconsistencies commit 4 pinned:
+
+- A declared threshold beats a named profile (it used to lose).
+- Declared `preview_lines`, `head_lines`, `tail_lines`, `elide_duplicates` beat
+  the named profile, and are honored with no mode named; undeclared ones fall
+  to the profile, then the base policy. The hard-coded 10/20/dedupe fallback
+  for an explicit non-profile mode is gone.
+- `preview_lines=0` decision: a declared value is honored as given (0 means an
+  empty preview), with or without a mode; "falls back to policy" applied only
+  to the no-mode path and was an accident of `or`.
+- Unchanged: the bounded profile fills thresholds only, and a named profile
+  beats detected boundedness.
+
+Pinned tests were updated to this order and extended with head/tail cases.
