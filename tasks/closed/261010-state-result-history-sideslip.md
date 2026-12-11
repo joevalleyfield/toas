@@ -9,7 +9,7 @@ keywords: runtime, implementation, active, correctness, provenance, state, histo
 
 Related: `260926-state-step-requirements`; `261002-state-transcript-branching-and-modification`
 
-Status: OPEN; ready to implement first-inference lineage for adopted RESULT turns
+Status: CLOSED 2026-12-11. First inference preserves adopted RESULT lineage.
 
 ## Operator decision (2026-12-11)
 
@@ -130,6 +130,34 @@ parity. Probe and captured stdout, transcript, and journal snapshots:
 `/private/tmp/toas-audit-cycle.OgvhTC/probe.py` and
 `/private/tmp/toas-audit-cycle.OgvhTC/replay-_magwwgi/`.
 
+## Fix verification (2026-12-11)
+
+Accepted inference writes the unmatched authored suffix and generated
+successor as one message batch from the matching prefix. The transition
+and snapshot use the ID returned by that write. Observation selection and
+the successor's previous-state reference keep their original scope.
+
+Fresh RPC-off CLI steps against a deterministic OpenAI-compatible localhost
+provider exercised both RESULT turns, an identical retry, an edit to the
+first body, and continuation on both branches. The provider received the
+submitted observations in order. Each branch continued from its own
+STATE/2 ID even though both STATE/2 bodies were identical. The original
+tool execution stayed at two request/result pairs. Prior journal and
+authored session bytes were preserved at every step.
+
+A captured pre-fix journal advanced from the submitted transcript in two
+fresh invocations. Its older STATE/2 and execution facts remained intact
+and the retry reused every message. Injecting a failure after message
+persistence and before the transition append also reused the same IDs
+when retried in a fresh process. An elided transcript with an explicit
+state anchor linked its observation under that anchor and reused the
+same successor on retry.
+
+Full check passed 4,821 tests with nine skips, 100% statement coverage,
+17 acceptance scenarios, Ruff, and mypy.
+Fresh CLI captures and the full check log are in
+`/private/tmp/toas-state-cycle-evidence-01a26532/`.
+
 ## Successor adoption replay (2026-12-11)
 
 Reproduced at `d39dcc5b` in fresh RPC-off CLI processes with a synthetic
@@ -166,9 +194,12 @@ import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
+requests = []
+
 class Stub(BaseHTTPRequestHandler):
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        requests.append(json.loads(body["messages"][0]["content"]))
         answer = json.dumps({"state_patch": {"status": "checked"}, "tool_calls": []})
         body = json.dumps({"id": "probe", "object": "chat.completion", "model": "stub",
                            "choices": [{"index": 0, "finish_reason": "stop",
@@ -202,26 +233,58 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Stub) as server:
         assert session.read_bytes() == body and journal.read_bytes().startswith(prior)
         return output
 
+    def rows():
+        return [json.loads(line) for line in journal.read_bytes().splitlines()]
+
+    def messages():
+        return {row["id"]: row for row in rows() if "role" in row}
+
+    def infer(body, first_text):
+        result = step(body)
+        assert b"## TOAS:STATE/2" in result
+        observations = requests[-1]["observation"]["tool_outcomes"]
+        assert first_text in str(observations[0]) and "audit-second" in str(observations[1])
+        records = rows()
+        transition = [r for r in records if r.get("source") == "model"][-1]
+        snapshot = next(r for r in records if r.get("kind") == "state_snapshot"
+                        and r["transition_id"] == transition["transition_id"])
+        lineage = messages()
+        successor = lineage[transition["message_id"]]
+        second = lineage[successor["parent"]]
+        first = lineage[second["parent"]]
+        assert first["parent"] == command_id and first["role"] == second["role"] == "user"
+        assert first_text in first["content"] and "audit-second" in second["content"]
+        assert snapshot["message_id"] == successor["id"]
+        assert transition["state_before"] == {"goal": "verify"}
+        assert "ref: STATE/1" in successor["content"]
+        return result, successor
+
     text = (b"## TOAS:STATE/1\n\nstate: {goal: verify}\npending_tools: []\n"
             b"\n## TOAS:USER\n\n$ printf audit-first\n$ printf audit-second\n")
     projected = step(text)
+    assert not requests
+    _, command_id = messages()
     results = b"## TOAS:USER" + projected.split(b"## TOAS:USER", 1)[1]
     with_results = text + b"\n" + results
-    successor = step(with_results)
-    assert b"## TOAS:STATE/2" in successor
-    assert b"## TOAS:STATE/3" in step(with_results + b"\n" + successor)
-    server.shutdown()
+    rendered, successor = infer(with_results, "audit-first")
+    initial_messages = messages()
+    assert infer(with_results, "audit-first") == (rendered, successor)
+    assert messages() == initial_messages
 
-rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
-states = [r for r in rows if r.get("role") == "state" and
-          r["content"].splitlines()[0] == "protocol:" and
-          "ref: STATE/1" in r["content"]]
-assert len(states) == 2 and states[0]["content"] == states[1]["content"]
-assert states[0]["parent"] != states[1]["parent"]
-assert sum(r.get("role") == "user" and r["content"].startswith("### RESULT")
-           for r in rows) == 2
-assert sum(r.get("kind") == "tool_request" for r in rows) == 2
-print([(r["id"], r["parent"]) for r in states])
+    edited = with_results.replace(b"\naudit-first\n", b"\ncorrected-first\n")
+    edited_rendered, edited_successor = infer(edited, "corrected-first")
+    assert edited_successor["content"] == successor["content"]
+    assert edited_successor["id"] != successor["id"]
+    for body, output, state in ((with_results, rendered, successor), (edited, edited_rendered, edited_successor)):
+        before = set(messages())
+        assert b"## TOAS:STATE/3" in step(body + b"\n" + output)
+        after = messages()
+        (next_id,) = after.keys() - before
+        assert after[next_id]["parent"] == state["id"]
+        print(state["id"], "->", next_id)
+    assert sum(row.get("kind") == "tool_request" for row in rows()) == 2
+    assert sum(row.get("kind") == "tool_result" for row in rows()) == 2
+    server.shutdown()
 PYTHON
 ```
 

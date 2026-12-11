@@ -1663,12 +1663,12 @@ def test_state_user_command_durable_lineage_and_subsequent_inference(monkeypatch
         assert len(heads2) == 1
         assert heads2[0]["role"] == "state"
         assert heads2[0]["metadata"].get("marker") == "## TOAS:STATE/2"
-        assert heads2[0]["parent"] == user_head_id
-
         lineage2 = message_lineage(events2)
-        assert len(lineage2) == 4
-        assert [m["role"] for m in lineage2] == ["state", "user", "user", "state"]
-        assert lineage2[3]["id"] == heads2[0]["id"]
+        assert [m["role"] for m in lineage2] == ["state", "user", "user", "user", "state"]
+        adopted_result = lineage2[-2]
+        assert adopted_result["content"].startswith("### RESULT")
+        assert adopted_result["parent"] == user_head_id
+        assert heads2[0]["parent"] == adopted_result["id"]
     finally:
         os.chdir(old_cwd)
 
@@ -3437,3 +3437,84 @@ def test_prepare_state_request_uses_state_lineage_for_model_selection(monkeypatc
 
 
 
+
+
+def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
+    monkeypatch, tmp_path, capsys,
+):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    session = tmp_path / "session.md"
+    journal = tmp_path / ".toas" / "events.jsonl"
+    original = (
+        "## TOAS:STATE/1\n\nstate: {goal: verify}\npending_tools: []\n"
+        "\n## TOAS:USER\n\n$ printf audit-first\n$ printf audit-second\n"
+    )
+    packets = []
+
+    def generate(packet):
+        packets.append(packet)
+        return {"content": '{"state_patch":{"status":"checked"},"tool_calls":[]}'}
+
+    monkeypatch.setattr(
+        cli_session_commands,
+        "_resolve_runtime_generation_context",
+        lambda **_kwargs: (
+            OperatorConfig(), {}, SimpleNamespace(generate_state_packet=generate), {},
+        ),
+    )
+
+    def step(submitted):
+        prior = journal.read_bytes() if journal.exists() else b""
+        session.write_text(submitted)
+        cli.run_step(session_path=str(session))
+        assert session.read_text() == submitted
+        assert journal.read_bytes().startswith(prior)
+        return capsys.readouterr().out, read_log(str(journal))
+
+    projected, rows = step(original)
+    seed, commands = [row for row in rows if "role" in row]
+    assert packets == []
+    adopted = original + "\n## TOAS:USER" + projected.split("## TOAS:USER", 1)[1]
+
+    def infer(text, observation):
+        output, rows = step(text)
+        assert "## TOAS:STATE/2" in output
+        bodies = packets[-1]["observation"]["tool_outcomes"]
+        assert observation in str(bodies[0]) and "audit-second" in str(bodies[1])
+        messages = {row["id"]: row for row in rows if "role" in row}
+        transition = [row for row in rows if row.get("source") == "model"][-1]
+        state = messages[transition["message_id"]]
+        second = messages[state["parent"]]
+        first = messages[second["parent"]]
+        assert first["role"] == second["role"] == "user"
+        assert first["parent"] == commands["id"]
+        assert observation in first["content"] and "audit-second" in second["content"]
+        assert "ref: STATE/1" in state["content"]
+        assert transition["state_before"] == {"goal": "verify"}
+        snapshot = next(
+            row for row in rows if row.get("kind") == "state_snapshot"
+            and row["transition_id"] == transition["transition_id"]
+        )
+        assert snapshot["message_id"] == state["id"]
+        return output, state, messages
+
+    successor, state, messages = infer(adopted, "audit-first")
+    retry, retry_state, retried_messages = infer(adopted, "audit-first")
+    assert retry == successor and retry_state == state and retried_messages == messages
+
+    edited = adopted.replace("\naudit-first\n", "\ncorrected-first\n")
+    edited_output, edited_state, edited_messages = infer(edited, "corrected-first")
+    assert edited_state["content"] == state["content"]
+    assert edited_state["id"] != state["id"]
+    assert len(edited_messages) == len(messages) + 3
+
+    for text, output, branch in ((adopted, successor, state), (edited, edited_output, edited_state)):
+        continuation, rows = step(text + "\n" + output)
+        assert "## TOAS:STATE/3" in continuation
+        new_state = [row for row in rows if row.get("role") == "state"][-1]
+        assert new_state["parent"] == branch["id"]
+        assert commands["parent"] == seed["id"]
+        assert sum(row.get("kind") == "tool_request" for row in rows) == 2
+        assert sum(row.get("kind") == "tool_result" for row in rows) == 2
