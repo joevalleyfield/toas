@@ -5,7 +5,8 @@ import shlex
 from datetime import datetime, timezone
 from time import monotonic
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from .config import (
     OperatorConfig,
@@ -743,6 +744,7 @@ def _execute_plan_user_context(
                         env_modifiers=env_modifiers,
                         stream_stdout_enabled=stream_stdout_enabled,
                         warnings=call.get("warnings"),
+                        spill_controls=call,
                     )
                 )
             if _result_node_failed(nodes[-1]) and not call_continue_on_error:
@@ -838,6 +840,7 @@ def _execute_user_shell(
     env_modifiers: dict[str, str | None] | None = None,
     stream_stdout_enabled: bool | None = None,
     warnings: list[str] | tuple[str, ...] | None = None,
+    spill_controls: Mapping[str, Any] | None = None,
 ) -> list[dict]:
     effective_env = dict(env_modifiers or {})
     started = monotonic()
@@ -846,6 +849,7 @@ def _execute_user_shell(
         context="user",
         base_cwd=base_cwd,
         env_overrides=effective_env,
+        spill_controls=spill_controls,
     )
     attach_call_warnings(result, warnings)
     result["duration_ms"] = round((monotonic() - started) * 1000)

@@ -8,7 +8,7 @@ Related: `261210-declared-output-bounds-parent`; `261111-spill-threshold-tuning`
 
 # Compact bounds presentation and fixed-vs-expanding profile regions
 
-Status: OPEN; working through slices serially (Slices 1-2 implemented)
+Status: OPEN; working through slices serially (Slices 1-3 implemented)
 
 ## Pressure
 
@@ -78,3 +78,33 @@ Two presentation and profile-shaping observations surfaced while landing
   `tests/test_cli_session_commands_state_step.py`, `tests/test_step.py`,
   `tests/test_skills_tools.py`, and `tests/test_tools_file_match_ops.py`,
   explicitly verifying `out.splitlines()[-1] == scratch_rel_path`.
+
+### Slice 3: Lift spill controls onto the call envelope
+
+- `src/toas/tools.py`, `src/toas/tools_cluster/registry.py`: removed
+  `Tool.__post_init__` (and unused `spill_control_args`) so `Tool.optional_args`
+  and `Tool.arg_types` stay pure tool arguments while `Tool.spill_controls`
+  remains the single capability flag; `execute_call` reads spill controls from
+  the call envelope (also tolerating nested `args` for legacy/direct callers,
+  rejecting conflicts, and rejecting spill controls on non-spill tools).
+- `src/toas/runtime/model_invocation_contracts.py`: `_native_tool_schema` adds
+  `max_lines`, `max_bytes`, `max_line_length` to `parameters.properties` only
+  for `spill_controls=True` tools so strict native schemas (`additionalProperties: False`)
+  continue to accept them.
+- `src/toas/graph.py`, `src/toas/runtime/action_plan.py`: `normalize_tool_plan`
+  accepts spill controls at top level or in `arguments`, rejects conflicting
+  values, strips them from `args`, and places them on the call envelope;
+  `ToolRequest` / `ActionPlan` preserves them across round-trips.
+- `src/toas/runtime/executable_fence_lanes.py`: executable fences attach
+  `max_lines`, `max_bytes`, `max_line_length` to the call envelope while
+  keeping `timeout_s` in `args`.
+- `src/toas/step.py`, `src/toas/tools_cluster/shell_ops.py`: forwarded
+  call-envelope spill controls through user-context shell execution.
+- Updated `src/toas/prompts/session-start/templates/pragmatic-default_v2.golden.md`,
+  `src/toas/capability_prompts.py`, and `src/toas/tools_cluster/capability_help_ops.py`
+  so tool definitions no longer repeat `max_lines, max_bytes, max_line_length`
+  on every tool line and prose describes call-envelope bounds.
+- Updated `tests/test_spill_controls.py` and
+  `tests/test_runtime_executable_fence_lanes.py` with public-seam tests for
+  pure tool args, YAML/JSON envelope normalization, native tool schema/ingress,
+  clean tool definitions, and user/assistant `bash exec` fence bounds.

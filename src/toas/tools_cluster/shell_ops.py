@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,7 +29,7 @@ from ..shell_grants import (
     shell_script_segment_commands,
     shell_tokens,
 )
-from .registry import apply_spill_controls, parse_spill_controls
+from .registry import apply_spill_controls, extract_spill_controls
 from .rendering import get_active_spill_policy
 from .shell_streaming import run_streaming_subprocess, shell_timeout_error_message
 from .spill_ops import parse_spill_spec
@@ -463,8 +463,9 @@ def execute_shell_call(
     authorize_launch: Callable[[PreparedLaunch], None] | None = None,
     base_cwd: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
+    spill_controls: Mapping[str, Any] | None = None,
 ) -> dict:
-    declared_controls = parse_spill_controls(args, tool_name="shell")
+    declared_controls = extract_spill_controls(spill_controls or {}, args, tool_name="shell")
     spill_script = None
     if context == "assistant":
         started = time.time()

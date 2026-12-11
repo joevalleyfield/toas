@@ -23,11 +23,6 @@ SPILL_CONTROLS = {
 _BOUNDING_CONTROLS = {"max_lines", "max_bytes"}
 
 
-def spill_control_args(tool: Any) -> tuple[str, ...]:
-    """The spill controls the dispatcher registers, validates and applies for this tool."""
-    return tuple(SPILL_CONTROLS) if tool.spill_controls else ()
-
-
 def get_tool(registry: Mapping[str, ToolSpec], name: str) -> ToolSpec:
     try:
         return registry[name]
@@ -56,6 +51,24 @@ def parse_spill_controls(args: Mapping[str, Any], *, tool_name: str) -> dict[str
     return declared
 
 
+def extract_spill_controls(
+    envelope: Mapping[str, Any],
+    args: Mapping[str, Any],
+    *,
+    tool_name: str,
+) -> dict[str, int]:
+    raw: dict[str, Any] = {}
+    for name in SPILL_CONTROLS:
+        top_val = envelope.get(name)
+        arg_val = args.get(name)
+        if top_val is not None and arg_val is not None and top_val != arg_val:
+            raise RuntimeError(f"invalid arguments for tool {tool_name}: conflicting spill control key: {name}")
+        val = top_val if top_val is not None else arg_val
+        if val is not None:
+            raw[name] = val
+    return parse_spill_controls(raw, tool_name=tool_name)
+
+
 def apply_spill_controls(result: dict[str, Any], declared: Mapping[str, int]) -> None:
     for name, value in declared.items():
         result.update(dict.fromkeys(SPILL_CONTROLS[name], value))
@@ -65,10 +78,14 @@ def apply_spill_controls(result: dict[str, Any], declared: Mapping[str, int]) ->
 
 def execute_call(registry: Mapping[str, ToolSpec], call: dict) -> dict:
     tool, args = validate_call(registry, call)
-    controls = spill_control_args(tool)
-    if not controls:
+    if not tool.spill_controls:
+        unsupported = [name for name in SPILL_CONTROLS if call.get(name) is not None or args.get(name) is not None]
+        if unsupported:
+            raise RuntimeError(
+                f"invalid arguments for tool {tool.name}: spill controls not supported ({', '.join(unsupported)})"
+            )
         return tool.runner(args)
-    declared = parse_spill_controls(args, tool_name=tool.name)
-    result = tool.runner({key: value for key, value in args.items() if key not in controls})
+    declared = extract_spill_controls(call, args, tool_name=tool.name)
+    result = tool.runner({key: value for key, value in args.items() if key not in SPILL_CONTROLS})
     apply_spill_controls(result, declared)
     return result

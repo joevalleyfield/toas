@@ -22,6 +22,7 @@ from ..llm import (
 from ..secrets import resolve_secret
 from ..step import resolve_selected_endpoint, resolve_selected_model
 from ..tools import REGISTRY
+from ..tools_cluster.registry import SPILL_CONTROLS
 from .context_assembly import build_context_packet, shape_messages_for_packet
 from .model_targets import (
     infer_endpoint_default_model,
@@ -150,14 +151,15 @@ _NATIVE_ARGUMENT_SCHEMAS = {
 
 def _native_tool_schema(name: str) -> dict:
     tool = REGISTRY[name]
+    properties = {arg: _NATIVE_ARGUMENT_SCHEMAS[kind] for arg, kind in tool.arg_types.items()}
+    if tool.spill_controls:
+        properties.update(dict.fromkeys(SPILL_CONTROLS, _NATIVE_ARGUMENT_SCHEMAS["int"]))
     return {
         "name": tool.name,
         "description": tool_summary(name),
         "parameters": {
             "type": "object",
-            "properties": {
-                arg: _NATIVE_ARGUMENT_SCHEMAS[kind] for arg, kind in tool.arg_types.items()
-            },
+            "properties": properties,
             "required": list(tool.required_args),
             "additionalProperties": False,
         },

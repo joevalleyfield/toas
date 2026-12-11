@@ -37,10 +37,7 @@ from .tools_cluster.execution import execute_plan_calls
 from .tools_cluster.interpreter_ops import run_interpreter_script as run_interpreter_script_cluster
 from .tools_cluster.powershell_ops import run_powershell_script as run_powershell_script_cluster
 from .tools_cluster.python_ops import run_python_script as run_python_script_cluster
-from .tools_cluster.registry import (
-    ToolSpec,
-    spill_control_args,
-)
+from .tools_cluster.registry import ToolSpec
 from .tools_cluster.registry import (
     execute_call as execute_registered_call,
 )
@@ -72,11 +69,6 @@ class Tool:
     default_args: tuple[str, ...] = ()
     arg_types: dict[str, str] = field(default_factory=dict)
     spill_controls: bool = False
-
-    def __post_init__(self) -> None:
-        names = spill_control_args(self)
-        object.__setattr__(self, "optional_args", self.optional_args + names)
-        object.__setattr__(self, "arg_types", {**self.arg_types, **dict.fromkeys(names, "int")})
 
 
 def _run_echo(args: dict) -> dict:
@@ -588,6 +580,7 @@ def execute_shell_call(
     context: str,
     base_cwd: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
+    spill_controls: Mapping[str, Any] | None = None,
 ) -> dict:
     policy = _assistant_grant_policy()
 
@@ -606,6 +599,7 @@ def execute_shell_call(
         authorize_launch=authorize if policy is not None else None,
         base_cwd=base_cwd,
         env_overrides=env_overrides,
+        spill_controls=spill_controls,
     )
 
 

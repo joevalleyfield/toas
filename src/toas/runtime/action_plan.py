@@ -1,8 +1,10 @@
 """Inert plan-level context around normalized tool requests."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from ..tools_cluster.registry import SPILL_CONTROLS
 
 
 def normalize_warnings(raw: object) -> tuple[str, ...]:
@@ -28,6 +30,7 @@ class ToolRequest:
     arguments: dict[str, Any]
     stated_intention: str | None = None
     warnings: tuple[str, ...] = ()
+    spill_controls: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         request: dict[str, Any] = {"tool_name": self.capability, "args": dict(self.arguments)}
@@ -35,6 +38,8 @@ class ToolRequest:
             request["intention"] = self.stated_intention
         if self.warnings:
             request["warnings"] = list(self.warnings)
+        for key, value in self.spill_controls.items():
+            request[key] = value
         return request
 
 
@@ -68,6 +73,7 @@ class ActionPlan:
                 arguments=dict(request.get("args", {})),
                 stated_intention=request.get("intention"),
                 warnings=normalize_warnings(request.get("warnings")),
+                spill_controls={key: request[key] for key in SPILL_CONTROLS if request.get(key) is not None},
             )
             for request in plan
         )

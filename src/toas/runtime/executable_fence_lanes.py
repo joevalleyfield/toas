@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ..graph import normalize_tool_plan
+from ..tools_cluster.registry import SPILL_CONTROLS
 from .fence_activation import BOUND_ATTRIBUTES, FenceActivation, classify_fence_activation
 from .markdown_fence import MarkdownFence, scan_markdown_fences
 
@@ -301,6 +302,7 @@ def _build_exec_call(
     activation: FenceActivation,
     content: str | None,
     *,
+    bounds: dict[str, int] | None = None,
     warnings: list[str] | None = None,
 ) -> dict[str, Any] | None:
     if activation.stdin:
@@ -309,6 +311,12 @@ def _build_exec_call(
             return None
         args["input"] = resolved_stdin
     call: dict[str, Any] = {"tool_name": lane.tool_name, "args": args}
+    if bounds:
+        for key, value in bounds.items():
+            if key in SPILL_CONTROLS:
+                call[key] = value
+            else:
+                args[key] = value
     if warnings:
         call["warnings"] = list(warnings)
     _apply_activation_io_channels(call, activation)
@@ -354,9 +362,8 @@ def parse_script_exec_fence(
     args = {
         **_base_exec_args(spec, script, activation.language),
         **_mapped_instructions(parsed.instructions, spec.args),
-        **parsed.bounds,
     }
-    call = _build_exec_call(spec, args, activation, content, warnings=parsed.warnings)
+    call = _build_exec_call(spec, args, activation, content, bounds=parsed.bounds, warnings=parsed.warnings)
     return None if call is None else [call]
 
 
@@ -428,8 +435,8 @@ def parse_write_fence(
     args = _base_exec_args(spec, fence_content.rstrip("\r\n"), activation.language)
     if spec.composite_persists:
         args |= {"path": activation.path, "persist": True}
-    args |= _mapped_instructions(parsed.instructions, spec.composite_args) | parsed.bounds
-    exec_call = _build_exec_call(spec, args, activation, content, warnings=parsed.warnings)
+    args |= _mapped_instructions(parsed.instructions, spec.composite_args)
+    exec_call = _build_exec_call(spec, args, activation, content, bounds=parsed.bounds, warnings=parsed.warnings)
     if exec_call is None:
         return None
     return [*plan, exec_call]
