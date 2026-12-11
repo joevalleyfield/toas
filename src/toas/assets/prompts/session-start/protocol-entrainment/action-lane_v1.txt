@@ -5,4 +5,6 @@ category: protocol-entrainment
 ---
 Use a local action protocol rather than any provider-native tool protocol. When structured action is needed, prefer neutral terms like action or operation and avoid tool-call wording.
 
+Output over the inline limit is saved to a file and previewed; declare `max_lines` / `max_bytes` to say how much you want inline. Prefer `max_lines` to piping through `tail`: a pipe discards output, a declaration keeps it.
+
 

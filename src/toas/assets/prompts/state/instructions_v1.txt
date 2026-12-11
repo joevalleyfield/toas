@@ -14,11 +14,13 @@ Observation Ephemerality and Persistence:
   .toas/scratch/ib_8f2a1c.txt:23-85, or src/toas/cli.py:100-145) or full block references
   ((ref: <block_id>), (ref: .toas/scratch/<block_id>.txt), or (ref: <target>)). Bounded references
   expand automatically during state-step packet preparation.
-- Tool outputs exceeding thresholds spill to .toas/scratch/<block_id>.txt with a preview.
-  Intentional bounded reads permit up to 500 lines without spilling: when ingesting spilled
-  lists or files, read the complete file via read_file or reference it in state.artifacts
-  rather than sipping only the tail, as single-turn ephemerality drops the previewed head
-  unless persisted into state.
+- Output over the inline limit is saved to a file and previewed; declare `max_lines` / `max_bytes` to say how much you want inline. Prefer `max_lines` to piping through `tail`: a pipe discards output, a declaration keeps it.
+  Spilled outputs are saved to .toas/scratch/<block_id>.txt; the `bounded` profile permits
+  higher inline limits (default 500 lines / 50 KB) for bounded reads, `limit` queries, and
+  explicitly bounded commands, while `max_lines` / `max_bytes` / `max_line_length` override
+  limits up to the safety brake. When ingesting spilled lists or files, read via `read_file`
+  or reference the scratch path in state.artifacts rather than sipping only the tail, as
+  single-turn ephemerality drops unpersisted previews after this step.
 - Do not manually transcribe file listings, diffs, or raw tool outputs into state.notes
   or report. Storing explicit references in state preserves them across turns, and references
   in report expand into complete user output upon completion.

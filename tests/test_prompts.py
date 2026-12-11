@@ -9,6 +9,7 @@ from toas.capability_prompts import (
     render_tool_definitions,
     visible_tool_names,
 )
+from toas.config import CapabilityAdvertisementPolicy
 from toas.prompts import (
     PromptComposer,
     _load_static_prompt_content,
@@ -849,5 +850,44 @@ def test_prompt_renders_effective_shell_allowed_commands():
         shell_allowed_commands=("git", "rg"),
     )
     assert constrained.count("allowed commands: git, rg") == 2
+
+
+SPILL_CONTRACT_SENTENCE = (
+    "Output over the inline limit is saved to a file and previewed; "
+    "declare `max_lines` / `max_bytes` to say how much you want inline. "
+    "Prefer `max_lines` to piping through `tail`: "
+    "a pipe discards output, a declaration keeps it."
+)
+
+
+@pytest.mark.parametrize(
+    ("ref", "kwargs"),
+    [
+        ("default", {}),
+        ("session-start/templates/pragmatic-default_v1", {}),
+        ("protocol/action-lane_v1", {}),
+        ("code-fences", {}),
+        ("protocol/native-action-lane_v1", {}),
+        ("default", {"skill_advertisement": CapabilityAdvertisementPolicy(lane="native"), "prompt_ingress": "none"}),
+        ("state/instructions_v1", {}),
+        ("state-swe", {}),
+    ],
+)
+def test_every_tool_lane_prompt_contains_spill_contract_sentence(ref: str, kwargs: dict):
+    rendered = load_prompt_ref(ref, **kwargs)
+    assert SPILL_CONTRACT_SENTENCE in rendered
+
+
+def test_fence_lane_prompt_advertises_header_bound_tokens():
+    rendered = load_prompt_ref("code-fences")
+    assert "`max_lines=N`, `max_bytes=N`, and `max_line_length=N`" in rendered
+
+
+def test_state_instructions_reflect_bounded_profile_and_declared_bounds():
+    rendered = load_prompt_ref("state/instructions_v1")
+    assert "`bounded` profile" in rendered
+    assert "500 lines" in rendered
+    assert "`max_lines` / `max_bytes` / `max_line_length`" in rendered
+
 
 

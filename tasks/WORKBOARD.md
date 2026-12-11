@@ -526,7 +526,6 @@ Neither dated vote is a literal current queue.
 - **[T261210-bounded-profile-and-brake-config]** Status: OPEN; follow-on, not started
 - **[T261210-declared-output-bounds-parent]** Status: INCEPTION; design agreed in conversation 2026-12-10, no implementation yet
 - **[T261210-rename-shell-tool-to-exec]** 
-- **[T261210-spill-contract-prompt-sentence]** Status: OPEN; follow-on, blocked until the runtime behavior ships
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -592,10 +591,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261210-spill-control-args-on-tools]** Status: CLOSED; completed across commits 5, 6, 6b, 7, and 8
+- **[T261210-spill-contract-prompt-sentence]** Status: CLOSED
 - **[T261210-shell-script-boundedness-heuristics]** Status: CLOSED; implemented positive-only head/tail/sed -n boundedness detection in shell_ops
 - **[T261210-fence-bound-token-parser]** Status: CLOSED; implemented in curated commits 2 and 10
 - **[T261210-allow-slash-in-shell-grants]** Allow `/` in exact and prefix shell grants
-- **[T261209-yaml-healing-indicator-scalars]** Add a targeted scalar-quoting pass in `src/toas/runtime/yaml_healing.py` for unquoted YAML mapping/list values starting with reserved indicator charac...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

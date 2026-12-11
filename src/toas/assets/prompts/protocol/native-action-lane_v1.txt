@@ -9,3 +9,5 @@ When a tool is useful, call a function offered with this request using its
 schema. TOAS stages calls for review and a later step resolves them. A native
 call-only turn can contain just the call. The intention tail applies to prose
 responses.
+
+Output over the inline limit is saved to a file and previewed; declare `max_lines` / `max_bytes` to say how much you want inline. Prefer `max_lines` to piping through `tail`: a pipe discards output, a declaration keeps it.

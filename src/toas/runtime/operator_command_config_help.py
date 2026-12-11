@@ -513,6 +513,7 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
             "  llm.model",
             "  runtime.*",
             "  shell.*",
+            "  spill.*",
             "  tool_writes.*",
             "  backend.mode",
             "",
@@ -556,6 +557,10 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
             "  - tool_writes.newline_style = auto preserves an existing file's detected newline style and defaults new files to LF",
             "  - tool_writes.newline_style = lf forces LF writes",
             "  - tool_writes.newline_style = crlf forces CRLF writes",
+            "",
+            "spill profiles & safety brake:",
+            "  - [spill.profiles.bounded] in toas.toml / .toas/config.toml sets thresholds for bounded commands (default 500 lines / 50000 bytes)",
+            "  - spill.safety_brake_lines and spill.safety_brake_bytes clamp per-call max_lines / max_bytes declarations",
             "",
             _YAML_POSITION_COMPAT_NOTE,
         ]

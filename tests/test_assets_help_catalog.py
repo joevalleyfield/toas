@@ -314,3 +314,35 @@ def test_config_help_execution_topic_and_plain_help():
     assert "config help: execution" in rendered_config
     assert "shell.allowed_commands" in rendered_config
     assert "shell.assistant_timeout_s" in rendered_config
+
+
+def test_config_help_spill_topic_surfaces_bounded_profile_and_safety_brakes():
+    from toas.config import valid_config_keys
+
+    keys = valid_config_keys()
+    catalog = load_config_help_catalog()
+    topic = resolve_config_help_topic(catalog, "safety-brake")
+    assert topic is not None
+    assert topic.topic_id == "spill"
+    assert "spill.safety_brake_lines" in topic.facets["config"].related_keys
+    assert "spill.safety_brake_bytes" in topic.facets["config"].related_keys
+
+    plain = render_plain_help("spill")
+    assert plain is not None
+    assert "[spill.profiles.bounded]" in plain
+    assert "head/tail/sed -n" in plain
+    assert "max_lines and max_bytes" in plain
+    assert "spill.safety_brake_lines" in plain
+    assert "spill.safety_brake_bytes" in plain
+
+    rendered = render_config_help("spill", valid_keys=keys)
+    assert "config help: spill" in rendered
+    assert "spill.safety_brake_lines" in rendered
+    assert "spill.safety_brake_bytes" in rendered
+    assert "[spill.profiles.bounded]" in rendered
+
+    brake_search = render_config_help("ceiling", valid_keys=keys)
+    assert "spill.safety_brake_lines" in brake_search
+    assert "spill.safety_brake_bytes" in brake_search
+    assert "Upper line-count ceiling" in brake_search
+
