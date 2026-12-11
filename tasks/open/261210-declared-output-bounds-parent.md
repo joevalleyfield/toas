@@ -75,17 +75,29 @@ Priority: get something working for executable fences first (shell-like
 - An explicitly named profile (for example `test`) beats detected
   boundedness; the bounded profile fills only what the named profile leaves
   unset.
+- A declared `max_lines` also sets the preview size, so overflow never
+  previews fewer lines than the agent asked for (today: threshold 40, preview
+  30).
+- Invalid fence tokens. The shared parser replaces five per-lane loops and
+  must apply one rule; today an invalid `timeout_s` makes the fence silently
+  inert and unknown tokens are silently ignored. Rule: a bad token never
+  changes behavior silently. A bad *bound* (`max_lines`, `max_bytes`,
+  `max_line_length`, `timeout_s`) runs with the default and a visible warning
+  in the result: spill never loses data, and a too-small timeout is an
+  ordinary recoverable event with the same exposure as any small declared
+  timeout. A bad *instruction* (`runtime`, `cwd`, `path`, `persist`,
+  `overwrite`) refuses with a diagnostic, since it changes what runs or
+  where; `overwrite` already fails closed. Simple form: "a bad bound runs
+  with the default and says so; a bad instruction refuses."
+  Check when implementing: whether the shell timeout message
+  (`shell_ops.py`, "timed out after Ns") already tells the agent to set
+  `timeout_s`, and whether an inert-fence diagnostic channel exists.
 
 ## Open
 
-- Whether a declared `max_lines` should also set the preview size so overflow
-  never previews fewer lines than the agent asked for (today threshold 40,
-  preview 30).
 - Whether reads should use the original file as the spill file, or all reads
-  behave like other outputs (durable snapshot). No strong preference; keep
-  current behavior until there is a reason.
-- Invalid bound tokens in fences: inert (today's `timeout_s` behavior) versus
-  a loud diagnostic. Lean: diagnostic.
+  behave like other outputs (durable snapshot). Current behavior stays: no
+  motivating case yet. Revisit if someone has a concrete one.
 
 ## Follow-ons
 
