@@ -1,0 +1,110 @@
+Filed as: 261210-declared-output-bounds-parent
+FKA:
+AKA: a priori bounds; agent-declared spill control; bounds modifiers; fence bounds
+Legacy index:
+
+keywords: tooling, config, governance, contract, usability, inception, defaults, policy
+Related: `261111-spill-threshold-tuning`; `260803-language-exec-fenced-block-lane`; `261125-compound-shell-spill-budget`; `261208-raise-default-spill-thresholds`
+
+# Agent-declared output bounds and spill control (requirements parent)
+
+Status: INCEPTION; design agreed in conversation 2026-12-10, no implementation yet
+
+## Why
+
+Spill limits are chosen by the runtime from output size alone. The agent's
+intent is invisible to it: `cmd | head -n 200` still spills on bytes, a
+`tail`-piped long run loses the failure it was meant to find, and fenced calls
+cannot say anything about how much output they want. The goal is a small,
+uniform vocabulary so the agent says what it wants and the runtime shows its
+effective limits.
+
+Priority: get something working for executable fences first (shell-like
+`bash exec`), then rationalize the tool arguments and lanes behind it.
+
+## Two mechanisms
+
+1. **Implicit boundedness (heuristic).** The runtime recognizes visible
+   bounding intent and selects the *bounded profile*, whatever it is
+   configured to be. Raises limits only; a miss is today's behavior.
+   - `read_file`: `start_line` / `end_line` (existing; stays as windowing).
+   - `search` / `find`: `limit` counts as a bounded signal.
+   - shell, `shell_script`, code fences: `head`, `tail`, `sed -n 'a,bp'`,
+     other visible forms later.
+2. **Declared spill control.** `max_lines`, `max_bytes`, `max_line_length`
+   override limits in either direction (raise past the default or cap below
+   it). This is the dial, not the boundedness signal. `timeout_s` stays the
+   time bound.
+
+## Decisions so far
+
+- `max_lines`, `max_bytes`, `max_line_length` are agent-facing names, uniform
+  across lanes. No speculative aliases; add one in the shared parser only if a
+  model keeps missing. `max_line_length` maps to the existing preview
+  `max_line_width`.
+- `max_lines` on `read_file` takes only the new meaning. Its old role was a
+  window length, which existed because a window past end-of-file used to
+  throw; `read_file` now clamps (`basic_ops.py`), so `start_line`/`end_line`
+  cover windowing and the old meaning is retired.
+- Declaring either dimension takes the other from the bounded profile
+  constant; no hidden proportional lines/bytes scaling.
+- The spill banner states effective limits and the source of each
+  (declared / bounded profile / default), and states any brake clamp.
+- Spill never loses data: overflow goes to scratch and stays pageable.
+- A declaration may exceed the safety brake but is reined in by it. The brake
+  (now hard-coded 1000 lines / 100 KB) must become user-configurable, and the
+  configuration surface is expected to become agent-facing and sometimes
+  gated.
+- Prefer declaring a bound over piping to `tail`: a pipe discards output, a
+  declaration keeps the full output in scratch so a failed long run need not
+  be repeated. A heuristic raised limit cannot recover output a pipe ate.
+- One sentence of prose goes in every lane's prompt, after the behavior is
+  real. Draft: "Output over the inline limit is saved to a file and previewed;
+  declare `max_lines` / `max_bytes` to say how much you want inline. Prefer
+  `max_lines` to piping through `tail`: a pipe discards output, a declaration
+  keeps it."
+- Unbounded reads keep current behavior (copy into scratch when over limit).
+- Spill *thresholding* (is it a spill?) and spill *previewing* (what is shown
+  inline) are separate concerns. A profile may set both, and the existing
+  named profiles (`test`, `raw`, `wide`, `diagnostic`; selected by `spill` /
+  `spill_mode`) already do. Resolution order for any parameter, at both
+  stages: declared arg, then the selected profile (the bounded profile when
+  boundedness was detected and none was named), then the base default. Unset
+  parameters fall through independently when thresholding and when previewing.
+  Per-tool profiles are not assumed to exist; none are mapped today.
+- An explicitly named profile (for example `test`) beats detected
+  boundedness; the bounded profile fills only what the named profile leaves
+  unset.
+
+## Open
+
+- Whether a declared `max_lines` should also set the preview size so overflow
+  never previews fewer lines than the agent asked for (today threshold 40,
+  preview 30).
+- Whether reads should use the original file as the spill file, or all reads
+  behave like other outputs (durable snapshot). No strong preference; keep
+  current behavior until there is a reason.
+- Invalid bound tokens in fences: inert (today's `timeout_s` behavior) versus
+  a loud diagnostic. Lean: diagnostic.
+
+## Follow-ons
+
+- `261210-spill-control-args-on-tools`
+- `261210-fence-bound-token-parser`
+- `261210-shell-script-boundedness-heuristics`
+- `261210-bounded-profile-and-brake-config`
+- `261210-spill-contract-prompt-sentence`
+
+Related stub: `261210-rename-shell-tool-to-exec`.
+
+## Evidence at filing
+
+- Bounded constants `DEFAULT_BOUNDED_SPILL_THRESHOLD_*` (500/50,000) and brake
+  `DEFAULT_SPILL_SAFETY_BRAKE_*` (1000/100,000) are hard-coded in
+  `src/toas/tools_cluster/rendering.py`; normal limits live in
+  `src/toas/config.py` `SpillPolicy`/`SpillProfile`.
+- `apply_shell_spill_options` (`shell_ops.py`) sets only `threshold_lines`
+  from a declaration, leaving bytes at default.
+- Fence parsers in `src/toas/runtime/executable_fence_lanes.py` read only
+  `timeout_s`, `runtime`, `cwd`, `path`, `persist`, `overwrite` tokens; the
+  `timeout_s` loop is repeated per lane.

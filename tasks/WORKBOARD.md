@@ -512,6 +512,13 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
+- **[T261210-bounded-profile-and-brake-config]** Status: OPEN; follow-on, not started
+- **[T261210-declared-output-bounds-parent]** Status: INCEPTION; design agreed in conversation 2026-12-10, no implementation yet
+- **[T261210-fence-bound-token-parser]** Status: OPEN; follow-on, highest priority slice, not started
+- **[T261210-rename-shell-tool-to-exec]** 
+- **[T261210-shell-script-boundedness-heuristics]** Status: OPEN; follow-on, not started
+- **[T261210-spill-contract-prompt-sentence]** Status: OPEN; follow-on, blocked until the runtime behavior ships
+- **[T261210-spill-control-args-on-tools]** Status: OPEN; follow-on, not started
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
