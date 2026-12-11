@@ -49,3 +49,22 @@ Acceptance: "come from config with documented defaults" and "changing them
 changes render behavior without code edits" are met. Remaining: clamp
 reporting in the banner (declarations do not exist yet) and the 40 vs 80
 default reconciliation.
+
+Commit 5 (`feat(spill): report effective limits, their source, and brake
+clamps`).
+
+- `resolve_spill_settings` now records where each threshold and preview limit
+  came from (`declared`, `named profile <name>`, `bounded profile`, `default`)
+  and the unclamped value of any threshold the safety brake cut. The spill
+  banner ends with `Limits: 1000 lines (declared, clamped from 5000 by safety
+  brake 1000), 4000 bytes (default).`
+- An unspilled shell or `read_file` result that used non-default limits (or a
+  clamp) gets one `Limits: ...` line after its header, outside the
+  `toas-output` fence and never beside a banner. Base-default results are
+  unchanged.
+- Tests: `tests/test_tools_rendering.py` covers each source label, line and byte
+  clamps, banner vs inline placement, no duplication, and no noise for defaults.
+
+Acceptance: "a declaration past the brake is clamped and the banner says so" is
+now met, so every bullet is met. Only the 40 vs 80 default reconciliation
+remains, planned for commit 11, so the task stays OPEN.

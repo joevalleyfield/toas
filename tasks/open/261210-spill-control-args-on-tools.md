@@ -29,3 +29,9 @@ the shared spill-control args defined in the parent.
 - A shell call with `max_lines=200` and 8 KB of output stays inline.
 - The result states the effective limits and where each came from.
 - Existing `read_file` range reads still count as bounded.
+
+## Progress
+
+- Effective-limits reporting is done (commit 5): the banner and an inline
+  `Limits:` line state each limit's source and any brake clamp. The new
+  `max_*` args still need adding and wiring to the existing `declared` source.

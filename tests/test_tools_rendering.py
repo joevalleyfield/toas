@@ -286,6 +286,7 @@ def test_shape_result_content_read_and_search_success():
     )
     assert numbered == (
         "[OK] read_file: a.txt\n"
+        "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)\n"
         f"```text toas-output kind=file source=workspace potency=inert path=a.txt:2-3 block_id={numbered_block_id}\n"
         "   2: beta\n"
         "   3: gamma\n"
@@ -311,6 +312,7 @@ def test_shape_result_content_read_and_search_success():
     )
     assert ranged == (
         "[OK] read_file: a.txt\n"
+        "Limits: 500 lines (bounded profile), 50000 bytes (bounded profile)\n"
         f"```text toas-output kind=file source=workspace potency=inert path=a.txt:2-3 block_id={ranged_block_id}\n"
         "beta\ngamma\n"
         "```"
@@ -1823,3 +1825,91 @@ def test_spill_head_tail_precedence_through_render(tmp_path, request_kwargs, sho
     with active_spill_policy(policy):
         out = render_fenced_output(content=content, kind="stdout", scratch_dir=tmp_path, spill=SpillRequest(**request_kwargs))
     assert shown in out
+
+
+_LIMITS_POLICY = {
+    "threshold_lines": 60,
+    "threshold_bytes": 4000,
+    "safety_brake_lines": 1000,
+    "safety_brake_bytes": 5000,
+    "profiles": {
+        "bounded": _bounded(threshold_lines=30),
+        "named": _bounded(mode="head", threshold_lines=20, preview_lines=7),
+    },
+}
+
+
+def _shell(tmp_path, monkeypatch, line_count=3, **extra):
+    from toas.tools_cluster.rendering import active_spill_policy
+
+    monkeypatch.chdir(tmp_path)
+    stdout = "".join(f"l{i}\n" for i in range(line_count))
+    result = {"summary": "ran", "stdout": stdout, "stderr": "oops\n", "ok": True, **extra}
+    with active_spill_policy(_spill_policy(**_LIMITS_POLICY)):
+        return render_shell_result(result, status="OK", tool_name="shell")
+
+
+@pytest.mark.parametrize(
+    ("extra", "limits"),
+    [
+        ({"threshold_lines": 100}, "Limits: 100 lines (declared), 4000 bytes (default)"),
+        ({"threshold_bytes": 900}, "Limits: 60 lines (default), 900 bytes (declared)"),
+        ({"spill_mode": "named"}, "Limits: 20 lines (named profile named), 4000 bytes (default), preview 7 lines (named profile named)"),
+        ({"threshold_lines": 5000}, "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)"),
+        ({"threshold_bytes": 9000}, "Limits: 60 lines (default), 5000 bytes (declared, clamped from 9000 by safety brake 5000)"),
+        ({}, None),  # base defaults only: no noise
+    ],
+)
+def test_unspilled_shell_result_reports_non_default_limits_once_outside_the_fence(tmp_path, monkeypatch, extra, limits):
+    out = _shell(tmp_path, monkeypatch, **extra)
+    lines = out.splitlines()
+    assert lines[0] == "[OK] shell: ran"
+    assert "Output exceeded threshold" not in out
+    if limits is None:
+        assert "Limits:" not in out
+        return
+    assert lines[1:3] == [limits, "stdout:"]
+    assert out.count("Limits:") == 1  # stdout and stderr share one note
+
+
+@pytest.mark.parametrize(
+    ("extra", "line_count", "limits"),
+    [
+        ({}, 61, "Limits: 60 lines (default), 4000 bytes (default)"),
+        ({"threshold_lines": 10}, 11, "Limits: 10 lines (declared), 4000 bytes (default)"),
+        ({"spill_mode": "named"}, 21, "Limits: 20 lines (named profile named), 4000 bytes (default), preview 7 lines (named profile named)"),
+        ({"threshold_lines": 5000}, 1001, "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), 4000 bytes (default)"),
+        (
+            {"threshold_bytes": 9000, "threshold_lines": 5000},
+            1001,
+            "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000), "
+            "5000 bytes (declared, clamped from 9000 by safety brake 5000)",
+        ),
+    ],
+)
+def test_spill_banner_states_effective_limits_sources_and_brake_clamps(tmp_path, monkeypatch, extra, line_count, limits):
+    out = _shell(tmp_path, monkeypatch, line_count, **extra)
+    banner = out.splitlines()[2]
+    assert banner.startswith("Output exceeded threshold (") and banner.endswith(f". {limits}.")
+    assert out.count("Limits:") == 1  # the banner states them; no inline note, even though stderr did not spill
+
+
+@pytest.mark.parametrize(
+    ("extra", "limits"),
+    [
+        ({"start_line": 2, "end_line": 3}, "Limits: 30 lines (bounded profile), 4000 bytes (default)"),
+        ({"start_line": 2, "threshold_lines": 200}, "Limits: 200 lines (declared), 4000 bytes (default)"),
+        ({}, None),
+    ],
+)
+def test_read_file_result_reports_limits_outside_the_fence(extra, limits):
+    from toas.tools_cluster.rendering import active_spill_policy
+
+    result = {"path": "a.txt", "content": "x\n", **extra}
+    with active_spill_policy(_spill_policy(**_LIMITS_POLICY)):
+        out = shape_result_content({"tool_name": "read_file", "ok": True, "summary": "a.txt", **result})
+    lines = out.splitlines()
+    assert lines[0] == "[OK] read_file: a.txt"
+    assert (lines[1] if limits else None) == limits
+    assert out.count("Limits:") == (1 if limits else 0)
+    assert "Limits:" not in out.split("```", 1)[1]
