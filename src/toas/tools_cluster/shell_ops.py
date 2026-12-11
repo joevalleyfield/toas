@@ -23,8 +23,11 @@ from ..runtime.shell_runtime import configured_shell_runtime
 from ..runtime.tool_stream_context import emit_tool_done
 from ..shell_grants import (
     compound_shell_command_count,
+    is_assignment_word,
+    iter_logical_shell_spans,
     shell_command_decision,
     shell_script_segment_commands,
+    shell_tokens,
 )
 from .rendering import get_active_spill_policy
 from .shell_streaming import run_streaming_subprocess
@@ -551,6 +554,193 @@ def execute_shell_call(
     return result
 
 
+_LOGICAL_SHELL_OPERATORS = frozenset({"&&", "||", ";"})
+_PIPELINE_OPERATORS = frozenset({"|", "|&"})
+_NON_OUTPUT_SETUP_COMMANDS = frozenset({"cd", "unset", "true", ":"})
+_WRAPPER_SHELLS = frozenset({"sh", "bash", "zsh"})
+_WRAPPER_SHELL_FLAGS = frozenset({"-c", "-lc", "-ic"})
+
+
+def _split_token_groups(tokens: list[str], delimiters: frozenset[str]) -> list[list[str]]:
+    groups: list[list[str]] = [[]]
+    for token in tokens:
+        if token in delimiters:
+            groups.append([])
+        else:
+            groups[-1].append(token)
+    return groups
+
+
+def _unquote_token(token: str) -> str:
+    if token and token[0] in {"'", '"'}:
+        parts = shlex.split(token)
+        return parts[0] if parts else ""
+    return token
+
+
+def _strip_leading_assignments(stage: list[str]) -> list[str]:
+    idx = 0
+    while idx < len(stage) and is_assignment_word(stage[idx]):
+        idx += 1
+    return [_unquote_token(tok) for tok in stage[idx:]]
+
+
+def _is_non_output_setup_command(tokens: list[str]) -> bool:
+    cmd = Path(tokens[0]).name
+    if cmd in _NON_OUTPUT_SETUP_COMMANDS:
+        return True
+    if cmd == "export":
+        return len(tokens) > 1 and all(not arg.startswith("-") for arg in tokens[1:])
+    if cmd == "set":
+        return len(tokens) > 1 and tokens[1].startswith(("-", "+"))
+    return False
+
+
+def _head_invocation_is_bounded(args: list[str]) -> bool:
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg == "--":
+            break
+        if arg.startswith(("-n-", "-c-", "--lines=-", "--bytes=-")):
+            return False
+        if arg in {"-n", "-c", "--lines", "--bytes"} or (
+            arg.startswith("-") and not arg.startswith("--") and len(arg) > 1 and arg[-1] in {"n", "c"}
+        ):
+            if idx + 1 < len(args) and args[idx + 1].startswith("-"):
+                return False
+            idx += 2
+            continue
+        idx += 1
+    return True
+
+
+def _tail_invocation_is_bounded(args: list[str]) -> bool:
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg == "--":
+            break
+        if arg == "--follow" or arg.startswith("--follow=") or arg.startswith("+"):
+            return False
+        if arg.startswith(("-n+", "-c+", "--lines=+", "--bytes=+")):
+            return False
+        if arg.startswith("-") and not arg.startswith("--"):
+            if "f" in arg[1:] or "F" in arg[1:]:
+                return False
+            if len(arg) > 1 and arg[-1] in {"n", "c"}:
+                if idx + 1 < len(args) and args[idx + 1].startswith("+"):
+                    return False
+                idx += 2
+                continue
+        if arg in {"--lines", "--bytes"}:
+            if idx + 1 < len(args) and args[idx + 1].startswith("+"):
+                return False
+            idx += 2
+            continue
+        idx += 1
+    return True
+
+
+def _sed_invocation_is_bounded(args: list[str]) -> bool:
+    has_quiet = False
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg == "--":
+            break
+        if arg == "--in-place" or arg.startswith("--in-place="):
+            return False
+        if arg in {"--quiet", "--silent"}:
+            has_quiet = True
+            idx += 1
+            continue
+        if arg in {"-e", "-f", "--expression", "--file"}:
+            idx += 2
+            continue
+        if arg.startswith("-") and not arg.startswith("--"):
+            flags = arg[1:]
+            if "i" in flags:
+                return False
+            if "n" in flags:
+                has_quiet = True
+        idx += 1
+    return has_quiet
+
+
+_BOUNDED_COMMAND_CHECKERS: dict[str, Callable[[list[str]], bool]] = {
+    "head": _head_invocation_is_bounded,
+    "tail": _tail_invocation_is_bounded,
+    "sed": _sed_invocation_is_bounded,
+}
+
+
+def _stage_is_bounded_command(tokens: list[str]) -> bool:
+    if not tokens[0]:
+        return False
+    cmd = Path(tokens[0]).name
+    if cmd in _WRAPPER_SHELLS and len(tokens) >= 3 and tokens[1] in _WRAPPER_SHELL_FLAGS:
+        return shell_script_has_bounded_intent(tokens[2])
+    checker = _BOUNDED_COMMAND_CHECKERS.get(cmd)
+    return checker(tokens[1:]) if checker is not None else False
+
+
+def shell_script_has_bounded_intent(script: str) -> bool:
+    """Return True only when every non-empty output-producing logical command is visibly bounded."""
+    if not isinstance(script, str) or not script.strip():
+        return False
+    saw_bounded_command = False
+    for span in iter_logical_shell_spans(script.strip()):
+        try:
+            tokens = shell_tokens(span)
+        except ValueError:
+            return False
+        for logical_cmd in _split_token_groups(tokens, _LOGICAL_SHELL_OPERATORS):
+            if not logical_cmd:
+                continue
+            stages = _split_token_groups(logical_cmd, _PIPELINE_OPERATORS)
+            if any(not stage for stage in stages):
+                return False
+            final_tokens = _strip_leading_assignments(stages[-1])
+            if not final_tokens:
+                if len(stages) == 1:
+                    continue
+                return False
+            if len(stages) == 1 and _is_non_output_setup_command(final_tokens):
+                continue
+            if not _stage_is_bounded_command(final_tokens):
+                return False
+            saw_bounded_command = True
+    return saw_bounded_command
+
+
+def _unwrap_shell_argv(argv: object) -> str | None:
+    if not isinstance(argv, (list, tuple)) or not argv or not all(isinstance(part, str) for part in argv):
+        return None
+    if (
+        len(argv) >= 3
+        and Path(argv[0]).name in _WRAPPER_SHELLS
+        and argv[1] in _WRAPPER_SHELL_FLAGS
+    ):
+        return argv[2]
+    return shlex.join(argv)
+
+
+def _effective_shell_script(
+    *,
+    args: dict,
+    script: str | None = None,
+    result: dict | None = None,
+) -> str | None:
+    for candidate in (script, args.get("command"), args.get("script")):
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate
+    unwrapped = _unwrap_shell_argv(args.get("argv"))
+    if unwrapped is None and result is not None:
+        unwrapped = _unwrap_shell_argv(result.get("argv"))
+    return unwrapped if isinstance(unwrapped, str) and unwrapped.strip() else None
+
+
 def apply_shell_spill_options(
     result: dict,
     args: dict,
@@ -564,8 +754,12 @@ def apply_shell_spill_options(
         spill_mode=args.get("spill_mode"),
         tool_name=tool_name,
     )
+    effective_script = _effective_shell_script(args=args, script=script, result=result)
+    bounded = bool(effective_script and shell_script_has_bounded_intent(effective_script))
     if thresh is not None:
         result["threshold_lines"] = thresh
+        result["bounded"] = True
+    elif bounded:
         result["bounded"] = True
     elif script and args.get("spill") is None:
         span_count = compound_shell_command_count(script)

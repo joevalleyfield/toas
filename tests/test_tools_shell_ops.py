@@ -814,3 +814,236 @@ def test_execute_shell_call_user_applies_and_validates_env(monkeypatch, tmp_path
             base_cwd=str(tmp_path),
         )
 
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        # head positive
+        ("head file.txt", True),
+        ("head -n 200 file.txt", True),
+        ("head -n200 file.txt", True),
+        ("head -200 file.txt", True),
+        ("head --lines=200 file.txt", True),
+        ("head --lines 200 file.txt", True),
+        ("head -n 200 -", True),
+        ("head -n 200 -- -weird.txt", True),
+        ("/usr/bin/head -n 20 file.txt", True),
+        ("FOO=1 head -n 20 file.txt", True),
+        ("cmd | head -n 200", True),
+        ("cmd 2>&1 | head -n 200", True),
+        ("cmd |& head -n 50", True),
+        ("cmd | head -n 200; # trailing comment", True),
+        # head negative-count exclusions
+        ("head -n -5 file.txt", False),
+        ("head -n-5 file.txt", False),
+        ("head --lines=-5 file.txt", False),
+        ("head --lines -5 file.txt", False),
+        ("head -c -5 file.txt", False),
+        ("head -qn -5 file.txt", False),
+        # tail positive
+        ("tail file.txt", True),
+        ("tail -n 100 file.txt", True),
+        ("tail -n100 file.txt", True),
+        ("tail -100 file.txt", True),
+        ("tail --lines=100 file.txt", True),
+        ("tail --lines 100 file.txt", True),
+        ("pytest | tail -n 100", True),
+        # tail follow and +N exclusions
+        ("tail -f file.txt", False),
+        ("tail -F file.txt", False),
+        ("tail -fn 20 file.txt", False),
+        ("tail --follow file.txt", False),
+        ("tail --follow=name file.txt", False),
+        ("tail +10 file.txt", False),
+        ("tail -n +10 file.txt", False),
+        ("tail -n+10 file.txt", False),
+        ("tail --lines=+10 file.txt", False),
+        ("tail --lines +10 file.txt", False),
+        ("tail -n 100 -- +literal.txt", True),
+        # sed positive
+        ("sed -n '1,80p' f.py", True),
+        ("sed -En '1,80p' f.py", True),
+        ("sed -rn '1,80p' f.py", True),
+        ("sed --quiet '1,80p' f.py", True),
+        ("sed --silent '1,80p' f.py", True),
+        ("sed -n -e '1,80p' f.py", True),
+        ("sed -n -- -f.py", True),
+        # sed exclusions & non-quiet
+        ("sed 's/a/b/' f.py", False),
+        ("sed -i 's/a/b/' f.py", False),
+        ("sed -ni '1,80p' f.py", False),
+        ("sed -n -i '1,80p' f.py", False),
+        ("sed -n --in-place '1,80p' f.py", False),
+        ("sed -n --in-place=.bak '1,80p' f.py", False),
+        ("sed -e '1,80p' f.py", False),
+        # wrapper shell unwrapping
+        ("bash -lc 'cmd | head -n 200'", True),
+        ("/bin/sh -c 'tail -n 50 f.txt'", True),
+        ("zsh -ic \"sed -n '1,20p' f.py\"", True),
+        ("sh -c 'cat file.txt'", False),
+        # compound, setup, quoting, empty, malformed
+        ("head -30 a && head -30 b", True),
+        ("cmd1 | head -n 50 || cmd2 | tail -n 50", True),
+        ("VAR=1; cmd | head -n 200", True),
+        ("cd /tmp && cmd | head -n 200", True),
+        ("export FOO=1 && cmd | head -n 200", True),
+        ("set -euo pipefail\ncmd | head -n 200", True),
+        ("head -5 a && cat huge.txt", False),
+        ("echo 'cmd | head -n 200'", False),
+        ("cat file.txt", False),
+        ("", False),
+        ("   ", False),
+        ("# comment only", False),
+        ("cd /tmp", False),
+        ("VAR=1", False),
+        ("export", False),
+        ("set", False),
+        ('echo "unterminated', False),
+        ("cmd |", False),
+        ("cmd | VAR=1", False),
+        ('""', False),
+    ],
+)
+def test_shell_script_has_bounded_intent(script, expected):
+    from toas.tools_cluster.shell_ops import shell_script_has_bounded_intent
+
+    assert shell_script_has_bounded_intent(script) is expected
+
+
+def test_apply_shell_spill_options_and_execute_shell_call_bounded_heuristics(monkeypatch, tmp_path):
+    from toas.tools_cluster.rendering import SpillRequest, resolve_spill_settings
+    from toas.tools_cluster.shell_ops import apply_shell_spill_options
+
+    monkeypatch.setattr(
+        "toas.tools_cluster.shell_ops.run_subprocess",
+        lambda argv, *, cwd, timeout_s, **kwargs: {
+            "tool_name": "shell",
+            "ok": True,
+            "argv": argv,
+            "cwd": str(cwd),
+            "summary": "exit=0",
+        },
+    )
+
+    wrapped = execute_shell_call(
+        {"argv": ["sh", "-lc", "cmd | head -n 200"], "cwd": str(tmp_path)},
+        context="assistant",
+        workspace_path_fn=lambda p: Path(p),
+        effective_shell_allowed={"sh"},
+    )
+    assert wrapped["bounded"] is True
+
+    wrapped_bash = execute_shell_call(
+        {"argv": ["/bin/bash", "-c", "sed -n '1,80p' f.py"], "cwd": str(tmp_path)},
+        context="assistant",
+        workspace_path_fn=lambda p: Path(p),
+        effective_shell_allowed={"/bin/bash"},
+    )
+    assert wrapped_bash["bounded"] is True
+
+    direct_head = execute_shell_call(
+        {"argv": ["head", "-n", "200", "f.txt"], "cwd": str(tmp_path)},
+        context="assistant",
+        workspace_path_fn=lambda p: Path(p),
+        effective_shell_allowed={"head"},
+    )
+    assert direct_head["bounded"] is True
+
+    unbounded = execute_shell_call(
+        {"argv": ["cat", "f.txt"], "cwd": str(tmp_path)},
+        context="assistant",
+        workspace_path_fn=lambda p: Path(p),
+        effective_shell_allowed={"cat"},
+    )
+    assert "bounded" not in unbounded
+
+    result_from_argv = {"ok": True, "argv": ["head", "-n", "20", "f.txt"]}
+    apply_shell_spill_options(result_from_argv, {}, tool_name="shell")
+    assert result_from_argv["bounded"] is True
+
+    compound_bounded: dict = {"ok": True}
+    apply_shell_spill_options(
+        compound_bounded,
+        {"script": "head -30 a && head -30 b"},
+        tool_name="shell_script",
+        script="head -30 a && head -30 b",
+    )
+    assert compound_bounded["bounded"] is True
+    assert "threshold_lines" not in compound_bounded
+    assert "threshold_bytes" not in compound_bounded
+    resolved = resolve_spill_settings(SpillRequest.from_result(compound_bounded), kind="stdout")
+    assert resolved.threshold_lines == 500
+    assert resolved.threshold_bytes == 50_000
+    assert resolved.sources["threshold_lines"] == "bounded profile"
+    assert resolved.sources["threshold_bytes"] == "bounded profile"
+
+
+def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
+    from toas.tools import execute_call, shape_result_content, shell_allow_policy, workspace_policy
+
+    monkeypatch.chdir(tmp_path)
+    with workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)), shell_allow_policy(allowed_commands=None):
+        bounded_result = execute_call(
+            {
+                "tool_name": "shell_script",
+                "args": {
+                    "script": 'awk \'BEGIN { for (i=1; i<=200; i++) printf "line %03d %035d\\n", i, 0 }\' | head -n 200',
+                    "cwd": ".",
+                },
+            }
+        )
+        assert bounded_result["ok"] is True
+        assert bounded_result["bounded"] is True
+        bounded_rendered = shape_result_content(bounded_result)
+        assert "spilled to " not in bounded_rendered
+        assert "500 lines (bounded profile)" in bounded_rendered
+        assert "50000 bytes (bounded profile)" in bounded_rendered
+        assert "line 200 " in bounded_rendered
+
+        unbounded_result = execute_call(
+            {
+                "tool_name": "shell_script",
+                "args": {
+                    "script": 'awk \'BEGIN { for (i=1; i<=200; i++) printf "line %03d %035d\\n", i, 0 }\'',
+                    "cwd": ".",
+                },
+            }
+        )
+        assert unbounded_result["ok"] is True
+        assert "bounded" not in unbounded_result
+        unbounded_rendered = shape_result_content(unbounded_result)
+        assert "spilled to " in unbounded_rendered
+
+        over_brake_result = execute_call(
+            {
+                "tool_name": "shell_script",
+                "args": {
+                    "script": 'awk \'BEGIN { for (i=1; i<=1200; i++) printf "line %04d\\n", i }\' | head -n 1200',
+                    "cwd": ".",
+                },
+            }
+        )
+        assert over_brake_result["ok"] is True
+        assert over_brake_result["bounded"] is True
+        over_brake_rendered = shape_result_content(over_brake_result)
+        assert "spilled to " in over_brake_rendered
+        assert "500 lines (bounded profile)" in over_brake_rendered
+
+        declared_override_result = execute_call(
+            {
+                "tool_name": "shell_script",
+                "args": {
+                    "script": 'awk \'BEGIN { for (i=1; i<=200; i++) printf "line %03d %035d\\n", i, 0 }\' | head -n 200',
+                    "cwd": ".",
+                    "max_lines": 50,
+                },
+            }
+        )
+        assert declared_override_result["ok"] is True
+        assert declared_override_result["bounded"] is True
+        assert declared_override_result["threshold_lines"] == 50
+        declared_override_rendered = shape_result_content(declared_override_result)
+        assert "spilled to " in declared_override_rendered
+        assert "50 lines (declared)" in declared_override_rendered
+
+
