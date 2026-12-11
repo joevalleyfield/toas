@@ -47,7 +47,7 @@ one `state_tool_result` with status `failed`, matched to the original
 remained visible in the adopted working transcript. Read-only
 `toas transcript` preserved the historical proposal and omitted the
 `[FAILED]` result body, leaving the journal byte-identical. This projection
-difference is adjacent to the [state result history investigation](261010-state-result-history-sideslip.md).
+difference is adjacent to the [state result history investigation](../closed/261010-state-result-history-sideslip.md).
 The model packet matches the documented single-turn observation contract.
 The loopback responder establishes when
 evidence drops from model input. It cannot measure repeated behavior in
@@ -122,4 +122,4 @@ the mismatched observation. This is a separate projection issue from
 when outcomes expire. Reproduce the same mixed batch deterministically
 and compare adopted stdout, indexed journal facts, and the wire packet
 before choosing a repair. See also the
-[state result history investigation](261010-state-result-history-sideslip.md).
+[state result history investigation](../closed/261010-state-result-history-sideslip.md).
