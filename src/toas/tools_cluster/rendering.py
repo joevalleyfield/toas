@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
 
-from ..config import SpillPolicy, SpillProfile
+from ..config import SpillPolicy
 from ..shell_grants import compound_shell_command_count
 from .spill_ops import extract_spill_preview
 
@@ -237,10 +237,6 @@ class ResolvedSpill:
     max_preview_bytes: int
 
 
-# Head/tail/dedupe an explicit non-profile spill mode falls back to when undeclared.
-_EXPLICIT_MODE_LAYOUT = SpillProfile(head_lines=10, tail_lines=20, elide_duplicates=True)
-
-
 def _pick(field: str, *layers: object) -> Any:
     return next(value for layer in layers if layer is not None and (value := getattr(layer, field)) is not None)
 
@@ -248,39 +244,26 @@ def _pick(field: str, *layers: object) -> Any:
 def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPolicy | None = None) -> ResolvedSpill:
     """Pick each spill setting once, for thresholding and for preview extraction alike.
 
-    Thresholds: a named profile wins, else the declared value, else the bounded
-    profile when boundedness was detected, else the base policy; the safety brake
-    then clamps. Line width and preview bytes: declared, then named profile, then
-    base. Preview layout: a named profile; with no mode, the base policy; with an
-    explicit non-profile mode, declared values then fixed layout defaults.
+    One order per field: the declared value, then the named profile, then (thresholds
+    only, when boundedness was detected) the bounded profile, then the base policy. A
+    declared value is honored as given, including ``preview_lines=0``. The safety
+    brake then clamps thresholds.
     """
     policy = policy or get_active_spill_policy()
     spill_mode = request.spill_mode
     named = policy.resolve_profile(spill_mode) if spill_mode and spill_mode in policy.profiles else None
     bounded = policy.resolve_profile("bounded") if request.bounded else None
-    threshold_layers = (named,) if named else (request, bounded, policy)
-    sized_layers = (request, named or policy)
-    layout: tuple[object, ...]
-    mode: Any
-    preview_lines: Any
-    if named:
-        mode, layout, preview_lines = named.mode, (named,), named.preview_lines
-    elif spill_mode:
-        mode, layout = spill_mode, (request, _EXPLICIT_MODE_LAYOUT)
-        preview_lines = _pick("preview_lines", request, policy)
-    else:
-        mode = policy.default_mode if kind in {"stdout", "stderr", "shell"} else "head"
-        layout, preview_lines = (policy,), request.preview_lines or policy.preview_lines
+    layers = (request, named, policy)
     return ResolvedSpill(
-        threshold_lines=min(_pick("threshold_lines", *threshold_layers), policy.safety_brake_lines),
-        threshold_bytes=min(_pick("threshold_bytes", *threshold_layers), policy.safety_brake_bytes),
-        mode=mode,
-        head_lines=_pick("head_lines", *layout),
-        tail_lines=_pick("tail_lines", *layout),
-        elide_duplicates=_pick("elide_duplicates", *layout),
-        preview_lines=preview_lines,
-        max_line_width=_pick("max_line_width", *sized_layers),
-        max_preview_bytes=_pick("max_preview_bytes", *sized_layers),
+        threshold_lines=min(_pick("threshold_lines", request, named, bounded, policy), policy.safety_brake_lines),
+        threshold_bytes=min(_pick("threshold_bytes", request, named, bounded, policy), policy.safety_brake_bytes),
+        mode=(named and named.mode) or spill_mode or (policy.default_mode if kind in {"stdout", "stderr", "shell"} else "head"),
+        head_lines=_pick("head_lines", *layers),
+        tail_lines=_pick("tail_lines", *layers),
+        elide_duplicates=_pick("elide_duplicates", *layers),
+        preview_lines=_pick("preview_lines", *layers),
+        max_line_width=_pick("max_line_width", *layers),
+        max_preview_bytes=_pick("max_preview_bytes", *layers),
     )
 
 

@@ -1761,7 +1761,9 @@ _PRECEDENCE_POLICY = {
         ({"threshold_lines": 45, "bounded": True}, 46, True),
         ({"spill_mode": "named", "bounded": True}, 20, False),
         ({"spill_mode": "named", "bounded": True}, 21, True),
-        ({"spill_mode": "named", "threshold_lines": 100}, 21, True),  # profile beats declared today
+        ({"spill_mode": "named", "threshold_lines": 100}, 21, False),  # declared beats the named profile
+        ({"spill_mode": "named", "threshold_lines": 100}, 101, True),
+        ({"spill_mode": "named", "threshold_lines": 5, "bounded": True}, 6, True),
         ({"threshold_lines": 5000}, 1000, False),
         ({"threshold_lines": 5000}, 1001, True),  # safety brake clamps
     ],
@@ -1784,7 +1786,10 @@ def test_spill_threshold_precedence_through_render(tmp_path, request_kwargs, lin
         ({"preview_lines": 5, "spill_mode": "head"}, 5),
         ({"spill_mode": "head"}, 9),
         ({"spill_mode": "named"}, 7),
-        ({"spill_mode": "named", "preview_lines": 5}, 7),  # profile beats declared today
+        ({"spill_mode": "named", "preview_lines": 5}, 5),  # declared beats the named profile
+        ({"spill_mode": "named", "preview_lines": 0}, 0),  # a declared 0 is honored
+        ({"preview_lines": 0}, 0),
+        ({"preview_lines": 0, "spill_mode": "head"}, 0),
     ],
 )
 def test_spill_preview_precedence_through_render(tmp_path, request_kwargs, preview_lines):
@@ -1793,4 +1798,28 @@ def test_spill_preview_precedence_through_render(tmp_path, request_kwargs, previ
     content = "".join(f"l{i}\n" for i in range(100))
     with active_spill_policy(_spill_policy(**_PRECEDENCE_POLICY)):
         out = render_fenced_output(content=content, kind="result", scratch_dir=tmp_path, spill=SpillRequest(threshold_lines=10, **request_kwargs))
-    assert f"lines=1..{preview_lines} of 100" in out
+    assert (f"lines=1..{preview_lines} of 100" in out) is (preview_lines > 0)
+    assert ("\nl0\n" in out) is (preview_lines > 0)
+
+
+@pytest.mark.parametrize(
+    ("request_kwargs", "shown"),
+    [
+        ({}, "lines=1..5,96..100 of 100"),  # policy head/tail
+        ({"head_lines": 2}, "lines=1..2,96..100 of 100"),
+        ({"tail_lines": 1}, "lines=1..5,100..100 of 100"),
+        ({"spill_mode": "named"}, "lines=1..3,98..100 of 100"),  # named profile layout
+        ({"spill_mode": "named", "head_lines": 2}, "lines=1..2,98..100 of 100"),  # declared beats it, tail falls through
+        ({"spill_mode": "head_tail", "head_lines": 2}, "lines=1..2,96..100 of 100"),  # no hard-coded 10/20
+    ],
+)
+def test_spill_head_tail_precedence_through_render(tmp_path, request_kwargs, shown):
+    from toas.tools_cluster.rendering import active_spill_policy
+
+    policy = _spill_policy(
+        threshold_lines=10, default_mode="head_tail", head_lines=5, tail_lines=5, profiles={"named": _bounded(mode="head_tail", head_lines=3, tail_lines=3)}
+    )
+    content = "".join(f"l{i}\n" for i in range(100))
+    with active_spill_policy(policy):
+        out = render_fenced_output(content=content, kind="stdout", scratch_dir=tmp_path, spill=SpillRequest(**request_kwargs))
+    assert shown in out
