@@ -3,7 +3,9 @@ from dataclasses import replace
 
 import pytest
 
+from toas.config import SpillPolicy
 from toas.tools import REGISTRY, execute_call, shape_result_content
+from toas.tools_cluster.rendering import SpillRequest, active_spill_policy, render_fenced_output
 
 SPILL_TOOLS = sorted(name for name, tool in REGISTRY.items() if tool.spill_controls)
 BAD_VALUES = [True, 0, -3, "5"]
@@ -109,3 +111,68 @@ def test_max_line_length_truncates_lines(tmp_path, monkeypatch):
 def test_safety_brake_still_clamps_declared_controls(tmp_path, monkeypatch):
     out = _shell_output(tmp_path, monkeypatch, max_lines=10**9, max_bytes=10**9)
     assert "(declared, clamped from 1000000000 by safety brake" in out
+
+
+def _numbered_lines(count: int, width: int = 44) -> str:
+    return "".join(f"line-{i:04d} {'x' * width}\n" for i in range(1, count + 1))
+
+
+@pytest.mark.parametrize(
+    ("policy_kwargs", "extra_result", "total_lines", "max_lines", "expected_range", "expected_count"),
+    [
+        ({}, {}, 250, 100, "lines=1..25,176..250 of 250", 100),  # default 10:30 ratio (>4 KB preview)
+        ({}, {"spill_mode": "wide"}, 250, 100, "lines=1..50,201..250 of 250", 100),  # 1:1 profile ratio
+        ({"head_lines": 30, "tail_lines": 0}, {}, 250, 100, "lines=1..100 of 250", 100),  # head-only ratio
+        ({"head_lines": 0, "tail_lines": 30}, {}, 250, 100, "lines=151..250 of 250", 100),  # tail-only ratio
+        ({"head_lines": 0, "tail_lines": 0}, {}, 250, 100, "lines=1..100 of 250", 100),  # zero ratio
+        ({}, {}, 250, 20, "lines=1..10,241..250 of 250", 20),  # declared max_lines below default 40
+        ({}, {}, 1200, 5000, "lines=1..250,451..1200 of 1200", 1000),  # declared max_lines above brake
+    ],
+)
+def test_declared_max_lines_scales_head_tail_preview_and_lifts_byte_cap(
+    tmp_path,
+    monkeypatch,
+    policy_kwargs,
+    extra_result,
+    total_lines,
+    max_lines,
+    expected_range,
+    expected_count,
+):
+    monkeypatch.chdir(tmp_path)
+    stdout = _numbered_lines(total_lines, width=34)
+    _stub(monkeypatch, "shell", {"stdout": stdout, "stderr": "", **extra_result})
+    with active_spill_policy(SpillPolicy(**policy_kwargs)):
+        out = shape_result_content(_call("shell", max_lines=max_lines))
+    assert "spilled to" in out
+    assert expected_range in out
+    assert "preview capped at" not in out
+    assert len(re.findall(r"^line-\d{4} x{34}$", out, re.M)) == expected_count
+    if max_lines > 1000:
+        assert "preview 1000 lines (declared, clamped from 5000 by safety brake 1000)" in out
+
+
+def test_explicit_head_lines_is_not_overridden_by_declared_preview_lines(tmp_path):
+    content = _numbered_lines(250, width=20)
+    out = render_fenced_output(
+        content=content,
+        kind="stdout",
+        scratch_dir=tmp_path,
+        spill=SpillRequest(threshold_lines=100, preview_lines=100, head_lines=5, bounded=True),
+    )
+    assert "lines=1..5,221..250 of 250" in out
+
+
+def test_max_preview_bytes_lifts_for_declared_max_bytes_and_stays_default_when_undeclared(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    wide_stdout = _numbered_lines(60, width=380)  # ~23 KB total; 40-line preview ~15.6 KB
+
+    _stub(monkeypatch, "shell", {"stdout": wide_stdout, "stderr": ""})
+    declared_out = shape_result_content(_call("shell", max_bytes=20_000))
+    assert "spilled to" in declared_out
+    assert "preview capped at" not in declared_out
+    assert len(re.findall(r"^line-\d{4} x{380}$", declared_out, re.M)) == 40
+
+    default_out = shape_result_content(_call("shell"))
+    assert "spilled to" in default_out
+    assert "preview capped at 4000 bytes" in default_out

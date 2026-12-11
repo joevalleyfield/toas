@@ -309,14 +309,33 @@ def _pick(field_name: str, *layers: tuple[str, Any, Any]) -> tuple[Any, str]:
     raise LookupError(field_name)  # pragma: no cover - the base policy always sets every field
 
 
+def _scale_head_tail(head: int, tail: int, preview_lines: int) -> tuple[int, int]:
+    """Scale undeclared head/tail budgets proportionally to fill a declared preview_lines."""
+    total = head + tail
+    if total <= 0 or total >= preview_lines:
+        return head, tail
+    if head == 0:
+        return 0, preview_lines
+    if tail == 0:
+        return preview_lines, 0
+    scaled_head = max(1, min(preview_lines - 1, round(preview_lines * head / total)))
+    return scaled_head, preview_lines - scaled_head
+
+
 def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPolicy | None = None) -> ResolvedSpill:
     """Pick each spill setting once, for thresholding and for preview extraction alike.
 
     One order per field: the declared value, then the named profile, then (thresholds
     only, when boundedness was detected) the bounded profile, then the base policy. A
     declared value is honored as given, including ``preview_lines=0``. The safety
-    brake then clamps thresholds. The result also records where each threshold and
-    preview limit came from, and the unclamped value of any threshold the brake cut.
+    brake then clamps thresholds and ``preview_lines``. When ``preview_lines`` is
+    declared and neither ``head_lines`` nor ``tail_lines`` is declared, head/tail
+    budgets smaller than ``preview_lines`` scale proportionally to fill it while
+    preserving the active ratio. When ``preview_lines`` or ``threshold_bytes`` is
+    declared without an explicit ``max_preview_bytes``, ``max_preview_bytes`` lifts
+    to ``threshold_bytes`` so the preview is not prematurely chopped at the default
+    byte cap. The result also records where each threshold and preview limit came
+    from, and the unclamped value of any limit the brake cut.
     """
     policy = policy or get_active_spill_policy()
     spill_mode = request.spill_mode
@@ -335,10 +354,24 @@ def resolve_spill_settings(request: SpillRequest, *, kind: str, policy: SpillPol
             for name in ("head_lines", "tail_lines", "elide_duplicates", "preview_lines", "max_line_width", "max_preview_bytes")
         },
     }
-    brakes = {"threshold_lines": policy.safety_brake_lines, "threshold_bytes": policy.safety_brake_bytes}
+    brakes = {
+        "threshold_lines": policy.safety_brake_lines,
+        "threshold_bytes": policy.safety_brake_bytes,
+        "preview_lines": policy.safety_brake_lines,
+    }
     values = {name: value for name, (value, _) in picks.items()}
     clamped_from = {name: values[name] for name, brake in brakes.items() if values[name] > brake}
     values.update({name: min(values[name], brake) for name, brake in brakes.items()})
+    if request.preview_lines is not None and request.head_lines is None and request.tail_lines is None:
+        values["head_lines"], values["tail_lines"] = _scale_head_tail(
+            values["head_lines"], values["tail_lines"], values["preview_lines"]
+        )
+    if (
+        request.max_preview_bytes is None
+        and (request.preview_lines is not None or request.threshold_bytes is not None)
+        and values["max_preview_bytes"] < values["threshold_bytes"]
+    ):
+        values["max_preview_bytes"] = values["threshold_bytes"]
     return ResolvedSpill(
         mode=(named and named.mode) or spill_mode or (policy.default_mode if kind in {"stdout", "stderr", "shell"} else "head"),
         sources={name: source for name, (_, source) in picks.items()},

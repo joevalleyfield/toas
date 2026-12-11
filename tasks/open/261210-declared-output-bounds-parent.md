@@ -77,7 +77,14 @@ Priority: get something working for executable fences first (shell-like
   unset.
 - A declared `max_lines` also sets the preview size, so overflow never
   previews fewer lines than the agent asked for (today: threshold 40, preview
-  30).
+  30). In `head_tail` mode, when `preview_lines` is explicitly declared (clamped
+  by `safety_brake_lines`) and neither `head_lines` nor `tail_lines` is
+  explicitly declared, `head_lines` and `tail_lines` scale proportionally to
+  fill `preview_lines`, preserving the active profile/policy ratio (for example
+  default 10:30 with `max_lines=100` previews 25 head + 75 tail). When
+  `preview_lines` or `threshold_bytes` is declared without an explicit
+  `max_preview_bytes`, `max_preview_bytes` lifts to `threshold_bytes` so larger
+  previews are not chopped at the default 4000-byte cap.
 - Invalid fence tokens. The shared parser replaces five per-lane loops and
   must apply one rule; today an invalid `timeout_s` makes the fence silently
   inert and unknown tokens are silently ignored. Rule: a bad token never
@@ -98,6 +105,11 @@ Priority: get something working for executable fences first (shell-like
 - Whether reads should use the original file as the spill file, or all reads
   behave like other outputs (durable snapshot). Current behavior stays: no
   motivating case yet. Revisit if someone has a concrete one.
+- User observations (2026-12-11):
+  - Future profiles may want fixed-size vs expanding preview regions rather than
+    proportional `head_tail` scaling.
+  - Follow-on: do not proactively restate bounds inline or bloat
+    tool-definition attributes; retain compact range forms like `:100-120,130-140`.
 
 ## Follow-ons
 
