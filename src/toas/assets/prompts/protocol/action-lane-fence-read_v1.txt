@@ -15,6 +15,14 @@ The opening fence must include the literal `exec` token. Put runnable source
 inside the fence and explanatory prose outside it. Examples are quoted for
 teaching. When acting, emit the inner executable fence by itself.
 
+Use `cwd=work` to choose the child working directory. To save a Python or
+PowerShell script at a chosen location, set `path` relative to that directory
+and set `persist=true`, as in `python exec cwd=work path="named file.py" persist=true`.
+The parent directory must exist. The result reports the actual script path.
+By default the generated script is temporary and TOAS removes it after execution.
+An existing script is replaced only when both `persist=true` and
+`overwrite=true` are set.
+
 Executable fence headers accept `max_lines=N`, `max_bytes=N`, and `max_line_length=N` (alongside `timeout_s=N`). Output over the inline limit is saved to a file and previewed; declare `max_lines` / `max_bytes` to say how much you want inline. Prefer `max_lines` to piping through `tail`: a pipe discards output, a declaration keeps it.
 
 Wait for a task before inspecting the workspace.

@@ -7,10 +7,10 @@
 
 ### Current focus — 2026-12-12
 
-[Fenced execution location](open/261212-fenced-code-exec-location.md)
-is the current check after a dogfooding report. Replay the default and
-explicit locations, then inspect what the prompt and adopted result
-tell the assistant about the script destination and working directory.
+[Fenced execution location](closed/261212-fenced-code-exec-location.md)
+now appears in script results and in the model request after adoption.
+The code-fences prompt shows how to choose a destination and retain the
+script. Live CLI steps confirmed temporary cleanup and retained files.
 
 [RESULT fence ownership](closed/261211-remove-outer-result-wrapper.md)
 keeps the producer's sized fence intact when a Markdown file contains a
@@ -563,7 +563,6 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
-- **[T261212-fenced-code-exec-location]** Make fenced execution location visible
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -628,11 +627,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261212-fenced-code-exec-location]** Make fenced execution location visible
 - **[T261211-vim-cancel-double-finalization]** Status: CLOSED — cancellation and undo checkpoints verified on 2026-12-11
 - **[T261211-user-shell-shorthand-as-script]** Status: CLOSED — shorthand uses the user-authored shell fence launcher
 - **[T261211-remove-outer-result-wrapper]** Status: CLOSED — producer fences preserve RESULT adoption and following turns
 - **[T261211-joined-output-fence-opener]** Status: CLOSED — Vim `J` confirmed by undo history and replay
-- **[T261211-deliberate-handoff-restoration-and-user-toas-md]** Status: CLOSED — restoration shipped in `334ca51a` and the staged user profile command now executes on explicit adoption
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

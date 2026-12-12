@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shlex
@@ -147,6 +148,9 @@ def render_shell_result(result: dict, *, status: str, tool_name: str) -> str:
 
 def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[str]:
     lines = [f"[{status}] {tool_name}: {result['summary']}"]
+    if script_path := result.get("script_path"):
+        lifetime = "retained" if result.get("persist") else "temporary"
+        lines.append(f"Script path ({lifetime}): {json.dumps(script_path)}")
     if status == "ERROR":
         detail = str(result.get("error") or result.get("summary") or "")
         hint = _repair_hint_for_error(tool_name=tool_name, detail=detail)

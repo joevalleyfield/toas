@@ -183,6 +183,7 @@ def test_list_prompt_assets_can_filter_session_start_templates():
 def test_pragmatic_fence_read_teaches_shell_without_staging_its_examples():
     content = load_prompt_ref("session-start/templates/pragmatic-fence-read_v1")
     assert "```bash exec\npwd && ls -la\n```" in content
+    assert '`python exec cwd=work path="named file.py" persist=true`' in content
     assert "- shell (args:" not in content
     assert "- shell_script (args:" not in content
     assert "- read_file (args:" in content
