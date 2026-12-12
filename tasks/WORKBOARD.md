@@ -7,6 +7,12 @@
 
 ### Current focus — 2026-12-12
 
+Next, reproduce the reported [code-fences prompt loss on handoff](open/261212-handoff-reuse-code-fences-prompt.md).
+Compare an explicitly seeded source with a workspace configured to seed
+code-fences so the next step can distinguish a regression from a missing
+source-prompt continuity rule. The [Vim end-of-turn scroll report](open/261212-vim-end-of-turn-scroll.md)
+is also queued for reproduction with viewport measurements.
+
 [Bash fence output destinations](closed/261212-bash-fence-output-redirection.md)
 now capture stdout and stderr separately. A fresh assistant step wrote
 stdout to scratch and appended stderr to the named workspace file.
