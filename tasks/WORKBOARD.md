@@ -7,6 +7,15 @@
 
 ### Current focus — 2026-12-11
 
+[Joined Python output fence](open/261211-joined-output-fence-opener.md)
+remains open because a joined label and opener made a subsequent assistant
+reply part of the submitted USER turn. A fresh preview reproduced that
+behavior from the malformed bytes. The local CLI and four Vim stdio
+replays preserved the newline through finalization and submission,
+including delayed output and a spill. On recurrence, capture the original
+host projection and the editor buffer at finalization and before
+submission, then compare with the first adopted journal message.
+
 [Vim bounded-run cancellation](closed/261211-vim-cancel-double-finalization.md)
 keeps completed turns when the timer watcher finalizes before the cancel
 reply arrives. The deterministic replay lost the command and RESULT on the
@@ -545,7 +554,7 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
-- **[T261211-joined-output-fence-opener]** Investigate joined output fence opener
+- **[T261211-joined-output-fence-opener]** Find where the newline between a stream label and its output fence disappears before transcript adoption. A closed output block must leave later turn ...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
