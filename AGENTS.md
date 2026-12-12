@@ -237,6 +237,17 @@ Run the full check (pytest with 100% coverage, acceptance tests, `ruff`, and `my
 ./scripts/check.sh
 ```
 
+For faster iteration on the full sweep (~18s vs ~62s serial), run the stages with xdist:
+
+```bash
+uv run pytest -n 12 -q
+uv run pytest tests/acceptance -m acceptance --no-cov -q
+uv run ruff check src tests
+uv run mypy
+```
+
+*(Note: under `-n 12`, `tests/vim/test_vim_terminal.py` emits `os.forkpty()` multi-threaded `DeprecationWarning`s; if it ever flakes, pass `--ignore=tests/vim` with `-n 12` and run `tests/vim` serially.)*
+
 Or run pytest directly during iteration:
 
 ```bash

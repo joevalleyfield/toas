@@ -51,6 +51,19 @@ require a live model backend.
 
 ## On-Demand Checks
 
+Use `-n 12` during iteration to speed up the main pytest suite (~18s total across all four stages vs ~62s serial; keep `scripts/check.sh` as the gated spine):
+
+```bash
+uv run pytest -n 12 -q
+uv run pytest tests/acceptance -m acceptance --no-cov -q
+uv run ruff check src tests
+uv run mypy
+```
+
+Under `-n 12`, `tests/vim/test_vim_terminal.py` emits `os.forkpty()` multi-threaded
+`DeprecationWarning`s; if it ever flakes, pass `--ignore=tests/vim` to `-n 12`
+and run `tests/vim` serially.
+
 Use targeted coverage while developing narrow refactor slices:
 
 ```bash
