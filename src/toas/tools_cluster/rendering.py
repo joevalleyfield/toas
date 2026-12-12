@@ -453,6 +453,7 @@ def spill_inert_block(  # noqa: PLR0913
         f"block_id={effective_block_id}",
         f'path="{scratch_rel_path}"',
         preview_res.range_summary,
+        f"mode={settings.mode}",
     ]
     if remaining_lines > 0:
         if is_ephemeral:

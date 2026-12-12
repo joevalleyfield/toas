@@ -15,11 +15,24 @@ class ToolSpec:
 
 
 # Declared spill controls: agent-facing name -> the result keys the renderer reads.
+SPILL_MODES: tuple[str, ...] = ("head", "tail", "head_tail", "error_focus", "head_shuf_tail")
 SPILL_CONTROLS = {
     "max_lines": ("threshold_lines", "preview_lines"),
     "max_bytes": ("threshold_bytes",),
     "max_line_length": ("max_line_width",),
+    "spill_mode": ("spill_mode",),
+    "head_lines": ("head_lines",),
+    "tail_lines": ("tail_lines",),
 }
+SPILL_CONTROL_TYPES: dict[str, str] = {
+    "max_lines": "int",
+    "max_bytes": "int",
+    "max_line_length": "int",
+    "spill_mode": "str",
+    "head_lines": "int",
+    "tail_lines": "int",
+}
+_NON_NEGATIVE_CONTROLS = frozenset({"head_lines", "tail_lines"})
 _BOUNDING_CONTROLS = {"max_lines", "max_bytes"}
 
 
@@ -49,11 +62,20 @@ def validate_call(registry: Mapping[str, ToolSpec], call: dict) -> tuple[ToolSpe
     return tool, args
 
 
-def parse_spill_controls(args: Mapping[str, Any], *, tool_name: str) -> dict[str, int]:
+def parse_spill_controls(args: Mapping[str, Any], *, tool_name: str) -> dict[str, int | str]:
     declared = {name: args[name] for name in SPILL_CONTROLS if args.get(name) is not None}
     for name, value in declared.items():
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            raise RuntimeError(f"invalid arguments for tool {tool_name}: {name} must be a positive int")
+        if name == "spill_mode":
+            if not isinstance(value, str) or value.strip().lower() not in SPILL_MODES:
+                raise RuntimeError(
+                    f"invalid arguments for tool {tool_name}: spill_mode must be one of {', '.join(SPILL_MODES)}"
+                )
+            declared[name] = value.strip().lower()
+            continue
+        minimum = 0 if name in _NON_NEGATIVE_CONTROLS else 1
+        qualifier = "non-negative" if minimum == 0 else "positive"
+        if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            raise RuntimeError(f"invalid arguments for tool {tool_name}: {name} must be a {qualifier} int")
     return declared
 
 
@@ -62,7 +84,7 @@ def extract_spill_controls(
     args: Mapping[str, Any],
     *,
     tool_name: str,
-) -> dict[str, int]:
+) -> dict[str, int | str]:
     raw: dict[str, Any] = {}
     for name in SPILL_CONTROLS:
         top_val = envelope.get(name)
@@ -75,7 +97,7 @@ def extract_spill_controls(
     return parse_spill_controls(raw, tool_name=tool_name)
 
 
-def apply_spill_controls(result: dict[str, Any], declared: Mapping[str, int]) -> None:
+def apply_spill_controls(result: dict[str, Any], declared: Mapping[str, int | str]) -> None:
     for name, value in declared.items():
         result.update(dict.fromkeys(SPILL_CONTROLS[name], value))
     if declared.keys() & _BOUNDING_CONTROLS:

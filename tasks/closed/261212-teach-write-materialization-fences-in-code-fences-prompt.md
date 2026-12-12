@@ -25,13 +25,13 @@ However, `code-fences` (`session-start/templates/pragmatic-fence-read_v1` → `s
 
 ## In Scope
 
-- [ ] Add a concise paragraph in `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` teaching:
+- [x] Add a concise paragraph in `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` teaching:
   - pure materialization: `` ```<lang> write path=<dest> `` (works for code and non-code tags such as `text`, or any unregistered language tag)
   - supported write flags: `overwrite=` / `force=` (→ `force`), `append=` / `mode=append|overwrite` (→ `append`), and `ref=` (fills content from a file or `.toas/scratch/<id>.txt` when the body is empty)
   - note that bound attributes (`max_lines`, `max_bytes`, `max_line_length`, `timeout_s`) are rejected on pure `write` fences
   - composite form: `` ```<lang> write path=<dest> exec `` (either verb order) to write and execute in sequence (with optional `stdin`/`out`/`err`/`append_out`/`append_err`)
-- [ ] Decide whether a short inert example belongs in `src/toas/assets/prompts/examples/repo-work-modes-fence-read_v1.txt` (keep minimal).
-- [ ] Verify the rendered prompt via `toas prompt code-fences` and update/add prompt test assertions if needed.
+- [x] Decide whether a short inert example belongs in `src/toas/assets/prompts/examples/repo-work-modes-fence-read_v1.txt` (keep minimal).
+- [x] Verify the rendered prompt via `toas prompt code-fences` and update/add prompt test assertions if needed.
 
 ## Out of Scope
 
@@ -43,3 +43,7 @@ However, `code-fences` (`session-start/templates/pragmatic-fence-read_v1` → `s
 
 1. `toas prompt code-fences` renders clear, self-describing guidance for `<lang> write path=...` (including non-code tags, flags, `ref=`, and composite `write ... exec`) matching `fence_activation.py` and `executable_fence_lanes.py`.
 2. Relevant prompt tests pass (and `./scripts/check.sh` passes before committing the implementation).
+
+## Resolution (2026-12-12)
+
+Added the concise `<lang> write path=<dest>` paragraph to `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` (covering non-code tags, `overwrite=`/`force=`, `append=`/`mode=append|overwrite`, `ref=`, bound/preview rejection on pure `write`, and composite `write ... exec` with `stdin`/`out`/`err`/`append_out`/`append_err`). Kept `repo-work-modes-fence-read_v1.txt` unchanged for minimalism. Inspected rendered output via `uv run toas prompt code-fences` and verified `tests/test_prompts.py` passes with `SPILL_CONTRACT_SENTENCE` preserved verbatim.

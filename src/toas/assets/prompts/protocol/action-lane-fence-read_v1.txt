@@ -23,7 +23,9 @@ By default the generated script is temporary and TOAS removes it after execution
 An existing script is replaced only when both `persist=true` and
 `overwrite=true` are set.
 
-Executable fence headers accept `max_lines=N`, `max_bytes=N`, and `max_line_length=N` (alongside `timeout_s=N`). Output over the inline limit is saved to a file and previewed; declare `max_lines` / `max_bytes` to say how much you want inline. Prefer `max_lines` to piping through `tail`: a pipe discards output, a declaration keeps it.
+Executable fence headers accept `max_lines=N`, `max_bytes=N`, and `max_line_length=N` (alongside `timeout_s=N`), plus preview region selectors `spill_mode=head|tail|head_tail|error_focus|head_shuf_tail`, `head_lines=N`, and `tail_lines=N` (`0` allowed for `head_lines`/`tail_lines`). Output over the inline limit is saved to a file and previewed; declare `max_lines` / `max_bytes` to say how much you want inline. Prefer `max_lines` to piping through `tail`: a pipe discards output, a declaration keeps it. Use `spill_mode`, `head_lines`, and `tail_lines` to select which region is previewed.
+
+To write a file directly without running it, use `<lang> write path=<dest>` (works for code and non-code tags such as `text`). Supported write flags are `overwrite=`/`force=`, `append=`/`mode=append|overwrite`, and `ref=<path>` (fills the body from a file or `.toas/scratch/<id>.txt` when the fence body is empty). Bound and preview attributes are rejected on pure `write` fences. To write and execute in sequence, use the composite form `<lang> write path=<dest> exec` (either verb order), which also accepts optional `stdin`, `out`, `err`, `append_out`, and `append_err` attributes.
 
 Wait for a task before inspecting the workspace.
 

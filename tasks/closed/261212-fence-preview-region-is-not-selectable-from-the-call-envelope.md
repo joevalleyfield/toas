@@ -81,10 +81,10 @@ scaling."
 
 ## In Scope
 
-- [ ] Enumerate `SpillRequest`'s full surface against `BOUND_ATTRIBUTES`.
-- [ ] Expose the missing region-selection knobs, or document why each is not exposed.
-- [ ] Update capability help and fence documentation for whatever becomes selectable.
-- [ ] Make the preview header state the selected region, not just the line ranges.
+- [x] Enumerate `SpillRequest`'s full surface against `BOUND_ATTRIBUTES`.
+- [x] Expose the missing region-selection knobs, or document why each is not exposed.
+- [x] Update capability help and fence documentation for whatever becomes selectable.
+- [x] Make the preview header state the selected region, not just the line ranges.
 
 ## Out of Scope
 
@@ -104,3 +104,24 @@ scaling."
 - `fence_activation.py:41`, `registry.py:19-23`, `rendering.py:245-256`, `313-323`, `324-380`.
 - Closed `261210-spill-control-args-on-tools` and parent `261210-declared-output-bounds-parent`, which documented the 10:30 default and flagged future region work.
 - `.toas/scratch/2026-12-12-fence-preview-findings.md`
+
+## Resolution (2026-12-12)
+
+### `SpillRequest` vs `BOUND_ATTRIBUTES` enumeration
+
+| `SpillRequest` field | Exposed control | Status |
+| --- | --- | --- |
+| `threshold_lines` | `max_lines` | previously exposed |
+| `threshold_bytes` | `max_bytes` | previously exposed |
+| `max_line_width` | `max_line_length` | previously exposed |
+| `preview_lines` | `max_lines` (paired) | previously exposed |
+| `spill_mode` | `spill_mode` | newly exposed (`head`, `tail`, `head_tail`, `error_focus`, `head_shuf_tail`) |
+| `head_lines` | `head_lines` | newly exposed (non-negative int; `0` allowed) |
+| `tail_lines` | `tail_lines` | newly exposed (non-negative int; `0` allowed) |
+| `elide_duplicates` | — | intentionally unexposed (not region selection) |
+| `max_preview_bytes` | — | intentionally unexposed (auto-lifted to `threshold_bytes`) |
+| `bounded` | derived | internal signal from `max_lines`/`max_bytes` |
+
+Exposed `spill_mode`, `head_lines`, and `tail_lines` across `SPILL_CONTROLS` / `SPILL_CONTROL_TYPES` (`src/toas/tools_cluster/registry.py`), `model_invocation_contracts.py`, `BOUND_ATTRIBUTES` (`src/toas/runtime/fence_activation.py`), and `parse_fence_header_tokens` (`src/toas/runtime/executable_fence_lanes.py`, widened `bounds` to `dict[str, int | str]`). Added `mode={settings.mode}` to spill preview fence headers in `src/toas/tools_cluster/rendering.py`. Documented the new selectors in `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` while preserving `SPILL_CONTRACT_SENTENCE`.
+
+Verified with `tests/test_spill_controls.py`, `tests/test_tools_rendering.py`, `tests/test_state_step.py`, `tests/test_cli_session_commands.py`, `tests/test_prompts.py`, `ruff check src tests`, and `mypy src/`.

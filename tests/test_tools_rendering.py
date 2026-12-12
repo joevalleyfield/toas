@@ -947,7 +947,7 @@ def test_spill_inert_block_lines_threshold(tmp_path):
     assert "Output exceeded threshold (" in spilled
     assert "100 lines). Limits:" in spilled
     assert "spilled to" not in spilled
-    assert f'```text toas-output kind=result block_id={block_id} path="{rel_path}" lines=1..30 of 100' in spilled
+    assert f'```text toas-output kind=result block_id={block_id} path="{rel_path}" lines=1..30 of 100 mode=head' in spilled
     assert "symbol_1\n" in spilled
     assert "symbol_30\n" in spilled
     assert "symbol_31" not in spilled
@@ -1056,7 +1056,7 @@ def test_spill_inert_block_bytes_threshold(tmp_path):
     assert block_id.startswith("ib_")
     assert (scratch_dir / f"{block_id}.txt").read_text(encoding="utf-8") == content
     assert "5 lines). Limits:" in spilled
-    assert f'```text toas-output kind=stdout block_id={block_id} path="{rel_path}" lines=1..5 of 5' in spilled
+    assert f'```text toas-output kind=stdout block_id={block_id} path="{rel_path}" lines=1..5 of 5 mode=head_tail' in spilled
     assert spilled.endswith(f"Truncated by byte size (5 KB); full output in:\n{rel_path}")
     assert spilled.splitlines()[-1] == rel_path
 

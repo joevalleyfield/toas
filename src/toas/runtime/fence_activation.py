@@ -38,7 +38,15 @@ class FenceActivation:
     append_err: bool = False
 
 
-BOUND_ATTRIBUTES: frozenset[str] = frozenset({"max_lines", "max_bytes", "max_line_length", "timeout_s"})
+BOUND_ATTRIBUTES: frozenset[str] = frozenset({
+    "head_lines",
+    "max_bytes",
+    "max_line_length",
+    "max_lines",
+    "spill_mode",
+    "tail_lines",
+    "timeout_s",
+})
 
 _ALLOWED_ATTRIBUTES = {
     "append",

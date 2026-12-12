@@ -90,8 +90,11 @@ def test_normalize_tool_plan_lifts_spill_controls_onto_call_envelope():
 
 
 def test_native_tool_schema_and_ingress_bridge_spill_controls():
+    from toas.tools_cluster.registry import SPILL_CONTROL_TYPES
+
     read_schema = _native_tool_schema("read_file")["parameters"]["properties"]
-    assert all(read_schema[key] == {"type": "integer"} for key in SPILL_CONTROLS)
+    for key, kind in SPILL_CONTROL_TYPES.items():
+        assert read_schema[key] == {"type": "integer" if kind == "int" else "string"}
 
     echo_schema = _native_tool_schema("echo")["parameters"]["properties"]
     assert set(echo_schema).isdisjoint(SPILL_CONTROLS)
@@ -155,10 +158,42 @@ def test_max_lines_sets_threshold_and_preview_and_bounds_the_call(monkeypatch, n
 @pytest.mark.parametrize("name", SPILL_TOOLS)
 def test_bad_control_values_are_rejected_with_the_standard_message(monkeypatch, name, value):
     seen = _stub(monkeypatch, name)
-    for arg in SPILL_CONTROLS:
+    for arg in ("max_lines", "max_bytes", "max_line_length"):
         with pytest.raises(RuntimeError, match=f"invalid arguments for tool {name}: {arg} must be a positive int"):
             _call(name, **{arg: value})
-    assert seen == []
+    for arg in ("head_lines", "tail_lines"):
+        if value == 0:
+            assert _call(name, **{arg: 0})[arg] == 0
+            continue
+        with pytest.raises(RuntimeError, match=f"invalid arguments for tool {name}: {arg} must be a non-negative int"):
+            _call(name, **{arg: value})
+    with pytest.raises(RuntimeError, match=f"invalid arguments for tool {name}: spill_mode must be one of"):
+        _call(name, spill_mode="not_a_mode")
+    if value == 0:
+        assert len(seen) == 2
+    else:
+        assert seen == []
+
+
+def test_bash_exec_fence_preview_region_controls_and_warnings(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    transcript = "## TOAS:USER\n```bash exec max_lines=5 spill_mode=tail head_lines=0 tail_lines=5\nseq 1 20\n```\n"
+    _, nodes = step(transcript, [])
+    assert len(nodes) == 1
+    assert nodes[0]["payload"]["spill_mode"] == "tail"
+    assert nodes[0]["payload"]["head_lines"] == 0
+    assert nodes[0]["payload"]["tail_lines"] == 5
+    assert "mode=tail" in nodes[0]["content"]
+    assert "lines=16..20 of 20" in nodes[0]["content"]
+
+    from toas.runtime.executable_fence_lanes import parse_fence_header_tokens
+    from toas.runtime.markdown_fence import scan_markdown_fences
+
+    fence = scan_markdown_fences("```bash exec spill_mode=bogus head_lines=-1\necho hi\n```\n")[0]
+    parsed = parse_fence_header_tokens(fence, lane_key="bash", has_write=False, has_exec=True)
+    assert any("ignored invalid fence bound spill_mode='bogus'" in w for w in parsed.warnings)
+    assert any("ignored invalid fence bound head_lines='-1'" in w for w in parsed.warnings)
 
 
 STDOUT = "".join(f"{i} {'x' * 36}\n" for i in range(1, 201))

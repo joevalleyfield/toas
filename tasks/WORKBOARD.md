@@ -574,9 +574,7 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
-- **[T261212-fence-preview-region-is-not-selectable-from-the-call-envelope]** fence preview region is not selectable from the call envelope
 - **[T261212-handoff-reuse-code-fences-prompt]** The operator reports that a handoff from a code-fences session loses its code-fence guidance and requires reseeding the successor. Reproduction is pen...
-- **[T261212-teach-write-materialization-fences-in-code-fences-prompt]** Teach write materialization fences in code-fences prompt
 - **[T261212-vim-end-of-turn-scroll]** The operator reports that end-of-turn canonicalization can scroll completed output entirely above the viewport when the cursor is on the last line, le...
 <!-- WORKBOARD:NOW:END -->
 
@@ -642,11 +640,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261212-teach-write-materialization-fences-in-code-fences-prompt]** Teach write materialization fences in code-fences prompt
 - **[T261212-shell-script-rejects-valid-scripts-containing-nested-quotes-in-command-substitution]** shell_script rejects valid scripts containing nested quotes in command substitution
 - **[T261212-shell-script-parse-failure-silently-bypasses-executable-grant-evaluation]** shell_script parse failure silently bypasses executable grant evaluation
 - **[T261212-fenced-code-exec-location]** Make fenced execution location visible
-- **[T261212-conftest-fake-shell-subprocess-does-not-intercept-shell-script-subprocess-path]** conftest fake_shell_subprocess does not intercept shell_script subprocess path
-- **[T261212-bash-fence-output-redirection]** Honor output destinations on assistant Bash fences
+- **[T261212-fence-preview-region-is-not-selectable-from-the-call-envelope]** fence preview region is not selectable from the call envelope
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

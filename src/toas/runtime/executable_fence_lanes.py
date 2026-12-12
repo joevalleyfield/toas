@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ..graph import normalize_tool_plan
-from ..tools_cluster.registry import SPILL_CONTROLS
+from ..tools_cluster.registry import SPILL_CONTROLS, SPILL_MODES
 from .fence_activation import BOUND_ATTRIBUTES, FenceActivation, classify_fence_activation
 from .markdown_fence import MarkdownFence, scan_markdown_fences
 
@@ -206,7 +206,7 @@ _LANES: dict[str, _Lane] = {
 
 @dataclass(frozen=True)
 class ParsedFenceHeader:
-    bounds: dict[str, int]
+    bounds: dict[str, int | str]
     instructions: dict[str, Any]
     warnings: list[str]
     error: str | None = None
@@ -228,7 +228,7 @@ def parse_fence_header_tokens(
         if (has_write and has_exec)
         else ("write" if has_write else f"{lane_key} exec")
     )
-    bounds: dict[str, int] = {}
+    bounds: dict[str, int | str] = {}
     instructions: dict[str, Any] = {}
     warnings: list[str] = []
 
@@ -244,7 +244,22 @@ def parse_fence_header_tokens(
                     warnings,
                     error=f"{lane_label} fence does not support {key} attribute",
                 )
-            if value.isascii() and value.isdigit() and int(value) > 0:
+            if key == "spill_mode":
+                normalized_mode = value.strip().lower()
+                if normalized_mode in SPILL_MODES:
+                    bounds[key] = normalized_mode
+                else:
+                    warnings.append(
+                        f"ignored invalid fence bound {key}={value!r} (expected one of {', '.join(SPILL_MODES)}); using default"
+                    )
+            elif key in {"head_lines", "tail_lines"}:
+                if value.isascii() and value.isdigit():
+                    bounds[key] = int(value)
+                else:
+                    warnings.append(
+                        f"ignored invalid fence bound {key}={value!r} (expected non-negative int); using default"
+                    )
+            elif value.isascii() and value.isdigit() and int(value) > 0:
                 bounds[key] = int(value)
             else:
                 warnings.append(
@@ -302,7 +317,7 @@ def _build_exec_call(
     activation: FenceActivation,
     content: str | None,
     *,
-    bounds: dict[str, int] | None = None,
+    bounds: dict[str, int | str] | None = None,
     warnings: list[str] | None = None,
 ) -> dict[str, Any] | None:
     if activation.stdin:

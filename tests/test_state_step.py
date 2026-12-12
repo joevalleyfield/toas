@@ -2055,7 +2055,7 @@ def test_spilled_tool_result_in_state_step_packet_projection(tmp_path):
     spilled_content = (
         "[OK] get_structure: found 100 symbols\n"
         "Output exceeded threshold (10 KB, 100 lines); spilled to `.toas/scratch/ib_12345.txt`.\n\n"
-        '```text toas-output kind=result block_id=ib_12345 path=".toas/scratch/ib_12345.txt" lines=1..30 of 100\n'
+        '```text toas-output kind=result block_id=ib_12345 path=".toas/scratch/ib_12345.txt" lines=1..30 of 100 mode=head\n'
         f"{preview_body}\n"
         "```\n"
         '[70 lines remaining. Inspect with `read_file`, `grep`, or script via path=".toas/scratch/ib_12345.txt"]'
