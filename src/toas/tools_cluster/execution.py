@@ -11,86 +11,81 @@ from ..runtime.tool_stream_context import (
     emit_tool_done,
     emit_tool_start,
     is_tool_done_emitted,
+    redirect_tool_streams,
 )
+from .rendering import redirect_target_display
+
+_IO_CHANNELS = (("stdout", "out"), ("stderr", "err"))
+
+
+def _io_destinations(call: dict) -> dict[str, str]:
+    args = call.get("args")
+    if not isinstance(args, dict):
+        args = {}
+    return {
+        stream: target
+        for stream, key in _IO_CHANNELS
+        if (target := call.get(key) or args.get(key))
+    }
+
+
+def _redirect_path(base: Path, target: str, protected_paths: tuple[Path, ...]) -> Path:
+    path = (base / target).resolve()
+    if not path.is_relative_to(base):
+        raise RuntimeError(f"output destination is outside the workspace: {target!r}")
+    if path in protected_paths or (
+        path.exists() and any(protected.exists() and path.samefile(protected) for protected in protected_paths)
+    ):
+        raise RuntimeError(f"output destination is a session or journal file: {target!r}")
+    return path
 
 
 def apply_io_redirection(
     output: dict,
     call: dict,
     workspace_root: Path | None = None,
+    *,
+    protected_paths: tuple[Path, ...] = (),
 ) -> dict:
-    out_target = call.get("out") or (call.get("args", {}).get("out") if isinstance(call.get("args"), dict) else None)
-    err_target = call.get("err") or (call.get("args", {}).get("err") if isinstance(call.get("args"), dict) else None)
-    if not out_target and not err_target:
+    destinations = _io_destinations(call)
+    if not destinations:
         return output
 
-    base_dir = workspace_root or Path.cwd()
-    stdout_text = output.get("stdout") or output.get("content") or output.get("text") or ""
-    stderr_text = output.get("stderr") or ""
+    base = (workspace_root or Path.cwd()).resolve()
+    args = call.get("args")
+    if not isinstance(args, dict):
+        args = {}
+    captures = []
+    for stream, key in _IO_CHANNELS:
+        if stream not in destinations or output.get(f"{key}_redirected"):
+            continue
+        text = output.get(stream)
+        if text is None:
+            text = (output.get("content") or output.get("text") or "") if stream == "stdout" else ""
+        block_id = f"ib_{sha256(text.encode('utf-8')).hexdigest()[:16]}"
+        target = destinations[stream]
+        if target == "scratch":
+            target = f".toas/scratch/{block_id}.txt"
+        path = _redirect_path(base, target, protected_paths)
+        append_key = f"append_{key}"
+        mode = "a" if call.get(append_key, args.get(append_key)) else "w"
+        captures.append((key, target, path, block_id, mode, text))
 
-    if out_target and not output.get("out_redirected"):
-        append_out = bool(
-            call.get("append_out")
-            or (call.get("args", {}).get("append_out") if isinstance(call.get("args"), dict) else False)
-        )
-        if out_target == "scratch":
-            block_id = f"ib_{sha256(stdout_text.encode('utf-8')).hexdigest()[:16]}"
-            target_path = base_dir / ".toas" / "scratch" / f"{block_id}.txt"
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            mode = "a" if append_out else "w"
-            with target_path.open(mode, encoding="utf-8") as f:
-                f.write(stdout_text)
-            output["out_target"] = f".toas/scratch/{block_id}.txt"
-            output["out_block_id"] = block_id
-            output["out_redirected"] = True
-        else:
-            target_path = (base_dir / out_target) if not Path(out_target).is_absolute() else Path(out_target)
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            mode = "a" if append_out else "w"
-            with target_path.open(mode, encoding="utf-8") as f:
-                f.write(stdout_text)
-            block_id = f"ib_{sha256(stdout_text.encode('utf-8')).hexdigest()[:16]}"
-            output["out_target"] = out_target
-            output["out_block_id"] = block_id
-            output["out_redirected"] = True
-
-    if err_target and not output.get("err_redirected"):
-        append_err = bool(
-            call.get("append_err")
-            or (call.get("args", {}).get("append_err") if isinstance(call.get("args"), dict) else False)
-        )
-        if err_target == "scratch":
-            block_id = f"ib_{sha256(stderr_text.encode('utf-8')).hexdigest()[:16]}"
-            target_path = base_dir / ".toas" / "scratch" / f"{block_id}.txt"
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            mode = "a" if append_err else "w"
-            with target_path.open(mode, encoding="utf-8") as f:
-                f.write(stderr_text)
-            output["err_target"] = f".toas/scratch/{block_id}.txt"
-            output["err_block_id"] = block_id
-            output["err_redirected"] = True
-        else:
-            target_path = (base_dir / err_target) if not Path(err_target).is_absolute() else Path(err_target)
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            mode = "a" if append_err else "w"
-            with target_path.open(mode, encoding="utf-8") as f:
-                f.write(stderr_text)
-            block_id = f"ib_{sha256(stderr_text.encode('utf-8')).hexdigest()[:16]}"
-            output["err_target"] = err_target
-            output["err_block_id"] = block_id
-            output["err_redirected"] = True
+    for key, target, path, block_id, mode, text in captures:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open(mode, encoding="utf-8", newline="") as file:
+            file.write(text)
+        output[f"{key}_target"] = target
+        output[f"{key}_block_id"] = block_id
+        output[f"{key}_redirected"] = True
 
     parts = [f"exit={output.get('exit_code', 0)}"]
-    if output.get("out_redirected"):
-        parts.append(f"stdout redirected to {output['out_target']}")
-    elif output.get("stdout"):
-        parts.append(f"stdout:\n{output['stdout']}")
-
-    if output.get("err_redirected"):
-        parts.append(f"stderr redirected to {output['err_target']}")
-    elif output.get("stderr"):
-        parts.append(f"stderr:\n{output['stderr']}")
-
+    for stream, key in _IO_CHANNELS:
+        if output.get(f"{key}_redirected"):
+            target = redirect_target_display(output[f"{key}_target"])
+            parts.append(f"{stream} redirected to {target}")
+        elif output.get(stream):
+            parts.append(f"{stream}:\n{output[stream]}")
     output["content"] = "\n".join(parts)
     return output
 
@@ -211,9 +206,11 @@ def execute_plan_calls(
     default_timeout_s: int | None = None,
     continue_on_error: bool = False,
     stream_stdout_enabled: bool | None = None,
+    protected_paths: tuple[Path, ...] = (),
 ) -> list[dict]:
     if default_process_env is None:
         default_process_env = default_shell_env
+    workspace_root = Path(default_shell_cwd or Path.cwd()).expanduser().resolve()
     with (
         active_environment_overrides(default_process_env),
         active_stream_stdout(stream_stdout_enabled is True),
@@ -242,7 +239,15 @@ def execute_plan_calls(
             tool_name = str(call.get("tool_name") or call.get("operation") or "unknown")
             emit_tool_start(operation=tool_name, index=idx, total=total)
             try:
-                output = execute_call(call)
+                destinations = _io_destinations(call)
+                for target in destinations.values():
+                    _redirect_path(
+                        workspace_root, ".toas/scratch" if target == "scratch" else target, protected_paths
+                    )
+                with redirect_tool_streams(frozenset(destinations)):
+                    output = execute_call(call)
+                if isinstance(output, dict):
+                    output = apply_io_redirection(output, call, workspace_root, protected_paths=protected_paths)
             except TimeoutError as exc:
                 results.append(
                     timed(_apply_intention(
@@ -352,12 +357,6 @@ def execute_plan_calls(
                 if not call_continue_on_error:
                     break
                 continue
-            if isinstance(output, dict):
-                output = apply_io_redirection(
-                    output,
-                    call,
-                    workspace_root=Path(default_shell_cwd).expanduser().resolve() if default_shell_cwd is not None else None,
-                )
             projected = timed(_apply_intention(_annotate_returned_failure(output), raw_call))
             results.append(projected)
             if not is_tool_done_emitted():

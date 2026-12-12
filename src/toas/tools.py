@@ -993,6 +993,11 @@ def execute_plan(
     continue_on_error: bool = False,
     stream_stdout_enabled: bool | None = None,
 ) -> list[dict]:
+    from .runtime.request_ops import resolve_events_path
+
+    protected_paths: tuple[Path, ...] = (resolve_events_path().resolve(),)
+    if session_context is not None:
+        protected_paths += (session_context.path.resolve(),)
     with (
         workspace_policy(roots=workspace_roots, mode=workspace_mode, base=default_shell_cwd),
         shell_allow_policy(allowed_commands=shell_allowed_commands),
@@ -1010,6 +1015,7 @@ def execute_plan(
             default_timeout_s=assistant_timeout_s,
             continue_on_error=continue_on_error,
             stream_stdout_enabled=stream_stdout_enabled,
+            protected_paths=protected_paths,
         )
 
 

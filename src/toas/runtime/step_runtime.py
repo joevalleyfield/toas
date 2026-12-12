@@ -244,6 +244,9 @@ def _action_plan_from_candidate(*, candidate: dict, frontier: dict) -> ActionPla
         plan_position=candidate.get("order"),
         selection_id=candidate.get("intent_id"),
         toolset=candidate.get("toolset"),
+        # Language-fence candidates have an explicit null toolset. A fallback
+        # plan has no toolset field and keeps the generic callable contract.
+        language_fence="toolset" in candidate and candidate["toolset"] is None,
     )
 
 

@@ -7,11 +7,10 @@
 
 ### Current focus — 2026-12-12
 
-[Bash fence output destinations](open/261212-bash-fence-output-redirection.md)
-are the next ready check. A fresh assistant step journaled both redirect
-attributes but merged the streams inline and created neither target.
-The follow-on records the replay and traces the ordinary assistant plan
-and streaming capture.
+[Bash fence output destinations](closed/261212-bash-fence-output-redirection.md)
+now capture stdout and stderr separately. A fresh assistant step wrote
+stdout to scratch and appended stderr to the named workspace file.
+The adoption preview kept both paths and preserved the journal prefix.
 
 [Fenced execution location](closed/261212-fenced-code-exec-location.md)
 now appears in script results and in the model request after adoption.
@@ -569,7 +568,6 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
-- **[T261212-bash-fence-output-redirection]** Honor output destinations on assistant Bash fences
 - **[T261212-handoff-reuse-code-fences-prompt]** The operator reports that a handoff from a code-fences session loses its code-fence guidance and requires reseeding the successor. Reproduction is pen...
 - **[T261212-vim-end-of-turn-scroll]** The operator reports that end-of-turn canonicalization can scroll completed output entirely above the viewport when the cursor is on the last line, le...
 <!-- WORKBOARD:NOW:END -->
@@ -637,10 +635,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261212-fenced-code-exec-location]** Make fenced execution location visible
+- **[T261212-bash-fence-output-redirection]** Honor output destinations on assistant Bash fences
 - **[T261211-vim-cancel-double-finalization]** Status: CLOSED — cancellation and undo checkpoints verified on 2026-12-11
 - **[T261211-user-shell-shorthand-as-script]** Status: CLOSED — shorthand uses the user-authored shell fence launcher
 - **[T261211-remove-outer-result-wrapper]** Status: CLOSED — producer fences preserve RESULT adoption and following turns
-- **[T261211-joined-output-fence-opener]** Status: CLOSED — Vim `J` confirmed by undo history and replay
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

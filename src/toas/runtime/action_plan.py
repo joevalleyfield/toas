@@ -6,6 +6,8 @@ from typing import Any
 
 from ..tools_cluster.registry import SPILL_CONTROLS
 
+_FENCE_OUTPUT_CONTROLS = ("out", "err", "append_out", "append_err")
+
 
 def normalize_warnings(raw: object) -> tuple[str, ...]:
     if not isinstance(raw, (list, tuple)):
@@ -30,7 +32,7 @@ class ToolRequest:
     arguments: dict[str, Any]
     stated_intention: str | None = None
     warnings: tuple[str, ...] = ()
-    spill_controls: dict[str, Any] = field(default_factory=dict)
+    controls: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         request: dict[str, Any] = {"tool_name": self.capability, "args": dict(self.arguments)}
@@ -38,7 +40,7 @@ class ToolRequest:
             request["intention"] = self.stated_intention
         if self.warnings:
             request["warnings"] = list(self.warnings)
-        for key, value in self.spill_controls.items():
+        for key, value in self.controls.items():
             request[key] = value
         return request
 
@@ -66,14 +68,16 @@ class ActionPlan:
         plan_position: int | None = None,
         selection_id: str | None = None,
         toolset: str | None = None,
+        language_fence: bool = False,
     ) -> ActionPlan:
+        controls = (*SPILL_CONTROLS, *_FENCE_OUTPUT_CONTROLS) if language_fence else SPILL_CONTROLS
         requests = tuple(
             ToolRequest(
                 capability=str(request["tool_name"]),
                 arguments=dict(request.get("args", {})),
                 stated_intention=request.get("intention"),
                 warnings=normalize_warnings(request.get("warnings")),
-                spill_controls={key: request[key] for key in SPILL_CONTROLS if request.get(key) is not None},
+                controls={key: request[key] for key in controls if request.get(key) is not None},
             )
             for request in plan
         )

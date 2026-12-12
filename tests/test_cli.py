@@ -5165,3 +5165,89 @@ def test_shell_add_accepts_slash_path_grants(tmp_path, monkeypatch, capsys):
     listed = capsys.readouterr().out
     assert "- ./scripts/check.sh (source: session)" in listed
     assert "- prefix:./bin/ (source: session)" in listed
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
+@pytest.mark.parametrize("stdout_source", ["printf 'REDIRECT_STDOUT\\n'", "printf ''"])
+def test_assistant_bash_fence_redirects_distinct_streams(monkeypatch, tmp_path, capsys, stdout_source):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    err = tmp_path / "logs" / "error.txt"
+    err.parent.mkdir()
+    err.write_bytes(b"prior\n")
+    authored = (
+        "## TOAS:ASSISTANT\n\n"
+        "```bash exec out=scratch err=logs/error.txt append_err=true\n"
+        f"{stdout_source}\nprintf 'REDIRECT_STDERR\\n' >&2\n```\n"
+    )
+    session.write_text(authored, encoding="utf-8")
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    events = _events_without_message_timestamps(journal)
+    [plan] = [event["payload"] for event in events if event.get("kind") == "tool_request"]
+    [result] = [event["payload"] for event in events if event.get("kind") == "tool_result"]
+    assert (plan[0]["out"], plan[0]["err"], plan[0]["append_err"]) == ("scratch", "logs/error.txt", True)
+    stdout = b"REDIRECT_STDOUT\n" if "REDIRECT_STDOUT" in stdout_source else b""
+    assert (tmp_path / result["out_target"]).read_bytes() == stdout
+    assert (result["stdout"], result["stderr"]) == (stdout.decode(), "REDIRECT_STDERR\n")
+    assert err.read_bytes() == b"prior\nREDIRECT_STDERR\n"
+    assert f"stdout redirected to {result['out_target']}" in rendered
+    assert "stderr redirected to logs/error.txt" in rendered
+    assert "REDIRECT_STDOUT" not in rendered and "REDIRECT_STDERR" not in rendered
+    assert session.read_text(encoding="utf-8") == authored
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences and symlinks")
+@pytest.mark.parametrize("destination", ["escape.txt", "scratch", "transcript.md", ".toas/events.jsonl", "history-link"])
+def test_assistant_bash_fence_rejects_unsafe_destination(monkeypatch, tmp_path, capsys, destination):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (workspace / ".toas").mkdir()
+    (workspace / ".toas/scratch").symlink_to(outside, target_is_directory=True)
+    (workspace / "escape.txt").symlink_to(outside / "escape.txt")
+    session = workspace / "transcript.md"
+    journal = workspace / ".toas/events.jsonl"
+    journal.write_bytes(b"\n")
+    (workspace / "history-link").hardlink_to(journal)
+    authored = f"## TOAS:ASSISTANT\n\n```bash exec out={destination}\nprintf 'unsafe'\n```\n"
+    session.write_text(authored, encoding="utf-8")
+
+    cli.run_step(session_path=str(session))
+
+    rendered = capsys.readouterr().out
+    expected = "outside the workspace" if destination in {"escape.txt", "scratch"} else "a session or journal file"
+    assert expected in rendered
+    assert "[ERROR] shell_script" in rendered
+    assert session.read_text(encoding="utf-8") == authored
+    assert journal.read_bytes().startswith(b"\n")
+    assert list(outside.iterdir()) == []
+    [result] = [
+        event["payload"] for event in _events_without_message_timestamps(journal)
+        if event.get("kind") == "tool_result"
+    ]
+    assert result["ok"] is False
+    assert result["failure_kind"] == "execution"
+    assert expected in result["error"]
+    assert "exit_code" not in result
+
+
+
+def test_assistant_generic_exec_envelope_does_not_enable_fence_output_attributes(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    Path(".toas/session.md").write_text(
+        '## TOAS:ASSISTANT\n\n```json exec\n'
+        '{"tool_name": "echo", "args": {"text": "inline value"}, "out": "unexpected.txt"}\n'
+        '```\n',
+        encoding="utf-8",
+    )
+
+    cli.run_step()
+
+    assert "inline value" in capsys.readouterr().out
+    assert not (tmp_path / "unexpected.txt").exists()

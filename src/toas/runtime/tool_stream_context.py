@@ -15,6 +15,23 @@ _CURRENT_TOOL_DONE_EMITTED: ContextVar[bool] = ContextVar(
     default=False,
 )
 
+_REDIRECTED_STREAMS: ContextVar[frozenset[str]] = ContextVar(
+    "toas_redirected_streams", default=frozenset(),
+)
+
+
+@contextmanager
+def redirect_tool_streams(streams: frozenset[str]) -> Iterator[None]:
+    token = _REDIRECTED_STREAMS.set(streams)
+    try:
+        yield
+    finally:
+        _REDIRECTED_STREAMS.reset(token)
+
+
+def redirected_tool_streams() -> frozenset[str]:
+    return _REDIRECTED_STREAMS.get()
+
 
 def current_tool_stream_emitter() -> ToolStreamEmitter | None:
     return _TOOL_STREAM_EMITTER.get()

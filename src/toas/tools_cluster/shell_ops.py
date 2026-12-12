@@ -20,7 +20,7 @@ from ..runtime.environment_policy import (
     current_stream_stdout,
 )
 from ..runtime.shell_runtime import configured_shell_runtime
-from ..runtime.tool_stream_context import emit_tool_done
+from ..runtime.tool_stream_context import emit_tool_done, redirected_tool_streams
 from ..shell_grants import (
     compound_shell_command_count,
     is_assignment_word,
@@ -236,8 +236,9 @@ def run_subprocess(
     stream_stdout = bool(current_stream_stdout())
     if stream_stdout_override is not None:
         stream_stdout = bool(stream_stdout_override)
+    redirected = redirected_tool_streams()
     try:
-        if stream_stdout:
+        if stream_stdout and not redirected:
             completed = run_streaming_subprocess(
                 argv=list(launch.argv),
                 cwd=launch.cwd,
@@ -256,12 +257,18 @@ def run_subprocess(
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(shell_timeout_error_message(timeout_s)) from exc
 
-    result = _shape_subprocess_result(argv=list(launch.requested_argv), cwd=launch.cwd, completed=completed)
-    emit_tool_done(
-        operation=tool_name,
-        ok=bool(result.get("ok")),
-        status=None if bool(result.get("ok")) else "error",
+    result = _shape_subprocess_result(
+        argv=list(launch.requested_argv), cwd=launch.cwd, completed=completed
     )
+    if redirected:
+        for stream in redirected:
+            result[stream] = getattr(completed, stream)
+    else:
+        emit_tool_done(
+            operation=tool_name,
+            ok=bool(result.get("ok")),
+            status=None if bool(result.get("ok")) else "error",
+        )
     return result
 
 

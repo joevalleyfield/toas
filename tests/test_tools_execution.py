@@ -501,6 +501,12 @@ def test_apply_io_redirection(tmp_path):
     apply_io_redirection(err_file2, {"err": "logs/err.log", "append_err": True}, workspace_root=tmp_path)
     assert err_log.read_text(encoding="utf-8") == "err 1\nerr 2\n"
 
+    # State artifacts can use result content when no process stream exists.
+    content_only = {"content": "artifact body"}
+    apply_io_redirection(content_only, {"out": "artifact.txt", "err": "empty.txt"}, workspace_root=tmp_path)
+    assert (tmp_path / "artifact.txt").read_bytes() == b"artifact body"
+    assert (tmp_path / "empty.txt").read_bytes() == b""
+
 
 def test_execute_plan_calls_io_redirection(tmp_path):
     def _execute(call):

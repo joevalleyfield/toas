@@ -146,6 +146,10 @@ def render_shell_result(result: dict, *, status: str, tool_name: str) -> str:
     return "\n".join(lines)
 
 
+def redirect_target_display(target: str) -> str:
+    return target if target.isprintable() else json.dumps(target)
+
+
 def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[str]:
     lines = [f"[{status}] {tool_name}: {result['summary']}"]
     if script_path := result.get("script_path"):
@@ -161,7 +165,8 @@ def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[st
     spill = SpillRequest.from_result(result)
 
     if result.get("out_redirected"):
-        lines.append(f"stdout redirected to {result['out_target']}")
+        target = result["out_target"]
+        lines.append(f"stdout redirected to {redirect_target_display(target)}")
     elif result.get("stdout"):
         lines.append("stdout:")
         rendered_stdout = render_shell_stdout_import_block(result)
@@ -178,7 +183,8 @@ def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[st
                 )
             )
     if result.get("err_redirected"):
-        lines.append(f"stderr redirected to {result['err_target']}")
+        target = result["err_target"]
+        lines.append(f"stderr redirected to {redirect_target_display(target)}")
     elif result.get("stderr"):
         lines.append("stderr:")
         lines.append(
