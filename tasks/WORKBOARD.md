@@ -7,6 +7,11 @@
 
 ### Current focus — 2026-12-12
 
+[Fenced execution location](open/261212-fenced-code-exec-location.md)
+is the current check after a dogfooding report. Replay the default and
+explicit locations, then inspect what the prompt and adopted result
+tell the assistant about the script destination and working directory.
+
 [RESULT fence ownership](closed/261211-remove-outer-result-wrapper.md)
 keeps the producer's sized fence intact when a Markdown file contains a
 command example. A fresh CLI replay preserved the next authored USER turn
@@ -558,6 +563,7 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
+- **[T261212-fenced-code-exec-location]** Make fenced execution location visible
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
