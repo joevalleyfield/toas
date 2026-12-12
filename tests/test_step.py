@@ -1662,6 +1662,12 @@ def test_operator_prompt_shortcuts_render_templates_and_state():
     _, code_fences_out = step("## TOAS:USER\n/prompt code-fences\n", [])
     _, canonical_out = step("## TOAS:USER\n/prompt session-start/templates/pragmatic-fence-read_v1\n", [])
     assert code_fences_out == canonical_out
+    assert code_fences_out[0]["config_update"] == {
+        "session": {"bootstrap_prompt_ref": "session-start/templates/pragmatic-fence-read_v1"}
+    }
+
+    _, control_out = step("## TOAS:CONTROL\n/prompt code-fences\n", [])
+    assert "config_update" not in control_out[0]
 
     _, state_swe_out = step("## TOAS:USER\n/prompt state-swe\n", [])
     assert state_swe_out[0]["transcript_render"] == "raw_turn"

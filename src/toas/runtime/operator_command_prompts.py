@@ -75,7 +75,13 @@ def handle_prompt_command(
         if frontier_role == "control":
             return f"## TOAS:USER\n\n{exact}", {"transcript_render": "raw"}
         rendered_then_user = f"{exact}\n\n## TOAS:USER\n\n"
-        return rendered_then_user, {"transcript_render": "raw", "transcript_inert": False}
+        meta: dict[str, Any] = {"transcript_render": "raw", "transcript_inert": False}
+        from ..prompts import parse_prompt_ref
+
+        resolved_ref = parse_prompt_ref(ref_or_prefix)
+        if resolved_ref.startswith("session-start/templates/"):
+            meta["config_update"] = {"session": {"bootstrap_prompt_ref": resolved_ref}}
+        return rendered_then_user, meta
     content = step_mod._render_prompt_browse_commands(ref_or_prefix)
     if not content:
         raise ValueError(f"unknown prompt ref or prefix: {ref_or_prefix}")
