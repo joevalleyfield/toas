@@ -579,6 +579,7 @@ Neither dated vote is a literal current queue.
 - **[T261212-handoff-reuse-code-fences-prompt]** The operator reports that a handoff from a code-fences session loses its code-fence guidance and requires reseeding the successor. Reproduction is pen...
 - **[T261212-shell-script-parse-failure-silently-bypasses-executable-grant-evaluation]** shell_script parse failure silently bypasses executable grant evaluation
 - **[T261212-shell-script-rejects-valid-scripts-containing-nested-quotes-in-command-substitution]** shell_script rejects valid scripts containing nested quotes in command substitution
+- **[T261212-teach-write-materialization-fences-in-code-fences-prompt]** Teach write materialization fences in code-fences prompt
 - **[T261212-vim-end-of-turn-scroll]** The operator reports that end-of-turn canonicalization can scroll completed output entirely above the viewport when the cursor is on the last line, le...
 <!-- WORKBOARD:NOW:END -->
 
