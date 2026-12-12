@@ -72,9 +72,9 @@ statement is false.
 
 ## In Scope
 
-- [ ] Make `fake_shell_subprocess` intercept the `shell_script` path, or fail loudly when it cannot.
-- [ ] Decide whether the fixture should assert its own binding or patch both names.
-- [ ] Audit existing `shell_script` tests for cases that expect execution rather than denial.
+- [x] Make `fake_shell_subprocess` intercept the `shell_script` path, or fail loudly when it cannot.
+- [x] Decide whether the fixture should assert its own binding or patch both names.
+- [x] Audit existing `shell_script` tests for cases that expect execution rather than denial.
 
 ## Out of Scope
 
@@ -93,3 +93,7 @@ statement is false.
 - `tests/conftest.py:167-203` — fixture body and docstring claim.
 - `src/toas/tools.py:54` — import-time alias.
 - `.toas/scratch/exploit_deny_all_parse_bypass.py` — first probe patched `shell_ops` and missed; second patched the alias and asserted binding.
+
+## Resolution (2026-12-12)
+
+Patched both `shell_ops.run_subprocess` and `tools.run_subprocess_cluster` with a single `MagicMock(side_effect=_fake)` inside `fake_shell_subprocess` (`tests/conftest.py`), added `input=None` to `_fake` to match `shell_script` calls, and asserted both bindings inside the fixture before yielding. Updated the fixture docstring to name both targets. Added an allowed-script interception assertion in `tests/test_tools.py::test_execute_plan_applies_executable_grant_policy_to_shell_script_commands` confirming `call_count == 1` and `stdout == "ok"` without forking.

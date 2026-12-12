@@ -25,8 +25,8 @@ from ..shell_grants import (
     compound_shell_command_count,
     is_assignment_word,
     iter_logical_shell_spans,
+    segment_shell_script,
     shell_command_decision,
-    shell_script_segment_commands,
     shell_tokens,
 )
 from .registry import apply_spill_controls, extract_spill_controls
@@ -145,7 +145,13 @@ def validate_shell_script_args(
         raise RuntimeError("invalid arguments for tool shell_script: script must be a non-empty string")
 
     if effective_shell_allowed is not None:
-        segment_commands = shell_script_segment_commands(script)
+        segmentation = segment_shell_script(script)
+        if segmentation.status == "parse_error":
+            raise RuntimeError(
+                "invalid arguments for tool shell_script: "
+                f"could not parse command segments from script ({segmentation.error})"
+            )
+        segment_commands = list(segmentation.commands)
         if not segment_commands:
             raise RuntimeError("invalid arguments for tool shell_script: could not parse command segments from script")
         blocked = next(

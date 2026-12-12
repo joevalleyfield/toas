@@ -165,8 +165,8 @@ def fence_live_repo_session_file_writes() -> None:
 
 @pytest.fixture
 def fake_shell_subprocess():
-    """Patch shell_ops.run_subprocess so tests can validate argv/cwd/env
-    without forking a real process.
+    """Patch shell_ops.run_subprocess and tools.run_subprocess_cluster so tests
+    can validate argv/cwd/env without forking a real process.
 
     The mock echoes the argv and cwd back into the result so tests
     can validate command routing without forking a real subprocess.
@@ -183,9 +183,12 @@ def fake_shell_subprocess():
             "tool_name": "shell", "ok": False, "exit_code": 1, **k,
         }
     """
+    from unittest.mock import MagicMock
+
+    from toas import tools
     from toas.tools_cluster import shell_ops
 
-    def _fake(argv, *, cwd, timeout_s=None, env=None, stream_stdout_override=None, tool_name="exec"):
+    def _fake(argv, *, cwd, timeout_s=None, env=None, stream_stdout_override=None, tool_name="exec", input=None):
         if isinstance(argv, shell_ops.PreparedLaunch):
             argv = argv.requested_argv
         return {
@@ -200,7 +203,13 @@ def fake_shell_subprocess():
             "content": "exit=0",
         }
 
-    with patch.object(shell_ops, "run_subprocess", side_effect=_fake) as mock:
+    mock = MagicMock(side_effect=_fake)
+    with (
+        patch.object(shell_ops, "run_subprocess", mock),
+        patch.object(tools, "run_subprocess_cluster", mock),
+    ):
+        assert shell_ops.run_subprocess is mock
+        assert tools.run_subprocess_cluster is mock
         yield mock
 
 

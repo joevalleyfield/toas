@@ -4,9 +4,11 @@ from toas.shell_grants import (
     ShellGrantParser,
     ShellScriptCommandSegmenter,
     normalize_shell_grants,
+    segment_shell_script,
     shell_command_allowed,
     shell_command_decision,
     shell_script_segment_commands,
+    shell_tokens,
 )
 
 
@@ -116,3 +118,52 @@ def test_shell_script_segmenter_ignores_unquoted_posix_grouping():
     assert segmenter("{ echo hi; ls; }") == ["echo", "ls"]
     assert segmenter("(echo hi && pwd)") == ["echo", "pwd"]
     assert segmenter('"{" arg') == ["{"]
+
+
+def test_segment_shell_script_distinguishes_empty_ok_and_parse_error():
+    assert segment_shell_script("   ").status == "empty"
+    assert segment_shell_script("# comment only").status == "empty"
+    assert segment_shell_script("FOO=bar").status == "empty"
+
+    ok = segment_shell_script("echo hi | head -1")
+    assert ok.status == "ok"
+    assert ok.commands == ("echo", "head")
+    assert ok.error is None
+
+    err_dq = segment_shell_script('echo "one\ntwo')
+    assert err_dq.status == "parse_error"
+    assert err_dq.commands == ()
+    assert err_dq.error is not None and "shell_tokens: unclosed double quote" in err_dq.error
+
+    err_sq = segment_shell_script("echo 'unterminated")
+    assert err_sq.status == "parse_error"
+    assert err_sq.error is not None and "shell_tokens: unclosed single quote" in err_sq.error
+
+    err_sub = segment_shell_script("echo $(wc -l")
+    assert err_sub.status == "parse_error"
+    assert err_sub.error is not None and "shell_tokens: unclosed command substitution" in err_sub.error
+
+
+def test_segment_shell_script_handles_nested_quotes_and_escaped_prose():
+    nested = 'echo "count: $(wc -l < "$f")"'
+    assert segment_shell_script(nested).commands == ("echo",)
+
+    # Regression from session-261212-1018 (papa-3): escaped double quotes inside
+    # double-quoted --intent prose must not desync quoting and turn "; mode B" into a command.
+    mint_call = (
+        "uv run python .agents/skills/record-task/scripts/mint_task.py \\\n"
+        '  --title "test" \\\n'
+        '  --intent "shlex.shlex with punctuation_chars=\'|&;()\' does not re-enter quoting inside $(). '
+        'Scripts like echo \\"count: $(wc -l < \\"$f\\")\\" produce a lex failure. '
+        "Mode A converts this to a hard reject with 'could not parse command segments'; "
+        'mode B silently bypasses checks." \\\n'
+        "  --kind bugfix"
+    )
+    assert segment_shell_script(mint_call).commands == ("uv",)
+
+    # Also exercise nested command substitution, escapes, and single quotes inside $(...).
+    deep = 'echo "outer $(printf \'%s\' \\"$(date)\\") done"\n# trailing comment\nls'
+    assert segment_shell_script(deep).commands == ("echo", "ls")
+    assert segment_shell_script("echo $(foo \\; bar) && pwd").commands == ("echo", "pwd")
+    assert segment_shell_script("echo foo\\ bar || ls\n# comment\necho end").commands == ("echo", "ls", "echo")
+    assert shell_tokens("echo a # comment\nls") == ["echo", "a", "ls"]

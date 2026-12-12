@@ -62,6 +62,15 @@ class ShellGrantParser:
         return ShellGrant(raw=text, kind="exact", pattern=text)
 
 
+@dataclass(frozen=True)
+class ShellScriptSegmentation:
+    """Explicit result of segmenting a shell script into leading command tokens."""
+
+    status: str  # "ok" | "empty" | "parse_error"
+    commands: tuple[str, ...]
+    error: str | None = None
+
+
 class ShellScriptCommandSegmenter:
     """Segment pipeline/logical shell script text into leading command tokens."""
 
@@ -69,16 +78,20 @@ class ShellScriptCommandSegmenter:
     _CONTROL_WORDS = frozenset({"if", "then", "elif", "else", "fi", "while", "until", "do", "done"})
     _GROUPING_TOKENS = frozenset({"{", "}", "(", ")"})
 
-    def __call__(self, script: str) -> list[str]:
+    def segment(self, script: str) -> ShellScriptSegmentation:
         stripped = script.strip()
         if not stripped:
-            return []
+            return ShellScriptSegmentation(status="empty", commands=())
         commands: list[str] = []
-        for span in iter_logical_shell_spans(stripped):
+        for span_index, span in enumerate(iter_logical_shell_spans(stripped)):
             try:
                 tokens = shell_tokens(span)
-            except ValueError:
-                return []
+            except ValueError as exc:
+                return ShellScriptSegmentation(
+                    status="parse_error",
+                    commands=(),
+                    error=f"span {span_index}: {exc}",
+                )
             expect_command = True
             in_for_header = False
             for token in tokens:
@@ -100,7 +113,12 @@ class ShellScriptCommandSegmenter:
                 if expect_command:
                     commands.append(shlex.split(token)[0] if token[0] in {"'", '"'} else token)
                     expect_command = False
-        return commands
+        if not commands:
+            return ShellScriptSegmentation(status="empty", commands=())
+        return ShellScriptSegmentation(status="ok", commands=tuple(commands))
+
+    def __call__(self, script: str) -> list[str]:
+        return list(self.segment(script).commands)
 
 
 def iter_logical_shell_spans(script: str) -> list[str]:
@@ -122,11 +140,103 @@ def iter_logical_shell_spans(script: str) -> list[str]:
     return spans
 
 
+def _consume_single_quoted(text: str, start: int) -> int:
+    end = text.find("'", start + 1)
+    if end == -1:
+        raise ValueError(f"shell_tokens: unclosed single quote at offset {start}")
+    return end + 1
+
+
+def _consume_double_quoted(text: str, start: int) -> int:
+    n = len(text)
+    i = start + 1
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "(":
+            i = _consume_command_substitution(text, i)
+            continue
+        if ch == '"':
+            return i + 1
+        i += 1
+    raise ValueError(f"shell_tokens: unclosed double quote at offset {start}")
+
+
+def _consume_command_substitution(text: str, start: int) -> int:
+    n = len(text)
+    i = start + 2
+    depth = 1
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == "'":
+            i = _consume_single_quoted(text, i)
+            continue
+        if ch == '"':
+            i = _consume_double_quoted(text, i)
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "(":
+            depth += 1
+            i += 2
+            continue
+        if ch == ")":
+            depth -= 1
+            i += 1
+            if depth == 0:
+                return i
+            continue
+        i += 1
+    raise ValueError(f"shell_tokens: unclosed command substitution at offset {start}")
+
+
 def shell_tokens(script: str) -> list[str]:
-    lexer = shlex.shlex(script, posix=False, punctuation_chars="|&;()")
-    lexer.whitespace_split = True
-    lexer.commenters = "#"
-    return list(lexer)
+    """Tokenize a shell span with POSIX quote escaping and nested $(...) support."""
+    tokens: list[str] = []
+    n = len(script)
+    i = 0
+    while i < n:
+        ch = script[i]
+        if ch.isspace():
+            i += 1
+            continue
+        if ch == "#":
+            newline = script.find("\n", i)
+            if newline == -1:
+                break
+            i = newline + 1
+            continue
+        if i + 1 < n and script[i : i + 2] in {"||", "&&", "|&"}:
+            tokens.append(script[i : i + 2])
+            i += 2
+            continue
+        if ch in {"|", "&", ";", "(", ")"}:
+            tokens.append(ch)
+            i += 1
+            continue
+        start = i
+        while i < n:
+            cur = script[i]
+            if cur.isspace() or cur in {"|", "&", ";", "(", ")"}:
+                break
+            if cur == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if cur == "'":
+                i = _consume_single_quoted(script, i)
+                continue
+            if cur == '"':
+                i = _consume_double_quoted(script, i)
+                continue
+            if cur == "$" and i + 1 < n and script[i + 1] == "(":
+                i = _consume_command_substitution(script, i)
+                continue
+            i += 1
+        tokens.append(script[start:i])
+    return tokens
 
 
 def is_assignment_word(token: str) -> bool:
@@ -180,10 +290,14 @@ def shell_command_decision(
     ).evaluate((command,))
 
 
+def segment_shell_script(script: str) -> ShellScriptSegmentation:
+    return _SCRIPT_SEGMENTER.segment(script)
+
+
 def shell_script_segment_commands(script: str) -> list[str]:
     return _SCRIPT_SEGMENTER(script)
 
 
 def compound_shell_command_count(script: str) -> int:
-    """Return the number of logical shell commands in a script (minimum 1)."""
+    """Return the number of logical shell commands in a script (minimum 1 for spill budgeting)."""
     return max(1, len(shell_script_segment_commands(script)))

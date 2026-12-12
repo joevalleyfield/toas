@@ -21,7 +21,7 @@ from .runtime.executable_grants import (
 from .runtime.operator_command_registry import get_default_operator_command_registry
 from .shell_grants import (
     normalize_shell_grants,
-    shell_script_segment_commands,
+    segment_shell_script,
 )
 from .tools_cluster.apply_patch_ops import run_apply_patch as run_cluster_apply_patch
 from .tools_cluster.basic_ops import run_echo_block as run_cluster_echo_block
@@ -495,7 +495,15 @@ def _run_shell_script(args: dict) -> dict:
             if hook_decision is not None and not hook_decision.allowed:
                 raise ExecutableGrantDenied("shell_script", request.argv, hook_decision)
         if hook_decision is None:
-            invocations = [[cmd] for cmd in shell_script_segment_commands(script)]
+            segmentation = segment_shell_script(script)
+            if segmentation.status == "parse_error":
+                raise RuntimeError(
+                    "invalid arguments for tool shell_script: "
+                    f"could not parse command segments from script ({segmentation.error})"
+                )
+            if not segmentation.commands and runtime is None:
+                raise RuntimeError("invalid arguments for tool shell_script: could not parse command segments from script")
+            invocations = [[cmd] for cmd in segmentation.commands]
             if runtime is not None:
                 invocations.append(argv[:-1])
             for invocation in invocations:

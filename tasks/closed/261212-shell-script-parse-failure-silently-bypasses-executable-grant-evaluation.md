@@ -111,10 +111,10 @@ the opposite of what a restrictive policy promises.
 
 ## In Scope
 
-- [ ] Make the three segmenter outcomes distinguishable to callers (distinct return type, sentinel, or exception).
-- [ ] Fail closed at the grant path when a non-empty script yields no segments.
-- [ ] Reconcile or explicitly scope out `compound_shell_command_count`'s `max(1, ...)` reinterpretation.
-- [ ] Regression test from the retained exploit: deny-all policy, `echo` payload, both arms asserted denied.
+- [x] Make the three segmenter outcomes distinguishable to callers (distinct return type, sentinel, or exception).
+- [x] Fail closed at the grant path when a non-empty script yields no segments.
+- [x] Reconcile or explicitly scope out `compound_shell_command_count`'s `max(1, ...)` reinterpretation.
+- [x] Regression test from the retained exploit: deny-all policy, `echo` payload, both arms asserted denied.
 
 ## Out of Scope
 
@@ -133,3 +133,11 @@ the opposite of what a restrictive policy promises.
 
 - `.toas/scratch/exploit_deny_all_parse_bypass.py` — deny-all bypass, `echo` payload, safe to re-run as a regression test.
 - `.toas/scratch/2026-12-12-post-reload-reconciliation.md` — full mechanism chain with retracted framings.
+
+## Resolution (2026-12-12)
+
+Added `ShellScriptSegmentation(status, commands, error)` (`"ok" | "empty" | "parse_error"`) and `segment_shell_script()` in `src/toas/shell_grants.py`, keeping `shell_script_segment_commands()` as a `list[str]` projection and explicitly documenting `compound_shell_command_count()`'s `max(1, ...)` floor as spill budgeting.
+
+Updated `src/toas/tools.py::_run_shell_script` to fail closed before subprocess execution on `status == "parse_error"` (reporting the span and `shell_tokens` cause) and when a script yields no commands with `runtime is None`. Updated `src/toas/tools_cluster/shell_ops.py::validate_shell_script_args` to surface the same parse-error cause in mode A. Moved `src/toas/runtime/matchers.py` to import `shell_script_segment_commands` directly from `..shell_grants` instead of through `shell_ops`.
+
+Verified with unit tests in `tests/test_shell_grants.py` and `tests/test_tools.py` plus re-running `.toas/scratch/exploit_deny_all_parse_bypass.py` (both arms denied, no subprocess calls).

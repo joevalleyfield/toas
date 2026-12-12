@@ -128,9 +128,9 @@ misread your script" in either case.
 
 ## In Scope
 
-- [ ] Accept the failing construct above, or reject it with a message naming the cause.
-- [ ] Preserve fail-closed behavior: if the script cannot be read, it must not run.
-- [ ] Regression test using the construct verbatim, sourced from a file literal rather than a shell string.
+- [x] Accept the failing construct above, or reject it with a message naming the cause.
+- [x] Preserve fail-closed behavior: if the script cannot be read, it must not run.
+- [x] Regression test using the construct verbatim, sourced from a file literal rather than a shell string.
 
 ## Out of Scope
 
@@ -150,3 +150,13 @@ misread your script" in either case.
 
 - `.toas/scratch/probe_segmenter_layers.py` — layer-attribution probe, safe to re-run.
 - `.toas/scratch/2026-12-12-post-reload-reconciliation.md` — corrected root cause and retracted framings.
+
+## Resolution (2026-12-12)
+
+Replaced `shlex.shlex(..., posix=False, punctuation_chars="|&;()")` in `src/toas/shell_grants.py::shell_tokens` with a POSIX-aware scanner supporting:
+- backslash escaping inside double quotes (fixing the `papa-3` prose desync from `.toas/session-261212-1018-...md` where `\"` closed the outer `--intent` quote and exposed `; mode B`)
+- nested `$(...)` command substitution with fresh single/double quote contexts (fixing `echo "count: $(wc -l < "$f")"`)
+- 2-char operators `||`, `&&`, and `|&` plus single-char `|`, `&`, `;`, `(`, `)`
+- explicit `ValueError("shell_tokens: unclosed ... at offset N")` diagnostics for unclosed quotes and command substitutions.
+
+Verified with regression tests in `tests/test_shell_grants.py` (nested quotes, escaped `mint_task.py` prose from `papa-3`, nested substitutions, comment skipping), `tests/test_tools.py`, and `.toas/scratch/probe_segmenter_layers.py` (`segment_commands: ['echo']`).

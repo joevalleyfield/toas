@@ -306,6 +306,43 @@ def test_execute_plan_applies_executable_grant_policy_to_shell_script_commands(f
     assert denied_none[0]["ok"] is False
     assert "shell runtime must be a non-empty list[str]" in denied_none[0]["error"]
 
+    # Unparseable script and empty-command script fail closed under deny-by-default policy
+    unparseable = execute_plan(
+        [{"tool_name": "shell_script", "args": {"script": 'echo "unterminated'}}],
+        executable_grant_policy=deny_policy,
+        authority="assistant",
+        shell_allowed_commands=["echo"],
+    )
+    assert unparseable[0]["ok"] is False
+    assert "shell_tokens: unclosed double quote" in unparseable[0]["error"]
+
+    comment_only = execute_plan(
+        [{"tool_name": "shell_script", "args": {"script": "# only a comment"}}],
+        executable_grant_policy=deny_policy,
+        authority="assistant",
+        shell_allowed_commands=["echo"],
+    )
+    assert comment_only[0]["ok"] is False
+    assert "could not parse command segments from script" in comment_only[0]["error"]
+    fake_shell_subprocess.assert_not_called()
+
+    # Allowed shell_script is intercepted by fake_shell_subprocess without forking
+    allow_policy = ExecutableGrantPolicy(default=True)
+    allowed = execute_plan(
+        [{"tool_name": "shell_script", "args": {"script": "echo hi"}}],
+        executable_grant_policy=allow_policy,
+        authority="assistant",
+        shell_allowed_commands=["echo"],
+    )
+    assert allowed[0]["ok"] is True
+    assert fake_shell_subprocess.call_count == 1
+    assert allowed[0]["stdout"] == "ok"
+
+
+def test_shell_script_validator_reports_parse_error_cause():
+    with pytest.raises(RuntimeError, match="shell_tokens: unclosed double quote"):
+        execute_call({"tool_name": "shell_script", "args": {"script": 'echo "unterminated'}})
+
 
 def test_step_execute_plan_forwards_executable_grant_policy(fake_shell_subprocess):
     from toas.step import _execute_plan
