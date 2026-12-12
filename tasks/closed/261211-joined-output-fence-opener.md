@@ -3,13 +3,17 @@ FKA:
 AKA: investigate joined output fence opener
 Legacy index:
 
-keywords: active, investigation, runtime, transcript, projection
+keywords: historical, investigation, runtime, transcript, projection, vim
 
 # Investigate joined output fence opener
 
+Status: CLOSED — Vim `J` confirmed by undo history and replay
+
 Find where the newline between a stream label and its output fence
-disappears before transcript adoption. A closed output block must leave
-later turn headings visible to the parser on the next step.
+disappeared before transcript adoption. The operator identified Vim
+normal-mode `J` from the buffer’s undo history. A fresh Vim replay
+produced the same joined line and confirmed its effect on the next
+TOAS step preview.
 
 ## Incident and smallest reproduction
 
@@ -19,9 +23,8 @@ as an opener and absorbs the subsequent assistant heading. Re-rendering
 the recorded Python result at journal line 1039 yields the label and the
 opener on separate lines. The current working file
 `.toas/session-261211-1854-close-model-effort-configuration.md` also shows
-separate lines 1901 and 1902. The historical adopted message establishes
-the malformed bytes. The original projection and immediate buffer state
-are unavailable.
+separate lines 1901 and 1902. The historical adopted message preserves
+the bytes after the Vim edit.
 
 From an empty scratch directory, create the following transcript and
 run both previews.
@@ -41,11 +44,8 @@ probe
 
 Reply
 EOF_TRANSCRIPT
-python3 - <<'PY'
-from pathlib import Path
-good = Path("separate.md").read_text()
-Path("joined.md").write_text(good.replace("stdout:\n", "stdout: ", 1))
-PY
+cp separate.md joined.md
+vim -Nu NONE -n -es joined.md '+5' '+normal! J' '+wq'
 TOAS_RPC_MODE=off toas step --session separate.md --preview-request
 TOAS_RPC_MODE=off toas step --session joined.md --preview-request
 ````
@@ -93,12 +93,9 @@ adding a 250 ms pause before printing and printing an additional 160
 lines (triggering spill) also preserved the assistant boundary. The
 spill inserted a limits line between the standalone label and opener.
 
-## Next action
+## Disposition
 
-The investigation stays open pending a capture of the original failure.
-The first confirmed malformed stage is the historical adopted message.
-On recurrence, capture the original
-wire projection and buffer immediately after finalization and
-immediately before submission. Compare those bytes with the first
-adopted message to locate the failing stage. Keep the test for a
-verified producer fix at the public step and adoption seam.
+Investigation closed. Vim `J` on the `stdout:` line replaces the
+newline before the fence opener with a space. The fresh replay matched
+the historical malformed bytes and folded the assistant heading into
+the USER message during request projection.

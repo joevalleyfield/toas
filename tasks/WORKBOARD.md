@@ -14,14 +14,11 @@ and appended its own durable command records. Workspace paths and separate
 tool result bodies now carry their own inert fences. Adopting either an
 echoed command or a workspace path reached inference without running it.
 
-[Joined Python output fence](open/261211-joined-output-fence-opener.md)
-remains open because a joined label and opener made a subsequent assistant
-reply part of the submitted USER turn. A fresh preview reproduced that
-behavior from the malformed bytes. The local CLI and four Vim stdio
-replays preserved the newline through finalization and submission,
-including delayed output and a spill. On recurrence, capture the original
-host projection and the editor buffer at finalization and before
-submission, then compare with the first adopted journal message.
+[Joined Python output fence](closed/261211-joined-output-fence-opener.md)
+is resolved as an investigation. The operator’s Vim undo history
+identified normal-mode `J` as the cause. A fresh Vim replay produced the
+same joined line, and the next TOAS preview folded the assistant reply
+into the USER turn.
 
 [Vim bounded-run cancellation](closed/261211-vim-cancel-double-finalization.md)
 keeps completed turns when the timer watcher finalizes before the cancel
@@ -561,7 +558,6 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
-- **[T261211-joined-output-fence-opener]** Find where the newline between a stream label and its output fence disappears before transcript adoption. A closed output block must leave later turn ...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -629,8 +625,8 @@ should return only with a current timing reproduction.
 - **[T261211-vim-cancel-double-finalization]** Status: CLOSED — cancellation and undo checkpoints verified on 2026-12-11
 - **[T261211-user-shell-shorthand-as-script]** Status: CLOSED — shorthand uses the user-authored shell fence launcher
 - **[T261211-remove-outer-result-wrapper]** Status: CLOSED — producer fences preserve RESULT adoption and following turns
+- **[T261211-joined-output-fence-opener]** Status: CLOSED — Vim `J` confirmed by undo history and replay
 - **[T261211-deliberate-handoff-restoration-and-user-toas-md]** Status: CLOSED — restoration shipped in `334ca51a` and the staged user profile command now executes on explicit adoption
-- **[T261211-compact-bounds-display-and-profile-regions]** Status: CLOSED; Slices 1-3 landed (`8647bab0`, `add1838d`, `41909660`); Slice 4 (`expand_region`) dropped as unmotivated speculative generality
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
