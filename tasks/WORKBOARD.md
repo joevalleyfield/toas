@@ -7,6 +7,12 @@
 
 ### Current focus — 2026-12-12
 
+[Bash fence output destinations](open/261212-bash-fence-output-redirection.md)
+are the next ready check. A fresh assistant step journaled both redirect
+attributes but merged the streams inline and created neither target.
+The follow-on records the replay and traces the ordinary assistant plan
+and streaming capture.
+
 [Fenced execution location](closed/261212-fenced-code-exec-location.md)
 now appears in script results and in the model request after adoption.
 The code-fences prompt shows how to choose a destination and retain the
@@ -563,6 +569,7 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
+- **[T261212-bash-fence-output-redirection]** Honor output destinations on assistant Bash fences
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
