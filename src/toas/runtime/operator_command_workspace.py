@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ..assets.presentation_loader import render_template
+from ..tools_cluster.rendering import render_fenced_output
 from .operator_command_registry import OperatorCommandDescriptor
 
 if TYPE_CHECKING:
@@ -18,6 +19,12 @@ def render_workspace_commands(workspace_mode: str, workspace_roots: Sequence[str
     tail_lines = [f"/workspace remove {root}" for root in workspace_roots]
     tail_lines.append(f"/workspace mode {workspace_mode}")
     return render_template("workspace", "workspace_overview", tail="\n".join(tail_lines))
+
+
+def _render_workspace_paths(*paths: str) -> str:
+    return render_fenced_output(
+        content="\n".join(paths), kind="view", source="command.workspace",
+    )
 
 
 class _WorkspaceContext(Protocol):
@@ -61,7 +68,7 @@ def handle_pwd_command(
     """Execute /pwd operator command."""
     if args:
         raise ValueError("usage: /pwd")
-    return str(Path(context.command_cwd).expanduser().resolve())
+    return _render_workspace_paths(str(Path(context.command_cwd).expanduser().resolve()))
 
 
 def handle_cd_command(
@@ -75,7 +82,7 @@ def handle_cd_command(
     raw_target = args[0]
     target = _resolve_cd_target(raw_target, context=context)
     _guard_workspace_target(target, raw_target, context=context)
-    return str(target), {
+    return _render_workspace_paths(str(target)), {
         "context_update": {
             "cwd": str(target),
             "previous_cwd": str(Path(context.command_cwd).expanduser().resolve()),
@@ -100,7 +107,7 @@ def _handle_workspace_add(args: list[str], *, step_mod: Any, context: OperatorCo
     if target_s not in roots:
         roots.append(target_s)
     roots.sort()
-    return "\n".join(roots), {"workspace_update": {"mode": context.workspace_mode, "roots": roots}}
+    return _render_workspace_paths(*roots), {"workspace_update": {"mode": context.workspace_mode, "roots": roots}}
 
 
 def _handle_workspace_remove(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
@@ -111,14 +118,14 @@ def _handle_workspace_remove(args: list[str], *, step_mod: Any, context: Operato
     if not roots:
         roots = [str(Path.cwd().resolve())]
     roots.sort()
-    return "\n".join(roots), {"workspace_update": {"mode": context.workspace_mode, "roots": roots}}
+    return _render_workspace_paths(*roots), {"workspace_update": {"mode": context.workspace_mode, "roots": roots}}
 
 
 def _handle_workspace_reset(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
     if args:
         raise ValueError("usage: /workspace reset")
     roots = [str(Path.cwd().resolve())]
-    return roots[0], {"workspace_update": {"mode": "strict", "roots": roots}}
+    return _render_workspace_paths(*roots), {"workspace_update": {"mode": "strict", "roots": roots}}
 
 
 def _handle_workspace_mode(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:

@@ -598,7 +598,12 @@ def test_shape_result_content_default_success_and_error_variants():
             "intention": "intent",
         }
     )
-    assert success_with_content == "[OK] echo (intent): done\ndetail"
+    assert success_with_content == (
+        "[OK] echo (intent): done\n"
+        "```text toas-output kind=result source=tool.echo potency=inert\n"
+        "detail\n"
+        "```"
+    )
 
     success_with_multiline_content = shape_result_content(
         {
@@ -625,7 +630,7 @@ def test_shape_result_content_default_success_and_error_variants():
             "intent": "intent",
         }
     )
-    assert success_with_intent_alias == "[OK] echo (intent): done\ndetail"
+    assert success_with_intent_alias == success_with_content
 
     success_summary_only = shape_result_content(
         {

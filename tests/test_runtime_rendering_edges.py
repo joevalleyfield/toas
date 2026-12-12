@@ -1,9 +1,7 @@
 from toas.runtime.rendering_edges import (
-    _is_already_inert_wrapped,
     apply_newline_style,
     detect_newline_style,
     format_content_preview,
-    maybe_inert_wrap_result_content,
     render_transcript_blocks,
 )
 
@@ -113,76 +111,20 @@ def test_render_transcript_blocks_preserves_leading_spaces_in_raw_result_content
     assert "+    beta\n" in rendered
 
 
-def test_render_transcript_blocks_wraps_risky_result_lines_inert():
+def test_render_transcript_blocks_preserves_fenced_tool_output_and_next_turn():
+    from toas.tools_cluster.rendering import render_fenced_output
+    from toas.transcript import parse_transcript
+
+    payload = "```text\n/config show\n```"
+    output = render_fenced_output(content=payload, kind="file", language="markdown")
     rendered = render_transcript_blocks(
-        [
-            _result("/help tools\n$ pwd\n/path/like/value"),
-        ]
+        [_result(output), {"role": "user", "content": "Continue."}]
     )
-    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```inert\n/help tools\n$ pwd\n/path/like/value\n```\n\n"
 
-
-def test_render_transcript_blocks_does_not_wrap_safe_result_summary():
-    rendered = render_transcript_blocks(
-        [
-            _result("done: 3 files changed"),
-        ]
-    )
-    assert rendered == "## TOAS:USER\n\n### RESULT\n\ndone: 3 files changed\n\n"
-
-
-def test_render_transcript_blocks_does_not_rewrap_existing_inert_result():
-    rendered = render_transcript_blocks(
-        [
-            _result("```inert\n/help tools\n```"),
-        ]
-    )
-    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```inert\n/help tools\n```\n\n"
-
-
-def test_render_transcript_blocks_does_not_rewrap_text_inert_response_fence():
-    rendered = render_transcript_blocks(
-        [
-            _result("```text (inert response)\n/help tools\n```"),
-        ]
-    )
-    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```text (inert response)\n/help tools\n```\n\n"
-
-
-def test_render_transcript_blocks_wraps_path_like_line_and_ignores_unknown_slash_command():
-    rendered = render_transcript_blocks(
-        [
-            _result("/notacmd value\n/foo/bar"),
-        ]
-    )
-    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```inert\n/notacmd value\n/foo/bar\n```\n\n"
-
-
-def test_render_transcript_blocks_respects_transcript_inert_false_for_risky_result():
-    rendered = render_transcript_blocks(
-        [
-            _result("/prompt session-start\n/prompt session-start/templates/pragmatic-default_v1", transcript_inert=False),
-        ]
-    )
-    assert rendered == "## TOAS:USER\n\n### RESULT\n\n/prompt session-start\n/prompt session-start/templates/pragmatic-default_v1\n\n"
-
-
-def test_render_transcript_blocks_respects_transcript_inert_true_for_leaf_prompt_content():
-    rendered = render_transcript_blocks(
-        [
-            _result("/help tools", transcript_inert=True),
-        ]
-    )
-    assert rendered == "## TOAS:USER\n\n### RESULT\n\n```inert\n/help tools\n```\n\n"
-
-
-def test_maybe_inert_wrap_result_content_edge_paths():
-    assert _is_already_inert_wrapped("   ") is False
-    assert maybe_inert_wrap_result_content("   ") == "   "
-    assert maybe_inert_wrap_result_content("[[inert]]x[[/inert]]") == "[[inert]]x[[/inert]]"
-    assert maybe_inert_wrap_result_content("/help tools", transcript_inert=False) == "/help tools"
-    fenced = "```yaml\n/help tools\n```\n$ pwd"
-    assert maybe_inert_wrap_result_content(fenced).startswith("```inert\n")
+    assert rendered == f"## TOAS:USER\n\n### RESULT\n\n{output}\n\n## TOAS:USER\n\nContinue.\n\n"
+    turns = parse_transcript(rendered)
+    assert len(turns) == 2
+    assert turns[-1]["content"] == "Continue."
 
 
 def test_render_transcript_blocks_allows_raw_turn_result_rendering():

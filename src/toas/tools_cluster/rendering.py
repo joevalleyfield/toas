@@ -830,7 +830,7 @@ def render_default_success(result: dict, *, status: str, tool_name: str) -> str:
     if isinstance(content, str):
         content = content.strip()
     if isinstance(content, str) and content and content != summary:
-        if "\n" in content:
+        if summary or "\n" in content:
             is_skill = tool_name in {"skill", "activate_skill"}
             fenced_content = render_fenced_output(
                 content=content,
@@ -842,7 +842,7 @@ def render_default_success(result: dict, *, status: str, tool_name: str) -> str:
             )
             detail = f"{summary}\n{fenced_content}" if summary else fenced_content
         else:
-            detail = f"{summary}\n{content}" if summary else content
+            detail = content
     else:
         detail = summary or content or ""
     intention = result.get("intention")

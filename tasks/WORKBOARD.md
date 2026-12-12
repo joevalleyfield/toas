@@ -1,11 +1,18 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-11
+> **Last Sync:** 2026-12-12
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-11
+### Current focus — 2026-12-12
+
+[RESULT fence ownership](closed/261211-remove-outer-result-wrapper.md)
+keeps the producer's sized fence intact when a Markdown file contains a
+command example. A fresh CLI replay preserved the next authored USER turn
+and appended its own durable command records. Workspace paths and separate
+tool result bodies now carry their own inert fences. Adopting either an
+echoed command or a workspace path reached inference without running it.
 
 [Joined Python output fence](open/261211-joined-output-fence-opener.md)
 remains open because a joined label and opener made a subsequent assistant
@@ -596,11 +603,11 @@ should return only with a current timing reproduction.
 
 ## 3. System Health
 
-- **macOS:** Full `scripts/check.sh` passed at `d88a824a` on 2026-12-11
-  with 4,832 passes, nine skips, 100.00% statement coverage, all 17
-  acceptance scenarios, Ruff, and mypy. The
-  [Gemini REST replay](closed/261202-advertise-gemini-rest-native-tools.md)
-  separately checked fresh CLI processes, request bodies, stdout, and journal history.
+- **macOS:** Full `scripts/check.sh` passed for the
+  [RESULT fence fix](closed/261211-remove-outer-result-wrapper.md) on 2026-12-12
+  with 4,840 passes, nine skips, 100.00% statement coverage, all 17 acceptance
+  scenarios, Ruff, and mypy. Fresh CLI replays covered nested Markdown
+  adoption, workspace paths, and one-line command-like tool output.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host
@@ -621,9 +628,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261211-vim-cancel-double-finalization]** Status: CLOSED — cancellation and undo checkpoints verified on 2026-12-11
 - **[T261211-user-shell-shorthand-as-script]** Status: CLOSED — shorthand uses the user-authored shell fence launcher
+- **[T261211-remove-outer-result-wrapper]** Status: CLOSED — producer fences preserve RESULT adoption and following turns
 - **[T261211-deliberate-handoff-restoration-and-user-toas-md]** Status: CLOSED — restoration shipped in `334ca51a` and the staged user profile command now executes on explicit adoption
 - **[T261211-compact-bounds-display-and-profile-regions]** Status: CLOSED; Slices 1-3 landed (`8647bab0`, `add1838d`, `41909660`); Slice 4 (`expand_region`) dropped as unmotivated speculative generality
-- **[T261210-spill-control-args-on-tools]** Status: CLOSED; completed across commits 5, 6, 6b, 7, and 8
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

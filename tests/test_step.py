@@ -1839,7 +1839,7 @@ def test_operator_pwd_uses_command_cwd():
     resolved_tmp = str(Path("/tmp").resolve())
     _, out = step(transcript, [], command_cwd="/tmp")
 
-    assert out == [_slash_result(resolved_tmp)]
+    assert out == [_slash_result(_fence_view(resolved_tmp, "command.workspace"))]
 
 
 def test_operator_cd_sets_context_update():
@@ -1853,7 +1853,7 @@ def test_operator_cd_sets_context_update():
 
     assert out == [
         _slash_result(
-            resolved_tmp,
+            _fence_view(resolved_tmp, "command.workspace"),
             context_update={
                 "cwd": resolved_tmp,
                 "previous_cwd": str(Path.cwd().resolve()),
@@ -1874,7 +1874,7 @@ def test_operator_cd_dash_uses_previous_command_cwd():
 
     assert out == [
         _slash_result(
-            expected_previous,
+            _fence_view(expected_previous, "command.workspace"),
             context_update={
                 "cwd": expected_previous,
                 "previous_cwd": resolved_tmp,
@@ -1920,7 +1920,7 @@ def test_operator_workspace_add_emits_workspace_update(monkeypatch, tmp_path):
 
     assert out == [
         _slash_result(
-            f"{tmp_path}\n{subdir}",
+            _fence_view(f"{tmp_path}\n{subdir}", "command.workspace"),
             workspace_update={"mode": "strict", "roots": [str(tmp_path), str(subdir)]},
         )
     ]

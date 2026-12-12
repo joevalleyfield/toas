@@ -1614,11 +1614,11 @@ def test_prompt_workspace_pwd_and_cd_usage_and_previous_dir_errors(tmp_path):
     with pytest.raises(ValueError, match="not a directory"):
         handle_prompt_workspace_commands("cd", [str(missing)], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path)))
     out_pwd = handle_prompt_workspace_commands("pwd", [], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path)))
-    assert out_pwd[0]["content"] == str(tmp_path.resolve())
+    assert f"\n{tmp_path.resolve()}\n" in out_pwd[0]["content"]
     sub = tmp_path / "sub"
     sub.mkdir()
     out_cd = handle_prompt_workspace_commands("cd", [str(sub)], step_mod=step_mod, context=_ctx(command_cwd=str(tmp_path), workspace_mode="unbounded"))
-    assert out_cd[0]["content"] == str(sub.resolve())
+    assert f"\n{sub.resolve()}\n" in out_cd[0]["content"]
 
 
 def test_prompt_workspace_workspace_modes_and_abridge(monkeypatch, tmp_path):

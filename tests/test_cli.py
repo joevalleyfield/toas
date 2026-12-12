@@ -2494,6 +2494,39 @@ def test_run_step_writes_tool_request_and_result_records_for_callable_tail(monke
     assert "## TOAS:USER\n\n### RESULT\n\nran echo\n\n" == capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "turn",
+    [
+        "## TOAS:USER\n\n/pwd\n",
+        '## TOAS:ASSISTANT\n\n```yaml\n- operation: echo_block\n  arguments: {block: "$ printf echoed"}\n```\n',
+        '## TOAS:ASSISTANT\n\n```yaml\n- operation: echo_block\n  arguments: {block: "/config show"}\n```\n',
+    ],
+)
+def test_run_step_adopts_command_looking_result_as_observation(monkeypatch, capsys, turn):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setattr(
+        sgr, "generate_assistant_message",
+        lambda *_args, **_kwargs: {"role": "assistant", "content": "Observed result."},
+    )
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    session.write_text(turn, encoding="utf-8")
+    cli.run_step()
+    projection = capsys.readouterr().out
+    assert "### RESULT" in projection
+    assert session.read_bytes() == turn.encode()
+
+    prior = journal.read_bytes()
+    submitted = (turn + "\n" + projection).encode()
+    session.write_bytes(submitted)
+    cli.run_step()
+    assert "Observed result." in capsys.readouterr().out
+    assert session.read_bytes() == submitted
+    assert journal.read_bytes().startswith(prior)
+    new_events = [json.loads(line) for line in journal.read_bytes()[len(prior):].splitlines()]
+    assert not any(event.get("kind") == "tool_request" for event in new_events)
+
+
 def test_run_step_first_failure_records_attempted_prefix_and_stages_direct_recovery(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     Path(".toas/session.md").write_text(
