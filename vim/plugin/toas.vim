@@ -1752,6 +1752,9 @@ function! s:toas_replace_buffer_region(bufnr, start, end, lines, ...) abort
   endif
 
   if l:orig == a:bufnr
+    let l:orig_lnum = l:view.lnum
+    let l:orig_topline = l:view.topline
+    let l:cursor_offset = max([0, l:orig_lnum - l:orig_topline])
     let l:delta = len(a:lines) - (a:end - a:start + 1)
     let l:new_last = max([a:start, a:end + l:delta])
     let l:anchor_line = l:new_last
@@ -1769,6 +1772,9 @@ function! s:toas_replace_buffer_region(bufnr, start, end, lines, ...) abort
         let l:view[l:key] = min([l:view[l:key], l:new_last])
       endif
     endfor
+    if l:orig_topline < l:orig_lnum && l:view.topline >= l:view.lnum && l:orig_topline >= a:start && l:orig_topline <= a:end
+      let l:view.topline = max([1, l:view.lnum - l:cursor_offset])
+    endif
   endif
   call winrestview(l:view)
 endfunction
