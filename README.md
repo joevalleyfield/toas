@@ -349,6 +349,21 @@ For `exec` operations, choose one input form:
 Existing `shell` tool calls and journal entries still resolve through the
 compatibility alias. The `/shell` commands still manage assistant grants.
 
+## Executable fences
+
+Use `toas prompt code-fences` to see the active fence syntax and complete examples.
+
+| Fence header | Effect |
+| --- | --- |
+| `python exec` | Run the body from a content-addressed script in `.toas/scratch/`. |
+| `python write path=example.py` | Save the body to a workspace file. |
+| `python write path=example.py exec` | Save the body and run the saved file. The saved file remains even if execution fails. |
+| `python replace path=example.py` | Replace a matching block using an adjacent `python search` fence or an explicit `search=` block reference. |
+
+Use `write path=<dest> exec` in place of the retired `persist=true` attribute.
+For save-and-run, `path=` is relative to the workspace and `cwd=` sets the
+child process's working directory.
+
 ## Tool Notes
 
 - `capability_help` is a model-addressable, read-only tool for compact capability detail by topic or tool name (`core`, `shell`, `editing`, `debug`, `all`, or a tool name).

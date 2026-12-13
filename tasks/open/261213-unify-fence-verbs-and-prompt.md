@@ -80,3 +80,24 @@ Core invariant: **without `write`, `exec` never touches the repo working tree (i
 3. `persist=true` is retired from the fence-lane surface and prompt (with a clear diagnostic if still emitted, or clean removal per Open Decision 2).
 4. The rendered fence-lane prompt presents `exec`, `write`, and `write exec` coherently in a single top-down structure (and leaves a clean slot for `replace`), with valid 4+ backtick nesting on all examples.
 5. `./scripts/check.sh` passes with 100% coverage on touched modules.
+
+
+## Operator replay — 2026-12-13
+
+Verified at `93b37861` in fresh local CLI processes with RPC off. The rendered
+`toas prompt code-fences` teaches the four verbs. A USER `python exec` ran
+from `.toas/scratch/sc_ce62a293b2294098.py`, which remained available after
+step. `python write path=example.py exec` reported separate successful save
+and run operations and left the exact 14-byte script on disk. A retired
+`persist=true` header rendered the migration diagnostic. An adjacent
+`python search` and `python replace path=example.py` pair changed one line.
+
+The save-and-run RESULT called the saved workspace path “temporary.” The
+plain exec RESULT used the same label for the retained scratch block.
+Both tool results recorded the actual script path. The scratch execution
+also recorded `artifact_id=sc_ce62a293b2294098`. The rejected
+`persist=true` input produced no tool request or result.
+Keep the task open for the projection distinction. Given those same inputs,
+the RESULT should identify the saved script as a workspace file and the
+content-addressed script as a scratch artifact, matching disk and journal
+evidence after a fresh step.
