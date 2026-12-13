@@ -83,9 +83,16 @@ Effort is a first-class, optional generation setting that:
 - is unset by default, so nothing effort-shaped is sent unless asked
 - is settable globally (`generation.effort`) and per endpoint/target
 - survives target selection through the effective-policy merge
-- reaches the wire as a single top-level field in this task's scope, with
-  the per-endpoint dialect table deferred to a later generalization
-- reports honestly when the active endpoint rejects it
+- reaches the wire as a single top-level field in this task's scope
+- is settable per endpoint, which the shipped field tables already allow
+
+Reporting per-endpoint support, and suppressing a knob an endpoint
+rejects, both require per-endpoint data and are not this task's
+deliverable. See
+[261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md).
+The earlier bullet promising that the knob "reports honestly when the
+active endpoint rejects it" is superseded by that split, not satisfied
+by the scalar slice.
 
 Separately, "send no thinking attribute" must become a nameable state
 rather than a side effect of `enabled`. Endpoints rejecting
@@ -304,11 +311,18 @@ rather than a detour.
 5. Surface effort in target/endpoint projection and `/config show`.
 6. Update help/config assets and the two operator command field tables.
 
-Explicitly out of scope:
+Explicitly out of scope, and now filed as separate work:
 
 - The configurable mapping layer itself. Its design rationale and
   constraints stay recorded above so the generalization has a starting
-  point, but it is not this task's deliverable.
+  point, but it is not this task's deliverable. Filed as
+  [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md),
+  which also owns per-endpoint accepted value sets and suppression of
+  rejected knobs.
+- The unvalidated target overlay read path. Filed as
+  [261213-unvalidated-target-generation-overlay-read-path](261213-unvalidated-target-generation-overlay-read-path.md).
+- Whether effort level changes model output. Filed as
+  [261213-effort-behavioral-effect-unmeasured](261213-effort-behavioral-effect-unmeasured.md).
 - Per-model effort discovery and live capability probing. Probing is
   useful evidence for filling in a mapping, but it must not gate any of
   the above. If `/models live --details` is where probing belongs, open a
@@ -316,14 +330,21 @@ Explicitly out of scope:
 
 ## Open Questions
 
-- Should unsupported effort be an error, a warning, or silently dropped?
-  Silently dropping is the failure mode this task most needs to avoid:
-  the operator believes a setting is active and it is not.
-- Logical value set. `unset` / `low` / `medium` / `high` is the natural
-  start, mirroring the `reasoning_effort` convention on
-  OpenAI-compatible servers, and it is a guess about TOAS's own vocabulary
-  rather than about any endpoint. Whether to admit `minimal`, and whether
-  nonstandard values need a passthrough escape hatch, are open.
+- Resolved, moved out of scope: should unsupported effort be an error, a
+  warning, or silently dropped? Deciding what "unsupported" means per
+  endpoint requires per-endpoint data, so this question belongs to
+  [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md).
+  The scalar slice cannot answer it, and silently dropping remains the
+  failure mode the mapping task must prevent.
+- Resolved, moved out of scope: the logical value set. `unset` / `low` /
+  `medium` / `high` shipped at `src/toas/config_parsing.py:12`. The
+  endpoint in use accepts `xhigh` and `off` and rejects `medium`, so the
+  shipped set admits a rejected value and omits two accepted ones. This
+  was a guess about TOAS's vocabulary rather than any endpoint's, and no
+  better guess is available from one dev location. Accepted values are
+  per-endpoint data; the question does not resolve at the logical layer.
+  Whether to admit `minimal` is likewise unmotivated until a mapping
+  exists to hold it.
 - Per-endpoint suppression spelling. The scalar needs a way for an
   endpoint to say "do not send `reasoning_effort`." A separate
   `effort = "none"` value is simplest but collides semantically with
@@ -348,8 +369,11 @@ Explicitly out of scope:
   boundary.
 - Target selection preserves effort, and `/config show models` plus
   `/model targets` report the effective effort rather than omitting it.
-- An effort value the active backend does not support is surfaced to the
-  operator rather than dropped silently.
+- Superseded and moved to
+  [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md):
+  an effort value the active backend does not support is surfaced rather
+  than dropped. Surfacing requires knowing what that backend supports,
+  which is per-endpoint data this task does not carry.
 - An endpoint that rejects `chat_template_kwargs` is configurable
   explicitly, without depending on `enabled` meaning "send nothing."
 - "Thinking on" is asserted rather than inherited. An endpoint whose
@@ -358,8 +382,11 @@ Explicitly out of scope:
 - Effort is unset by default and nothing effort-shaped is sent until an
   operator sets it.
 - Effort is settable per endpoint, not only globally.
-- No logical knob disappears quietly: it is sent, explicitly suppressed,
-  or reported unsupported for the active endpoint.
+- Split across two tasks. This task owes the first two outcomes: a knob
+  is sent, or explicitly suppressed by configuration. "Reported
+  unsupported for the active endpoint" is the third outcome and moves to
+  [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md),
+  since detecting it needs per-endpoint data.
 - The interaction between `thinking_mode`, `thinking_budget_tokens`, and
   `effort` is stated explicitly in code and tests, not left to
   whichever branch runs first.
@@ -482,9 +509,11 @@ expected shape and matches its siblings.
   guard there failed the coverage gate as unreachable, which is the honest
   signal rather than a test to write around it.
 - The unvalidated read path (`TargetGenerationOverrides(**values)` in
-  `config_overrides.py`) is why `backend_policy` defensively coerces every
-  field. Effort follows that existing design. Fixing the read path is a
-  pre-existing problem, out of scope here.
+  `config_overrides.py`, at lines 135 and 184) is why `backend_policy`
+  defensively coerces every field. Effort follows that existing design.
+  Fixing the read path is a pre-existing problem, out of scope here.
+  Filed as
+  [261213-unvalidated-target-generation-overlay-read-path](261213-unvalidated-target-generation-overlay-read-path.md).
 
 ### Still open
 
@@ -492,16 +521,20 @@ expected shape and matches its siblings.
   See the observed request composition and endpoint evidence below.
 - Per-endpoint dialect: this slice sends one spelling, `reasoning_effort`, to
   every endpoint. Endpoints wanting a different wire location need the
-  mapping layer.
+  mapping layer. Owned by
+  [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md).
 - Accepted value sets per endpoint. The wire spelling turned out portable
   across the endpoints in use, but the values are not: this endpoint takes
   `xhigh` and `off` and rejects `medium`. Accepted values are endpoint data
   of exactly the kind the mapping layer exists to hold, so the enum question
-  does not resolve at the logical layer.
+  does not resolve at the logical layer. Owned by
+  [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md).
 - Whether `low` versus `high` materially changes output. Both return 200 and
   both are accepted; acceptance is not behavioral effect. An operator who
   set `low` observed no reasoning change on a single turn, which is
   consistent with a weak template mapping but is not evidence of one.
+  Filed as
+  [261213-effort-behavioral-effect-unmeasured](261213-effort-behavioral-effect-unmeasured.md).
 
 ### Effort, thinking, and budget request composition — 2026-12-10
 
