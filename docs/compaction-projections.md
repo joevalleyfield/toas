@@ -82,8 +82,9 @@ the runtime for a deterministic date-and-objective name, offers that name for
 editing, and does nothing when the edited value is empty. On acceptance it
 opens the collision-safe successor path in Vim.
 
-The successor begins with the effective `session.bootstrap_prompt_ref` at
-the continuation parent. Stepping an exact session-start template such as
+The successor begins with the effective `session.bootstrap_prompt_ref`
+resolved from the submitted predecessor's matched history. Stepping an
+exact session-start template such as
 `/prompt code-fences` in a USER turn sets that seed for the branch. To
 preview the template without setting the seed, use `toas prompt code-fences`
 or step the prompt command in a CONTROL turn.
@@ -92,8 +93,10 @@ By default the successor
 retains a directly preceding concept graph, the compaction command and its
 assistant handoff, and later turns. Restoration entries are staged as
 editable `$ ...` command text in a user turn after the handoff. Review
-that turn before stepping it. Applicable shell grant changes appear in a
-visible policy overlay.
+that turn before stepping it. Applicable settings and shell grant changes
+appear in an editable policy overlay. Declarations already present in the
+retained turns can supply the setting there. Review both places before
+stepping the successor.
 
 Once Vim opens the new transcript, review it and step it when you're ready.
 You can still open the old transcript. To make another short transcript
@@ -106,10 +109,10 @@ successor messages. A later `/compact` followed by another explicit
 continuation repeats the same lifecycle. Rotation requires an explicit
 continuation request.
 
-Keep stepping the successor before stepping any other branch in that
-workspace. In the local CLI, a step on another branch can cause the next
-successor step to append its turns under the wrong parent, even after an
-earlier successor step attached correctly.
+When you return to a successor after stepping a sibling, ordinary step
+reuses a uniquely better matching prefix from the submitted transcript.
+A registered successor whose first step matches no turns starts at the
+virtual root. The successor relationship records creation provenance.
 
 Rotation safety is conservative:
 

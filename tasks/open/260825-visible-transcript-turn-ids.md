@@ -272,6 +272,10 @@ gate passed 4,878 tests, nine skips, 100% statement coverage, 17 acceptance
 scenarios, Ruff, and mypy. Scratch captures are in
 `/private/tmp/toas-policy-evidence`.
 
+The [continuation guide](../../docs/compaction-projections.md#explicit-vim-successor-continuation)
+now describes where carried settings are visible and how ordinary step
+binds when returning after a sibling step.
+
 ### Alignment correction — 2026-12-05
 
 The successor replays below are historical evidence. Their proposed
