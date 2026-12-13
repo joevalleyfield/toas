@@ -101,3 +101,8 @@ Keep the task open for the projection distinction. Given those same inputs,
 the RESULT should identify the saved script as a workspace file and the
 content-addressed script as a scratch artifact, matching disk and journal
 evidence after a fresh step.
+
+
+## Closure Rationale
+
+Completed across `kxrkysmr` (Phase 1 runtime/staging/runner refactor and `persist=` retirement) and `yovwsmqs` (Phase 3 cohesive top-down rewrite of `action-lane-fence-read_v1.txt` and `pragmatic-fence-read_v1.txt` after `261213-code-fence-native-replace-block-lane` landed). Verified via end-to-end `toas prompt session-start/templates/pragmatic-fence-read_v1`, `pytest -n 12` (100.00% coverage), `tests/acceptance`, `ruff`, and `mypy`.

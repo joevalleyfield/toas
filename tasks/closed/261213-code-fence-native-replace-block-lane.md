@@ -127,3 +127,8 @@ The protocol prompt fragment is load-bearing for this lane:
 3. Invalid headers, missing `search=` targets, missing `path=`, line-numbered `search=ib_...` mismatches, and orphaned anonymous `replace` fences are handled explicitly (clear diagnostics or defined stripping) rather than silently guessing or dropping the edit; same-turn `block_id=` lookup uses `scan_markdown_fences` so 4-backtick nested examples do not confuse resolution.
 4. Protocol prompt examples use valid increased outer backtick fence lengths and pass end-to-end inspection via `toas prompt ...`.
 5. `./scripts/check.sh` passes with 100% coverage on touched modules.
+
+
+## Closure Rationale
+
+Completed across `zzowuxnk` (`replace` fence activation, `replace_block` compilation, `scan_markdown_fences` / `.toas/scratch/` lookup, diagnostics, and tests) and `yovwsmqs` (4-backtick `inert` teaching examples in `action-lane-fence-read_v1.txt`, Example 4 update in `repo-work-modes-fence-read_v1.txt`, and retirement of `guidance/replace-block-indentation_v1` from `pragmatic-fence-read_v1.txt`). Verified via `toas prompt`, `pytest -n 12` (100.00% coverage), `tests/acceptance`, `ruff`, and `mypy`. Any future local-model prompt tuning or `replace_range` (`lines=`) extension can open a targeted follow-on.
