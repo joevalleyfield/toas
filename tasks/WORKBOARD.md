@@ -21,11 +21,16 @@ workspace default, and removing it from the predecessor before
 continuation carried the earlier matched 23. Equal-prefix authority and
 explicit historical source selection remain separate.
 
-Next, correct the [script artifact labels in RESULT](open/261213-unify-fence-verbs-and-prompt.md#operator-replay--2026-12-13).
-The verified CLI replay labeled both a saved workspace script and a retained
-scratch block “temporary.” The paths and artifact ID already identify
-their actual destinations. Use the saved and scratch cases to check the
-visible result against the files and journal.
+[Script artifact labels in RESULT](closed/261213-script-result-artifact-labels.md)
+now distinguish an existing script file from a retained scratch artifact.
+Fresh Python CLI replays matched both labels to the file on disk and the
+journal. Historical results with an explicit lifetime still use it.
+
+Decided (cycle). Next, fix [USER Bash save-and-run](open/261213-user-bash-save-and-run.md).
+A fresh CLI step saved the exact authored script, then refused to run it.
+The fence sends a staged path and the USER dispatcher requires inline
+script text. Verify that Bash runs the complete saved file, including
+after an append, and preserves the same USER execution authority.
 
 [Code-fences prompt continuity](closed/261212-handoff-reuse-code-fences-prompt.md)
 now carries an exact USER prompt selection into the successor. Fresh CLI
@@ -42,11 +47,10 @@ now capture stdout and stderr separately. A fresh assistant step wrote
 stdout to scratch and appended stderr to the named workspace file.
 The adoption preview kept both paths and preserved the journal prefix.
 
-[Unified executable fences](open/261213-unify-fence-verbs-and-prompt.md#operator-replay--2026-12-13)
-now stage plain exec scripts in content-addressed scratch storage. A fresh
-CLI replay verified save-and-run, the retired `persist=true` diagnostic, and
-a one-line native replacement. The RESULT labels a saved workspace script
-“temporary.” The fence task tracks correction of the rendered artifact label.
+[Unified executable fences](closed/261213-unify-fence-verbs-and-prompt.md#operator-replay--2026-12-13)
+stage plain Python exec scripts in content-addressed scratch storage. The
+fresh CLI replay verified Python save-and-run, the retired `persist=true`
+diagnostic, and a one-line native replacement.
 
 [RESULT fence ownership](closed/261211-remove-outer-result-wrapper.md)
 keeps the producer's sized fence intact when a Markdown file contains a

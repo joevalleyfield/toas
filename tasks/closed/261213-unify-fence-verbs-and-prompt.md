@@ -97,11 +97,11 @@ plain exec RESULT used the same label for the retained scratch block.
 Both tool results recorded the actual script path. The scratch execution
 also recorded `artifact_id=sc_ce62a293b2294098`. The rejected
 `persist=true` input produced no tool request or result.
-Keep the task open for the projection distinction. Given those same inputs,
-the RESULT should identify the saved script as a workspace file and the
-content-addressed script as a scratch artifact, matching disk and journal
-evidence after a fresh step.
-
+The [script RESULT follow-on](261213-script-result-artifact-labels.md)
+verified the corrected labels against disk and journal records. A separate
+[USER Bash save-and-run replay](../open/261213-user-bash-save-and-run.md)
+verified that the USER dispatcher rejects the staged path after the write.
+That task tracks the execution correction.
 
 ## Closure Rationale
 
