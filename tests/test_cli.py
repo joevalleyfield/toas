@@ -4975,6 +4975,7 @@ def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
 
 
 def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(monkeypatch, capsys, fake_shell_subprocess):
+    import toas.runtime.step_generation_runtime as sgr
     from toas.operator_api import llm_input_messages
 
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
@@ -4983,6 +4984,14 @@ def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(mo
     events_path = Path(".toas/events.jsonl")
     initial = "## TOAS:USER\n\nTypoo.\n\n## TOAS:ASSISTANT\n\nNoted.\n\n## TOAS:USER\n\n/shell add uname\n"
     inspect = "\n## TOAS:USER\n\n/shell list\n"
+    calls: list[list[dict]] = []
+
+    def fake_generate(messages, **_kwargs):
+        calls.append(messages)
+        return {"role": "assistant", "content": "Acknowledged.", "response": {"content": "Acknowledged."}}
+
+    monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
+
     session.write_text(initial + "/shell list\n", encoding="utf-8")
     cli.run_step()
     first = capsys.readouterr().out
@@ -4999,9 +5008,9 @@ def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(mo
     declaration = f"\n{acknowledgment}\n"
     session.write_text(initial.replace("Typoo", "Typo") + "/shell list\n" + declaration, encoding="utf-8")
     cli.run_step()
-    assert not capsys.readouterr().out
-    cli.run_step()
-    assert not capsys.readouterr().out
+    assert "Acknowledged." in capsys.readouterr().out
+    assert len(calls) == 1
+    assert any("Shell policy: add uname" in message["content"] for message in calls[0])
     assert any("Shell policy: add uname" in message["content"] for message in llm_input_messages(events_path=events_path).messages)
 
     adopted = session.read_text(encoding="utf-8").replace(declaration, declaration.replace("TOAS:USER", "TOAS:CONTROL"))
@@ -5019,7 +5028,7 @@ def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(mo
     assert events_path.read_bytes().startswith(original)
     events = _events_without_message_timestamps(events_path)
     assert sum(event.get("kind") == "command_request" and event["payload"]["args"][:1] == ["add"] for event in events) == 1
-    assert not any(event.get("kind") == "llm_call" for event in events)
+    assert sum(event.get("kind") == "llm_call" for event in events) == 1
 
 
 def test_session_shell_declarations_reduce_in_transcript_order(monkeypatch, capsys):

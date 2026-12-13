@@ -30,7 +30,7 @@ from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
 from .operator_command_registry import get_default_operator_command_registry
 from .operator_config_endpoint_ops import endpoint_declaration_update
-from .policy import session_shell_grant_edit, shell_declaration_events
+from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import (
     ReconciliationDiagnostics,
@@ -1509,7 +1509,7 @@ def _allows_generation_preview(candidate: dict) -> bool:
 
 
 def _handle_user_generation_fallback(*, step_mod, frontier: dict, consequences: list[dict], candidates: list[dict], working: list[dict], config, generate) -> bool:
-    if candidates or frontier["role"] != "user" or shell_declaration_events(frontier):
+    if candidates or frontier["role"] != "user":
         return False
     guarded = step_mod._generation_guard_result(working=working, config=config)
     if guarded is not None:

@@ -585,6 +585,7 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
+- **[T261213-allow-user-shell-policy-generation]** Allow generation on USER shell policy declarations
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
