@@ -13,12 +13,19 @@ steps with and without a prior sibling gave the same ancestry and command
 audit. Removing the carried directory restored the workspace directory.
 Keeping the declaration applied it.
 
-Next, fix [policy serialization during successor construction](open/260825-visible-transcript-turn-ids.md#successor-construction-serializes-a-siblings-scalar-policy--2026-12-13).
-Continuing an explicit predecessor after a sibling step put the sibling's
-timeout of 47 in the new transcript. The source's replayed 31 masked it
-until removed. Resolve the staged policy using the chosen predecessor's
-matched prefix and declarations. Equal-prefix authority and explicit
-historical source selection remain separate.
+[Policy serialization during successor construction](open/260825-visible-transcript-turn-ids.md#successor-construction-serializes-a-siblings-scalar-policy--2026-12-13)
+now reads the submitted predecessor's matched history. Fresh CLI replays
+produced identical successor bytes in both sibling orders. Keeping the
+replayed timeout applied 31, removing it from the successor restored the
+workspace default, and removing it from the predecessor before
+continuation carried the earlier matched 23. Equal-prefix authority and
+explicit historical source selection remain separate.
+
+Next, correct the [script artifact labels in RESULT](open/261213-unify-fence-verbs-and-prompt.md#operator-replay--2026-12-13).
+The verified CLI replay labeled both a saved workspace script and a retained
+scratch block “temporary.” The paths and artifact ID already identify
+their actual destinations. Use the saved and scratch cases to check the
+visible result against the files and journal.
 
 [Code-fences prompt continuity](closed/261212-handoff-reuse-code-fences-prompt.md)
 now carries an exact USER prompt selection into the successor. Fresh CLI
