@@ -345,15 +345,18 @@ Explicitly out of scope, and now filed as separate work:
   per-endpoint data; the question does not resolve at the logical layer.
   Whether to admit `minimal` is likewise unmotivated until a mapping
   exists to hold it.
-- Per-endpoint suppression spelling. The scalar needs a way for an
-  endpoint to say "do not send `reasoning_effort`." A separate
-  `effort = "none"` value is simplest but collides semantically with
-  "unset"; a distinct boolean trait is clearer but adds a second field to
-  every endpoint's surface.
-- Whether effort and `thinking_mode` should be reconciled in this task or
-  left independent. Leaving them independent is smaller, but it ships a
-  third field alongside a `thinking_mode` that already fails to assert
-  "on."
+- Resolved by the three-state model recorded in Implementation Progress:
+  `None` in an override means inherit, concrete `"unset"` means do not
+  send, and a concrete level means send. An endpoint suppresses a global
+  effort with `effort = "unset"` and needs no second field. Verified in
+  `model_targets.py`, where both overlay dicts filter on
+  `if value is not None`.
+- Resolved as decided, with a consequence recorded below: effort and
+  `thinking_mode` stay independent here.
+  `test_generation_policy_from_config_leaves_thinking_mode_orthogonal_to_effort`
+  records the decision, and reconciling requires the per-endpoint
+  dialect knowledge this task lacks. Independence is necessary but not
+  sufficient — see the `thinking_mode = "enabled"` finding.
 - Deferred to the mapping follow-on, and recorded above rather than
   re-litigated here: authoring surface for a nested table,
   `[[llm.endpoints]]` persister shape, and target-versus-endpoint
@@ -456,6 +459,14 @@ the affirmative "assert no reasoning" state the Desired Reality section
 asks for and is currently unreachable. Whether to widen the enum to the
 union is an open design question, not a fix to apply here.
 
+The `off` row is not corroborated by the validation text quoted above,
+which lists supported levels as `low, high, xhigh`. Either `off` was probed
+separately and that probe is not recorded here, or the row was inferred
+from what Desired Reality wants rather than measured. Treat it as assumed
+until a probe says otherwise: the mapping task's second acceptance
+criterion, that `off` is reachable on the endpoint that accepts it,
+depends on it.
+
 Invalid values pass through to endpoint rejection rather than being coerced
 to `unset`, because coercion is the silent-drop failure mode this task exists
 to prevent. Validation happens at the config boundary, not in the translator.
@@ -514,6 +525,22 @@ expected shape and matches its siblings.
   Fixing the read path is a pre-existing problem, out of scope here.
   Filed as
   [261213-unvalidated-target-generation-overlay-read-path](261213-unvalidated-target-generation-overlay-read-path.md).
+- `thinking_mode = "enabled"` sends no thinking attribute at all.
+  `backend_policy.py:41-47` branches `disabled` to `NO_THINKING`, budget > 0
+  to a budget dict, and otherwise to `None`, so `enabled` with budget 0 reaches
+  the `else` and sends nothing. `NO_THINKING` is the only affirmative thinking
+  attribute in the codebase. The 2026-12-10 composition table recorded this
+  empirically: unset / enabled / 0 with no controls observed. That is the
+  criterion "'Thinking on' is asserted rather than inherited" failing exactly
+  as written, and it needs no per-endpoint data to fix: the affirmative state
+  is missing, not unknown.
+- `/config show models` and `/model targets` omit effort, but not for the same
+  reason. `_config_models_overview` renders `fallback_thinking` and
+  `fallback_max_tokens`, so effort is a missing sibling in a surface that does
+  report generation fields. `_render_target_list_lines` renders only `id`,
+  `endpoint`, and `model`, so that surface renders no generation field at all
+  and its half of the criterion asks for a category, not a field. Scope item 5
+  covers both; neither is built.
 
 ### Still open
 

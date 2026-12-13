@@ -68,8 +68,12 @@ supplies the per-endpoint value evidence this table holds.
   path plus an optional literal covers every dialect observed so far.
 - Per-model capability discovery and live probing, unless it is the method used to
   fill the table.
-- The scalar criteria in the parent: suppression spelling, thinking-on assertion,
-  effort/thinking/budget composition, and `/config show` rendering.
+- The scalar criteria in the parent: thinking-on assertion, effort/thinking/budget
+  composition, and `/config show` rendering. Suppression spelling was listed here
+  as well but the parent has resolved it: its three-state override model spells
+  suppression (`None` inherits, concrete `"unset"` suppresses), verified in
+  `model_targets.py`. The parent still owes an explicit suppression configuration
+  for `chat_template_kwargs`, which is a different knob from effort.
 - The unvalidated overlay read path. That is
   [261213-unvalidated-target-generation-overlay-read-path](261213-unvalidated-target-generation-overlay-read-path.md).
 
