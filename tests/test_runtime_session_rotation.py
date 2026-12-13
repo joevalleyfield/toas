@@ -1360,3 +1360,46 @@ def test_ordinary_step_uses_only_unambiguous_better_prefix(
         assert frontier["parent"] == "n1"
     assert request["related_to"] == frontier["id"]
     assert result["related_to"] == request["payload"]["id"]
+
+
+@pytest.mark.parametrize("step_sibling", [False, True])
+def test_first_successor_step_without_match_uses_virtual_root(tmp_path, monkeypatch, capsys, step_sibling):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "source-dir").mkdir()
+    (tmp_path / "sibling-dir").mkdir()
+    predecessor, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
+    journal = predecessor.with_name("events.jsonl")
+    predecessor.write_text(
+        predecessor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\n/cd source-dir\n", encoding="utf-8",
+    )
+    cli.run_step(session_path=str(predecessor))
+    assert str(tmp_path / "source-dir") in capsys.readouterr().out
+    outcome = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="fresh")
+    successor = tmp_path / outcome["successor_path"]
+    carry = successor.read_text(encoding="utf-8")
+    assert carry.rstrip().endswith("/cd source-dir")
+    submitted = carry.rstrip().removesuffix("/cd source-dir").rstrip() + "\n\n## TOAS:USER\n\n/pwd\n"
+    successor.write_text(submitted, encoding="utf-8")
+    if step_sibling:
+        sibling = predecessor.with_name("sibling.md")
+        sibling.write_text("## TOAS:USER\n\n/cd sibling-dir\n", encoding="utf-8")
+        cli.run_step(session_path=str(sibling))
+        assert str(tmp_path / "sibling-dir") in capsys.readouterr().out
+    before = journal.read_bytes()
+
+    cli.run_step(session_path=str(successor))
+
+    assert f"\n{tmp_path}\n" in capsys.readouterr().out
+    assert successor.read_text(encoding="utf-8") == submitted
+    assert journal.read_bytes().startswith(before)
+    tail = read_log(str(journal))[len(before.splitlines()):]
+    *turns, request, result = tail
+    assert turns[0]["parent"] == "n0"
+    assert turns[-1]["content"] == "/pwd"
+    assert request["kind"] == "command_request"
+    assert request["payload"].get("target_head_id") is None
+    assert request["related_to"] == turns[-1]["id"]
+    assert result["kind"] == "command_result"
+    assert result["related_to"] == request["payload"]["id"]

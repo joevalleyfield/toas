@@ -185,13 +185,10 @@ the predecessor marker in projected model input. The ordinary A → B → A
 replay audited the return against A. The predecessor and submitted bytes and
 journal prefixes remained intact.
 
-The first-step zero-match case still derives context from the ambient
-journal. The next engineering action is to bring that case under the
-documented virtual-root and baseline-policy contract while retaining the
-legacy rotation boundary. Before assigning policy for equal-length matches
-with distinct durable endpoints, verify whether prior declarations or
-adoption evidence can distinguish them. This slice preserves existing
-fallbacks for zero matches and ties.
+This slice preserved the original fallback for zero matches and ties. The
+first-step successor correction below now handles the zero-match case. Before
+assigning policy for equal-length matches with distinct durable endpoints,
+verify whether prior declarations or adoption evidence can distinguish them.
 
 The full gate passed on macOS with Python 3.12.13: 4,870 tests, nine
 skips, 100% statement coverage, all 17 acceptance cases, Ruff and mypy.
@@ -201,6 +198,39 @@ three new public-path checks passed with the fix.
 Fresh CLI captures from before and after the fix are in
 `/private/tmp/toas-successor-01a26dc9-evidence`, under `tmpnvoyw8ry` and
 `tmpuuxfo142`. The full gate is recorded in `check-final.log`.
+
+### First successor step with zero matching turns — 2026-12-13
+
+Verified on `331c66f2`. In the standalone CLI replay above, replace the
+predecessor's final USER body with `/cd source-dir` after running
+`mkdir source-dir sibling-dir`. Continue before stepping any sibling.
+Remove the generated trailing USER turn containing only `/cd source-dir`,
+append a new USER turn with `/pwd`, and step the successor for the first
+time. Repeat after stepping a distinct sibling ending with `/cd sibling-dir`.
+
+Before the fix, the control appended the successor beneath the predecessor
+and reported `source-dir` despite the removed declaration. The interleaved
+arm branched at `n0` and reported the workspace directory, but the `/pwd`
+audit still named the sibling. Both arms now append at `n0`, report the
+workspace directory, and attach the command request to the successor's
+own frontier without an ambient target. Keeping the authored
+`/cd source-dir` applies it. Check that the original transcript bytes and journal
+prefix remain intact and that `toas llm-input FRONTIER_ID` contains the
+successor turn without either historical branch's earlier turns.
+
+The registered successor comparison view now scopes a zero-match step to
+the virtual root. The existing comparison log remains available for authored
+declaration replay, including cached `/config load` evidence. The predecessor
+record still supplies comparison-view information and provenance. Ordinary
+transcripts without a successor record, explicit selectors, positive matches,
+ties, and legacy rotation comparisons retain their existing behavior.
+
+A separate CLI pass journaled the sibling's session timeout of 47. The
+successor's first `/config show shell.assistant_timeout_s --sources` showed
+the workspace baseline of 12 and attributed it to `.toas/config.toml`.
+The public regression covers both branch orders. Full `scripts/check.sh`
+passed on macOS with Python 3.12.13 (4,872 tests, nine skips, 100% statement
+coverage, all 17 acceptance cases, Ruff and mypy).
 
 ### Alignment correction — 2026-12-05
 

@@ -92,6 +92,7 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
     stream_state: dict[str, object],
     injected_control_command: str | None = None,
     writeback_transcript: str | None = None,
+    bind_parent: str | None = None,
 ) -> StepPersistenceResult:
     _, persisted_message_nodes, result_nodes = deps.split_append_nodes(append_set)
     if injected_control_command is not None and not has_durable_mutation(result_nodes, persisted_message_nodes):
@@ -116,6 +117,9 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
                 apply_newline_style_fn=deps.apply_newline_style,
             )
 
+        if bind_parent is not None and persisted_message_nodes:
+            # An empty selected lineage starts at the root, even with other journal heads.
+            persisted_message_nodes[0] = {"parent": bind_parent, **persisted_message_nodes[0]}
         materialized = deps.persist_messages_and_llm_calls(events_path, persisted_message_nodes)
         frontier: dict | None = None
         ordered_execution = any("_executed_intent" in node for node in result_nodes)

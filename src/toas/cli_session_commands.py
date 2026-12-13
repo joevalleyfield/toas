@@ -136,6 +136,7 @@ def _persist_step_outputs(
     on_projection_delta: Callable[[str], None] | None = None,
     injected_control_command: str | None = None,
     writeback_transcript: str | None = None,
+    bind_parent: str | None = None,
 ) -> str:
     persistence = persist_step_outputs_runtime(
         events_path=events_path,
@@ -151,6 +152,7 @@ def _persist_step_outputs(
         stream_state=stream_state,
         injected_control_command=injected_control_command,
         writeback_transcript=writeback_transcript,
+        bind_parent=bind_parent,
     )
     if on_projection_nodes is not None:
         on_projection_nodes(persistence.projection_nodes)
@@ -410,6 +412,7 @@ def run_step(
         on_projection_nodes=on_projection_nodes,
         on_projection_delta=on_projection_delta,
         injected_control_command=control,
+        bind_parent=runtime_ctx["bind_parent"],
     )
 
     from . import step as step_mod

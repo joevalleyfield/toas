@@ -15,6 +15,7 @@ from ..config import (
     load_file_config_with_diagnostics,
 )
 from ..graph import (
+    _VIRTUAL_ROOT_SENTINEL_ID,
     active_command_context,
     active_policy_state,
     active_workspace_scope,
@@ -161,18 +162,22 @@ def _session_boundaries(events: list[dict], requested_path: str | None) -> list[
     return boundaries
 
 
-def _bind_index(lineage: list[dict], boundaries: list[tuple[str, int]]) -> int:
+def _bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tuple[int, int | None]:
     positions = {event["id"]: index for index, event in enumerate(lineage)}
-    return next((positions[identity] + offset for identity, offset in boundaries if identity in positions), 0)
+    return next(
+        ((positions[identity] + offset, offset) for identity, offset in boundaries if identity in positions),
+        (0, None),
+    )
 
 
 def _better_reconciled_prefix(
     events: list[dict], turns: list[dict], lineage: list[dict], bind_index: int, boundaries: list[tuple[str, int]],
-) -> tuple[list[dict], int]:
-    """Select a strictly better match with one durable comparison boundary."""
+    *, successor_view: bool,
+) -> tuple[list[dict], int, bool]:
+    """Return the comparison lineage and whether the transcript starts at the virtual root."""
     incumbent_length = _lcp(turns, lineage[bind_index:])
     if incumbent_length == len(turns):
-        return lineage, bind_index
+        return lineage, bind_index, False
 
     incumbent_head = lineage[-1]["id"] if lineage else None
     best_length = incumbent_length
@@ -181,7 +186,7 @@ def _better_reconciled_prefix(
         if head["id"] == incumbent_head:
             continue
         candidate = message_lineage(events, head_id=head["id"])
-        start = _bind_index(candidate, boundaries)
+        start, _ = _bind_boundary(candidate, boundaries)
         length = _lcp(turns, candidate[start:])
         if length <= incumbent_length or length < best_length:
             continue
@@ -193,8 +198,9 @@ def _better_reconciled_prefix(
         best_prefixes[prefix[-1]["id"]] = (prefix, start)
 
     if len(best_prefixes) == 1:
-        return next(iter(best_prefixes.values()))
-    return lineage, bind_index
+        prefix, start = next(iter(best_prefixes.values()))
+        return prefix, start, False
+    return lineage, bind_index, best_length == 0 and successor_view
 
 
 def build_runtime_context(
@@ -212,9 +218,13 @@ def build_runtime_context(
         requested_path = _workspace_relative_path(session_path, workdir=root)
         boundaries = _session_boundaries(events, requested_path)
     lineage = message_lineage(events, head_id=selected_head)
-    bind_index = _bind_index(lineage, boundaries)
-    if ordinary_turns and selected_head is None:
-        lineage, bind_index = _better_reconciled_prefix(events, ordinary_turns, lineage, bind_index, boundaries)
+    bind_index, boundary_offset = _bind_boundary(lineage, boundaries)
+    starts_at_root = False
+    if ordinary_turns and selected_head is None and lineage:
+        lineage, bind_index, starts_at_root = _better_reconciled_prefix(
+            events, ordinary_turns, lineage, bind_index, boundaries,
+            successor_view=boundary_offset != 0 and any(offset == 1 for _, offset in boundaries),
+        )
     log = [
         {
             "role": event["role"], "content": event["content"], "id": event.get("id"),
@@ -222,6 +232,10 @@ def build_runtime_context(
         }
         for event in lineage
     ]
+    # The comparison log can still identify a replayed declaration on a rewritten branch.
+    if starts_at_root:
+        lineage = []
+    bind_parent = _VIRTUAL_ROOT_SENTINEL_ID if starts_at_root else None
     lineage_ids: set[str] = {str(event["id"]) for event in lineage if event.get("id")}
     head_id = lineage[-1].get("id") if lineage else None
     command_cwd, previous_command_cwd = active_command_context(events, head_id=head_id, lineage_ids=lineage_ids)
@@ -232,7 +246,7 @@ def build_runtime_context(
             "head_id": head_id,
             "lineage_len": len(lineage),
             "bind_index": bind_index,
-            "bind_parent": None,
+            "bind_parent": bind_parent,
             "storage_tip_parent": None,
             "anchor_index": None,
             "transcript_len": len(normalized_transcript),
@@ -248,7 +262,7 @@ def build_runtime_context(
         "workspace_mode": workspace_mode,
         "workspace_roots": workspace_roots,
         "bind_index": bind_index,
-        "bind_parent": None,
+        "bind_parent": bind_parent,
         "storage_tip_parent": None,
         "anchor_index": None,
     }
