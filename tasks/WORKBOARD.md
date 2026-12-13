@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-12
+> **Last Sync:** 2026-12-13
 
 ## 0. Manual Triage
 
@@ -589,6 +589,7 @@ Neither dated vote is a literal current queue.
 - **[T261213-effort-behavioral-effect-unmeasured]** Measure whether effort level changes model output
 - **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
+- **[T261213-task-minting-friction]** Make task minting match the repository workflow
 - **[T261213-unify-fence-verbs-and-prompt]** Unify fence verbs, retire `persist=true`, and rewrite fence-lane prompt
 - **[T261213-unvalidated-target-generation-overlay-read-path]** Validate the target generation overlay read path
 <!-- WORKBOARD:NOW:END -->
