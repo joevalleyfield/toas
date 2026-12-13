@@ -300,6 +300,7 @@ def run_step(
         normalized_transcript=normalized_transcript,
         session_path=resolved_session_path,
         workdir=Path.cwd(),
+        ordinary_turns=None if episode_closed else turns,
         selected_head=(
             _derive_best_prefix_head_id(events=events, normalized_transcript=normalized_transcript)
             if episode_closed else None

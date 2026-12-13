@@ -18,8 +18,10 @@ from ..graph import (
     active_command_context,
     active_policy_state,
     active_workspace_scope,
+    list_heads,
+    message_lineage,
 )
-from ..transcript import parse_transcript_document, transcript_directive_matches
+from ..transcript import _lcp, parse_transcript_document, transcript_directive_matches
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 
 logger = logging.getLogger(__name__)
@@ -136,6 +138,65 @@ def _workspace_relative_path(path: str | Path, *, workdir: Path) -> str | None:
         return None
 
 
+def _session_boundaries(events: list[dict], requested_path: str | None) -> list[tuple[str, int]]:
+    boundaries = []
+    for event in reversed(events):
+        payload = event.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        successor_path = payload.get("successor_path")
+        if not isinstance(successor_path, str) or successor_path != requested_path:
+            continue
+        if event.get("kind") == "session_successor":
+            candidate = payload.get("continuation_parent_id")
+            offset = 1
+        elif event.get("kind") == "session_rotation":
+            boundary_ids = payload.get("boundary_message_ids")
+            candidate = boundary_ids[0] if isinstance(boundary_ids, list) and boundary_ids else None
+            offset = 0
+        else:
+            continue
+        if isinstance(candidate, str):
+            boundaries.append((candidate, offset))
+    return boundaries
+
+
+def _bind_index(lineage: list[dict], boundaries: list[tuple[str, int]]) -> int:
+    positions = {event["id"]: index for index, event in enumerate(lineage)}
+    return next((positions[identity] + offset for identity, offset in boundaries if identity in positions), 0)
+
+
+def _better_reconciled_prefix(
+    events: list[dict], turns: list[dict], lineage: list[dict], bind_index: int, boundaries: list[tuple[str, int]],
+) -> tuple[list[dict], int]:
+    """Select a strictly better match with one durable comparison boundary."""
+    incumbent_length = _lcp(turns, lineage[bind_index:])
+    if incumbent_length == len(turns):
+        return lineage, bind_index
+
+    incumbent_head = lineage[-1]["id"] if lineage else None
+    best_length = incumbent_length
+    best_prefixes: dict[str, tuple[list[dict], int]] = {}
+    for head in list_heads(events):
+        if head["id"] == incumbent_head:
+            continue
+        candidate = message_lineage(events, head_id=head["id"])
+        start = _bind_index(candidate, boundaries)
+        length = _lcp(turns, candidate[start:])
+        if length <= incumbent_length or length < best_length:
+            continue
+        if length > best_length:
+            best_prefixes.clear()
+            best_length = length
+        # Only reconciled turns can supply command and policy context.
+        prefix = candidate[:start + length]
+        best_prefixes[prefix[-1]["id"]] = (prefix, start)
+
+    if len(best_prefixes) == 1:
+        return next(iter(best_prefixes.values()))
+    return lineage, bind_index
+
+
 def build_runtime_context(
     *,
     events: list[dict],
@@ -143,10 +204,17 @@ def build_runtime_context(
     session_path: str | Path | None = None,
     workdir: str | Path | None = None,
     selected_head: str | None = None,
+    ordinary_turns: list[dict] | None = None,
 ):
-    from ..graph import message_lineage
-
+    boundaries = []
+    if session_path is not None:
+        root = Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
+        requested_path = _workspace_relative_path(session_path, workdir=root)
+        boundaries = _session_boundaries(events, requested_path)
     lineage = message_lineage(events, head_id=selected_head)
+    bind_index = _bind_index(lineage, boundaries)
+    if ordinary_turns and selected_head is None:
+        lineage, bind_index = _better_reconciled_prefix(events, ordinary_turns, lineage, bind_index, boundaries)
     log = [
         {
             "role": event["role"], "content": event["content"], "id": event.get("id"),
@@ -154,39 +222,7 @@ def build_runtime_context(
         }
         for event in lineage
     ]
-    bind_index = 0
-    boundary_message_id = None
-    bind_after_boundary = False
     lineage_ids: set[str] = {str(event["id"]) for event in lineage if event.get("id")}
-    if session_path is not None:
-        root = Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
-        requested_path = _workspace_relative_path(session_path, workdir=root)
-        for event in reversed(events):
-            payload = event.get("payload")
-            if not isinstance(payload, dict):
-                continue
-            successor_path = payload.get("successor_path")
-            if not isinstance(successor_path, str) or successor_path != requested_path:
-                continue
-            if event.get("kind") == "session_successor":
-                candidate = payload.get("continuation_parent_id")
-                candidate_is_successor_parent = True
-            elif event.get("kind") == "session_rotation":
-                boundary_ids = payload.get("boundary_message_ids")
-                candidate = boundary_ids[0] if isinstance(boundary_ids, list) and boundary_ids else None
-                candidate_is_successor_parent = False
-            else:
-                continue
-            if isinstance(candidate, str) and candidate in lineage_ids:
-                boundary_message_id = candidate
-                bind_after_boundary = candidate_is_successor_parent
-                break
-    if boundary_message_id is not None:
-        boundary_index = next(
-            (index for index, event in enumerate(lineage) if event.get("id") == boundary_message_id),
-            0,
-        )
-        bind_index = boundary_index + int(bind_after_boundary)
     head_id = lineage[-1].get("id") if lineage else None
     command_cwd, previous_command_cwd = active_command_context(events, head_id=head_id, lineage_ids=lineage_ids)
     workspace_mode, workspace_roots = active_workspace_scope(events, head_id=head_id, lineage_ids=lineage_ids)

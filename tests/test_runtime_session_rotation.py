@@ -1281,3 +1281,82 @@ def test_continuation_policy_overlay_waits_for_user_step_and_stays_out_of_model_
     else:
         assert not capabilities
     assert not any("/shell add" in message["content"] or "shell grant updated" in message["content"] for message in envelope)
+
+
+def test_resuming_successor_uses_matched_prefix_after_sibling(tmp_path, monkeypatch, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    predecessor, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
+    events_path = str(predecessor.parent / "events.jsonl")
+    outcome = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="resume")
+    successor = tmp_path / outcome["successor_path"]
+    successor_prefix = successor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\nFirst action.\n\n/pwd\n"
+    successor.write_text(successor_prefix, encoding="utf-8")
+    cli.run_step(session_path=str(successor))
+    projected = capsys.readouterr().out
+    first = next(event for event in read_log(events_path) if event.get("content") == "First action.\n\n/pwd")
+
+    successor.write_text(successor_prefix + "\n## TOAS:USER\n\n/cd other\n", encoding="utf-8")
+    (tmp_path / "other").mkdir()
+    cli.run_step(session_path=str(successor))
+    capsys.readouterr()
+
+    sibling = predecessor.with_name("sibling.md")
+    sibling.write_text("## TOAS:USER\n\nSibling action.\n\n/pwd\n", encoding="utf-8")
+    cli.run_step(session_path=str(sibling))
+    capsys.readouterr()
+    before = Path(events_path).read_bytes()
+    submitted = successor_prefix + "\n" + projected + "\n## TOAS:USER\n\nBack again.\n\n/pwd\n"
+    successor.write_text(submitted, encoding="utf-8")
+
+    cli.run_step(session_path=str(successor))
+
+    stdout = capsys.readouterr().out
+    assert f"\n{tmp_path}\n" in stdout
+    assert str(tmp_path / "other") not in stdout
+    assert successor.read_text(encoding="utf-8") == submitted
+    assert Path(events_path).read_bytes().startswith(before)
+    tail = read_log(events_path)[len(before.splitlines()):]
+    adopted, frontier, request, result = tail
+    assert adopted["parent"] == first["id"]
+    assert frontier["parent"] == adopted["id"]
+    assert frontier["content"] == "Back again.\n\n/pwd"
+    assert request["kind"] == "command_request"
+    assert request["payload"]["target_head_id"] == first["id"]
+    assert request["related_to"] == frontier["id"]
+    assert result["kind"] == "command_result"
+    assert result["related_to"] == request["payload"]["id"]
+
+
+@pytest.mark.parametrize("same_boundary", [True, False])
+def test_ordinary_step_uses_only_unambiguous_better_prefix(
+    tmp_path, monkeypatch, same_boundary,
+):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir()
+    journal = str(session.parent / "events.jsonl")
+    write_message_events(
+        journal,
+        [
+            {"id": "n1", "parent": "n0", "role": "user", "content": "Returning prefix."},
+            {"id": "n2", "parent": "n1", "role": "assistant", "content": "One later branch."},
+            {"id": "n3", "parent": "n0", "role": "user", "content": "Second root." if same_boundary else "Returning prefix."},
+            {"id": "n4", "parent": "n1" if same_boundary else "n3", "role": "assistant", "content": "Another later branch."},
+            {"id": "n5", "parent": "n0", "role": "user", "content": "Incumbent sibling."},
+        ],
+    )
+    session.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+
+    cli.run_step(session_path=str(session))
+
+    *_, frontier, request, result = read_log(journal)
+    assert frontier["content"] == "/pwd"
+    assert request["payload"]["target_head_id"] == ("n1" if same_boundary else "n5")
+    if same_boundary:
+        assert frontier["parent"] == "n1"
+    assert request["related_to"] == frontier["id"]
+    assert result["related_to"] == request["payload"]["id"]

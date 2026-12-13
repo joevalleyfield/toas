@@ -66,6 +66,142 @@ defined packet policy rather than inheriting human decoration choices.
 
 ## Progress
 
+### Returning to an adopted successor after a sibling step — 2026-12-13
+
+Verified at `93b37861`. A successor with an already accepted prefix can
+re-import that prefix from the virtual root after a sibling step. The
+command still succeeds, but its audit targets the sibling and the resulting
+model-input projection loses the predecessor marker seen before interleaving.
+Reuse the successor prefix that the submitted transcript matches. The
+[alignment correction](#alignment-correction--2026-12-05) governs this
+replay. The registered parent is provenance.
+
+In each arm, a fresh CLI stepped an authored handoff fixture, created a
+successor, stepped its first `/pwd`, adopted stdout and appended a separate
+USER turn ending in `/pwd`. The interleaved arm stepped an independent
+sibling between the two successor steps.
+
+| Result of the returning step | No sibling | Sibling after first successor step |
+| --- | --- | --- |
+| New durable messages | Two, adopted output and the new frontier | Eight, including six already accepted turns |
+| Parent of first append | Last message of the first successor step | Virtual root `n0` |
+| Command request target | Last message of the first successor step | Sibling frontier |
+| `llm-input` of new frontier | Both successor markers and predecessor marker | Both successor markers, predecessor marker absent |
+
+Both arms emitted the correct directory and one linked successful command
+request and result on the returning step. Neither projection included the
+sibling marker. Predecessor and submitted transcript files remained
+byte-identical across each command, each journal write preserved its prefix,
+and there were no model calls. In a third arm, placing the sibling before the
+first successor step made that step start from `n0` and target the sibling
+in its audit. Starting a shortened transcript at `n0` when it has no LCP is
+expected. Using the recent sibling as its audit context exposes the same
+context-selection defect. Without the intervening sibling, the current
+first step inherited the registered parent despite the shortened file failing
+to match earlier source turns. The recorded parent cannot settle the fix.
+
+#### Standalone CLI replay
+
+Run in an empty local workspace with TOAS on PATH. Repeat in a second empty
+workspace omitting the sibling step. The assistant handoff is authored to
+avoid a model call.
+
+```sh
+export TOAS_RPC_MODE=off
+mkdir -p .toas
+cat > .toas/session.md <<'EOF'
+## TOAS:USER
+
+Predecessor-only marker.
+
+## TOAS:ASSISTANT
+
+Earlier answer.
+
+## TOAS:USER
+
+/compact
+
+## TOAS:ASSISTANT
+
+# Handoff Summary
+
+## Current Objective
+Continue the fixture.
+
+## Context to Preserve Verbatim
+
+### Files to Restore
+
+### Commands to Run
+
+## TOAS:USER
+
+Predecessor frontier.
+
+/pwd
+EOF
+toas step
+toas session continue --name carry
+successor=.toas/session-carry.md
+printf '\n\n## TOAS:USER\n\nSuccessor first marker.\n\n/pwd\n' >> "$successor"
+toas step --session "$successor" > first.out
+cp .toas/events.jsonl first.jsonl
+printf '\n' >> "$successor"
+cat first.out >> "$successor"
+printf '\n\n## TOAS:USER\n\nSuccessor return marker.\n\n/pwd\n' >> "$successor"
+printf '## TOAS:USER\n\nSibling-only marker.\n\n/pwd\n' > sibling.md
+toas step --session sibling.md
+cp .toas/events.jsonl before-return.jsonl
+toas step --session "$successor"
+jq -s 'map(select(.kind == "command_request")) | last' .toas/events.jsonl
+frontier=$(jq -sr 'map(select(.kind == "command_request")) | last.related_to' .toas/events.jsonl)
+toas llm-input "$frontier"
+```
+
+The last message in `first.jsonl` is the expected append parent and command
+target on return. Compare the records after `before-return.jsonl` with the
+control. The number of old messages copied can vary with staged local
+restoration turns. The replay with no successor at all (A and B with a
+shared first turn, distinct `/pwd` turns, then a new `/pwd` appended to A)
+also audited the return against B even though content-addressed writes reused
+A's prefix. An append-parent check alone misses this inconsistency.
+
+#### Implemented slice and remaining boundary
+
+Ordinary step now reuses a strictly longer positive match if its best
+matches identify one durable boundary. Candidate comparison applies the
+existing transcript view for each lineage. The selected prefix ends at the
+match before command context and model settings are derived. The public
+regression steps a later `/cd other` on the matched lineage, steps a sibling,
+then returns without that `/cd` and verifies the working directory, append
+parent and audit target. Two legacy-journal fixtures exercise multiple leaves
+sharing one matched boundary and legacy roots with matching text and different
+IDs. The latter retains the existing fallback.
+
+In the fixed fresh CLI replay, returning after a sibling appended the same
+two turns as the control, targeted the previous successor frontier and kept
+the predecessor marker in projected model input. The ordinary A → B → A
+replay audited the return against A. The predecessor and submitted bytes and
+journal prefixes remained intact.
+
+The first-step zero-match case still derives context from the ambient
+journal. The next engineering action is to bring that case under the
+documented virtual-root and baseline-policy contract while retaining the
+legacy rotation boundary. Before assigning policy for equal-length matches
+with distinct durable endpoints, verify whether prior declarations or
+adoption evidence can distinguish them. This slice preserves existing
+fallbacks for zero matches and ties.
+
+The full gate passed on macOS with Python 3.12.13: 4,870 tests, nine
+skips, 100% statement coverage, all 17 acceptance cases, Ruff and mypy.
+The `/cd other` regression failed on the original implementation, and all
+three new public-path checks passed with the fix.
+
+Fresh CLI captures from before and after the fix are in
+`/private/tmp/toas-successor-01a26dc9-evidence`, under `tmpnvoyw8ry` and
+`tmpuuxfo142`. The full gate is recorded in `check-final.log`.
+
 ### Alignment correction — 2026-12-05
 
 The successor replays below are historical evidence. Their proposed
