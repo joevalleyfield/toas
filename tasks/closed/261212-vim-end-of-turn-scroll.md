@@ -30,3 +30,21 @@ Replayed in real Vim (`vim -u NONE -N -n`, 10×80 pty, `winheight=9`) calling `s
   - explicit `zt` (`orig_topline == orig_lnum`): `lnum=19 topline=19 w0=19 w$=19` (preserved).
   - scrolled back mid-region (`lnum=15 topline=10`): `lnum=15 topline=10 w0=10 w$=18` (preserved).
   - shrink shorter than window (`new_last=6`): `lnum=6 topline=1 w0=1 w$=6` (entire buffer visible).
+
+## Public command verification (2026-12-12)
+
+A real Vim terminal exercised `:ToasStep` and its watch timer with a
+deterministic RPC fixture. The fixture streamed 40 lines before returning a
+shorter terminal projection. The cursor followed the tail in a nine-row
+window. Both revisions started completion at cursor line 51, with lines 43
+through 51 visible. Before the fix (`c4de0ab2`), the cursor ended at line 17
+with lines 17 through 18 visible, showing only the final answer line and a
+blank. With the fix (`61ef4427`), the cursor ended at line 17 with lines 9
+through 17 visible, showing answer lines 4 through 12. The projected buffer
+and authored transcript bytes matched across both runs.
+
+The [terminal regression](../../tests/vim/test_post_generation_viewport.py)
+drives the same public command in a real Vim window. It verifies the
+terminal projection, the on-disk authored transcript, and that the cursor
+keeps its row in the window. The replay failed on the pre-fix plugin
+with an offset of zero and passed on the fixed plugin with an offset of eight.
