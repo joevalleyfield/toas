@@ -596,6 +596,7 @@ Neither dated vote is a literal current queue.
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
 - **[T261213-task-minting-friction]** Make task minting match the repository workflow
 - **[T261213-unvalidated-target-generation-overlay-read-path]** Validate the target generation overlay read path
+- **[T261213-user-bash-save-and-run]** Run the staged file in USER Bash save-and-run
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
