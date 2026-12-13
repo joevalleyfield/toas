@@ -25,11 +25,12 @@ from ..graph import (
 )
 from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
 from ..prompts import load_prompt_ref
-from ..transcript import extract_transcript_title, parse_transcript, render_transcript
+from ..transcript import _lcp, extract_transcript_title, parse_transcript, render_transcript
 from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_policy_events
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .session_file_edges import read_text_preserve_newlines
 from .session_step_edges import extract_operator_command_tail
+from .step_context_runtime import build_runtime_context
 
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ACTIVE_RUN_STATUSES = {"accepted", "starting", "running", "cancelling"}
@@ -393,17 +394,27 @@ def _continuation_inputs(
     handoff = str(handoff_info["handoff"])
 
     file_config = config_from_discovered_paths(workdir=workdir)
-    lineage = message_lineage(events)
-    continuation_parent_id = lineage[-1].get("id") if lineage else None
-    lineage_ids = {str(node["id"]) for node in lineage if isinstance(node.get("id"), str) and node.get("id")} or None
-    config_overrides = active_config_overrides(events, head_id=continuation_parent_id, lineage_ids=lineage_ids)
+    provenance_lineage = message_lineage(events)
+    continuation_parent_id = provenance_lineage[-1].get("id") if provenance_lineage else None
+    context = build_runtime_context(
+        events=events, normalized_transcript=predecessor_text, session_path=predecessor,
+        workdir=workdir, ordinary_turns=nodes,
+    )
+    bind_index = context["bind_index"]
+    lineage = context["lineage"]
+    matched_length = _lcp(nodes, lineage[bind_index:])
+    # A retained comparison lineage can extend past the submitted turns.
+    matched = lineage[:bind_index + matched_length] if matched_length else []
+    policy_head_id = matched[-1]["id"] if matched else None
+    lineage_ids = {node["id"] for node in matched}
+    config_overrides = active_config_overrides(events, head_id=policy_head_id, lineage_ids=lineage_ids)
     config = apply_overrides(file_config, config_overrides)
     prompt_ref = config.session.bootstrap_prompt_ref
     policy_events = transcript_shell_policy_events(nodes, events)
     resolved_grants = PolicyResolver().resolve_shell_grants(
         config,
         policy_events,
-        head_id=continuation_parent_id,
+        head_id=policy_head_id,
         lineage_ids=lineage_ids,
     )
     seed = load_prompt_ref(
@@ -423,7 +434,7 @@ def _continuation_inputs(
         config=file_config,
         predecessor_nodes=nodes,
         events=policy_events,
-        head_id=continuation_parent_id,
+        head_id=policy_head_id,
         lineage_ids=lineage_ids,
         config_overrides=config_overrides,
     )

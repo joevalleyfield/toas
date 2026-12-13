@@ -1139,7 +1139,8 @@ def test_continue_session_isolates_sibling_branches_and_serializes_config_overri
         {"kind": "policy_override", "related_to": "m_sib", "payload": {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 45}},
         {"kind": "target_selection", "related_to": "m_sib", "payload": {"action": "set", "target_id": "sibling-model"}},
         # Active branch
-        {"kind": "message", "id": "m_act", "role": "assistant", "content": handoff, "parent": "m1"},
+        {"kind": "message", "id": "m_compact", "role": "user", "content": "/compact", "parent": "m1"},
+        {"kind": "message", "id": "m_act", "role": "assistant", "content": handoff, "parent": "m_compact"},
         {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "shell.allowed", "scope": "session", "action": "add", "value": "pytest"}},
         {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "shell.assistant_timeout_s", "scope": "session", "action": "set", "value": 15}},
         {"kind": "policy_override", "related_to": "m_act", "payload": {"key": "llm.targets", "scope": "session", "action": "set", "value": {}}},
@@ -1158,6 +1159,55 @@ def test_continue_session_isolates_sibling_branches_and_serializes_config_overri
     assert "sibling-model" not in successor_text
     assert "cargo" not in successor_text
     assert "45" not in successor_text
+
+
+@pytest.mark.parametrize("sibling_last", [True, False])
+@pytest.mark.parametrize("remove_from", ["predecessor", "successor", None])
+def test_continuation_carries_only_config_from_the_submitted_predecessor(
+    tmp_path, monkeypatch, capsys, sibling_last, remove_from,
+):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    predecessor = tmp_path / ".toas" / "session.md"
+    predecessor.parent.mkdir()
+    journal = predecessor.with_name("events.jsonl")
+    config_key = "shell.assistant_timeout_s"
+    earlier = f"## TOAS:USER\n\n/config set {config_key} 23\n"
+    final = f"## TOAS:USER\n\n/config set {config_key} 31"
+    predecessor.write_text(earlier, encoding="utf-8")
+    cli.run_step(session_path=str(predecessor))
+    handoff = _handoff(files="", commands="")
+    prepared = earlier + f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n\n"
+    predecessor.write_text(prepared + final + "\n", encoding="utf-8")
+    sibling = tmp_path / "sibling.md"
+    sibling.write_text(f"## TOAS:USER\n\n/config set {config_key} 47\n", encoding="utf-8")
+    paths = [predecessor, sibling] if sibling_last else [sibling, predecessor]
+    for path in paths:
+        cli.run_step(session_path=str(path))
+    capsys.readouterr()
+
+    if remove_from == "predecessor":
+        predecessor.write_text(prepared, encoding="utf-8")
+    before = journal.read_bytes()
+    submitted = predecessor.read_bytes()
+    result = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="carry")
+    successor = tmp_path / result["successor_path"]
+    staged = successor.read_text(encoding="utf-8").rstrip()
+    declarations = [line for line in staged.splitlines() if line.startswith(f"/config set {config_key}")]
+    carry = 23 if remove_from == "predecessor" else 31
+    assert declarations == [f"/config set {config_key} {carry}"]
+    if remove_from == "successor":
+        assert staged.endswith(final)
+        staged = staged.removesuffix(final).rstrip()
+    successor.write_text(staged + f"\n\n## TOAS:USER\n\n/config show {config_key} --flat\n", encoding="utf-8")
+    cli.run_step(session_path=str(successor))
+
+    timeout = 5 if remove_from == "successor" else carry
+    assert f"{config_key} = {timeout}\n" in capsys.readouterr().out
+    assert predecessor.read_bytes() == submitted
+    assert journal.read_bytes().startswith(before)
 
 
 def test_continue_session_removing_control_grant_does_not_leak_predecessor_grant(tmp_path, fake_shell_subprocess, monkeypatch, capsys):

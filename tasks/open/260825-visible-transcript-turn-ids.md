@@ -254,12 +254,23 @@ the successor. The control shows the workspace baseline (5 here). The
 interleaved arm shows 47. The original transcript and journal prefix were
 preserved in both arms.
 
-The next engineering slice is continuation construction. Resolve the
-policy block from the chosen predecessor's matched context and authored
-declarations, with the same serialized result in both step orders. Verify
-the staged bytes and effective first-step values, including after the
-operator removes a declaration. Keep the existing source-selection
-decision separate.
+Implemented for continuation construction. Resolve carried policy against
+the submitted predecessor's matched prefix in its own transcript view.
+Trim the policy context when the submitted turns end before the durable
+tip. Authored turns in the selected handoff and tail still replay. The
+successor relationship continues to record provenance.
+
+The six public regression cases failed in four arms on `a72cce7f` and
+passed with the fix. Fresh RPC-off CLI processes produced byte-identical
+staged transcripts in both sibling orders. The first successor step showed
+31 with the replayed declaration present and the workspace baseline of 5
+after removing it. A pre-handoff value of 23 carried in both orders when
+the staged tail was `/pwd` and when the old tail declaring 31 was removed
+from the predecessor before continuation. All eight arms preserved the
+submitted transcript bytes and existing journal prefix. The full macOS
+gate passed 4,878 tests, nine skips, 100% statement coverage, 17 acceptance
+scenarios, Ruff, and mypy. Scratch captures are in
+`/private/tmp/toas-policy-evidence`.
 
 ### Alignment correction — 2026-12-05
 
