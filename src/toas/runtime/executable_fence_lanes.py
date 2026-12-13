@@ -136,11 +136,11 @@ _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
     "runtime": _parse_runtime,
     "cwd": partial(_parse_nonempty, "cwd"),
     "path": partial(_parse_nonempty, "path"),
-    "persist": partial(_parse_bool, "persist"),
     "overwrite": partial(_parse_bool, "overwrite"),
     "force": partial(_parse_bool, "force"),
     "append": partial(_parse_bool, "append"),
     "mode": _parse_mode,
+    "continue_on_error": partial(_parse_bool, "continue_on_error"),
 }
 
 
@@ -156,51 +156,29 @@ class _Lane:
     tool_name: str
     allowed_instructions: frozenset[str]
     args: dict[str, str]
-    composite_args: dict[str, str]
     supports_bounds: bool = True
     requires_runtime: bool = False
     interpreter: bool = False
-    composite_persists: bool = True
     strip_prompt: bool = False
 
 
-_SCRIPT_INSTRUCTIONS = frozenset({"runtime", "cwd", "path", "persist", "overwrite"})
-_SCRIPT_ARGS = _ident("runtime", "cwd", "path", "persist", "overwrite")
-_SCRIPT_COMPOSITE_ARGS = {**_SCRIPT_ARGS, "force": "overwrite"}
-_WRITE_INSTRUCTIONS = frozenset({"path", "overwrite", "force", "append", "mode"})
+_SCRIPT_INSTRUCTIONS = frozenset({"runtime", "cwd", "continue_on_error"})
+_SCRIPT_ARGS = _ident("runtime", "cwd")
+_WRITE_INSTRUCTIONS = frozenset({"path", "overwrite", "force", "append", "mode", "continue_on_error"})
 _WRITE_ARGS = {"overwrite": "force", "force": "force", "append": "append", "mode": "append"}
 _LANES: dict[str, _Lane] = {
-    "bash": _Lane(
-        "bash",
-        "shell_script",
-        frozenset({"runtime", "cwd"}),
-        _ident("runtime", "cwd"),
-        _ident("runtime", "cwd"),
-        composite_persists=False,
-        strip_prompt=True,
-    ),
-    "python": _Lane("python", "python_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS, _SCRIPT_COMPOSITE_ARGS),
-    "powershell": _Lane(
-        "powershell", "powershell_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS, _SCRIPT_COMPOSITE_ARGS
-    ),
+    "bash": _Lane("bash", "shell_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS, strip_prompt=True),
+    "python": _Lane("python", "python_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS),
+    "powershell": _Lane("powershell", "powershell_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS),
     "interpreter": _Lane(
         "interpreter",
         "interpreter_script",
         _SCRIPT_INSTRUCTIONS,
         _SCRIPT_ARGS,
-        _SCRIPT_COMPOSITE_ARGS,
         requires_runtime=True,
         interpreter=True,
     ),
-    "write": _Lane(
-        "write",
-        "write_file",
-        _WRITE_INSTRUCTIONS,
-        {},
-        {},
-        supports_bounds=False,
-        composite_persists=False,
-    ),
+    "write": _Lane("write", "write_file", _WRITE_INSTRUCTIONS, {}, supports_bounds=False),
 }
 
 
@@ -319,6 +297,7 @@ def _build_exec_call(
     *,
     bounds: dict[str, int | str] | None = None,
     warnings: list[str] | None = None,
+    continue_on_error: bool | None = None,
 ) -> dict[str, Any] | None:
     if activation.stdin:
         resolved_stdin = _resolve_fence_stdin(activation.stdin, content=content)
@@ -334,6 +313,8 @@ def _build_exec_call(
                 args[key] = value
     if warnings:
         call["warnings"] = list(warnings)
+    if continue_on_error is not None:
+        call["continue_on_error"] = continue_on_error
     _apply_activation_io_channels(call, activation)
     return call
 
@@ -378,7 +359,15 @@ def parse_script_exec_fence(
         **_base_exec_args(spec, script, activation.language),
         **_mapped_instructions(parsed.instructions, spec.args),
     }
-    call = _build_exec_call(spec, args, activation, content, bounds=parsed.bounds, warnings=parsed.warnings)
+    call = _build_exec_call(
+        spec,
+        args,
+        activation,
+        content,
+        bounds=parsed.bounds,
+        warnings=parsed.warnings,
+        continue_on_error=parsed.instructions.get("continue_on_error"),
+    )
     return None if call is None else [call]
 
 
@@ -443,15 +432,26 @@ def parse_write_fence(
         "content": fence_content,
         **_mapped_instructions(parsed.instructions, _WRITE_ARGS),
     }
-    plan: list[dict[str, Any]] = [{"tool_name": "write_file", "args": write_args}]
+    write_call: dict[str, Any] = {"tool_name": "write_file", "args": write_args}
+    continue_on_error = parsed.instructions.get("continue_on_error")
+    if continue_on_error is not None:
+        write_call["continue_on_error"] = continue_on_error
+    plan: list[dict[str, Any]] = [write_call]
     if not activation.has_exec:
         return plan
     spec = _LANES[lane_key]
-    args = _base_exec_args(spec, fence_content.rstrip("\r\n"), activation.language)
-    if spec.composite_persists:
-        args |= {"path": activation.path, "persist": True}
-    args |= _mapped_instructions(parsed.instructions, spec.composite_args)
-    exec_call = _build_exec_call(spec, args, activation, content, bounds=parsed.bounds, warnings=parsed.warnings)
+    args: dict[str, Any] = {"path": activation.path, **_mapped_instructions(parsed.instructions, spec.args)}
+    if spec.interpreter:
+        args["language"] = activation.language
+    exec_call = _build_exec_call(
+        spec,
+        args,
+        activation,
+        content,
+        bounds=parsed.bounds,
+        warnings=parsed.warnings,
+        continue_on_error=continue_on_error,
+    )
     if exec_call is None:
         return None
     return [*plan, exec_call]

@@ -190,20 +190,21 @@ def test_parse_python_exec_fence_rejects_empty_or_invalid_boolean_attributes():
     assert parse_script_exec_fence(write_fence, lane="python") is None
 
 
-def test_parse_python_exec_fence_accepts_false_boolean_attributes():
-    fence = scan_markdown_fences("```python exec persist=false overwrite=false\nprint(1)\n```")[0]
+def test_parse_python_exec_fence_accepts_continue_on_error_attribute():
+    fence = scan_markdown_fences("```python exec continue_on_error=true\nprint(1)\n```")[0]
 
     assert parse_script_exec_fence(fence, lane="python") == [
         {
             "tool_name": "python_script",
-            "args": {"script": "print(1)", "persist": False, "overwrite": False},
+            "args": {"script": "print(1)"},
+            "continue_on_error": True,
         }
     ]
 
 
 def test_parse_powershell_exec_fence_maps_script_and_attributes():
     fence = scan_markdown_fences(
-        '```powershell exec cwd="scripts" path="hello###.ps1" persist=false\nWrite-Output "hi"\n```'
+        '```powershell exec cwd="scripts" continue_on_error=false\nWrite-Output "hi"\n```'
     )[0]
 
     assert parse_script_exec_fence(fence, lane="powershell") == [
@@ -212,9 +213,8 @@ def test_parse_powershell_exec_fence_maps_script_and_attributes():
             "args": {
                 "script": 'Write-Output "hi"',
                 "cwd": "scripts",
-                "path": "hello###.ps1",
-                "persist": False,
             },
+            "continue_on_error": False,
         }
     ]
 
@@ -250,21 +250,24 @@ def test_parse_interpreter_exec_fence_requires_explicit_runtime_for_bc():
 
 def test_parse_interpreter_exec_fence_carries_artifact_attributes_and_rejects_bad_forms():
     fence = scan_markdown_fences(
-        "```bc exec runtime=bc cwd=math path=calc.bc persist=true overwrite=false\n1 / 3\n```"
+        "```bc exec runtime=bc cwd=math continue_on_error=true\n1 / 3\n```"
     )[0]
     empty = scan_markdown_fences("```bc exec runtime=bc\n\n```")[0]
     no_runtime = scan_markdown_fences("```bc exec cwd=math\n1 / 3\n```")[0]
-    invalid = scan_markdown_fences("```bc exec runtime=bc persist=maybe\n1 / 3\n```")[0]
+    invalid = scan_markdown_fences("```bc exec runtime=bc persist=true\n1 / 3\n```")[0]
 
-    assert parse_script_exec_fence(fence, lane="interpreter")[0]["args"] == {
-        "language": "bc",
-        "script": "1 / 3",
-        "runtime": ["bc"],
-        "cwd": "math",
-        "path": "calc.bc",
-        "persist": True,
-        "overwrite": False,
-    }
+    assert parse_script_exec_fence(fence, lane="interpreter") == [
+        {
+            "tool_name": "interpreter_script",
+            "args": {
+                "language": "bc",
+                "script": "1 / 3",
+                "runtime": ["bc"],
+                "cwd": "math",
+            },
+            "continue_on_error": True,
+        }
+    ]
     assert parse_script_exec_fence(empty, lane="interpreter") is None
     assert parse_script_exec_fence(no_runtime, lane="interpreter") is None
     assert parse_script_exec_fence(invalid, lane="interpreter") is None
@@ -438,24 +441,23 @@ def test_parse_write_fence_with_flags_and_ref(tmp_path, monkeypatch):
 def test_parse_write_fence_composite_write_and_exec():
     # python composite
     py_fence = scan_markdown_fences(
-        '```python write path=app.py exec cwd=src runtime="python3" timeout_s=15 force=true\nprint("hi")\n```'
+        '```python write path=app.py exec cwd=src runtime="python3" timeout_s=15 force=true continue_on_error=true\nprint("hi")\n```'
     )[0]
     assert parse_write_fence(py_fence) == [
         {
             "tool_name": "write_file",
             "args": {"path": "app.py", "content": 'print("hi")\n', "force": True},
+            "continue_on_error": True,
         },
         {
             "tool_name": "python_script",
             "args": {
-                "script": 'print("hi")',
                 "path": "app.py",
-                "persist": True,
                 "cwd": "src",
                 "runtime": ["python3"],
                 "timeout_s": 15,
-                "overwrite": True,
             },
+            "continue_on_error": True,
         },
     ]
 
@@ -467,7 +469,7 @@ def test_parse_write_fence_composite_write_and_exec():
         {"tool_name": "write_file", "args": {"path": "run.sh", "content": "echo 123\n"}},
         {
             "tool_name": "shell_script",
-            "args": {"script": "echo 123", "runtime": ["sh", "-e"], "timeout_s": 10},
+            "args": {"path": "run.sh", "runtime": ["sh", "-e"], "timeout_s": 10},
         },
     ]
 
@@ -486,9 +488,7 @@ def test_parse_write_fence_composite_write_and_exec():
         {
             "tool_name": "powershell_script",
             "args": {
-                "script": "Write-Host 1",
                 "path": "run.ps1",
-                "persist": True,
                 "cwd": "dir",
                 "runtime": ["pwsh"],
                 "timeout_s": 5,
@@ -504,10 +504,8 @@ def test_parse_write_fence_composite_write_and_exec():
             "tool_name": "interpreter_script",
             "args": {
                 "language": "bc",
-                "script": "1+1",
                 "runtime": ["bc"],
                 "path": "calc.bc",
-                "persist": True,
             },
         },
     ]
@@ -789,7 +787,7 @@ def test_write_fence_append_and_mode_flags(info, write_args):
                 {"tool_name": "write_file", "args": {"path": "run.sh", "content": "echo ok\n"}},
                 {
                     "tool_name": "shell_script",
-                    "args": {"script": "echo ok", "cwd": "scripts"},
+                    "args": {"path": "run.sh", "cwd": "scripts"},
                     "max_lines": 200,
                     "max_bytes": 9000,
                 },
@@ -829,7 +827,7 @@ def test_extract_fence_plans_passes_bound_tokens_across_all_lanes(lane, snippet,
                 {"tool_name": "write_file", "args": {"path": "app.py", "content": "print(1)\n"}},
                 {
                     "tool_name": "python_script",
-                    "args": {"script": "print(1)", "path": "app.py", "persist": True},
+                    "args": {"path": "app.py"},
                     "max_bytes": 4096,
                     "warnings": [
                         "ignored invalid fence bound max_lines='bad' (expected positive int); using default",

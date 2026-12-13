@@ -939,7 +939,7 @@ def test_direct_user_python_policy_is_unbounded_but_explicit_timeout_is_forwarde
         seen.append(timeout_s)
         return {"tool_name": tool_name, "ok": True, "summary": "exit=0", "exit_code": 0, "argv": argv}
 
-    monkeypatch.setattr("toas.tools_cluster.python_ops.run_subprocess", fake_run_subprocess)
+    monkeypatch.setattr("toas.tools_cluster.script_artifact.run_subprocess", fake_run_subprocess)
     _execute_plan_user_context(
         [{"tool_name": "python_script", "args": {"script": "print(1)"}}],
         origin_role="user", command_cwd=".", workspace_mode="strict", workspace_roots=["."],

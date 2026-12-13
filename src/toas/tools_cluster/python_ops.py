@@ -1,55 +1,27 @@
 """Python source execution through the shared subprocess runner."""
 from __future__ import annotations
 
+import os
 import sys
-from pathlib import Path
 
-from .script_artifact import prepare_script_launch, script_artifact
-from .shell_ops import ScriptLaunchAuthorizer, run_subprocess
+from .script_artifact import StagedScriptRequest, execute_staged_script, validate_staged_script_args
+from .shell_ops import ScriptLaunchAuthorizer
 
 
-def validate_python_script_args(args: dict, *, workspace_path_fn) -> tuple[str, Path, int | None, list[str], bool, Path, bool]:
-    script = args.get("script")
-    if not isinstance(script, str) or not script.strip():
-        raise RuntimeError("invalid arguments for tool python_script: script must be a non-empty string")
-    cwd_arg = args.get("cwd", ".")
-    if not isinstance(cwd_arg, str):
-        raise RuntimeError("invalid arguments for tool python_script: cwd must be a string")
-    try:
-        cwd = workspace_path_fn(cwd_arg)
-    except RuntimeError as exc:
-        raise RuntimeError("tool python_script disallows cwd outside workspace") from exc
-    if not cwd.is_dir():
-        raise RuntimeError("tool python_script requires cwd to be a directory")
-    timeout_s = args.get("timeout_s", 5)
-    if timeout_s is not None and (not isinstance(timeout_s, int) or timeout_s <= 0):
-        raise RuntimeError("invalid arguments for tool python_script: timeout_s must be a positive int")
-    runtime = args.get("runtime", [sys.executable])
-    if not isinstance(runtime, list) or not runtime or not all(isinstance(part, str) and part for part in runtime):
-        raise RuntimeError("invalid arguments for tool python_script: runtime must be a non-empty list[str]")
-    persist = args.get("persist", False)
-    if not isinstance(persist, bool):
-        raise RuntimeError("invalid arguments for tool python_script: persist must be a bool")
-    path_arg = args.get("path", "./script###.py")
-    if not isinstance(path_arg, str) or not path_arg.strip():
-        raise RuntimeError("invalid arguments for tool python_script: path must be a non-empty string")
-    overwrite = args.get("overwrite", False)
-    if not isinstance(overwrite, bool):
-        raise RuntimeError("invalid arguments for tool python_script: overwrite must be a bool")
-    if overwrite and not persist:
-        raise RuntimeError("invalid arguments for tool python_script: overwrite requires persist=true")
-    path = Path(path_arg).expanduser()
-    target = path.resolve() if path.is_absolute() else (cwd / path).resolve()
-    try:
-        target = workspace_path_fn(str(target))
-    except RuntimeError as exc:
-        raise RuntimeError("tool python_script disallows path outside workspace") from exc
-    if not target.parent.is_dir():
-        raise RuntimeError("tool python_script requires the parent of path to be a directory")
-    input_val = args.get("input")
-    if input_val is not None and not isinstance(input_val, str):
-        raise RuntimeError("invalid arguments for tool python_script: input must be a string")
-    return script, cwd, timeout_s, runtime, persist, target, overwrite
+def validate_python_script_args(args: dict, *, workspace_path_fn) -> StagedScriptRequest:
+    return validate_staged_script_args(
+        args,
+        tool_name="python_script",
+        default_runtime=[sys.executable],
+        ext=".py",
+        workspace_path_fn=workspace_path_fn,
+    )
+
+
+def _scratch_pythonpath_env(cwd: os.PathLike[str] | str) -> dict[str, str]:
+    existing = os.environ.get("PYTHONPATH")
+    value = f"{cwd}{os.pathsep}{existing}" if existing else str(cwd)
+    return {"PYTHONPATH": value}
 
 
 def run_python_script(
@@ -60,29 +32,14 @@ def run_python_script(
     runtime_source: str = "explicit",
     authorize_launch: ScriptLaunchAuthorizer | None = None,
 ) -> dict:
-    script, cwd, timeout_s, runtime, persist, target, overwrite = validate_python_script_args(
-        args, workspace_path_fn=workspace_path_fn
+    req = validate_python_script_args(args, workspace_path_fn=workspace_path_fn)
+    env = _scratch_pythonpath_env(req.cwd) if req.is_scratch else None
+    result = execute_staged_script(
+        req,
+        tool_name="python_script",
+        env=env,
+        stream_stdout_override=stream_stdout_override,
+        authorize_launch=authorize_launch,
     )
-    path, launch = prepare_script_launch(
-        runtime, target=target, cwd=cwd, script=script, stdin=args.get("input"), authorize_launch=authorize_launch,
-    )
-    with script_artifact(path, target=target, script=script, persist=persist, overwrite=overwrite):
-        try:
-            result = run_subprocess(
-                launch,
-                cwd=cwd,
-                timeout_s=timeout_s,
-                stream_stdout_override=stream_stdout_override,
-                tool_name="python_script",
-                **({"input": args["input"]} if args.get("input") is not None else {}),
-            )
-        except FileNotFoundError as exc:
-            raise RuntimeError(
-                f"tool python_script runtime not found: {runtime[0]}"
-            ) from exc
-        result["tool_name"] = "python_script"
-        result["cwd"] = str(cwd)
-        result["script_path"] = str(path)
-        result["persist"] = persist
-        result["runtime_source"] = runtime_source
-        return result
+    result["runtime_source"] = runtime_source
+    return result

@@ -458,7 +458,8 @@ mode = "replace"
         assert request.launch_argv[2:] == ("echo fixture",)
     elif tool_name != "shell":
         assert request.launch_argv[2:] == (result["script_path"],)
-        assert not Path(result["script_path"]).exists()
+        assert Path(result["script_path"]).parent == tmp_path / ".toas" / "scratch"
+        assert Path(result["script_path"]).exists()
     assert matched == [tuple(argv)]
     assert result["stdout"] == f"{launcher}|{child}|original-argument|profile|unset"
 
@@ -510,12 +511,12 @@ def test_denied_file_script_does_not_create_prepared_artifact(tmp_path):
         return False
 
     [result] = tools.execute_plan(
-        [{"tool_name": "python_script", "args": {"script": "print('fixture')", "persist": True}}],
+        [{"tool_name": "python_script", "args": {"script": "print('fixture')"}}],
         default_shell_cwd=str(tmp_path),
         executable_grant_policy=ExecutableGrantPolicy(payload_hook=deny),
     )
     assert not result["ok"]
     assert "payload_hook" in result["error"]
     [path] = paths
-    assert path.parent == tmp_path
+    assert path.parent == tmp_path / ".toas" / "scratch"
     assert not path.exists()

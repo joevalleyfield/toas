@@ -28,6 +28,7 @@ from toas.tools_cluster.shell_ops import (
     normalize_shell_argv,
     run_subprocess,
     run_user_shell,
+    shell_file_launcher_argv,
     shell_launcher_argv,
     validate_shell_args,
     validate_shell_script_args,
@@ -431,6 +432,50 @@ def test_validate_shell_script_args_happy_and_errors(tmp_path):
             workspace_path_fn=lambda p: Path(p),
             effective_shell_allowed={"echo"},
         )
+
+    staged = tmp_path / "run.sh"
+    staged.write_text("echo from-file\n", encoding="utf-8")
+    staged_script, _cwd, _timeout, _env = validate_shell_script_args(
+        {"path": str(staged), "cwd": str(tmp_path)},
+        workspace_path_fn=lambda p: Path(p),
+        effective_shell_allowed={"echo"},
+    )
+    assert staged_script == "echo from-file\n"
+    with pytest.raises(RuntimeError, match="specify either script or path, not both"):
+        validate_shell_script_args(
+            {"script": "echo a", "path": str(staged), "cwd": str(tmp_path)},
+            workspace_path_fn=lambda p: Path(p),
+            effective_shell_allowed={"echo"},
+        )
+    with pytest.raises(RuntimeError, match="path must be a non-empty string"):
+        validate_shell_script_args(
+            {"path": "", "cwd": str(tmp_path)},
+            workspace_path_fn=lambda p: Path(p),
+            effective_shell_allowed={"echo"},
+        )
+    with pytest.raises(RuntimeError, match="disallows path outside workspace"):
+        validate_shell_script_args(
+            {"path": str(staged), "cwd": str(tmp_path)},
+            workspace_path_fn=lambda _p: (_ for _ in ()).throw(RuntimeError("nope")),
+            effective_shell_allowed={"echo"},
+        )
+    with pytest.raises(RuntimeError, match="requires path to be an existing file"):
+        validate_shell_script_args(
+            {"path": str(tmp_path / "missing.sh"), "cwd": str(tmp_path)},
+            workspace_path_fn=lambda p: Path(p),
+            effective_shell_allowed={"echo"},
+        )
+
+
+def test_shell_file_launcher_argv_modes(tmp_path, monkeypatch):
+    target = tmp_path / "run.sh"
+    assert shell_file_launcher_argv(target, runtime=["bash", "-e"]) == ["bash", "-e", str(target)]
+    with pytest.raises(RuntimeError, match="shell runtime must be a non-empty list"):
+        shell_file_launcher_argv(target, runtime=[])
+    monkeypatch.setattr("toas.tools_cluster.shell_ops.configured_shell_runtime", lambda _wd: ("/bin/bash", "-lc"))
+    assert shell_file_launcher_argv(target, workdir=tmp_path) == ["/bin/bash", str(target)]
+    monkeypatch.setattr("toas.tools_cluster.shell_ops.configured_shell_runtime", lambda _wd: ())
+    assert shell_file_launcher_argv(target, workdir=tmp_path) == ["sh", str(target)]
 
 
 def test_run_user_shell_needs_shell_hint_and_command_mode(fake_shell_subprocess):

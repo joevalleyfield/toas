@@ -48,11 +48,13 @@ from .tools_cluster.registry import (
     validate_call as validate_registered_call,
 )
 from .tools_cluster.rendering import shape_result_content as shape_tool_result_content
+from .tools_cluster.script_artifact import plan_scratch_script, write_scratch_script
 from .tools_cluster.shell_ops import PreparedLaunch, ScriptLaunchAuthorizer, prepare_launch
 from .tools_cluster.shell_ops import apply_shell_spill_options as apply_shell_spill_options_cluster
 from .tools_cluster.shell_ops import execute_shell_call as execute_shell_call_cluster
 from .tools_cluster.shell_ops import run_subprocess as run_subprocess_cluster
 from .tools_cluster.shell_ops import run_user_shell as run_user_shell_cluster
+from .tools_cluster.shell_ops import shell_file_launcher_argv as shell_file_launcher_argv_cluster
 from .tools_cluster.shell_ops import shell_launcher_argv as shell_launcher_argv_cluster
 from .tools_cluster.shell_ops import (
     validate_shell_script_args as validate_shell_script_args_cluster,
@@ -478,7 +480,16 @@ def _run_shell_script(args: dict) -> dict:
     runtime = args.get("runtime") if "runtime" in args else list(configured_shell_runtime(_WORKSPACE_BASE or Path.cwd())) or None
     if "runtime" in args and runtime is None:
         raise RuntimeError("shell runtime must be a non-empty list[str]")
-    argv = shell_launcher_argv_cluster(script, runtime=runtime, workdir=cwd)
+    is_staged_path = "path" in args
+    if is_staged_path:
+        script_target = _workspace_path(args["path"])
+        artifact_id: str | None = None
+        argv = shell_file_launcher_argv_cluster(script_target, runtime=runtime, workdir=cwd)
+    else:
+        script_target, artifact_id = plan_scratch_script(
+            script, ext=".sh", scratch_dir=_workspace_path(".toas/scratch")
+        )
+        argv = shell_launcher_argv_cluster(script, runtime=runtime, workdir=cwd)
     runtime_source = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
     stdin = args.get("input") if isinstance(args.get("input"), str) else None
     policy = _assistant_grant_policy()
@@ -510,6 +521,8 @@ def _run_shell_script(args: dict) -> dict:
                 decision = policy.evaluate(invocation)
                 if not decision.allowed:
                     raise ExecutableGrantDenied("shell_script", invocation, decision)
+    if not is_staged_path:
+        write_scratch_script(script_target, script)
     result = run_subprocess_cluster(
         launch,
         cwd=cwd,
@@ -520,6 +533,9 @@ def _run_shell_script(args: dict) -> dict:
     )
     result["tool_name"] = "shell_script"
     result["script"] = script
+    result["script_path"] = str(script_target)
+    if artifact_id is not None:
+        result["artifact_id"] = artifact_id
     result["runtime_source"] = runtime_source
     apply_shell_spill_options_cluster(result, args, tool_name="shell_script", script=script)
     return result
@@ -701,13 +717,14 @@ REGISTRY = {
     ),
     "shell_script": Tool(
         name="shell_script",
-        required_args=("script",),
+        required_args=(),
         runner=_run_shell_script,
         spill_controls=True,
-        optional_args=("cwd", "timeout_s", "env", "runtime", "input"),
+        optional_args=("script", "path", "cwd", "timeout_s", "env", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
             "script": "str",
+            "path": "str",
             "cwd": "str",
             "timeout_s": "float",
             "env": "dict[str, str]",
@@ -717,56 +734,50 @@ REGISTRY = {
     ),
     "python_script": Tool(
         name="python_script",
-        required_args=("script",),
+        required_args=(),
         runner=_run_python_script,
         spill_controls=True,
-        optional_args=("cwd", "timeout_s", "runtime", "persist", "path", "overwrite", "input"),
+        optional_args=("script", "path", "cwd", "timeout_s", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
             "script": "str",
+            "path": "str",
             "cwd": "str",
             "timeout_s": "float",
             "runtime": "list[str]",
-            "persist": "bool",
-            "path": "str",
-            "overwrite": "bool",
             "input": "str",
         },
     ),
     "powershell_script": Tool(
         name="powershell_script",
-        required_args=("script",),
+        required_args=(),
         runner=_run_powershell_script,
         spill_controls=True,
-        optional_args=("cwd", "timeout_s", "runtime", "persist", "path", "overwrite", "input"),
+        optional_args=("script", "path", "cwd", "timeout_s", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
             "script": "str",
+            "path": "str",
             "cwd": "str",
             "timeout_s": "float",
             "runtime": "list[str]",
-            "persist": "bool",
-            "path": "str",
-            "overwrite": "bool",
             "input": "str",
         },
     ),
     "interpreter_script": Tool(
         name="interpreter_script",
-        required_args=("language", "script", "runtime"),
+        required_args=("language", "runtime"),
         runner=_run_interpreter_script,
         spill_controls=True,
-        optional_args=("cwd", "timeout_s", "persist", "path", "overwrite", "input"),
+        optional_args=("script", "path", "cwd", "timeout_s", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
         arg_types={
             "language": "str",
             "script": "str",
+            "path": "str",
             "runtime": "list[str]",
             "cwd": "str",
             "timeout_s": "float",
-            "persist": "bool",
-            "path": "str",
-            "overwrite": "bool",
             "input": "str",
         },
     ),

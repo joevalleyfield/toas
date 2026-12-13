@@ -175,7 +175,8 @@ def test_execute_plan_applies_runtime_grants_only_to_assistant_calls(tmp_path):
     )
     assert allowed[0]["ok"] is True
     assert allowed[0]["stdout"] == "fixture"
-    assert list(tmp_path.iterdir()) == []
+    assert [p.name for p in tmp_path.iterdir()] == [".toas"]
+    assert Path(allowed[0]["script_path"]).parent == tmp_path / ".toas" / "scratch"
 
 
 def test_execute_plan_applies_executable_grant_policy_to_shell_calls(fake_shell_subprocess):
@@ -344,6 +345,39 @@ def test_shell_script_validator_reports_parse_error_cause():
         execute_call({"tool_name": "shell_script", "args": {"script": 'echo "unterminated'}})
 
 
+def test_write_append_then_staged_path_exec_runs_full_appended_script(tmp_path):
+    sh_target = tmp_path / "run.sh"
+    sh_target.write_text("echo first\n", encoding="utf-8")
+    sh_results = execute_plan(
+        [
+            {"tool_name": "write_file", "args": {"path": "run.sh", "content": "echo second\n", "append": True}},
+            {"tool_name": "shell_script", "args": {"path": "run.sh"}},
+        ],
+        default_shell_cwd=str(tmp_path),
+        shell_allowed_commands=["echo"],
+    )
+    assert sh_results[0]["ok"] is True
+    assert sh_results[1]["ok"] is True
+    assert sh_results[1]["stdout"].splitlines() == ["first", "second"]
+    assert sh_results[1]["script_path"] == str(sh_target)
+    assert "artifact_id" not in sh_results[1]
+
+    py_target = tmp_path / "run.py"
+    py_target.write_text("x = 1\n", encoding="utf-8")
+    py_results = execute_plan(
+        [
+            {"tool_name": "write_file", "args": {"path": "run.py", "content": "print(x + 1)\n", "append": True}},
+            {"tool_name": "python_script", "args": {"path": "run.py"}},
+        ],
+        default_shell_cwd=str(tmp_path),
+    )
+    assert py_results[0]["ok"] is True
+    assert py_results[1]["ok"] is True
+    assert py_results[1]["stdout"].strip() == "2"
+    assert py_results[1]["script_path"] == str(py_target)
+    assert "artifact_id" not in py_results[1]
+
+
 def test_step_execute_plan_forwards_executable_grant_policy(fake_shell_subprocess):
     from toas.step import _execute_plan
 
@@ -368,7 +402,7 @@ def test_phase0_contract_core_tool_required_args_are_stable():
     assert REGISTRY["apply_patch"].required_args == ("patch",)
     assert REGISTRY["code_survey"].required_args == ()
     assert REGISTRY["exec"].required_args == ("argv",)
-    assert REGISTRY["shell_script"].required_args == ("script",)
+    assert REGISTRY["shell_script"].required_args == ()
 
 
 def test_execute_call_runs_validated_tool():

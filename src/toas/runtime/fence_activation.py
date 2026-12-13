@@ -52,6 +52,7 @@ _ALLOWED_ATTRIBUTES = {
     "append",
     "append_err",
     "append_out",
+    "continue_on_error",
     "cwd",
     "err",
     "force",
@@ -59,7 +60,6 @@ _ALLOWED_ATTRIBUTES = {
     "out",
     "overwrite",
     "path",
-    "persist",
     "ref",
     "runtime",
     "stdin",
@@ -108,6 +108,14 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
             if key in parsed_attributes:
                 return FenceActivation("unsupported", language, predicate, "activation form repeats an attribute")
             parsed_attributes[key] = value
+
+        if "persist" in parsed_attributes:
+            return FenceActivation(
+                "unsupported",
+                language,
+                predicate,
+                "persist attribute is retired; use `write path=<dest> exec` to save and run a script",
+            )
 
         unknown_attributes = set(parsed_attributes) - _ALLOWED_ATTRIBUTES
         if unknown_attributes:

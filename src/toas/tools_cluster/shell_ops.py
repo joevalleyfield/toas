@@ -140,7 +140,23 @@ def validate_shell_script_args(
     workspace_path_fn,
     effective_shell_allowed,
 ) -> tuple[str, Path, int, dict[str, str] | None]:
-    script = args.get("script")
+    has_script = "script" in args
+    has_path = "path" in args
+    if has_script and has_path:
+        raise RuntimeError("invalid arguments for tool shell_script: specify either script or path, not both")
+    if has_path:
+        path_arg = args["path"]
+        if not isinstance(path_arg, str) or not path_arg.strip():
+            raise RuntimeError("invalid arguments for tool shell_script: path must be a non-empty string")
+        try:
+            target = workspace_path_fn(path_arg)
+        except RuntimeError as exc:
+            raise RuntimeError("tool shell_script disallows path outside workspace") from exc
+        if not target.is_file():
+            raise RuntimeError(f"tool shell_script requires path to be an existing file: {path_arg}")
+        script: object = target.read_text(encoding="utf-8")
+    else:
+        script = args.get("script")
     if not isinstance(script, str) or not script.strip():
         raise RuntimeError("invalid arguments for tool shell_script: script must be a non-empty string")
 
@@ -377,6 +393,20 @@ def shell_launcher_argv(command: str, *, runtime: list[str] | None = None, workd
                 return [str(git_bash), "-lc", command]
         return ["cmd.exe", "/d", "/s", "/c", command]
     return ["sh", "-lc", command]
+
+
+def shell_file_launcher_argv(
+    script_path: Path, *, runtime: list[str] | None = None, workdir: Path | None = None
+) -> list[str]:
+    if runtime is not None:
+        if not isinstance(runtime, list) or not runtime or not all(isinstance(part, str) and part for part in runtime):
+            raise RuntimeError("shell runtime must be a non-empty list[str]")
+        return [*runtime, str(script_path)]
+    configured = configured_shell_runtime(workdir or Path.cwd())
+    if configured:
+        base = list(configured[:-1]) if len(configured) > 1 and configured[-1] in {"-c", "-lc"} else list(configured)
+        return [*base, str(script_path)]
+    return ["sh", str(script_path)]
 
 
 def _normalize_windows_shell_env(env: dict[str, str], *, argv: list[str] | None = None) -> dict[str, str]:
