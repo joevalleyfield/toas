@@ -222,3 +222,24 @@ def test_classify_fence_activation_rejects_non_toolset_attributes_on_structured_
     assert pure_write.has_exec is False
 
 
+
+def test_replace_fence_activation_and_inert_search_blocks():
+    search_only = classify_fence_activation(scan_markdown_fences("```python search\nx = 1\n```")[0])
+    labeled = classify_fence_activation(scan_markdown_fences("```python block_id=s1\nx = 1\n```")[0])
+    active = classify_fence_activation(scan_markdown_fences("```python replace path=app.py search=s1\nx = 2\n```")[0])
+    no_path = classify_fence_activation(scan_markdown_fences("```python replace\nx = 2\n```")[0])
+    empty_search = classify_fence_activation(scan_markdown_fences("```python replace path=app.py search=\nx = 2\n```")[0])
+    combo = classify_fence_activation(scan_markdown_fences("```python replace exec path=app.py\nx = 2\n```")[0])
+
+    assert search_only.status == "inert"
+    assert labeled.status == "inert"
+    assert active.status == "active"
+    assert active.has_replace is True
+    assert active.path == "app.py"
+    assert active.search == "s1"
+    assert no_path.status == "unsupported"
+    assert "requires path attribute" in no_path.reason
+    assert empty_search.status == "unsupported"
+    assert "search value is empty" in empty_search.reason
+    assert combo.status == "unsupported"
+    assert "cannot be combined" in combo.reason

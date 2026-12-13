@@ -64,6 +64,7 @@ _FENCE_LANE_SOURCES = (
     ("powershell", None),
     ("interpreter", None),
     ("write", None),
+    ("replace", None),
 )
 
 
@@ -139,7 +140,7 @@ def _unsupported_exec_candidates(content: str) -> list[tuple[dict, int]]:
             )
             continue
         if activation.status == "active":
-            header_error = diagnose_executable_fence(fence, activation)
+            header_error = diagnose_executable_fence(fence, activation, content=content)
             if header_error is not None:
                 candidates.append(
                     (

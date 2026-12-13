@@ -31,6 +31,8 @@ class FenceActivation:
     ref: str | None = None
     has_write: bool = False
     has_exec: bool = False
+    has_replace: bool = False
+    search: str | None = None
     stdin: str | None = None
     out: str | None = None
     err: str | None = None
@@ -54,14 +56,20 @@ _ALLOWED_ATTRIBUTES = {
     "append_out",
     "continue_on_error",
     "cwd",
+    "ensure_trailing_newline",
     "err",
+    "expected_count",
     "force",
+    "match_mode",
     "mode",
     "out",
     "overwrite",
     "path",
     "ref",
+    "replacement_indent",
     "runtime",
+    "search",
+    "search_indent",
     "stdin",
     "toolset",
 } | BOUND_ATTRIBUTES
@@ -83,22 +91,33 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
 
     has_exec = "exec" in verb_tokens
     has_write = "write" in verb_tokens
+    has_replace = "replace" in verb_tokens
 
-    if not has_exec and not has_write:
+    if not has_exec and not has_write and not has_replace:
         return FenceActivation("inert", language, "none", "no activation marker")
 
-    if has_write and has_exec:
+    if has_replace:
+        predicate = "explicit-replace"
+    elif has_write and has_exec:
         predicate = "explicit-write-exec"
     elif has_write:
         predicate = "explicit-write"
     else:
         predicate = "explicit-exec"
 
-    if any(verb not in {"exec", "write"} for verb in verb_tokens):
+    if any(verb not in {"exec", "write", "replace"} for verb in verb_tokens):
         return FenceActivation("unsupported", language, predicate, "activation form has extra tokens")
 
     if len(verb_tokens) != len(set(verb_tokens)):
         return FenceActivation("unsupported", language, predicate, "activation form repeats a verb")
+
+    if has_replace and (has_exec or has_write):
+        return FenceActivation(
+            "unsupported",
+            language,
+            predicate,
+            "replace fence cannot be combined with write or exec",
+        )
 
     parsed_attributes: dict[str, str] = {}
     toolset = None
@@ -131,6 +150,13 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
 
     if has_write and not path_val:
         return FenceActivation("unsupported", language, predicate, "write fence requires path attribute")
+
+    if has_replace and not path_val:
+        return FenceActivation("unsupported", language, predicate, "replace fence requires path attribute")
+
+    search_val = parsed_attributes.get("search")
+    if "search" in parsed_attributes and (search_val is None or not search_val.strip()):
+        return FenceActivation("unsupported", language, predicate, "search value is empty")
 
     stdin_val = parsed_attributes.get("stdin")
     if "stdin" in parsed_attributes and (stdin_val is None or not stdin_val.strip()):
@@ -197,9 +223,13 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
         canonical = canonical or language
 
     reason = (
-        "explicit write and exec markers"
-        if (has_write and has_exec)
-        else ("explicit write marker" if has_write else "explicit exec marker")
+        "explicit replace marker"
+        if has_replace
+        else (
+            "explicit write and exec markers"
+            if (has_write and has_exec)
+            else ("explicit write marker" if has_write else "explicit exec marker")
+        )
     )
     return FenceActivation(
         "active",
@@ -211,6 +241,8 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
         ref=parsed_attributes.get("ref"),
         has_write=has_write,
         has_exec=has_exec,
+        has_replace=has_replace,
+        search=search_val,
         stdin=stdin_val,
         out=out_val,
         err=err_val,

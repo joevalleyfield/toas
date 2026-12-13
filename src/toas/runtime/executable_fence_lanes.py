@@ -16,7 +16,8 @@ from ..tools_cluster.registry import SPILL_CONTROLS, SPILL_MODES
 from .fence_activation import BOUND_ATTRIBUTES, FenceActivation, classify_fence_activation
 from .markdown_fence import MarkdownFence, scan_markdown_fences
 
-_ACTIVATION_ATTRIBUTES = frozenset({"ref", "stdin", "out", "err", "append_out", "append_err", "toolset"})
+_ACTIVATION_ATTRIBUTES = frozenset({"ref", "search", "stdin", "out", "err", "append_out", "append_err", "toolset"})
+_LINE_NUMBER_PREFIX_RE = re.compile(r"^\s*(\d+): ")
 
 
 def _resolve_fence_script_ref(ref_str: str) -> str | None:
@@ -132,6 +133,25 @@ def _parse_mode(value: str) -> bool:
     raise ValueError(f"mode must be append or overwrite (got {value!r})")
 
 
+def _parse_match_mode(value: str) -> str:
+    folded = value.casefold()
+    if folded not in {"strict", "default", "lax"}:
+        raise ValueError(f"match_mode must be strict, default, or lax (got {value!r})")
+    return folded
+
+
+def _parse_positive_int(name: str, value: str) -> int:
+    if not (value.isascii() and value.isdigit() and int(value) > 0):
+        raise ValueError(f"{name} must be a positive int (got {value!r})")
+    return int(value)
+
+
+def _parse_nonnegative_int(name: str, value: str) -> int:
+    if not (value.isascii() and value.isdigit()):
+        raise ValueError(f"{name} must be a non-negative int (got {value!r})")
+    return int(value)
+
+
 _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
     "runtime": _parse_runtime,
     "cwd": partial(_parse_nonempty, "cwd"),
@@ -141,6 +161,11 @@ _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
     "append": partial(_parse_bool, "append"),
     "mode": _parse_mode,
     "continue_on_error": partial(_parse_bool, "continue_on_error"),
+    "match_mode": _parse_match_mode,
+    "expected_count": partial(_parse_positive_int, "expected_count"),
+    "search_indent": partial(_parse_nonnegative_int, "search_indent"),
+    "replacement_indent": partial(_parse_nonnegative_int, "replacement_indent"),
+    "ensure_trailing_newline": partial(_parse_bool, "ensure_trailing_newline"),
 }
 
 
@@ -166,6 +191,22 @@ _SCRIPT_INSTRUCTIONS = frozenset({"runtime", "cwd", "continue_on_error"})
 _SCRIPT_ARGS = _ident("runtime", "cwd")
 _WRITE_INSTRUCTIONS = frozenset({"path", "overwrite", "force", "append", "mode", "continue_on_error"})
 _WRITE_ARGS = {"overwrite": "force", "force": "force", "append": "append", "mode": "append"}
+_REPLACE_INSTRUCTIONS = frozenset({
+    "path",
+    "match_mode",
+    "expected_count",
+    "search_indent",
+    "replacement_indent",
+    "ensure_trailing_newline",
+    "continue_on_error",
+})
+_REPLACE_ARGS = _ident(
+    "match_mode",
+    "expected_count",
+    "search_indent",
+    "replacement_indent",
+    "ensure_trailing_newline",
+)
 _LANES: dict[str, _Lane] = {
     "bash": _Lane("bash", "shell_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS, strip_prompt=True),
     "python": _Lane("python", "python_script", _SCRIPT_INSTRUCTIONS, _SCRIPT_ARGS),
@@ -179,6 +220,7 @@ _LANES: dict[str, _Lane] = {
         interpreter=True,
     ),
     "write": _Lane("write", "write_file", _WRITE_INSTRUCTIONS, {}, supports_bounds=False),
+    "replace": _Lane("replace", "replace_block", _REPLACE_INSTRUCTIONS, _REPLACE_ARGS, supports_bounds=False),
 }
 
 
@@ -196,15 +238,20 @@ def parse_fence_header_tokens(
     lane_key: str,
     has_write: bool = False,
     has_exec: bool = True,
+    has_replace: bool = False,
 ) -> ParsedFenceHeader:
-    """Parse executable/write fence header tokens via one shared lane descriptor table."""
+    """Parse executable/write/replace fence header tokens via one shared lane descriptor table."""
     spec = _LANES[lane_key]
     supports_bounds = spec.supports_bounds and has_exec
     allowed_instructions = spec.allowed_instructions | (_WRITE_INSTRUCTIONS if has_write else frozenset())
     lane_label = (
-        f"{lane_key} write exec"
-        if (has_write and has_exec)
-        else ("write" if has_write else f"{lane_key} exec")
+        "replace"
+        if has_replace
+        else (
+            f"{lane_key} write exec"
+            if (has_write and has_exec)
+            else ("write" if has_write else f"{lane_key} exec")
+        )
     )
     bounds: dict[str, int | str] = {}
     instructions: dict[str, Any] = {}
@@ -267,6 +314,8 @@ def parse_fence_header_tokens(
 
 
 def _resolve_lane_key(activation: FenceActivation) -> str | None:
+    if activation.has_replace:
+        return "replace"
     if not activation.has_exec:
         return "write"
     if activation.language in {"json", "yaml"}:
@@ -276,17 +325,114 @@ def _resolve_lane_key(activation: FenceActivation) -> str | None:
     return "interpreter"
 
 
-def diagnose_executable_fence(fence: MarkdownFence, activation: FenceActivation) -> str | None:
+def _find_block_id_fence(block_id: str, *, fences: list[MarkdownFence], exclude_offset: int) -> MarkdownFence | None:
+    for candidate in fences:
+        if candidate.opening_offset == exclude_offset:
+            continue
+        for token in candidate.info_tokens[1:]:
+            key, sep, value = token.partition("=")
+            if sep and key == "block_id" and value == block_id:
+                return candidate
+    return None
+
+
+def _looks_like_numbered_read_file(text: str) -> bool:
+    nonempty = [line for line in text.splitlines() if line.strip()]
+    if not nonempty:
+        return False
+    expected: int | None = None
+    for line in nonempty:
+        match = _LINE_NUMBER_PREFIX_RE.match(line)
+        if match is None:
+            return False
+        line_no = int(match.group(1))
+        if expected is None:
+            expected = line_no
+        elif line_no != expected:
+            return False
+        expected += 1
+    return True
+
+
+def _resolve_replace_search(
+    fence: MarkdownFence,
+    activation: FenceActivation,
+    *,
+    content: str | None = None,
+    workspace_root: Path | None = None,
+) -> tuple[str | None, str | None]:
+    fences = scan_markdown_fences(content) if content is not None else []
+    if activation.search:
+        matched = _find_block_id_fence(activation.search, fences=fences, exclude_offset=fence.opening_offset)
+        if matched is not None:
+            if not matched.body.strip():
+                return None, f"replace search target {activation.search!r} is empty"
+            return matched.body, None
+        scratch_path = (
+            (workspace_root / ".toas" / "scratch" / f"{activation.search}.txt")
+            if workspace_root is not None
+            else Path(".toas/scratch") / f"{activation.search}.txt"
+        )
+        if scratch_path.is_file():
+            try:
+                text = scratch_path.read_text(encoding="utf-8")
+            except OSError:
+                return None, f"replace search target {activation.search!r} could not be read"
+            if _looks_like_numbered_read_file(text):
+                return (
+                    None,
+                    f"replace search target {activation.search!r} appears to contain read_file line numbers; "
+                    "re-read without show_line_numbers or write an explicit search fence",
+                )
+            if not text.strip():
+                return None, f"replace search target {activation.search!r} is empty"
+            return text, None
+        return None, f"replace search target {activation.search!r} was not found"
+
+    if content is None:
+        return None, "replace fence without search= requires an immediately preceding search fence with no text between them"
+    prev = next(
+        (fences[idx - 1] for idx, item in enumerate(fences) if item.opening_offset == fence.opening_offset and idx > 0),
+        None,
+    )
+    if prev is None:
+        return None, "replace fence without search= requires an immediately preceding search fence with no text between them"
+    prev_verbs = {token.casefold() for token in prev.info_tokens[1:] if "=" not in token}
+    if (
+        classify_fence_activation(prev).status != "inert"
+        or "search" not in prev_verbs
+        or content[prev.closing_line_end : fence.opening_offset].strip() != ""
+    ):
+        return None, "replace fence without search= requires an immediately preceding search fence with no text between them"
+    if not prev.body.strip():
+        return None, "preceding search fence is empty"
+    return prev.body, None
+
+
+def diagnose_executable_fence(
+    fence: MarkdownFence,
+    activation: FenceActivation,
+    *,
+    content: str | None = None,
+    workspace_root: Path | None = None,
+) -> str | None:
     """Return a header-instruction refusal diagnostic for an active fence, or None."""
     lane_key = _resolve_lane_key(activation)
     if lane_key is None:
         return None
-    return parse_fence_header_tokens(
+    header_error = parse_fence_header_tokens(
         fence,
         lane_key=lane_key,
         has_write=activation.has_write,
         has_exec=activation.has_exec,
+        has_replace=activation.has_replace,
     ).error
+    if header_error is not None:
+        return header_error
+    if activation.has_replace:
+        _, search_error = _resolve_replace_search(fence, activation, content=content, workspace_root=workspace_root)
+        return search_error
+    return None
 
 
 def _build_exec_call(
@@ -457,6 +603,41 @@ def parse_write_fence(
     return [*plan, exec_call]
 
 
+def parse_replace_fence(
+    fence: MarkdownFence,
+    content: str | None = None,
+    *,
+    workspace_root: Path | None = None,
+) -> list[dict[str, Any]] | None:
+    activation = classify_fence_activation(fence)
+    if activation.status != "active" or not activation.has_replace or not activation.path:
+        return None
+    parsed = parse_fence_header_tokens(fence, lane_key="replace", has_write=False, has_exec=False, has_replace=True)
+    if parsed.error is not None:
+        return None
+    search_block, search_error = _resolve_replace_search(
+        fence, activation, content=content, workspace_root=workspace_root
+    )
+    if search_error is not None or search_block is None:
+        return None
+    replacement_block = fence.body
+    if not replacement_block.strip() and activation.ref:
+        resolved = _resolve_fence_script_ref(activation.ref)
+        if resolved is None:
+            return None
+        replacement_block = resolved
+    replace_args: dict[str, Any] = {
+        "path": activation.path,
+        "search_block": search_block,
+        "replacement_block": replacement_block,
+        **_mapped_instructions(parsed.instructions, _REPLACE_ARGS),
+    }
+    call: dict[str, Any] = {"tool_name": "replace_block", "args": replace_args}
+    if "continue_on_error" in parsed.instructions:
+        call["continue_on_error"] = parsed.instructions["continue_on_error"]
+    return [call]
+
+
 _PLAN_PARSERS: dict[str, Callable[[MarkdownFence, str], list[dict[str, Any]] | None]] = {
     **{
         name: partial(parse_script_exec_fence, lane=name)
@@ -464,6 +645,7 @@ _PLAN_PARSERS: dict[str, Callable[[MarkdownFence, str], list[dict[str, Any]] | N
     },
     "json": lambda fence, content: parse_json_exec_fence(fence),
     "write": lambda fence, content: parse_write_fence(fence, content=content),
+    "replace": lambda fence, content: parse_replace_fence(fence, content=content),
 }
 
 

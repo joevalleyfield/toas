@@ -450,6 +450,9 @@ def test_intent_arbitration_edges_branch_coverage():
         ("```yaml exec timeout_s=10\n- tool_name: echo\n  args: {text: hi}\n```", "yaml", "structured yaml fence"),
         ("```bash exec bogus=1\necho hi\n```", "bash", "activation form has unknown attributes"),
         ("```bash exec extra\necho hi\n```", "bash", "activation form has extra tokens"),
+        ("```python replace\nx = 2\n```", "python", "replace fence requires path attribute"),
+        ("```python replace path=a.py search=missing_id\nx = 2\n```", "python", "replace search target 'missing_id' was not found"),
+        ("```python replace path=a.py\nx = 2\n```", "python", "immediately preceding search fence"),
     ],
 )
 def test_select_user_intent_candidates_refuses_bad_instructions_with_diagnostic(

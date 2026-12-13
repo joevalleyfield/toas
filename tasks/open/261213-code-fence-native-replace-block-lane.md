@@ -96,22 +96,22 @@ The protocol prompt fragment is load-bearing for this lane:
 1. **Retire YAML indentation guidance from the fence-lane seed prompt**: once fence-native `replace` lands, stop advertising `guidance/replace-block-indentation_v1` as a top-level block in `pragmatic-fence-read_v1.txt` (long-term north star: stop advertising the YAML fallback once fence-shaped tool calls exist).
 2. **Explicit `path=` in v1 & clean `block_id=` resolution**: require explicit `path=` on `replace search=<id>` in v1 so the pure single-message fence parser does not need transcript-wide block-header metadata. Resolve same-turn `block_id=` fences via `scan_markdown_fences` (not the regex in `_resolve_fence_stdin`, which breaks on 4-backtick nested fences) and `.toas/scratch/<id>.txt` against `workspace_root`. Account for `read_file` blocks rendered with `show_line_numbers=true` (`rendering.py:212` persists `display_content` with line-number prefixes to `.toas/scratch/<id>.txt`) rather than silently failing to match.
 3. **Partial failure & continuation semantics**: multi-`replace` turns execute sequentially in `opening_offset` order, reporting explicit per-step `[OK]`/`[ERROR]` outcomes and stopping on first failure by default while **abiding by any explicit continuation attribute overrides** on the plan or operation (`continue_on_error=true|false`, wired into `_INSTRUCTION_PARSERS` in `261213-unify-fence-verbs-and-prompt`).
+4. **Phase 2 implementation decisions (`decided (cycle)`)**:
+   - **Adjacent-pair binding**: requires an immediately preceding inert fence with the explicit `search` verb token and zero non-whitespace prose between closing and opening fences; fails loudly otherwise.
+   - **Line-numbered `read_file` `ib_...` blocks**: reject explicitly with a clear diagnostic instructing the model to re-read without `show_line_numbers` or write an inline `search` fence (zero-magic, never risks mangling real file content).
+   - **Scope of `replace_range`**: deferred `lines=<start>-<end>` to a follow-on so this slice stays focused on `replace_block`.
 
 ## Open Decisions Before Leaving Inception
 
-1. **Adjacent-pair binding rule**: require zero non-whitespace prose between an inert `search` fence and an active `replace` fence without `search=`, or also require the explicit `search` verb token? Fail loudly on missing/ambiguous pairing.
-2. **Line-numbered `read_file` `ib_...` blocks**: when `search=ib_...` resolves to a `display_content` scratch file with line-number prefixes, strip prefixes deterministically or reject with a clear diagnostic?
-3. **Multi-`replace` turn arbitration**: `intent_arbitration_edges.py` emits each active fence as a separate candidate (`d1`, `d2`, …); confirm how multi-`replace` turns interact with `extraction.intent_arbitration` (`first`/`last`/`in-order`).
-4. **Scope of `replace_range`**: include `lines=<start>-<end>` (`replace_range`) in the first implementation slice, or keep it as a separate follow-on?
-5. **Model evaluation**: check on smaller local models whether presenting adjacent pairs alongside `search=<id>` helps or increases choice paralysis compared to `search=<id>` alone.
+1. **Model evaluation**: check on smaller local models whether presenting adjacent pairs alongside `search=<id>` helps or increases choice paralysis compared to `search=<id>` alone.
 
 ## In Scope
 
-- [ ] Settle the open decisions above (pairing rule, `replace_range` slice boundary, attribute validation rules).
-- [ ] Extend `fence_activation.py`, `executable_fence_lanes.py`, and `intent_arbitration_edges.py` to recognize and compile `<lang> replace` fences into `replace_block` plans.
-- [ ] Add explicit error diagnostics for unmatched `search=`, missing `path=`, and orphaned anonymous `replace` fences.
-- [ ] Add a protocol prompt fragment in `src/toas/assets/prompts/protocol/` teaching the patterns with properly nested 4-backtick examples.
-- [ ] Cover behavior through public step/extraction entrypoints with tests and verify rendered prompt/transcript output end to end.
+- [x] Settle Phase 2 implementation decisions (adjacent-pair binding, line-numbered `ib_...` rejection, `replace_range` deferral, attribute validation rules).
+- [x] Extend `fence_activation.py`, `executable_fence_lanes.py`, and `intent_arbitration_edges.py` to recognize and compile `<lang> replace` fences into `replace_block` plans.
+- [x] Add explicit error diagnostics for unmatched `search=`, missing `path=`, line-numbered `read_file` `ib_...` blocks, and orphaned anonymous `replace` fences.
+- [ ] Teach the `replace` patterns with properly nested 4-backtick examples in the cohesive fence-lane prompt rewrite (`261213-unify-fence-verbs-and-prompt` Phase 3).
+- [x] Cover behavior through public extraction/execution entrypoints with tests (including multi-`replace` end-to-end file edits).
 
 ## Out of Scope
 
