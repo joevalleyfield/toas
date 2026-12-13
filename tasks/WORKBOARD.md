@@ -7,11 +7,22 @@
 
 ### Current focus — 2026-12-12
 
-Next, reproduce the reported [code-fences prompt loss on handoff](open/261212-handoff-reuse-code-fences-prompt.md).
-Compare an explicitly seeded source with a workspace configured to seed
-code-fences so the next step can distinguish a regression from a missing
-source-prompt continuity rule. The [Vim end-of-turn scroll report](open/261212-vim-end-of-turn-scroll.md)
-is also queued for reproduction with viewport measurements.
+Next, replay [same-journal successor interleaving](open/260825-visible-transcript-turn-ids.md)
+on the current primary line. Create a successor, step a sibling in the same
+hot journal, then step the successor from a fresh process. Check parentage,
+model context, and command audit target. Earlier replays recorded successful
+commands on the wrong lineage, so this takes priority over further viewport
+or prompt work.
+
+[Code-fences prompt continuity](closed/261212-handoff-reuse-code-fences-prompt.md)
+now carries an exact USER prompt selection into the successor. Fresh CLI
+replays verified branch-local selection, the workspace seed, and CONTROL
+inspection. All three preserved the predecessor and journal prefix.
+
+[Vim end-of-turn scrolling](closed/261212-vim-end-of-turn-scroll.md)
+keeps completed output visible when a shorter canonical reply replaces
+the streamed region. In a real Vim `:ToasStep` replay the same streamed view
+ended with one reply line visible before the fix and nine after it.
 
 [Bash fence output destinations](closed/261212-bash-fence-output-redirection.md)
 now capture stdout and stderr separately. A fresh assistant step wrote
