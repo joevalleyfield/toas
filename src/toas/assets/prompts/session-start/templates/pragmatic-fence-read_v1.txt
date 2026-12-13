@@ -46,11 +46,6 @@ template:
       asset: protocol/multi-operation-plan-fence-read_v1
       when:
         ingress: text-callable
-    - id: indented-edit-guidance
-      asset: guidance/replace-block-indentation_v1
-      when:
-        ingress: text-callable
-        tool_visible: replace_block
     - id: repo-work-examples
       asset: examples/repo-work-modes-fence-read_v1
       separator_before: true

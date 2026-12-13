@@ -1,40 +1,117 @@
 ---
 name: Executable Script Action Lane
-description: Teach executable script fences with structured YAML tools available.
+description: Teach unified executable, write, and replace Markdown fences with structured YAML tools available.
 category: protocol
 ---
 ### Text-callable action lane
 
-Run shell commands directly in a `bash exec` fence, Python code in a `python exec` fence,
-and PowerShell commands in a `powershell exec` fence. Use shell syntax inside the
-shell fence, including pipelines and command chaining. Keep shell commands out
-of YAML action blocks. An argv list passes literal arguments to one program,
-so shell operators such as `&&` cannot sequence commands there.
+Act through ordinary Markdown code fences with one explicit verb in the opening
+header. Put runnable code or file content inside the fence and explanatory prose
+outside it. Examples below are wrapped in 4-backtick outer fences for teaching;
+when acting, emit the inner 3-backtick fence(s) directly.
 
-The opening fence must include the literal `exec` token. Put runnable source
-inside the fence and explanatory prose outside it. Examples are quoted for
-teaching. When acting, emit the inner executable fence by itself.
+| Fence header | Effect | Touches repo tree? |
+| --- | --- | --- |
+| `<lang> exec` | Run code (`bash`, `python`, `powershell`, or any `<lang>` with `runtime="..."`) | No — staged as a content-addressed `.toas/scratch/sc_<hash><ext>` artifact |
+| `<lang> write path=<dest>` | Create, overwrite, or append a workspace file (any tag, including `text`) | Yes — writes `<dest>` |
+| `<lang> write path=<dest> exec` | Save `<dest>` and then run that saved file (either verb order) | Yes — writes `<dest>`, then runs it |
+| `<lang> replace path=<dest>` | Replace a matched block in an existing workspace file | Yes — edits `<dest>` in place |
 
-Use `cwd=work` to choose the child working directory. To save a Python or
-PowerShell script at a chosen location, set `path` relative to that directory
-and set `persist=true`, as in `python exec cwd=work path="named file.py" persist=true`.
-The parent directory must exist. The result reports the actual script path.
-By default the generated script is temporary and TOAS removes it after execution.
-An existing script is replaced only when both `persist=true` and
-`overwrite=true` are set.
+Core invariant: without `write` or `replace`, `exec` never modifies the repo
+working tree. `persist=true` is retired; use `<lang> write path=<dest> exec`
+whenever a script should be saved in the repo and run.
 
-Executable fence headers accept `max_lines=N`, `max_bytes=N`, and `max_line_length=N` (alongside `timeout_s=N`), plus preview region selectors `spill_mode=head|tail|head_tail|error_focus|head_shuf_tail`, `head_lines=N`, and `tail_lines=N` (`0` allowed for `head_lines`/`tail_lines`). Output over the inline limit is saved to a file and previewed; declare `max_lines` / `max_bytes` to say how much you want inline. Prefer `max_lines` to piping through `tail`: a pipe discards output, a declaration keeps it. Use `spill_mode`, `head_lines`, and `tail_lines` to select which region is previewed.
+#### Running code (`<lang> exec`)
 
-To write a file directly without running it, use `<lang> write path=<dest>` (works for code and non-code tags such as `text`). Supported write flags are `overwrite=`/`force=`, `append=`/`mode=append|overwrite`, and `ref=<path>` (fills the body from a file or `.toas/scratch/<id>.txt` when the fence body is empty). Bound and preview attributes are rejected on pure `write` fences. To write and execute in sequence, use the composite form `<lang> write path=<dest> exec` (either verb order), which also accepts optional `stdin`, `out`, `err`, `append_out`, and `append_err` attributes.
+Run shell pipelines and chained commands in `bash exec`, Python in `python exec`,
+PowerShell in `powershell exec`, or another interpreter with `runtime="..."`.
+Keep shell commands out of YAML action blocks.
 
-Wait for a task before inspecting the workspace.
+- `cwd=<dir>` sets the child working directory (for Python scratch runs, `cwd`
+  is prepended to `PYTHONPATH` so relative imports still resolve).
+- Bounds and previews: `max_lines=N`, `max_bytes=N`, and `max_line_length=N`
+  (alongside `timeout_s=N`), plus `spill_mode=head|tail|head_tail|error_focus|head_shuf_tail`,
+  `head_lines=N`, and `tail_lines=N` (`0` allowed). Output over the inline limit is saved to a file and previewed; declare `max_lines` / `max_bytes` to say how much you want inline. Prefer `max_lines` to piping through `tail`: a pipe discards output, a declaration keeps it.
+- I/O channels: `stdin=<path|block_id>`, `out=<path|scratch>`, `err=<path|scratch>`,
+  `append_out=true`, `append_err=true`, and `ref=<path|block_id>` (when the fence
+  body is empty).
 
-For routine file inspection, prefer a short read-only command with a literal
-workspace-relative path and a bounded line range. Choose the shell and command
-supported by the workspace. Use Python when the inspection needs logic best
-expressed in Python. The `read_file` tool is also available when listed and
-provides source-path and line-range annotations.
+#### Writing and save-and-run (`write` / `write exec`)
 
-Use TOAS-local YAML action blocks for structured tools. A conversational or
-synthesis response with no action block is correct when no local operation is
-yet useful.
+- `path=<dest>` is always workspace-relative (including when `cwd=` is also set
+  on `write exec`).
+- Write flags: `overwrite=true` / `force=true`, `append=true` /
+  `mode=append|overwrite`, and `ref=<path|block_id>` when the body is empty.
+- Pure `write` fences reject bound/preview attributes. Adding `exec` runs the
+  full saved file at `path=<dest>` (including appended content) and accepts the
+  execution bounds and I/O channels above. If `write` succeeds and `exec` fails,
+  the file is already saved at `path`.
+
+#### Editing existing files (`replace`)
+
+Only `<lang> replace path=<dest>` is active; `<lang> search` and `block_id=`
+fences are strictly inert.
+
+1. Adjacent pair (no prose between `search` and `replace`):
+
+````inert
+```python search
+def compute(x):
+    return x + 1
+```
+
+```python replace path=src/math.py
+def compute(x):
+    return x * 2
+```
+````
+
+2. Reuse an existing `block_id=` (same-turn or `.toas/scratch/ib_...` without line numbers):
+
+````inert
+```python replace path=src/math.py search=ib_8f3a1c2d
+def compute(x):
+    return x * 2
+```
+````
+
+3. Labeled pair (when prose separates search and replace, or for multiple edits):
+
+````inert
+```python block_id=s1
+def compute(x):
+    return x + 1
+```
+
+Double the input in `compute`:
+
+```python replace path=src/math.py search=s1
+def compute(x):
+    return x * 2
+```
+````
+
+4. Delete a matched block by leaving the `replace` fence body empty.
+
+Rules for `replace`:
+- Never place sentinel dividers (`<<<<<<<` / `=======` / `>>>>>>>`) inside fences,
+  never mix old and new code in a `replace` fence, and never put prose between an
+  anonymous `search` fence and its `replace` fence.
+- If a `read_file` block contains line-number prefixes (`show_line_numbers=true`),
+  re-read without line numbers or write an explicit `search` fence rather than
+  guessing.
+- Optional attributes: `match_mode=strict|default|lax`, `expected_count=N`,
+  `search_indent=N`, `replacement_indent=N`, `ensure_trailing_newline=true|false`,
+  and `ref=<path|block_id>`.
+
+#### Continuation, inspection, and structured tools
+
+- Multi-step plans and composite `write exec` stop on first failure by default
+  with explicit per-step `[OK]`/`[ERROR]` outcomes; set `continue_on_error=true`
+  on a fence header to override.
+- Wait for a task before inspecting the workspace. For routine file inspection,
+  prefer a short read-only command with a literal workspace-relative path and
+  bounded line range, or use `read_file` when listed.
+- Use TOAS-local YAML action blocks for other structured tools. A conversational
+  or synthesis response with no action block is correct when no local operation
+  is yet useful.

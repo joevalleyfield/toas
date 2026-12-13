@@ -64,8 +64,8 @@ Core invariant: **without `write`, `exec` never touches the repo working tree (i
 - [x] Stage non-`write` `exec` scripts at `.toas/scratch/sc_<sha256[:16]><ext>` and prepend `cwd` to `PYTHONPATH` for Python scratch runs.
 - [x] Wire `continue_on_error=true|false` into `_INSTRUCTION_PARSERS` so fence headers feed the existing execution continuation contract.
 - [x] Unify `write path=<dest> exec` behavior across `bash`, `python`, `powershell`, and custom `runtime=`, eliminating `persist=true`, double-writes, self-collision, and the `mode=append` fragment execution bug.
-- [ ] Rewrite `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` (and check composition in `pragmatic-fence-read_v1.txt`) top-down once `261213-code-fence-native-replace-block-lane` lands, with valid 4+ backtick nesting on all examples.
-- [ ] Verify end-to-end prompt output via `toas prompt ...` and run `./scripts/check.sh`.
+- [x] Rewrite `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` (and check composition in `pragmatic-fence-read_v1.txt`) top-down once `261213-code-fence-native-replace-block-lane` lands, with valid 4+ backtick nesting on all examples.
+- [x] Verify end-to-end prompt output via `toas prompt ...` and run `./scripts/check.sh`.
 
 ## Out of Scope
 

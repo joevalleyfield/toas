@@ -110,7 +110,7 @@ The protocol prompt fragment is load-bearing for this lane:
 - [x] Settle Phase 2 implementation decisions (adjacent-pair binding, line-numbered `ib_...` rejection, `replace_range` deferral, attribute validation rules).
 - [x] Extend `fence_activation.py`, `executable_fence_lanes.py`, and `intent_arbitration_edges.py` to recognize and compile `<lang> replace` fences into `replace_block` plans.
 - [x] Add explicit error diagnostics for unmatched `search=`, missing `path=`, line-numbered `read_file` `ib_...` blocks, and orphaned anonymous `replace` fences.
-- [ ] Teach the `replace` patterns with properly nested 4-backtick examples in the cohesive fence-lane prompt rewrite (`261213-unify-fence-verbs-and-prompt` Phase 3).
+- [x] Teach the `replace` patterns with properly nested 4-backtick examples in the cohesive fence-lane prompt rewrite (`261213-unify-fence-verbs-and-prompt` Phase 3).
 - [x] Cover behavior through public extraction/execution entrypoints with tests (including multi-`replace` end-to-end file edits).
 
 ## Out of Scope

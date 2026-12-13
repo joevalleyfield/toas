@@ -71,20 +71,19 @@ User: Proceed with the dataclass option and run the relevant tests.
 
 Assistant:
 
-````inert
-```yaml
-operation: replace_block
-arguments:
-  path: src/example_config.py
-  search_block: |
-    def load_config():
-        return {}
-  replacement_block: |
-    from dataclasses import dataclass
+Applying the dataclass refactor first; I'll run the relevant tests once this edit succeeds.
 
-    @dataclass
-    class Config:
-        verbose: bool = False
-intent: Apply the approved dataclass refactor to the example target; stage the relevant test after this edit succeeds
+````inert
+```python search
+def load_config():
+    return {}
+```
+
+```python replace path=src/example_config.py
+from dataclasses import dataclass
+
+@dataclass
+class Config:
+    verbose: bool = False
 ```
 ````
