@@ -60,3 +60,10 @@ Verified:
 - Unit test in `tests/test_step.py::test_operator_prompt_shortcuts_render_templates_and_state` (274 passed; asserts `config_update` on `USER` `/prompt code-fences` and absence on `CONTROL`).
 - Fresh end-to-end CLI flow (`toas step` on `/prompt code-fences` with default config → `.toas/events.jsonl` records `config_override` for `session.bootstrap_prompt_ref` → `toas session continue` → successor contains `bash exec`, `<lang> write path=<dest>`, and `error_focus`).
 - `uv run ruff check src tests` and `uv run mypy src/` both pass.
+
+Independent CLI replay on `61ef4427` confirmed that an exact USER
+`/prompt code-fences` and a workspace bootstrap setting each produce a
+successor with Bash execution and write-fence guidance. The same command in
+a CONTROL turn rendered the prompt for inspection and left the successor
+on the default seed. All three continuations preserved the authored
+predecessor bytes and the existing journal prefix.

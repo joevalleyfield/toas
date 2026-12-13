@@ -82,7 +82,13 @@ the runtime for a deterministic date-and-objective name, offers that name for
 editing, and does nothing when the edited value is empty. On acceptance it
 opens the collision-safe successor path in Vim.
 
-The successor begins with the configured seed prompt. By default it
+The successor begins with the effective `session.bootstrap_prompt_ref` at
+the continuation parent. Stepping an exact session-start template such as
+`/prompt code-fences` in a USER turn sets that seed for the branch. To
+preview the template without setting the seed, use `toas prompt code-fences`
+or step the prompt command in a CONTROL turn.
+
+By default the successor
 retains a directly preceding concept graph, the compaction command and its
 assistant handoff, and later turns. Restoration entries are staged as
 editable `$ ...` command text in a user turn after the handoff. Review
