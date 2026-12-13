@@ -51,10 +51,10 @@ def compute(x):
 ```
 ````
 
-2. **Reference an existing `block_id=` (e.g. from `read_file`):** omit `path=` when the referenced block header already declares `path=`:
+2. **Reference an existing `block_id=` (e.g. from `read_file`):** pass `path=` explicitly in v1 (`.toas/scratch/<block_id>.txt` stores raw body text without `path=` metadata):
 
 ````markdown
-```python replace search=ib_8f3a1c2d
+```python replace path=src/math.py search=ib_8f3a1c2d
 def compute(x):
     return x * 2
 ```
@@ -79,9 +79,9 @@ def compute(x):
 4. **Delete a matched block:** leave the `replace` fence body empty.
 
 ### Header Attributes
-- Required on `replace`: `path=` (unless inferred from a referenced `block_id=` header that already declares `path=`).
+- Required on `replace`: `path=` (always explicit in v1; cross-turn `path=` inference from prior `ib_...` headers is deferred to a follow-on if missed).
 - Targeting: `search=<id>` (explicit ID) or implicit binding to the immediately preceding `search` fence.
-- Optional passthrough to `replace_block`: `match_mode=strict|default|lax`, `expected_count=N`, `search_indent=N`, `replacement_indent=N`, `ensure_trailing_newline=true|false` (and optionally `ref=` to source the replacement body from a file or scratch block).
+- Optional passthrough to `replace_block`: `match_mode=strict|default|lax`, `expected_count=N`, `search_indent=N`, `replacement_indent=N`, `ensure_trailing_newline=true|false`, `continue_on_error=true|false` (wired via `261213-unify-fence-verbs-and-prompt`), and optionally `ref=` to source the replacement body from a file or scratch block.
 - Potential sibling mode: `lines=<start>-<end>` targeting `replace_range` instead of `replace_block` (decided below before implementation).
 
 ### Prompting Requirements
@@ -94,13 +94,16 @@ The protocol prompt fragment is load-bearing for this lane:
 ## Settled Decisions
 
 1. **Retire YAML indentation guidance from the fence-lane seed prompt**: once fence-native `replace` lands, stop advertising `guidance/replace-block-indentation_v1` as a top-level block in `pragmatic-fence-read_v1.txt` (long-term north star: stop advertising the YAML fallback once fence-shaped tool calls exist).
-2. **Partial failure semantics**: multi-`replace` turns execute sequentially in `opening_offset` order, reporting explicit per-step `[OK]`/`[ERROR]` outcomes and stopping on first failure by default while **abiding by any explicit continuation attribute overrides** on the plan or operation.
+2. **Explicit `path=` in v1 & clean `block_id=` resolution**: require explicit `path=` on `replace search=<id>` in v1 so the pure single-message fence parser does not need transcript-wide block-header metadata. Resolve same-turn `block_id=` fences via `scan_markdown_fences` (not the regex in `_resolve_fence_stdin`, which breaks on 4-backtick nested fences) and `.toas/scratch/<id>.txt` against `workspace_root`. Account for `read_file` blocks rendered with `show_line_numbers=true` (`rendering.py:212` persists `display_content` with line-number prefixes to `.toas/scratch/<id>.txt`) rather than silently failing to match.
+3. **Partial failure & continuation semantics**: multi-`replace` turns execute sequentially in `opening_offset` order, reporting explicit per-step `[OK]`/`[ERROR]` outcomes and stopping on first failure by default while **abiding by any explicit continuation attribute overrides** on the plan or operation (`continue_on_error=true|false`, wired into `_INSTRUCTION_PARSERS` in `261213-unify-fence-verbs-and-prompt`).
 
 ## Open Decisions Before Leaving Inception
 
 1. **Adjacent-pair binding rule**: require zero non-whitespace prose between an inert `search` fence and an active `replace` fence without `search=`, or also require the explicit `search` verb token? Fail loudly on missing/ambiguous pairing.
-2. **Scope of `replace_range`**: include `lines=<start>-<end>` (`replace_range`) in the first implementation slice, or keep it as a separate follow-on?
-3. **Model evaluation**: check on smaller local models whether presenting adjacent pairs alongside `search=<id>` helps or increases choice paralysis compared to `search=<id>` alone.
+2. **Line-numbered `read_file` `ib_...` blocks**: when `search=ib_...` resolves to a `display_content` scratch file with line-number prefixes, strip prefixes deterministically or reject with a clear diagnostic?
+3. **Multi-`replace` turn arbitration**: `intent_arbitration_edges.py` emits each active fence as a separate candidate (`d1`, `d2`, …); confirm how multi-`replace` turns interact with `extraction.intent_arbitration` (`first`/`last`/`in-order`).
+4. **Scope of `replace_range`**: include `lines=<start>-<end>` (`replace_range`) in the first implementation slice, or keep it as a separate follow-on?
+5. **Model evaluation**: check on smaller local models whether presenting adjacent pairs alongside `search=<id>` helps or increases choice paralysis compared to `search=<id>` alone.
 
 ## In Scope
 
@@ -121,6 +124,6 @@ The protocol prompt fragment is load-bearing for this lane:
 
 1. Adjacent `search` + `replace` fences, `search=<block_id>` fences (including `read_file` import block IDs), labeled `block_id=` pairs, and empty-body deletion fences all compile through the existing fence lane into standard `replace_block` tool plans.
 2. Standalone `search` and `block_id=` fences remain strictly `inert`.
-3. Invalid headers, missing `search=` targets, missing `path=` (when not inferable), and orphaned anonymous `replace` fences fail loudly with clear diagnostics rather than silently guessing or dropping the edit.
+3. Invalid headers, missing `search=` targets, missing `path=`, line-numbered `search=ib_...` mismatches, and orphaned anonymous `replace` fences are handled explicitly (clear diagnostics or defined stripping) rather than silently guessing or dropping the edit; same-turn `block_id=` lookup uses `scan_markdown_fences` so 4-backtick nested examples do not confuse resolution.
 4. Protocol prompt examples use valid increased outer backtick fence lengths and pass end-to-end inspection via `toas prompt ...`.
 5. `./scripts/check.sh` passes with 100% coverage on touched modules.
