@@ -585,8 +585,11 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261213-allow-user-shell-policy-generation]** Allow generation on USER shell policy declarations
+- **[T261213-code-fence-native-replace-block-lane]** Code-fence-native replace block lane
 - **[T261213-effort-behavioral-effect-unmeasured]** Measure whether effort level changes model output
+- **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
+- **[T261213-unify-fence-verbs-and-prompt]** Unify fence verbs, retire `persist=true`, and rewrite fence-lane prompt
 - **[T261213-unvalidated-target-generation-overlay-read-path]** Validate the target generation overlay read path
 <!-- WORKBOARD:NOW:END -->
 

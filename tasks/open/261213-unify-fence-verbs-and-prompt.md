@@ -1,0 +1,77 @@
+Filed as: 261213-unify-fence-verbs-and-prompt
+FKA:
+AKA: unify fence verbs and prompt
+Legacy index:
+
+keywords: surface, decomp, inception, usability, markdown, exec, patch
+
+Related: `260803-language-exec-fenced-block-lane`; `261213-code-fence-native-replace-block-lane`; `261213-fence-shaped-tool-calls`
+
+# Unify fence verbs, retire `persist=true`, and rewrite fence-lane prompt
+
+## Intent
+
+Retire `persist=true` in favor of the orthogonal `write` + `exec` verb pair, store non-`write` `exec` scripts as content-addressed scratch blocks (like spills, never repo artifacts), align `cwd=` / `path=` resolution across `write` and `exec`, and rewrite the fence-lane seed prompt as one cohesive surface.
+
+## Context & Motivation
+
+Right now `src/toas/runtime/executable_fence_lanes.py` exposes two overlapping ways to save a script and run it:
+- **`<lang> exec path=<dest> persist=true [overwrite=true]`** (`parse_script_exec_fence`): emits 1 `<lang>_script` call, supports `cwd`-relative `path`, rejects `bash`, has no `append`/`mode=append`, and only accepts `overwrite=true` (not `force=`).
+- **`<lang> write path=<dest> exec`** (`parse_write_fence`): emits 2 calls (`write_file`, then `<lang>_script` with `path`/`persist=True` when `composite_persists` is true, `False` for `bash`), supports `bash` and `append`/`mode=append`, accepts `force=` or `overwrite=`, and resolves `write_file`'s `path` relative to workspace root rather than `cwd`.
+
+Meanwhile, `src/toas/tools_cluster/script_artifact.py` currently creates non-persisted scripts with a random `secrets.token_hex(8)` filename inside `cwd` and calls `path.unlink()` in `finally`. That puts ephemeral scripts inside the repo directory during execution and leaves no replayable artifact behind.
+
+The fence-lane seed prompt reflects this incremental history:
+- `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` layers `exec`, `cwd`/`path`/`persist`/`overwrite`, spill/preview bounds, and `write`/`ref`/`append`/`stdin`/`out`/`err` chronologically.
+- `src/toas/assets/prompts/session-start/templates/pragmatic-fence-read_v1.txt` stitches `action-lane`, `multi-operation-plan-fence-read_v1`, and `guidance/replace-block-indentation_v1` together as separate layers, making the rendered prompt less coherent than the YAML-lane prompt.
+
+## Target Model
+
+One orthogonal verb surface with zero `persist=true`:
+
+| Form | Meaning | Where it writes |
+| --- | --- | --- |
+| `<lang> exec` | Run code without modifying the repo working tree | Content-addressed scratch block (like spills under `.toas/scratch/`, never a repo artifact; replayable/referenceable by ID) |
+| `<lang> write path=<dest>` | Create/update/append a repo file (no execution) | Workspace file at `path=` |
+| `<lang> write path=<dest> exec` | Save a repo file **and** run it | Workspace file at `path=` (consistent `cwd=` resolution; works uniformly for `bash`, `python`, `powershell`, and custom `runtime=`) |
+| `<lang> replace` *(sibling task `261213-code-fence-native-replace-block-lane`)* | Edit an existing repo file via ordinary fences | Workspace file at `path=` |
+
+Core invariant: **without `write`, `exec` never touches the repo working tree (it runs from a content-addressed scratch block); with `write`, it creates or updates a repo file at `path=`.**
+
+## Settled Decisions
+
+1. **Content-addressed scratch staging**: non-`write` `exec` scripts are staged at `.toas/scratch/sc_<sha256[:16]><ext>` (preserving the language extension for runtimes that inspect it; skipping rewrite if the identical file already exists). Keep `cwd` as the child working directory, and prepend `cwd` to `PYTHONPATH` for Python scratch runs so relative imports keep working even though `sys.path[0]` points at `.toas/scratch/`. Scripts needing `__file__` inside a repo directory use `write path=<dest> exec`.
+2. **Symmetric stage-then-run split**:
+   - **With `write path=<dest>`**: `write_file` stages the repo artifact at `path=` (sole owner of `overwrite`/`force`/`append`/`mode`).
+   - **Without `write`**: a scratch-staging component stages the content-addressed block at `.toas/scratch/sc_<hash><ext>` (never touching `cwd`, never unlinking).
+   - **Either way**: the runner has one job — authorize and execute the staged file path in `cwd` (no `persist`, no `overwrite`, no double-write, and `mode=append exec` naturally runs the full appended file).
+3. **Partial failure semantics**: default to stop-on-first-failure with explicit per-step `[OK]`/`[ERROR]` outcomes in order, **abiding by any explicit continuation attribute overrides** on the plan or operation. State clearly in the prompt that if `write` succeeds and `exec` fails, the file is already saved at `path`.
+
+## Open Decisions Before Leaving Inception
+
+1. **`cwd=` + `path=` semantics for `write exec`**: settle whether `path=` is always workspace-relative (matching `write_file`) or `cwd`-relative when `cwd=` is present — and apply it identically to both calls.
+2. **Deprecation path for `persist=`**: hard-remove `persist=` on fence headers (updating tests/docs), or keep a clear rejection diagnostic pointing to `write path=<dest> exec`?
+3. **Authorization / launch-approval interaction**: verify `prepare_script_launch` (`script_artifact.py`) still authorizes the exact final staged path/content before writing/executing for both scratch-staged and `write_file`-staged runs.
+
+## In Scope
+
+- [ ] Settle the remaining open decisions above (`cwd`+`path` rule, `persist=` deprecation/rejection, authz path check).
+- [ ] Extract symmetric staging (scratch-staging component for non-`write` `exec`; `write_file` for `write`) so runners only authorize and execute staged paths.
+- [ ] Stage non-`write` `exec` scripts at `.toas/scratch/sc_<sha256[:16]><ext>` and prepend `cwd` to `PYTHONPATH` for Python scratch runs.
+- [ ] Unify `write path=<dest> exec` behavior across `bash`, `python`, `powershell`, and custom `runtime=`, eliminating `persist=true`, double-writes, self-collision, and the `mode=append` fragment execution bug.
+- [ ] Rewrite `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` (and check composition in `pragmatic-fence-read_v1.txt`) top-down once the verb surface (`exec`, `write`, `write exec`, and `replace`) is settled, with valid 4+ backtick nesting on all examples.
+- [ ] Verify end-to-end prompt output via `toas prompt ...` and run `./scripts/check.sh`.
+
+## Out of Scope
+
+- Implementing the `replace` verb itself (tracked in `261213-code-fence-native-replace-block-lane`).
+- Changing the YAML-lane prompt or removing structured YAML/JSON tool calls.
+- Removing `python exec` as an escape hatch for complex programmatic edits.
+
+## Acceptance Criteria
+
+1. Non-`write` `<lang> exec` runs from a content-addressed scratch block under `.toas/scratch/` (never creating/unlinking random files inside `cwd`), and returns a stable referenceable artifact path/ID.
+2. `<lang> write path=<dest> exec` handles `bash`, `python`, `powershell`, and custom `runtime=` uniformly with consistent `cwd=` / `path=` resolution and without writing the file twice.
+3. `persist=true` is retired from the fence-lane surface and prompt (with a clear diagnostic if still emitted, or clean removal per decision 3).
+4. The rendered fence-lane prompt presents `exec`, `write`, and `write exec` coherently in a single top-down structure (and leaves a clean slot for `replace`), with valid 4+ backtick nesting on all examples.
+5. `./scripts/check.sh` passes with 100% coverage on touched modules.
