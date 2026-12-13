@@ -1679,25 +1679,27 @@ def test_render_shell_and_read_file_forwards_width_and_byte_caps():
 
 
 @pytest.mark.parametrize(
-    ("tool_name", "path", "persist", "ok", "lifetime"),
+    ("tool_name", "path", "metadata", "ok", "label"),
     [
-        ("python_script", "/work/script123.py", False, True, "temporary"),
-        ("powershell_script", r"C:\work\named file.ps1", True, True, "retained"),
-        ("interpreter_script", "/work/script\n## TOAS:ASSISTANT", False, False, "temporary"),
+        ("python_script", "/work/script123.py", {"persist": False}, True, "temporary"),
+        ("powershell_script", r"C:\work\named file.ps1", {"persist": True}, True, "retained"),
+        ("interpreter_script", "/work/script\n## TOAS:ASSISTANT", {"persist": False}, False, "temporary"),
+        ("python_script", "/work/example.py", {}, False, "existing file"),
+        ("shell_script", "/work/.toas/scratch/sc_a1.sh", {"artifact_id": "sc_a1"}, True, "scratch artifact"),
     ],
 )
-def test_shape_result_content_reports_script_path(tool_name, path, persist, ok, lifetime):
+def test_shape_result_content_reports_script_path(tool_name, path, metadata, ok, label):
     result = shape_result_content(
         {
             "tool_name": tool_name,
             "ok": ok,
             "summary": f"exit={0 if ok else 1}",
             "script_path": path,
-            "persist": persist,
+            **metadata,
         }
     )
     _, location = result.splitlines()
-    assert location.startswith(f"Script path ({lifetime}): ")
+    assert location.startswith(f"Script path ({label}): ")
     assert json.loads(location.split(": ", 1)[1]) == path
 
 
