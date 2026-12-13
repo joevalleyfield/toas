@@ -89,6 +89,7 @@ class ResolvedModelInvocation:
     retry_delay_s: float
     generation: BackendGenerationPolicy
     history: tuple[dict, ...] = ()
+    target_id: str | None = None
     endpoint_id: str | None = None
     rate_limit: EndpointRateLimitPolicy = field(default_factory=EndpointRateLimitPolicy)
     native_tool_advertisement: dict | None = None
@@ -350,6 +351,7 @@ def resolve_model_invocation(
         retry_delay_s=getattr(selected_generation, "retry_delay_s", operator_config.generation.retry_delay_s),
         generation=selected_generation,
         history=tuple(working),
+        target_id=active_target_id if target_invocation is not None else None,
         endpoint_id=resolved_endpoint_id,
         rate_limit=rate_limit,
         native_tool_advertisement=native_tool_advertisement,

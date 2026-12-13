@@ -18,6 +18,7 @@ from ..transcript import (
     _normalize_bind_index,
 )
 from .action_plan import ActionPlan
+from .environment_policy import active_provenance_env
 from .executable_grants import ExecutionSessionContext
 from .frontier_resolution import (
     extract_plan_source,
@@ -46,6 +47,19 @@ _VIRTUAL_ROOT_SENTINEL_ID = "n0"
 def _append_frontier_debug(record: dict) -> None:
     if logger.isEnabledFor(logging.DEBUG):
         logger.debug("%s", json.dumps(record, ensure_ascii=True))
+
+
+def _provenance_env_for_working(working: list[dict], *, session_path: Path | None) -> dict[str, str]:
+    env: dict[str, str] = {}
+    head = next((node for node in reversed(working) if isinstance(node.get("id"), str) and node["id"]), None)
+    if head is not None:
+        env["TOAS_HEAD_MESSAGE_ID"] = head["id"]
+        turn_id = head.get("turn_id")
+        if isinstance(turn_id, str) and turn_id.strip():
+            env["TOAS_TURN_ID"] = turn_id.strip()
+    if session_path is not None:
+        env["TOAS_SESSION_PATH"] = str(session_path.absolute())
+    return env
 
 
 def _resolve_execution_dependencies(
@@ -1749,23 +1763,27 @@ def run_step(  # noqa: PLR0913
             config=config,
         )
         return handoff_new + consequences, consequences
-    consequences, should_return_early = _execute_frontier_consequences(
-        step_mod=step_mod,
-        events=durable_events,
-        working=handoff.working_for_frontier,
-        transcript=transcript,
-        execute=execute,
-        generate=generate,
-        command_cwd=command_cwd,
-        previous_command_cwd=previous_command_cwd,
-        workspace_mode=workspace_mode,
-        workspace_roots=workspace_roots,
-        config=config,
-        config_sources=config_sources,
-        already_executed_indices=already_executed_indices,
-        stream_stdout_enabled=stream_stdout_enabled,
-        preview=preview,
-    )
+    persisted_prefix = log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]
+    with active_provenance_env(
+        _provenance_env_for_working(persisted_prefix, session_path=session_path)
+    ):
+        consequences, should_return_early = _execute_frontier_consequences(
+            step_mod=step_mod,
+            events=durable_events,
+            working=handoff.working_for_frontier,
+            transcript=transcript,
+            execute=execute,
+            generate=generate,
+            command_cwd=command_cwd,
+            previous_command_cwd=previous_command_cwd,
+            workspace_mode=workspace_mode,
+            workspace_roots=workspace_roots,
+            config=config,
+            config_sources=config_sources,
+            already_executed_indices=already_executed_indices,
+            stream_stdout_enabled=stream_stdout_enabled,
+            preview=preview,
+        )
     if callable_intent_present and not consequences and not preview:
         _append_frontier_debug(
             {

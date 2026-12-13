@@ -1121,6 +1121,11 @@ def write_llm_call_record(
     max_attempts: int | None = None,
     trace_mode: str = "minimal",
     transport_mode: str | None = None,
+    effort: str | None = None,
+    target: str | None = None,
+    endpoint_id: str | None = None,
+    endpoint_base_url: str | None = None,
+    provider: str | None = None,
     message_id: str | None = None,
     transition_id: str | None = None,
     **_extra: Any,
@@ -1162,6 +1167,15 @@ def write_llm_call_record(
         payload["max_attempts"] = max_attempts
     if isinstance(transport_mode, str) and transport_mode:
         payload["transport_mode"] = transport_mode
+    for field_name, field_value in (
+        ("effort", effort),
+        ("target", target),
+        ("endpoint_id", endpoint_id),
+        ("endpoint_base_url", endpoint_base_url),
+        ("provider", provider),
+    ):
+        if isinstance(field_value, str) and field_value and not (field_name == "effort" and field_value == "unset"):
+            payload[field_name] = field_value
     if message_id is not None:
         payload["message_id"] = message_id
     if transition_id is not None:

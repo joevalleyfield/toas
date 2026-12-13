@@ -35,6 +35,9 @@ _ACTIVE_POLICY: ContextVar[EnvironmentPolicy | None] = ContextVar("toas_environm
 _ACTIVE_OVERRIDES: ContextVar[dict[str, str | None] | None] = ContextVar(
     "toas_environment_overrides", default=None
 )
+_ACTIVE_PROVENANCE_ENV: ContextVar[dict[str, str] | None] = ContextVar(
+    "toas_provenance_env", default=None
+)
 _STREAM_STDOUT: ContextVar[bool] = ContextVar("toas_stream_stdout", default=False)
 
 
@@ -63,6 +66,20 @@ def active_environment_overrides(overrides: dict[str, str | None] | None):
 
 def current_environment_overrides() -> dict[str, str | None] | None:
     return _ACTIVE_OVERRIDES.get()
+
+
+@contextmanager
+def active_provenance_env(values: dict[str, str] | None):
+    """Export calling-turn provenance coordinates to nested subprocesses."""
+    token = _ACTIVE_PROVENANCE_ENV.set(dict(values) if values else None)
+    try:
+        yield
+    finally:
+        _ACTIVE_PROVENANCE_ENV.reset(token)
+
+
+def current_provenance_env() -> dict[str, str] | None:
+    return _ACTIVE_PROVENANCE_ENV.get()
 
 
 @contextmanager

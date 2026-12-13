@@ -595,7 +595,6 @@ Neither dated vote is a literal current queue.
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261213-allow-user-shell-policy-generation]** Allow generation on USER shell policy declarations
-- **[T261213-child-process-provenance-affordances]** Child-process provenance affordances
 - **[T261213-effort-behavioral-effect-unmeasured]** Measure whether effort level changes model output
 - **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261213-model-facing-turn-message-ids]** Model-facing turn message IDs
@@ -670,8 +669,8 @@ should return only with a current timing reproduction.
 - **[T261213-unify-fence-verbs-and-prompt]** Unify fence verbs, retire `persist=true`, and rewrite fence-lane prompt
 - **[T261213-script-result-artifact-labels]** Distinguish script artifacts in RESULT
 - **[T261213-code-fence-native-replace-block-lane]** Code-fence-native replace block lane
+- **[T261213-child-process-provenance-affordances]** Child-process provenance affordances
 - **[T261212-vim-end-of-turn-scroll]** The operator reports that end-of-turn canonicalization can scroll completed output entirely above the viewport when the cursor is on the last line, le...
-- **[T261212-teach-write-materialization-fences-in-code-fences-prompt]** Teach write materialization fences in code-fences prompt
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

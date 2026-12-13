@@ -17,6 +17,7 @@ from ..runtime.environment_policy import (
     apply_environment_policy,
     current_environment_overrides,
     current_environment_policy,
+    current_provenance_env,
     current_stream_stdout,
 )
 from ..runtime.shell_runtime import configured_shell_runtime
@@ -216,6 +217,8 @@ def prepare_launch(
     # inherited variables.  The explicit environment-policy ``replace``
     # mode remains responsible for intentionally starting from an empty env.
     inherited_env = dict(os.environ)
+    if provenance_env := current_provenance_env():
+        inherited_env.update(provenance_env)
     if env is not None:
         inherited_env.update(env)
     for key, value in (current_environment_overrides() or {}).items():

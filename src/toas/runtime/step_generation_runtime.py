@@ -40,6 +40,17 @@ def _env_flag_enabled(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, str | None]:
+    settings = plan.selected_settings
+    return {
+        "effort": getattr(getattr(plan, "generation", None), "effort", None),
+        "target": getattr(plan, "target_id", None),
+        "endpoint_id": getattr(plan, "endpoint_id", None),
+        "endpoint_base_url": getattr(settings, "llm_base_url", None) or None,
+        "provider": getattr(settings, "llm_provider", None) or None,
+    }
+
+
 def _settings_with_stream_mode(settings: Settings, stream_mode: str) -> Settings:
     return Settings(
         llm_base_url=settings.llm_base_url,
@@ -292,6 +303,7 @@ class GenerationRunner:
                             if plan.selected_settings.llm_transport_mode != "chat_messages"
                             else None
                         ),
+                        **_plan_provenance_fields(plan),
                     )
                 if isinstance(classified, self.invocation_port.permanent_error) or attempt >= plan.attempts:
                     break
@@ -425,6 +437,7 @@ class GenerationRunner:
                 if plan.selected_settings.llm_transport_mode != "chat_messages"
                 else None
             ),
+            **_plan_provenance_fields(plan),
         }
         native_tool_advertisement = getattr(plan, "native_tool_advertisement", None)
         if native_tool_advertisement is not None:

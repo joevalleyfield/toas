@@ -33,13 +33,19 @@ Whether `provenance-trailers` should emit the head message ID or the transcript 
 
 ## In Scope
 
-- [ ] Export calling-turn provenance coordinates into child tool subprocesses through the shared launch/env seam (`src/toas/tools_cluster/shell_ops.py` `prepare_launch`, reusing session context wired for `261208-policy-hook-launch-and-session-context`):
-  - Full head message ID (e.g. `TOAS_HEAD_MESSAGE_ID`, exact `m_*` ID — never the shortened `*` display marker).
-  - Active transcript/session path when file-backed (e.g. `TOAS_SESSION_PATH`; omitted or empty for ephemeral/`--stdin`-only runs without a backing file).
-  - Human-readable `turn_id` when present (e.g. `TOAS_TURN_ID`, e.g. `romeo-2`).
-- [ ] Decide and document how these env vars interact with `environment_policy` (especially `replace` mode) and whether direct user `$ ...` shell shorthand exports them differently or marks origin.
-- [ ] Extend `write_llm_call_record` (`src/toas/graph.py`) and its callers (`src/toas/runtime/step_generation_runtime.py`, `src/toas/runtime/session_step_edges.py`) to durably record call-time provenance fields when known: effective `effort`, resolved `target`, `endpoint_id` / `endpoint_base_url`, and `provider`.
-- [ ] Verify end-to-end from a live CLI/host step that a child shell sees the exact head message ID matching the `llm_call.message_id` recorded in `.toas/events.jsonl` and that `llm_call` carries the effective call-time target/endpoint/provider/effort even under `/config set` or `/model select` overrides.
+- [x] Export calling-turn provenance coordinates into child tool subprocesses through the shared launch/env seam (`src/toas/tools_cluster/shell_ops.py` `prepare_launch`, reusing session context wired for `261208-policy-hook-launch-and-session-context`):
+  - Full head message ID (`TOAS_HEAD_MESSAGE_ID`, exact `m_*` ID — never the shortened `*` display marker).
+  - Active transcript/session path when file-backed (`TOAS_SESSION_PATH`).
+  - Human-readable `turn_id` when present (`TOAS_TURN_ID`).
+- [x] Decide and document how these env vars interact with `environment_policy` (especially `replace` mode) and whether direct user `$ ...` shell shorthand exports them differently or marks origin.
+- [x] Extend `write_llm_call_record` (`src/toas/graph.py`) and its callers (`src/toas/runtime/step_generation_runtime.py`, `src/toas/runtime/session_step_edges.py`) to durably record call-time provenance fields when known: effective `effort`, resolved `target`, `endpoint_id` / `endpoint_base_url`, and `provider`.
+- [x] Verify end-to-end from a live CLI/host step that a child shell sees the exact head message ID matching the `llm_call.message_id` recorded in `.toas/events.jsonl` and that `llm_call` carries the effective call-time target/endpoint/provider/effort even under `/config set` or `/model select` overrides.
+
+## Decisions & Evidence (2026-12-13)
+
+- **Persisted-prefix head selection (decided (cycle)):** `run_step` reads the provenance head from the matched persisted prefix `log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]` rather than `handoff.working_for_frontier`, because `_working_with_transcript_tail_frontier` replaces the tail with the parsed markdown turn (stripping `"id"` and `"turn_id"`). This ensures `TOAS_HEAD_MESSAGE_ID` is already on disk in `.toas/events.jsonl` and matches `llm_call.message_id` on both direct assistant execution and user `/run` replay.
+- **Environment policy interaction (decided (cycle)):** `active_provenance_env` merges into `prepare_launch` beneath explicit `env` overrides and `current_environment_overrides()`, and before `apply_environment_policy()`, so explicit user overrides win and `environment_policy` `replace` mode preserves its clean-env contract.
+- **Verification:** `tests/test_provenance_affordances.py` (direct assistant exec, `/run` replay, concurrent branch isolation, `replace` mode, call-time `llm_call` fields, and omitting `"unset"` effort), live CLI `toas step` `/run` check confirming `TOAS_HEAD_MESSAGE_ID` matches persisted assistant `id`, and full gate (4,882 passed, 9 skipped, 100.00% coverage across 30,933 statements, 17 acceptance tests, Ruff, mypy).
 
 ## Out of Scope
 

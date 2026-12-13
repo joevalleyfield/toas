@@ -14,6 +14,7 @@ class BackendGenerationPolicy:
     max_tokens: int | None = None
     max_retries: int = 0
     retry_delay_s: float = 1.0
+    effort: str | None = None
 
 
 def default_backend_policy() -> BackendGenerationPolicy:
@@ -73,4 +74,5 @@ def generation_policy_from_config(config: OperatorConfig) -> BackendGenerationPo
         avoid_terms=tuple(config.generation.avoid_terms),
         max_retries=(config.generation.max_retries if isinstance(config.generation.max_retries, int) and config.generation.max_retries >= 0 else 0),
         retry_delay_s=(config.generation.retry_delay_s if isinstance(config.generation.retry_delay_s, (int, float)) and config.generation.retry_delay_s >= 0 else 1.0),
+        effort=effort if isinstance(effort, str) and effort not in {"unset", ""} else None,
     )
