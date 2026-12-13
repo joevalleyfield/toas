@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterable
 
 from .transcript import STATE_DONE_DIRECTIVE_RE, transcript_directive_matches
 
@@ -11,6 +12,49 @@ POLICY_OVERLAY_RE = re.compile(
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _STATE_ENTRY_TAIL_RE = re.compile(r"(?m)^/[ \t]*state(?:[ \t]+[^\r\n]*)?\s*\Z")
+_SHORT_MSG_ID_MARKER_RE = re.compile(r"\b(m_[0-9a-z]+\*[0-9a-z]+)\b")
+
+
+def format_short_message_id(
+    target_id: str,
+    known_ids: Iterable[str],
+    *,
+    width: int = 7,
+) -> str:
+    """Format a content-addressed ID as a 7-char prefix with '*' at the uniqueness boundary."""
+    if not target_id.startswith("m_") or len(target_id) <= 2 + width:
+        return target_id
+    body = target_id[2:]
+    other_bodies = [
+        other[2:]
+        for other in known_ids
+        if other != target_id and other.startswith("m_") and len(other) > 2
+    ]
+    unique_len = 1
+    while unique_len < len(body) and any(other.startswith(body[:unique_len]) for other in other_bodies):
+        unique_len += 1
+    display_len = max(width, unique_len)
+    shown = body[:display_len]
+    return f"m_{shown[:unique_len]}*{shown[unique_len:]}"
+
+
+def _format_model_turn_prefix(message: dict, seen_ids: list[str]) -> str | None:
+    msg_id = message.get("id")
+    if not isinstance(msg_id, str) or not msg_id.startswith("m_"):
+        return None
+    short_id: str | None = None
+    metadata = message.get("metadata")
+    marker = metadata.get("marker") if isinstance(metadata, dict) else None
+    if isinstance(marker, str) and (match := _SHORT_MSG_ID_MARKER_RE.search(marker)):
+        candidate = match.group(1)
+        if msg_id.startswith(candidate.replace("*", "")):
+            short_id = candidate
+    if short_id is None:
+        short_id = format_short_message_id(msg_id, seen_ids)
+    turn_id = message.get("turn_id")
+    if isinstance(turn_id, str) and turn_id.strip():
+        return f"[{turn_id.strip()} {short_id}]"
+    return f"[{short_id}]"
 
 
 def strip_reasoning_blocks(content: str) -> str:
@@ -76,10 +120,14 @@ def closed_state_episode_ranges(messages: list[dict]) -> list[range]:
     return episodes
 
 
-def project_llm_input_from_messages(messages: list[dict]) -> list[dict]:
+def project_llm_input_from_messages(messages: list[dict], *, model_turn_ids: str = "off") -> list[dict]:
     skip_indices = {index for episode in closed_state_episode_ranges(messages) for index in episode}
     projected: list[dict[str, str]] = []
+    seen_ids: list[str] = []
     for idx, message in enumerate(messages):
+        msg_id = message.get("id")
+        if isinstance(msg_id, str) and msg_id.startswith("m_"):
+            seen_ids.append(msg_id)
         if idx in skip_indices or message["role"] in {"control", "state", "state-diff"}:
             continue
         content = message["content"]
@@ -91,6 +139,10 @@ def project_llm_input_from_messages(messages: list[dict]) -> list[dict]:
             content = strip_reasoning_blocks(content).strip()
             if not content:
                 continue
+        if model_turn_ids == "short":
+            prefix = _format_model_turn_prefix(message, seen_ids)
+            if prefix is not None:
+                content = f"{prefix}\n{content}"
         if projected and projected[-1]["role"] == "user" and message["role"] == "user":
             projected[-1]["content"] += f"\n\n{content}"
             continue

@@ -4,7 +4,6 @@ import json
 import re
 import subprocess
 import time
-from collections.abc import Iterable
 from dataclasses import dataclass
 from gzip import open as gzip_open
 from pathlib import Path
@@ -80,6 +79,9 @@ from .graph_index_edges import (
     seek_logical_index_by_position as _seek_logical_index_by_position,
 )
 from .graph_journal_lock_edges import journal_write_lock
+from .graph_message_edges import (
+    format_short_message_id as format_short_message_id,
+)
 from .graph_message_edges import (
     has_reasoning_blocks as _has_reasoning_blocks,
 )
@@ -597,8 +599,8 @@ def rebuild_logical_index(events_path: str) -> list[str]:
     return _rebuild_logical_index(events_path)
 
 
-def project_llm_input_from_messages(messages: list[dict]) -> list[dict]:
-    return _project_llm_input_from_messages_core(messages)
+def project_llm_input_from_messages(messages: list[dict], *, model_turn_ids: str = "off") -> list[dict]:
+    return _project_llm_input_from_messages_core(messages, model_turn_ids=model_turn_ids)
 
 
 def message_view(events: list[dict], head_id: str | None = None) -> list[dict]:
@@ -1883,29 +1885,6 @@ def message_id_for(
     ).encode("utf-8")
     b32 = base64.b32encode(hashlib.sha256(encoded).digest()).decode("ascii").rstrip("=").lower()
     return f"m_{b32.translate(_CROCKFORD_BASE32_TABLE)}"
-
-
-def format_short_message_id(
-    target_id: str,
-    known_ids: Iterable[str],
-    *,
-    width: int = 7,
-) -> str:
-    """Format a content-addressed ID as a 7-char prefix with '*' at the uniqueness boundary."""
-    if not target_id.startswith("m_") or len(target_id) <= 2 + width:
-        return target_id
-    body = target_id[2:]
-    other_bodies = [
-        other[2:]
-        for other in known_ids
-        if other != target_id and other.startswith("m_") and len(other) > 2
-    ]
-    unique_len = 1
-    while unique_len < len(body) and any(other.startswith(body[:unique_len]) for other in other_bodies):
-        unique_len += 1
-    display_len = max(width, unique_len)
-    shown = body[:display_len]
-    return f"m_{shown[:unique_len]}*{shown[unique_len:]}"
 
 
 def resolve_message_id_matches(events: list[dict], ref: str) -> list[str]:

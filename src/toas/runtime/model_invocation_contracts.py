@@ -175,7 +175,7 @@ def resolve_model_invocation(
     settings_sources: dict[str, str],
     policy: BackendGenerationPolicy,
     events_path: Path,
-    project_messages: Callable[[list[dict]], list[dict]],
+    project_messages: Callable[..., list[dict]],
     selected_endpoint: Callable[[list[dict]], str | None] = resolve_selected_endpoint,
     selected_model: Callable[[list[dict]], str | None] = resolve_selected_model,
     secret_resolver: Callable[..., str] = resolve_secret,
@@ -328,9 +328,11 @@ def resolve_model_invocation(
     messages = request_messages
     if messages is None:
         projection = project_messages
+        if operator_config.session.model_turn_ids != "off":
+            projection = partial(projection, model_turn_ids=operator_config.session.model_turn_ids)
         if advertised_names and selected_settings.llm_provider == "openai":
             projection = partial(
-                project_native_tool_results, events=events, project_text=project_messages,
+                project_native_tool_results, events=events, project_text=projection,
                 advertised_names=set(advertised_names),
             )
         packet = build_context_packet(

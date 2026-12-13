@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -671,9 +672,14 @@ def llm_input_messages(
     working = message_lineage(events, head_id=selected)
     file_config = config_from_discovered_paths(workdir=Path.cwd())
     config = apply_overrides(file_config, active_config_overrides(events, head_id=selected))
+    project_fn = (
+        functools.partial(project_llm_input_from_messages, model_turn_ids=config.session.model_turn_ids)
+        if config.session.model_turn_ids != "off"
+        else project_llm_input_from_messages
+    )
     packet = build_context_packet(
         working=working,
-        project_messages_fn=project_llm_input_from_messages,
+        project_messages_fn=project_fn,
         events=events,
         config=config,
     )
