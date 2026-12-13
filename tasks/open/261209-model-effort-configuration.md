@@ -304,11 +304,14 @@ rather than a detour.
    `_ENDPOINT_SETTABLE_FIELDS`, with closed-set validation in
    `_normalize_endpoint_set_value`.
 3. Emit top-level `reasoning_effort` from `generation_policy_from_config`
-   via one branch, with per-endpoint suppression available.
-4. Express "send no thinking attribute" explicitly, so an endpoint
-   rejecting the attribute does not depend on `enabled` meaning
-   "send nothing."
-5. Surface effort in target/endpoint projection and `/config show`.
+   via one branch. Suppression is a right-side question; see the mapping
+   follow-on.
+4. Resolved 2026-12-12: no model or backend requires the affirmative
+   state. The factual gap (`thinking_mode="enabled"` sends nothing) stays
+   recorded in Findings.
+5. Surface effort in target/endpoint projection. The `/config show` half
+   is rejected from scope 2026-12-12; disposition open, needs a home or
+   explicit drop.
 6. Update help/config assets and the two operator command field tables.
 
 Explicitly out of scope, and now filed as separate work:
@@ -317,8 +320,8 @@ Explicitly out of scope, and now filed as separate work:
   constraints stay recorded above so the generalization has a starting
   point, but it is not this task's deliverable. Filed as
   [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md),
-  which also owns per-endpoint accepted value sets and suppression of
-  rejected knobs.
+  which also owns per-target accepted value sets and suppression of
+  rejected knobs on the wire.
 - The unvalidated target overlay read path. Filed as
   [261213-unvalidated-target-generation-overlay-read-path](261213-unvalidated-target-generation-overlay-read-path.md).
 - Whether effort level changes model output. Filed as
@@ -370,29 +373,45 @@ Explicitly out of scope, and now filed as separate work:
 - `generation.effort` is settable globally and per endpoint/target,
   round-trips through config, and reaches `extra_body` at the request
   boundary.
-- Target selection preserves effort, and `/config show models` plus
-  `/model targets` report the effective effort rather than omitting it.
+- Target selection preserves effort (done: both overlay dicts in
+  `model_targets.py`). The rendering half — `/config show models`
+  plus `/model targets` report the effective effort rather than
+  omitting it — is rejected from scope 2026-12-12. Unlike the other
+  criteria here this one is not a right-side question; it is a
+  logical-field display gap, so its disposition is open rather than
+  assumed to dissolve into the mapping layer.
 - Superseded and moved to
   [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md):
   an effort value the active backend does not support is surfaced rather
   than dropped. Surfacing requires knowing what that backend supports,
   which is per-endpoint data this task does not carry.
-- An endpoint that rejects `chat_template_kwargs` is configurable
-  explicitly, without depending on `enabled` meaning "send nothing."
-- "Thinking on" is asserted rather than inherited. An endpoint whose
-  default thinking is off must not silently misbehave when the operator
-  selects an affirmative setting.
+- Rejected from scope 2026-12-12: an endpoint that rejects
+  `chat_template_kwargs` is configurable explicitly, without
+  depending on `enabled` meaning "send nothing." Whether the
+  attribute is sent at all is right-side, per-endpoint data; a
+  scalar toggle would be a second ad-hoc mechanism alongside the
+  mapping outcome that already exists for this. Treat the premise
+  as live: evidence that endpoints reject the attribute exists but
+  was not shared with this analysis.
+- Resolved 2026-12-12 by operator decision, not pursued: "Thinking on"
+  is asserted rather than inherited. No model or backend requires the
+  affirmative state, so the fix would be speculative generality. The
+  factual gap stays recorded in Findings: `thinking_mode = "enabled"`
+  sends no thinking attribute, and the endpoint accepts
+  `enable_thinking: true` should a consumer appear.
 - Effort is unset by default and nothing effort-shaped is sent until an
   operator sets it.
 - Effort is settable per endpoint, not only globally.
-- Split across two tasks. This task owes the first two outcomes: a knob
-  is sent, or explicitly suppressed by configuration. "Reported
-  unsupported for the active endpoint" is the third outcome and moves to
-  [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md),
-  since detecting it needs per-endpoint data.
-- The interaction between `thinking_mode`, `thinking_budget_tokens`, and
-  `effort` is stated explicitly in code and tests, not left to
-  whichever branch runs first.
+- Split across two tasks, then narrowed further 2026-12-12. This task
+  owed two outcomes: a knob is sent, or explicitly suppressed by
+  configuration. The sending half shipped. The suppression half is
+  rejected from scope as a right-side question, and "reported
+  unsupported for the active endpoint" moves to
+  [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md).
+- Rejected from scope 2026-12-12: the interaction between
+  `thinking_mode`, `thinking_budget_tokens`, and `effort`. How these
+  compose is how the endpoint expresses its right side, which is
+  per-endpoint data the scalar slice deliberately does not carry.
 - `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and
   mypy.
 - Rendered artifacts are inspected end to end (real `/config show`,
@@ -459,13 +478,21 @@ the affirmative "assert no reasoning" state the Desired Reality section
 asks for and is currently unreachable. Whether to widen the enum to the
 union is an open design question, not a fix to apply here.
 
-The `off` row is not corroborated by the validation text quoted above,
-which lists supported levels as `low, high, xhigh`. Either `off` was probed
-separately and that probe is not recorded here, or the row was inferred
-from what Desired Reality wants rather than measured. Treat it as assumed
-until a probe says otherwise: the mapping task's second acceptance
-criterion, that `off` is reachable on the endpoint that accepts it,
-depends on it.
+The `off` row is verified, not assumed. Probing
+`http://127.0.0.1:8081/v1/chat/completions` directly on 2026-12-12
+returns HTTP 200 for `off` and HTTP 400 for `medium`, so the accepted
+column above holds and the mapping task's second acceptance criterion
+rests on measurement.
+
+The two facts do not follow from each other, though. The rejection
+message enumerates "supported levels: low, high, xhigh" and omits `off`,
+yet `off` is accepted. The accepted-value set is therefore not
+enumerable from the rejection message; positive probing is what found it.
+
+Accepted is not effective. HTTP 200 shows the template did not reject
+the value, not that reasoning was suppressed. Whether `off` changes
+output is already owned by
+[261213-effort-behavioral-effect-unmeasured](261213-effort-behavioral-effect-unmeasured.md).
 
 Invalid values pass through to endpoint rejection rather than being coerced
 to `unset`, because coercion is the silent-drop failure mode this task exists
@@ -530,10 +557,14 @@ expected shape and matches its siblings.
   to a budget dict, and otherwise to `None`, so `enabled` with budget 0 reaches
   the `else` and sends nothing. `NO_THINKING` is the only affirmative thinking
   attribute in the codebase. The 2026-12-10 composition table recorded this
-  empirically: unset / enabled / 0 with no controls observed. That is the
-  criterion "'Thinking on' is asserted rather than inherited" failing exactly
-  as written, and it needs no per-endpoint data to fix: the affirmative state
-  is missing, not unknown.
+  empirically: unset / enabled / 0 with no controls observed. The
+  affirmative state exists and works — `enable_thinking: true` returns
+  `reasoning_content` (direct probe, 2026-12-12) — but expressing it
+  where it belongs is a right-side question, so closing it needs the
+  per-endpoint dialect data, not just the wire value. Decided 2026-12-12
+  not to close it: no model or backend requires the affirmative state,
+  which makes the fix speculative generality. The acceptance criterion
+  it failed is resolved above.
 - `/config show models` and `/model targets` omit effort, but not for the same
   reason. `_config_models_overview` renders `fallback_thinking` and
   `fallback_max_tokens`, so effort is a missing sibling in a surface that does
@@ -544,8 +575,9 @@ expected shape and matches its siblings.
 
 ### Still open
 
-- How endpoints interpret combinations of effort, thinking mode, and budget.
-  See the observed request composition and endpoint evidence below.
+- Rejected from scope 2026-12-12: how endpoints interpret combinations of
+  effort, thinking mode, and budget. This is a right-side question owned by
+  the mapping layer. See the observed request composition evidence below.
 - Per-endpoint dialect: this slice sends one spelling, `reasoning_effort`, to
   every endpoint. Endpoints wanting a different wire location need the
   mapping layer. Owned by

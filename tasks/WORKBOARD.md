@@ -587,7 +587,7 @@ Neither dated vote is a literal current queue.
 - **[T261209-model-effort-configuration]** Operators cannot select a model's reasoning effort. `GenerationPolicy` exposes thinking on/off and a thinking token budget, but no effort knob. The cl...
 - **[T261213-allow-user-shell-policy-generation]** Allow generation on USER shell policy declarations
 - **[T261213-effort-behavioral-effect-unmeasured]** Measure whether effort level changes model output
-- **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-endpoint data
+- **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
 - **[T261213-unvalidated-target-generation-overlay-read-path]** Validate the target generation overlay read path
 <!-- WORKBOARD:NOW:END -->
 
