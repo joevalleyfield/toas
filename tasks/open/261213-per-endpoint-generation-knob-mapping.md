@@ -86,10 +86,6 @@ supplies the per-target value evidence this table holds.
   messages. The template rejects `medium` with "supported levels: low, high,
   xhigh" while also accepting `off`, a value its own message never lists. A
   table filled by watching for rejections would be silently incomplete.
-- `/config show` rendering of effective effort. The parent rejected it from scope
-  on 2026-12-12 with disposition left open: it is a logical-field display gap, not
-  a right-side question, so it does not dissolve into this table. It needs a home
-  or an explicit drop.
 - Effort suppression in the logical layer. `None` inherits, concrete `"unset"`
   suppresses (verified in `model_targets.py`). That part works as intended and is
   not re-litigated here; what belongs to this table is whether the resolved value

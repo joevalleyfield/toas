@@ -887,6 +887,53 @@ def test_empty_effort_from_toml_sends_no_effort_field(tmp_path):
     assert generation_policy_from_config(config).extra_body is None
 
 
+
+def test_effort_renders_in_target_list_and_models_overview():
+    """Effort appears in operator-facing rendering, resolved per target.
+
+    The list assertions use full lines rather than the `endpoint=..., model=...`
+    substring the older tests match, so appending a field cannot pass them
+    silently.
+    """
+    from toas.runtime.operator_command_config_help import (
+        _config_models_overview,
+        handle_config_help_commands,
+    )
+
+    config = OperatorConfig(
+        generation=GenerationPolicy(effort="high"),
+        llm=LLMPolicy(
+            endpoints=(
+                EndpointCatalogEntry(
+                    id="ep-suppresses",
+                    base_url="http://suppresses:8000/v1",
+                    generation=TargetGenerationOverrides(effort="unset"),
+                ),
+                EndpointCatalogEntry(
+                    id="ep-lowers",
+                    base_url="http://lowers:8000/v1",
+                    generation=TargetGenerationOverrides(effort="low"),
+                ),
+            ),
+            targets=(
+                TargetCatalogEntry(id="t-suppressed", endpoint="ep-suppresses", model="m1"),
+                TargetCatalogEntry(id="t-lowered", endpoint="ep-lowers", model="m2"),
+            ),
+        ),
+    )
+    step_mod = MagicMock()
+
+    listed = handle_config_help_commands(
+        "config", ["target", "list"], step_mod=step_mod, context=_make_context(config)
+    )
+    content = listed[0]["content"]
+    assert "- t-suppressed: endpoint=ep-suppresses, model=m1, effort=unset" in content
+    assert "- t-lowered: endpoint=ep-lowers, model=m2, effort=low" in content
+
+    overview = _config_models_overview(step_mod=step_mod, context=_make_context(config))
+    assert "generation: thinking=disabled, effort=high, max_tokens=0" in overview
+
+
 def test_effort_is_settable_per_endpoint_and_per_target_with_validation():
     config = OperatorConfig(
         llm=LLMPolicy(

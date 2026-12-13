@@ -179,15 +179,18 @@ def _display_value(value: object, *, unset: str = "(unset)") -> str:
     return str(value)
 
 
-def _render_target_list_lines(targets: Sequence[Any]) -> list[str]:
+def _render_target_list_lines(targets: Sequence[Any], config: OperatorConfig) -> list[str]:
     """Render the list of configured model targets."""
     if not targets:
         return ["no configured model targets"]
+    from .model_targets import resolve_target_generation
+
     lines = ["configured model targets:"]
     for target in targets:
         endpoint = target.endpoint or "(default)"
         model = target.model or "(inferred)"
-        lines.append(f"- {target.id}: endpoint={endpoint}, model={model}")
+        effort = resolve_target_generation(config, target).effort or "(unset)"
+        lines.append(f"- {target.id}: endpoint={endpoint}, model={model}, effort={effort}")
     return lines
 
 
@@ -354,6 +357,7 @@ def _config_models_overview(*, step_mod: Any, context: OperatorCommandContext) -
         fallback_provider=_display_value(context.config.llm.provider),
         fallback_credentials=f"{context.config.llm.api_key_source} (ref {context.config.llm.api_key_ref})",
         fallback_thinking=generation.thinking_mode,
+        active_effort=generation.effort or "(unset)",
         fallback_max_tokens=_display_value(generation.max_tokens, unset="(auto)"),
         endpoints_block=endpoints_block,
         targets_block=targets_block,
@@ -1029,7 +1033,7 @@ def _config_target_bulk_add_result(args: list[str], *, step_mod, context: Operat
 
 
 def _render_target_list(context: OperatorCommandContext, *, step_mod: Any = None) -> str:
-    lines = _render_target_list_lines(context.config.llm.targets)
+    lines = _render_target_list_lines(context.config.llm.targets, context.config)
     return "\n".join(lines)
 
 

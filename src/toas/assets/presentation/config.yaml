@@ -26,7 +26,7 @@ models_overview: |-
     llm.model: {fallback_model}
     llm.provider: {fallback_provider}
     credentials: {fallback_credentials}
-    generation: thinking={fallback_thinking}, max_tokens={fallback_max_tokens}
+    generation: thinking={fallback_thinking}, effort={active_effort}, max_tokens={fallback_max_tokens}
 
   endpoints:
   {endpoints_block}

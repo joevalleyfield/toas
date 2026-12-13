@@ -309,9 +309,10 @@ rather than a detour.
 4. Resolved 2026-12-12: no model or backend requires the affirmative
    state. The factual gap (`thinking_mode="enabled"` sends nothing) stays
    recorded in Findings.
-5. Surface effort in target/endpoint projection. The `/config show` half
-   is rejected from scope 2026-12-12; disposition open, needs a home or
-   explicit drop.
+5. Surface effort in target/endpoint projection and `/config show`.
+   Restored to scope 2026-12-12: `_config_models_overview` gains the
+   effort sibling; `_render_target_list_lines` gains effort, which
+   requires per-target resolution.
 6. Update help/config assets and the two operator command field tables.
 
 Explicitly out of scope, and now filed as separate work:
@@ -374,12 +375,10 @@ Explicitly out of scope, and now filed as separate work:
   round-trips through config, and reaches `extra_body` at the request
   boundary.
 - Target selection preserves effort (done: both overlay dicts in
-  `model_targets.py`). The rendering half — `/config show models`
-  plus `/model targets` report the effective effort rather than
-  omitting it — is rejected from scope 2026-12-12. Unlike the other
-  criteria here this one is not a right-side question; it is a
-  logical-field display gap, so its disposition is open rather than
-  assumed to dissolve into the mapping layer.
+  `model_targets.py`). The rendering half is restored to scope
+  2026-12-12: `/config show models` and `/model targets` report the
+  effective effort. Neither surface is a right-side question; the
+  earlier rejection came from not knowing what each actually renders.
 - Superseded and moved to
   [261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md):
   an effort value the active backend does not support is surfaced rather
