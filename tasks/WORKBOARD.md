@@ -5,14 +5,16 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-12
+### Current focus — 2026-12-13
 
-Next, replay [same-journal successor interleaving](open/260825-visible-transcript-turn-ids.md)
-on the current primary line. Create a successor, step a sibling in the same
-hot journal, then step the successor from a fresh process. Check parentage,
-model context, and command audit target. Earlier replays recorded successful
-commands on the wrong lineage, so this takes priority over further viewport
-or prompt work.
+[Same-journal successor interleaving](open/260825-visible-transcript-turn-ids.md)
+now reuses a uniquely better matched prefix when returning to an already
+stepped successor. A fresh CLI replay appended two messages after the
+sibling step, down from eight on the baseline, and kept the earlier context
+and correct command audit target. Next, verify first-step zero-match binding
+against the [virtual-root contract](closed/260804-successor-continuation-remediation.md#errata--2026-12-05).
+A fresh successor with no matching prefix can still pick up provenance or
+the sibling's audit context in the observed baseline paths.
 
 [Code-fences prompt continuity](closed/261212-handoff-reuse-code-fences-prompt.md)
 now carries an exact USER prompt selection into the successor. Fresh CLI
@@ -29,10 +31,11 @@ now capture stdout and stderr separately. A fresh assistant step wrote
 stdout to scratch and appended stderr to the named workspace file.
 The adoption preview kept both paths and preserved the journal prefix.
 
-[Fenced execution location](closed/261212-fenced-code-exec-location.md)
-now appears in script results and in the model request after adoption.
-The code-fences prompt shows how to choose a destination and retain the
-script. Live CLI steps confirmed temporary cleanup and retained files.
+[Unified executable fences](open/261213-unify-fence-verbs-and-prompt.md#operator-replay--2026-12-13)
+now stage plain exec scripts in content-addressed scratch storage. A fresh
+CLI replay verified save-and-run, the retired `persist=true` diagnostic, and
+a one-line native replacement. The RESULT labels a saved workspace script
+“temporary.” The fence task tracks correction of the rendered artifact label.
 
 [RESULT fence ownership](closed/261211-remove-outer-result-wrapper.md)
 keeps the producer's sized fence intact when a Markdown file contains a
@@ -96,18 +99,12 @@ state approval recorded an exact grant for a plain path and a glob for
 a path containing a space. Fresh steps preserved authored transcript
 and prior journal bytes.
 
-The [model effort task](open/261209-model-effort-configuration.md#effort-thinking-and-budget-request-composition--2026-12-10)
-remains open for endpoint policy. A fresh CLI sent effort plus budget with
-thinking enabled. With thinking disabled, it sent suppression plus effort
-and omitted the budget. Local Qwen accepted high with thinking enabled and
-rejected high with thinking disabled. Decide whether to refuse contradictory
-settings at configuration time or allow an explicit endpoint precedence
-rule. A short synthetic prompt left budget enforcement unverified.
-The OpenAI-compatible [generation retry fix](open/261209-model-effort-configuration.md#openai-compatible-retry-accounting--2026-12-10)
-makes TOAS the sole owner of HTTP failure retries for its SDK client.
-Fresh CLI steps against a loopback recorder matched the configured
-retry budget to the POST count and durable attempt numbers. Permanent
-failures report the actual attempt count on stderr.
+[Scalar model effort configuration](closed/261209-model-effort-configuration.md)
+is closed. [Per-target generation knob mapping](open/261213-per-endpoint-generation-knob-mapping.md)
+owns provider-specific spelling and accepted values. The OpenAI-compatible
+[generation retry fix](closed/261209-model-effort-configuration.md#openai-compatible-retry-accounting--2026-12-10)
+keeps retry accounting in TOAS. Fresh CLI retries matched the configured
+budget to HTTP requests and durable attempt numbers.
 
 [Authored STATE YAML diagnostics](closed/261209-clear-yaml-parse-diagnostics.md#authored-state-cli-follow-up--2026-12-09)
 now report the cause, line, column, and source snippet on one stderr line.
