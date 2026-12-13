@@ -7,14 +7,18 @@
 
 ### Current focus — 2026-12-13
 
-[Same-journal successor interleaving](open/260825-visible-transcript-turn-ids.md)
-now reuses a uniquely better matched prefix when returning to an already
-stepped successor. A fresh CLI replay appended two messages after the
-sibling step, down from eight on the baseline, and kept the earlier context
-and correct command audit target. Next, verify first-step zero-match binding
-against the [virtual-root contract](closed/260804-successor-continuation-remediation.md#errata--2026-12-05).
-A fresh successor with no matching prefix can still pick up provenance or
-the sibling's audit context in the observed baseline paths.
+[First successor step](open/260825-visible-transcript-turn-ids.md#first-successor-step-with-zero-matching-turns--2026-12-13)
+now starts at the virtual root when no submitted turns match. Fresh CLI
+steps with and without a prior sibling gave the same ancestry and command
+audit. Removing the carried directory restored the workspace directory.
+Keeping the declaration applied it.
+
+Next, fix [policy serialization during successor construction](open/260825-visible-transcript-turn-ids.md#successor-construction-serializes-a-siblings-scalar-policy--2026-12-13).
+Continuing an explicit predecessor after a sibling step put the sibling's
+timeout of 47 in the new transcript. The source's replayed 31 masked it
+until removed. Resolve the staged policy using the chosen predecessor's
+matched prefix and declarations. Equal-prefix authority and explicit
+historical source selection remain separate.
 
 [Code-fences prompt continuity](closed/261212-handoff-reuse-code-fences-prompt.md)
 now carries an exact USER prompt selection into the successor. Fresh CLI
@@ -244,13 +248,11 @@ and the alternate exit route unverified.
 The [successor binding investigation](open/260825-visible-transcript-turn-ids.md)
 records interruption and overlap evidence. The
 [successor alignment correction](open/260825-visible-transcript-turn-ids.md#alignment-correction--2026-12-05)
-restates the LCP rule. A transcript with no matching prefix starts at the
-virtual root, and references to earlier history serve inspection. Verify that
-the handoff carries explicit policy declarations. Before editing runtime
-behavior, settle ambiguous or already misbound successors and retries after
-a shell effect with an uncertain audit. Explicit historical selection still
-needs a decision on whether the journal suffices or a matching predecessor
-is required.
+establishes the LCP rule and editable policy declarations. The registered
+successor's first step now follows it for zero matches. Ambiguous matches
+and retries after a shell effect with uncertain audit remain open.
+Explicit historical selection still needs a decision on whether the
+journal suffices or a matching predecessor is required.
 
 The [direct user-shell audit replay](closed/261010-state-result-history-sideslip.md#direct-user-shell-audit-replay-2026-12-03)
 found one matching journal request and result for each attempted command
@@ -631,10 +633,10 @@ should return only with a current timing reproduction.
 ## 3. System Health
 
 - **macOS:** Full `scripts/check.sh` passed for the
-  [RESULT fence fix](closed/261211-remove-outer-result-wrapper.md) on 2026-12-12
-  with 4,840 passes, nine skips, 100.00% statement coverage, all 17 acceptance
-  scenarios, Ruff, and mypy. Fresh CLI replays covered nested Markdown
-  adoption, workspace paths, and one-line command-like tool output.
+  [zero-match successor fix](open/260825-visible-transcript-turn-ids.md#first-successor-step-with-zero-matching-turns--2026-12-13)
+  on 2026-12-13 with 4,872 passes, nine skips, 100.00% statement coverage,
+  all 17 acceptance scenarios, Ruff, and mypy. Fresh CLI replays covered
+  parentage, command audit, carried directory edits, and model projection.
 - **Windows:** Full `scripts/check.sh` on 2026-10-30 at `85a7b4ce` with explicit
   native Vim: 3,612 passed, eight skipped, 17 deselected; 100.00% coverage;
   all 17 acceptance scenarios, Ruff, and mypy pass. Separate gVim real-host

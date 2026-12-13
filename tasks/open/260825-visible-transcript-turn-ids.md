@@ -232,6 +232,35 @@ The public regression covers both branch orders. Full `scripts/check.sh`
 passed on macOS with Python 3.12.13 (4,872 tests, nine skips, 100% statement
 coverage, all 17 acceptance cases, Ruff and mypy).
 
+### Successor construction serializes a sibling's scalar policy — 2026-12-13
+
+Verified on `9a70cef0`, after the first-step virtual-root correction. An explicit
+`session continue --predecessor` can serialize a sibling's timeout in the
+new transcript's `TOAS:POLICY` block. The chosen predecessor's post-handoff
+command is also replayed, so it can mask the contamination until an
+operator edits it out. A successor should serialize only the policy
+resolved from the chosen predecessor and its submitted declarations.
+
+Use the standalone CLI fixture above. Replace the predecessor's final
+`/pwd` turn with `/config set shell.assistant_timeout_s 31` and step it.
+For the interleaved arm, step an independent transcript ending in
+`/config set shell.assistant_timeout_s 47` before invoking
+`toas session continue --predecessor .toas/session.md --name carry`.
+Inspect `.toas/session-carry.md` before stepping. Without a sibling the
+only timeout command is the replayed `31`. With a sibling the file also
+has `47` inside `TOAS:POLICY`. Remove the final replayed `31` turn, append
+a USER turn with `/config show shell.assistant_timeout_s --flat`, and step
+the successor. The control shows the workspace baseline (5 here). The
+interleaved arm shows 47. The original transcript and journal prefix were
+preserved in both arms.
+
+The next engineering slice is continuation construction. Resolve the
+policy block from the chosen predecessor's matched context and authored
+declarations, with the same serialized result in both step orders. Verify
+the staged bytes and effective first-step values, including after the
+operator removes a declaration. Keep the existing source-selection
+decision separate.
+
 ### Alignment correction — 2026-12-05
 
 The successor replays below are historical evidence. Their proposed
