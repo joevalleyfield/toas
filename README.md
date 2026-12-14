@@ -374,6 +374,11 @@ Use `write path=<dest> exec` in place of the retired `persist=true` attribute.
 For save-and-run, `path=` is relative to the workspace and `cwd=` sets the
 child process's working directory.
 
+Use `out=logs/stdout.txt` and `err=logs/stderr.txt` on a Bash fence to
+capture streams in workspace files. Set `append_out=true` or
+`append_err=true` to keep existing bytes and append the new output.
+The RESULT reports the destination for each captured stream.
+
 When an assistant Bash fence exits nonzero, TOAS reports the exit and stops
 before later actions in the turn. Set `continue_on_error=true` on the
 failing fence to let those actions run.
