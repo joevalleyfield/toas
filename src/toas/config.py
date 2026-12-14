@@ -151,6 +151,7 @@ class StoragePolicy:
     """Physical event-journal lifecycle settings; zero disables auto-rollover."""
 
     hot_journal_limit_mb: int = 4
+    reasoning_retention: str = "full"
 
 
 @dataclass(frozen=True)

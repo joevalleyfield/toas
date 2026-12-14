@@ -15,6 +15,7 @@ from .decision_messages import DecisionMessage, DecisionTransport
 from .graph import (
     active_config_overrides,
     active_surface_id,
+    format_short_message_id,
     list_heads,
     message_lineage,
     project_llm_input,
@@ -23,6 +24,7 @@ from .graph import (
     read_log,
     read_logical_history,
     rebuild_logical_index,
+    resolve_message_id_matches,
     selected_history_sources,
     selected_scope_lcp_stitch,
     summarize_event,
@@ -1078,6 +1080,74 @@ def _graph_stitch_diagnostic_lines(
         for node in stitch.nodes
     )
     return lines
+
+
+@dataclass(frozen=True)
+class ReasoningOutcome:
+    message_id: str
+    short_id: str
+    text: str
+    reasoning_content: str | None
+    has_reasoning: bool
+    content_origin: str | None
+    model: str | None
+
+
+def reasoning_text(*, events_path: Path, message_ref: str | None = None) -> ReasoningOutcome:
+    events = read_logical_history(str(events_path))
+    calls_by_id: dict[str, dict] = {}
+    for event in events:
+        if event.get("kind") == "llm_call" and isinstance(payload := event.get("payload"), dict):
+            mid = payload.get("message_id")
+            if isinstance(mid, str) and mid:
+                calls_by_id[mid] = payload
+    if message_ref is not None:
+        matches = resolve_message_id_matches(events, message_ref)
+        if not matches:
+            raise ValueError(f"no message matches {message_ref!r}")
+        if len(matches) > 1:
+            raise ValueError(f"ambiguous message reference {message_ref!r}: {', '.join(matches[:5])}")
+        selected_id = matches[0]
+    else:
+        if not calls_by_id:
+            raise ValueError("no assistant llm_call records found")
+        selected_id = list(calls_by_id)[-1]
+    payload = calls_by_id.get(selected_id)
+    if payload is None:
+        raise ValueError(f"no llm_call record found for message {selected_id}")
+    known_ids = [eid for event in events if isinstance((eid := event.get("id")), str)]
+    short_id = format_short_message_id(selected_id, known_ids)
+    raw_response = payload.get("response")
+    response = raw_response if isinstance(raw_response, dict) else {}
+    raw_reasoning = response.get("reasoning_content")
+    reasoning_content = raw_reasoning if isinstance(raw_reasoning, str) and raw_reasoning else None
+    has_reasoning = bool(payload.get("response_has_reasoning_content")) or reasoning_content is not None
+    raw_origin = payload.get("response_content_origin")
+    content_origin = raw_origin if isinstance(raw_origin, str) and raw_origin else None
+    raw_model = payload.get("response_model") or payload.get("requested_model")
+    model = raw_model if isinstance(raw_model, str) and raw_model else None
+
+    header_parts = [short_id]
+    if model:
+        header_parts.append(f"model={model}")
+    if content_origin:
+        header_parts.append(f"origin={content_origin}")
+    header = f"# Reasoning [{' '.join(header_parts)}]"
+    if reasoning_content is not None:
+        body = reasoning_content
+    elif has_reasoning:
+        body = '(reasoning present on call, but text was not retained; set storage.reasoning_retention = "full")'
+    else:
+        body = "(no reasoning recorded for this turn)"
+    return ReasoningOutcome(
+        message_id=selected_id,
+        short_id=short_id,
+        text=f"{header}\n\n{body}",
+        reasoning_content=reasoning_content,
+        has_reasoning=has_reasoning,
+        content_origin=content_origin,
+        model=model,
+    )
 
 
 def session_path_text(*, events_path: Path) -> SessionPathOutcome:

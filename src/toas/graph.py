@@ -1122,6 +1122,7 @@ def write_llm_call_record(
     attempt: int | None = None,
     max_attempts: int | None = None,
     trace_mode: str = "minimal",
+    reasoning_retention: str | None = None,
     transport_mode: str | None = None,
     effort: str | None = None,
     target: str | None = None,
@@ -1143,15 +1144,20 @@ def write_llm_call_record(
         payload["native_tool_advertisement"] = native_tool_advertisement
     if response_model is not None:
         payload["response_model"] = response_model
+    effective_retention = (
+        reasoning_retention
+        if reasoning_retention is not None
+        else ("full" if trace_mode == "full" else "presence")
+    )
     if response_content is not None:
         response_payload: dict[str, object] = {"content": response_content}
-        if trace_mode == "full" and reasoning_content is not None:
+        if effective_retention == "full" and reasoning_content is not None:
             response_payload["reasoning_content"] = reasoning_content
         response_payload["has_reasoning_blocks"] = has_reasoning_blocks(response_content)
         payload["response"] = response_payload
     if response_tool_calls is not None:
         payload.setdefault("response", {})["tool_calls"] = response_tool_calls
-    if reasoning_content is not None:
+    if reasoning_content is not None and effective_retention != "none":
         payload["response_has_reasoning_content"] = True
     if isinstance(content_origin, str) and content_origin and content_origin != "answer":
         payload["response_content_origin"] = content_origin

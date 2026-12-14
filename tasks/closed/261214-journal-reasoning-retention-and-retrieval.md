@@ -25,11 +25,17 @@ Today `write_llm_call_record` (`src/toas/graph.py`) persists `llm_call.payload.r
 
 ## In Scope
 
-- [ ] Add `reasoning_retention: str = "full"` to `StoragePolicy` (`src/toas/config.py`) and register `"storage.reasoning_retention": ("none", "presence", "full")` in `CONFIG_VALUE_CHOICES` (`src/toas/config_parsing.py`) so it works in `.toas/config.toml` and `/config set`.
-- [ ] Thread `storage.reasoning_retention` into `write_llm_call_record` (`src/toas/graph.py`) via `step_generation_runtime.py` so `reasoning_content` is retained independently of `trace_mode`.
-- [ ] Add a thin operator/CLI retrieval surface (`toas reasoning [message_ref]`, defaulting to the latest assistant turn and resolving `m_...*...` prefixes via `resolve_message_id_matches` across `.toas/events.jsonl` and rotated `.toas/segments/*-events.jsonl`).
-- [ ] Surface `content_origin` explicitly in retrieval output when a turn came from the reasoning-only fallback (`content_origin != "answer"`), and report clearly when a turn has `presence`-only or no retained reasoning.
-- [ ] Inspect live `toas reasoning` output end-to-end from an operator's perspective.
+- [x] Add `reasoning_retention: str = "full"` to `StoragePolicy` (`src/toas/config.py`) and register `"storage.reasoning_retention": ("none", "presence", "full")` in `CONFIG_VALUE_CHOICES` (`src/toas/config_parsing.py`) so it works in `.toas/config.toml` and `/config set`.
+- [x] Thread `storage.reasoning_retention` into `write_llm_call_record` (`src/toas/graph.py`) via `step_generation_runtime.py` so `reasoning_content` is retained independently of `trace_mode`.
+- [x] Add a thin operator/CLI retrieval surface (`toas reasoning [message_ref]`, defaulting to the latest assistant turn and resolving `m_...*...` prefixes via `resolve_message_id_matches` across `.toas/events.jsonl` and rotated `.toas/segments/*-events.jsonl`).
+- [x] Surface `content_origin` explicitly in retrieval output when a turn came from the reasoning-only fallback (`content_origin != "answer"`), and report clearly when a turn has `presence`-only or no retained reasoning.
+- [x] Inspect live `toas reasoning` output end-to-end from an operator's perspective.
+
+## Evidence (2026-12-13)
+
+- `tests/test_reasoning_retention.py` covers `full`/`presence`/`none` retention modes decoupled from `trace_mode`, rotated-segment retrieval via `m_...*...` prefixes, `content_origin=reasoning_fallback` labeling, and CLI error paths.
+- Live `uv run toas reasoning` verified against this workspace's journal (`# Reasoning [m_8w69*2ee model=Qwen 4 A3B Q8_K_XL]`).
+- Full gate passed: 4,888 unit tests, 100.00% coverage (31,048 statements, 0 missed), 17 acceptance tests, Ruff, mypy.
 
 ## Out of Scope
 

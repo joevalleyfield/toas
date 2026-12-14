@@ -606,7 +606,6 @@ Neither dated vote is a literal current queue.
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
 - **[T261213-task-minting-friction]** Make task minting match the repository workflow
 - **[T261213-unvalidated-target-generation-overlay-read-path]** Validate the target generation overlay read path
-- **[T261214-journal-reasoning-retention-and-retrieval]** Journal reasoning retention and retrieval
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 <!-- WORKBOARD:NOW:END -->
@@ -673,11 +672,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261214-journal-reasoning-retention-and-retrieval]** Journal reasoning retention and retrieval
 - **[T261213-user-bash-save-and-run]** Run the staged file in USER Bash save-and-run
 - **[T261213-unify-fence-verbs-and-prompt]** Unify fence verbs, retire `persist=true`, and rewrite fence-lane prompt
 - **[T261213-script-result-artifact-labels]** Distinguish script artifacts in RESULT
 - **[T261213-model-facing-turn-message-ids]** Model-facing turn message IDs
-- **[T261213-code-fence-native-replace-block-lane]** Code-fence-native replace block lane
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

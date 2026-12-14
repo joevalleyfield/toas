@@ -432,6 +432,7 @@ class GenerationRunner:
             "attempt": result.attempt,
             "max_attempts": result.max_attempts,
             "trace_mode": plan.selected_settings.llm_trace,
+            "reasoning_retention": self.operator_config.storage.reasoning_retention,
             "transport_mode": (
                 plan.selected_settings.llm_transport_mode
                 if plan.selected_settings.llm_transport_mode != "chat_messages"

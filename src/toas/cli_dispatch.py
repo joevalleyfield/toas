@@ -325,6 +325,22 @@ def _handle_spill(argv: list[str], deps: DispatchDeps) -> None:
     deps.run_spill(argv[1:])
 
 
+def _handle_reasoning(argv: list[str], _deps: DispatchDeps) -> None:
+    if len(argv) > 2:
+        raise SystemExit("usage: toas reasoning [message_ref]")
+    from .operator_api import reasoning_text
+    from .runtime.request_ops import resolve_events_path
+
+    try:
+        outcome = reasoning_text(
+            events_path=resolve_events_path(),
+            message_ref=argv[1] if len(argv) == 2 else None,
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(outcome.text)
+
+
 _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "step": _handle_step,
     "watch": _handle_watch,
@@ -356,6 +372,7 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "policy": _handle_policy,
     "spill": _handle_spill,
     "decision": _handle_decision,
+    "reasoning": _handle_reasoning,
 }
 
 

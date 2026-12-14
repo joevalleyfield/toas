@@ -1580,7 +1580,7 @@ def test_run_step_uses_real_generation_callback_with_projected_llm_input(monkeyp
                 "trace_mode": "minimal",
                 "input_count": 1,
                 "response_model": "Qwen3.5-35B-A3B-UD-Q8_K_XL.gguf",
-                "response": {"content": "answer", "has_reasoning_blocks": False},
+                "response": {"content": "answer", "reasoning_content": "private chain", "has_reasoning_blocks": False},
                 "response_has_reasoning_content": True,
                 "attempt": 1,
                 "max_attempts": 1,

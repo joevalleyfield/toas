@@ -36,6 +36,7 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "session.turn_assistant_namespace": ("nato", "numeric"),
     "backend.mode": ("external", "managed-local"),
     "spill.default_mode": ("head_tail", "head", "tail", "error_focus", "head_shuf_tail"),
+    "storage.reasoning_retention": ("none", "presence", "full"),
 }
 
 
