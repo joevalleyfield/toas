@@ -147,6 +147,13 @@ Close the channel with `## /TOAS:CHANNEL` to return to the main history view.
 Supply an anchor or `--sources` to inspect durable history while a draft is
 open. Channel stepping and `continue=` draft inspection are still pending.
 
+If you want the chat model to see the short message IDs you use when
+referring to earlier turns, set `model_turn_ids = "short"` in the
+`[session]` section of `.toas/config.toml`. Run `toas llm-input --envelope`
+to inspect the prefixes. Each persisted content-addressed turn gets its own
+prefix, even when adjacent user turns share one model message. The default is
+`"off"`.
+
 ### Enter or leave a structured state episode
 
 End a user or control turn with `/state [goal...]` and step it. Adopt the
