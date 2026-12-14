@@ -606,6 +606,9 @@ Neither dated vote is a literal current queue.
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
 - **[T261213-task-minting-friction]** Make task minting match the repository workflow
 - **[T261213-unvalidated-target-generation-overlay-read-path]** Validate the target generation overlay read path
+- **[T261214-journal-reasoning-retention-and-retrieval]** Journal reasoning retention and retrieval
+- **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
+- **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
