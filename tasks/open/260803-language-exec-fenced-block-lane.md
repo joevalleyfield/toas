@@ -689,6 +689,56 @@ journal bytes stayed intact. CLI regressions cover the standalone and
 ordered cases, a staged-looking block inside the Bash body, and the YAML
 fallbacks for a saved path, a body-less reference, and inline stdin.
 
+Verified separately at baseline `d4bb244c`. A USER fence headed
+`bash exec out=out.txt` with body `printf 'hello'` journals `hello` as
+stdout and creates no `out.txt`. A USER YAML `shell_script` with
+`args.script: printf 'hello'` and `args.out: out.txt` does the same.
+The [assistant redirection contract](../closed/261212-bash-fence-output-redirection.md)
+covers the assistant lane. The retained retry header exposes the original
+destination for editing. USER destination handling remains open on the
+shared execution path.
+
+## Bash fence sequencing after a nonzero exit (2026-12-14)
+
+Verified on `d4bb244c` in a fresh workspace. Create `.toas/config.toml`
+with `[shell]` and `allowed_commands = ["printf", "exit"]`. Save this as
+`.toas/session.md` and run `TOAS_RPC_MODE=off toas step`.
+
+````markdown
+## TOAS:SYSTEM
+
+/prompt code-fences
+
+## TOAS:ASSISTANT
+
+```bash exec
+printf '%s' prefix >> order.txt
+```
+
+```bash exec
+exit 7
+```
+
+```bash exec
+printf '%s' suffix >> order.txt
+```
+````
+
+The result for the middle script reports exit 7. The suffix still writes
+to disk and the journal records success, failure, success. Rewriting the
+same three operations as one YAML list of `shell_script` calls with
+`args.script` records only success and failure and leaves `order.txt`
+at `prefix`. Neither step alters the authored transcript or calls a model.
+
+Decided (cycle). Restore the YAML plan's stop boundary for a completed
+nonzero Bash result. In the default case expect only two durable results
+and a `prefix` marker. With `continue_on_error=true` on the middle fence,
+expect three results and `prefixsuffix`. Keep normal completed-result
+handling and the existing counted feedback contract for plans that stop
+on an error. Verify those paths separately from authorization recovery. The
+[stopped-plan feedback evidence](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
+describes the counted behavior to preserve.
+
 ## Likely Ownership And Follow-On Split
 
 Requirements parent ownership spans these future slices:

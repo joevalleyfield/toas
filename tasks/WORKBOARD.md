@@ -37,10 +37,14 @@ completed prefix and one denial, then one edited retry and one separately
 adopted suffix. The journal and the file written by the commands agreed on
 their order, with each successful operation running once.
 
-Decided (cycle). Next, preserve authored Bash syntax in the editable retry
-for a denied Bash fence. The same task has a multiline reproduction. Verify
-that recovery preserves source and applicable attributes, that the suffix
-stays inert until the retry succeeds, and that execution requires adoption.
+A denied inline Bash fence now returns as an editable USER fence. A fresh
+CLI replay preserved its working directory and timeout, recorded the edited
+script against its own turn, and ran the suffix after separate adoption.
+
+Decided (cycle). Next, address [Bash sequencing after a nonzero exit](open/260803-language-exec-fenced-block-lane.md#bash-fence-sequencing-after-a-nonzero-exit-2026-12-14).
+Three Bash fences ran the suffix after exit 7 by default. The equivalent
+YAML plan stopped after the error. Verify the default stop and explicit
+`continue_on_error=true` paths.
 
 [Journal reasoning retention](closed/261214-journal-reasoning-retention-and-retrieval.md)
 now supports `toas reasoning` and independent storage depth. A CLI replay

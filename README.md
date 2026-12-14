@@ -374,6 +374,11 @@ Use `write path=<dest> exec` in place of the retired `persist=true` attribute.
 For save-and-run, `path=` is relative to the workspace and `cwd=` sets the
 child process's working directory.
 
+When a standalone inline Bash fence is denied and TOAS stages a retry,
+edit the emitted USER fence, adopt it into the transcript, and step again.
+Any staged remainder becomes available for separate adoption after the
+retry succeeds.
+
 ## Tool Notes
 
 - `capability_help` is a model-addressable, read-only tool for compact capability detail by topic or tool name (`core`, `shell`, `editing`, `debug`, `all`, or a tool name).
