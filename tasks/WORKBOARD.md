@@ -26,7 +26,7 @@ now distinguish an existing script file from a retained scratch artifact.
 Fresh Python CLI replays matched both labels to the file on disk and the
 journal. Historical results with an explicit lifetime still use it.
 
-Decided (cycle). Next, fix [USER Bash save-and-run](open/261213-user-bash-save-and-run.md).
+Decided (cycle). Next, fix [USER Bash save-and-run](closed/261213-user-bash-save-and-run.md).
 A fresh CLI step saved the exact authored script, then refused to run it.
 The fence sends a staged path and the USER dispatcher requires inline
 script text. Verify that Bash runs the complete saved file, including
@@ -600,7 +600,6 @@ Neither dated vote is a literal current queue.
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
 - **[T261213-task-minting-friction]** Make task minting match the repository workflow
 - **[T261213-unvalidated-target-generation-overlay-read-path]** Validate the target generation overlay read path
-- **[T261213-user-bash-save-and-run]** Run the staged file in USER Bash save-and-run
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -665,11 +664,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261213-user-bash-save-and-run]** Run the staged file in USER Bash save-and-run
 - **[T261213-unify-fence-verbs-and-prompt]** Unify fence verbs, retire `persist=true`, and rewrite fence-lane prompt
 - **[T261213-script-result-artifact-labels]** Distinguish script artifacts in RESULT
 - **[T261213-model-facing-turn-message-ids]** Model-facing turn message IDs
 - **[T261213-code-fence-native-replace-block-lane]** Code-fence-native replace block lane
-- **[T261213-child-process-provenance-affordances]** Child-process provenance affordances
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

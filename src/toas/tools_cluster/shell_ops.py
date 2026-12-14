@@ -135,16 +135,14 @@ def validate_shell_args(
     return argv, cwd, timeout_s, env
 
 
-def validate_shell_script_args(
-    args: dict,
-    *,
-    workspace_path_fn,
-    effective_shell_allowed,
-) -> tuple[str, Path, int, dict[str, str] | None]:
+def resolve_shell_script_source(
+    args: dict, *, workspace_path_fn: Callable[[str], Path],
+) -> tuple[Path | None, str]:
     has_script = "script" in args
     has_path = "path" in args
     if has_script and has_path:
         raise RuntimeError("invalid arguments for tool shell_script: specify either script or path, not both")
+    target = None
     if has_path:
         path_arg = args["path"]
         if not isinstance(path_arg, str) or not path_arg.strip():
@@ -160,6 +158,16 @@ def validate_shell_script_args(
         script = args.get("script")
     if not isinstance(script, str) or not script.strip():
         raise RuntimeError("invalid arguments for tool shell_script: script must be a non-empty string")
+    return target, script
+
+
+def validate_shell_script_args(
+    args: dict,
+    *,
+    workspace_path_fn,
+    effective_shell_allowed,
+) -> tuple[str, Path, int, dict[str, str] | None]:
+    _, script = resolve_shell_script_source(args, workspace_path_fn=workspace_path_fn)
 
     if effective_shell_allowed is not None:
         segmentation = segment_shell_script(script)

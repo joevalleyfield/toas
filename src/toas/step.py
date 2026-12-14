@@ -702,23 +702,6 @@ def _execute_plan_user_context(
                         origin_role=origin_role,
                     )
                 )
-            elif call.get("tool_name") == "shell_script" and (
-                not isinstance(args.get("script"), str) or not str(args.get("script")).strip()
-            ):
-                nodes.append(
-                    _render_executed_result(
-                        attach_call_warnings(
-                            {
-                                "tool_name": "shell_script",
-                                "ok": False,
-                                "summary": "invalid arguments for tool shell_script: script must be a non-empty string",
-                                "error": "invalid arguments for tool shell_script: script must be a non-empty string",
-                            },
-                            call.get("warnings"),
-                        ),
-                        origin_role=origin_role,
-                    )
-                )
             else:
                 shell_args = dict(args)
                 shell_script = call.get("tool_name") == "shell_script"
@@ -839,13 +822,27 @@ def _execute_user_shell(
     warnings: list[str] | tuple[str, ...] | None = None,
     spill_controls: Mapping[str, Any] | None = None,
 ) -> list[dict]:
+    script_path = None
     if shell_script:
-        from .tools_cluster.shell_ops import shell_launcher_argv
+        from .tools_cluster.shell_ops import resolve_shell_script_source, shell_file_launcher_argv, shell_launcher_argv
 
-        shell_args = dict(shell_args)
-        shell_args["argv"] = shell_launcher_argv(
-            shell_args["script"], runtime=shell_args.get("runtime"), workdir=Path(base_cwd)
-        )
+        workdir = Path(base_cwd)
+        runtime = shell_args.get("runtime")
+        try:
+            script_path, script = resolve_shell_script_source(
+                shell_args, workspace_path_fn=lambda path: (workdir / Path(path).expanduser()).resolve(),
+            )
+            argv = (
+                shell_file_launcher_argv(script_path, runtime=runtime, workdir=workdir)
+                if script_path is not None
+                else shell_launcher_argv(script, runtime=runtime, workdir=workdir)
+            )
+        except (OSError, RuntimeError, UnicodeError) as exc:
+            error = str(exc)
+            result = {"tool_name": "shell_script", "ok": False, "summary": error, "error": error}
+            attach_call_warnings(result, warnings)
+            return [_render_executed_result(result, origin_role=origin_role)]
+        shell_args = {**shell_args, "argv": argv, "script": script}
         shell_args.pop("command", None)
     effective_env = dict(env_modifiers or {})
     started = monotonic()
@@ -856,6 +853,9 @@ def _execute_user_shell(
         env_overrides=effective_env,
         spill_controls=spill_controls,
     )
+    if script_path is not None:
+        result["tool_name"] = "shell_script"
+        result["script_path"] = str(script_path)
     attach_call_warnings(result, warnings)
     result["duration_ms"] = round((monotonic() - started) * 1000)
     result["timestamp"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")

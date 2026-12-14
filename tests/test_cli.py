@@ -5268,3 +5268,41 @@ def test_assistant_generic_exec_envelope_does_not_enable_fence_output_attributes
 
     assert "inline value" in capsys.readouterr().out
     assert not (tmp_path / "unexpected.txt").exists()
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
+@pytest.mark.parametrize("append", [False, True])
+def test_user_bash_write_exec_runs_saved_path(monkeypatch, tmp_path, capsys, append):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    journal.write_bytes(b"\n")
+    saved = tmp_path / "example.sh"
+    prefix = "message=hello\n" if append else ""
+    if append:
+        saved.write_text(prefix, encoding="utf-8")
+    (tmp_path / "run-here").mkdir()
+    body = (
+        'test "${PWD##*/}" = run-here || exit 71\n'
+        'test "$0" = "$EXPECTED_SCRIPT" || exit 72\n'
+        'printf "%s\\n" "${message:?}"\n'
+    ) if append else "printf 'hello\\n'\n"
+    attrs = ' mode=append cwd=run-here runtime="bash -e"' if append else ""
+    authored = f"## TOAS:USER\n\n```bash write path=example.sh exec{attrs}\n{body}```\n"
+    monkeypatch.setenv("EXPECTED_SCRIPT", str(saved))
+    session.write_text(authored, encoding="utf-8")
+
+    cli.run_step()
+
+    rendered = capsys.readouterr().out
+    events = _events_without_message_timestamps(journal)
+    [plan] = [event["payload"] for event in events if event.get("kind") == "tool_request"]
+    written, executed = [event["payload"] for event in events if event.get("kind") == "tool_result"]
+    assert plan[1]["tool_name"] == "shell_script"
+    assert plan[1]["args"]["path"] == "example.sh"
+    assert written["ok"] and executed["ok"]
+    assert (executed["stdout"], executed["script_path"]) == ("hello", str(saved))
+    assert "Script path (existing file)" in rendered
+    assert saved.read_bytes() == (prefix + body).encode()
+    assert session.read_bytes() == authored.encode()
+    assert journal.read_bytes().startswith(b"\n")
