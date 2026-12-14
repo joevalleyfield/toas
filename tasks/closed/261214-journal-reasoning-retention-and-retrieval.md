@@ -35,6 +35,10 @@ Today `write_llm_call_record` (`src/toas/graph.py`) persists `llm_call.payload.r
 
 - `tests/test_reasoning_retention.py` covers `full`/`presence`/`none` retention modes decoupled from `trace_mode`, rotated-segment retrieval via `m_...*...` prefixes, `content_origin=reasoning_fallback` labeling, and CLI error paths.
 - Live `uv run toas reasoning` verified against this workspace's journal (`# Reasoning [m_8w69*2ee model=Qwen 4 A3B Q8_K_XL]`).
+- Independent CLI replay at `5a115c52` used a fixture with a presence-only
+  hot record and a full-retention rotated record. The default lookup showed
+  the presence indicator and the explicit message lookup printed the
+  retained text. The README now describes both retrieval and retention.
 - Full gate passed: 4,888 unit tests, 100.00% coverage (31,048 statements, 0 missed), 17 acceptance tests, Ruff, mypy.
 
 ## Out of Scope

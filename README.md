@@ -90,6 +90,9 @@ trailing `MAJOR.MINOR.PATCH` components carry TOAS's SemVer-style meaning.
 - `toas history [limit]`
   Print the current root-to-head lineage as a bounded readable window.
   Zero-arg scope follows the shared implicit anchor: the current default lineage.
+- `toas reasoning [message_ref]`
+  Print reasoning retained for the latest recorded assistant model call or
+  resolve a message reference across the hot journal and rotated segments.
 - `toas daemon [start|stop|status]`
   Manage the local `toasd` process used for RPC-backed stepping.
 - `toas host serve [--owner-pid <pid>]`
@@ -595,6 +598,7 @@ prompt_progress_mode = "disabled"  # runtime-adjustable by TOAS; optional prompt
 
 [storage]
 hot_journal_limit_mb = 4            # decimal MB; 0 disables automatic events.jsonl rollover
+reasoning_retention = "full"        # full, presence, or none for model-call reasoning
 
 [capability_advertisement]
 profile = "core"                   # core|full|debug
@@ -618,6 +622,11 @@ CUDA_VISIBLE_DEVICES = "0"
 [backend_startup]
 thinking_budget_tokens = 0         # startup-only constraint; requires backend restart/apply
 ```
+
+With `storage.reasoning_retention = "full"`, TOAS stores provider-returned
+reasoning text on model-call records even with minimal tracing. Use
+`"presence"` to keep only the presence indicator or `"none"` to omit both
+from new model-call records. Use `toas reasoning` to read retained text.
 
 Managed lifecycle commands (daemon RPC mode):
 
