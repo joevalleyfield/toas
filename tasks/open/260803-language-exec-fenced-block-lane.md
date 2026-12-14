@@ -610,6 +610,55 @@ projection behavior exist.
   case.
 - Mutating prior history to insert command output.
 
+## Authorization recovery at the fence frontier (2026-12-13)
+
+Decided (cycle). Act on both local intake reports here. They describe two
+parts of the same operator action: adopting a blocked fence without losing
+the source or skipping work. Verify the ordered batch first, then ensure the
+retry for an authored script keeps its fence syntax.
+
+Verified at `5d96bc30` with a fresh `TOAS_RPC_MODE=off toas step`. Start with
+this transcript in an empty workspace and the default shell grants:
+
+````markdown
+## TOAS:SYSTEM
+
+/prompt code-fences
+
+## TOAS:ASSISTANT
+
+```bash exec
+denied_probe_one
+```
+
+```bash exec
+denied_probe_two
+```
+````
+
+The two fences belong to the same plan (`p1.o1` and `p1.o2`), but both
+produce denied results and separate executable USER retries. The journal
+contains two authorization results. Adopting the entire output puts the
+second command at the frontier before the operator has resolved the first.
+The same two commands as two `shell_script` operations in one YAML
+plan record only the first denial and show the second operation in an inert
+`yaml staged` suffix. The existing
+[first-failure contract](../closed/260803-first-failure-plan-recovery.md#retry--remainder-contract)
+requires one editable retry and an inert suffix in original order.
+
+For the second report, put both commands in a single `bash exec` fence.
+The multiline script receives one denial, then comes back as an executable
+YAML `shell_script` call. The operator must now edit a YAML scalar to retry
+a script authored as Bash. The desired recovery artifact is one editable
+Bash fence preserving the source and applicable attributes, with explicit
+USER adoption before execution.
+
+Next, find the boundary where authorization staging diverges from
+first-failure recovery. Verify in a fresh process that adopting and
+successfully editing the first retry advances to the remaining fence in
+order, without executing the remainder early or replaying a completed
+prefix. Check stdout and the durable operation results together.
+
 ## Likely Ownership And Follow-On Split
 
 Requirements parent ownership spans these future slices:
