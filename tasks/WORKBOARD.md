@@ -687,10 +687,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261214-journal-reasoning-retention-and-retrieval]** Journal reasoning retention and retrieval
+- **[T261214-ci-windows-macos-parity]** Restore GitHub CI green across Ubuntu, macOS, and Windows
 - **[T261213-user-bash-save-and-run]** Run the staged file in USER Bash save-and-run
 - **[T261213-unify-fence-verbs-and-prompt]** Unify fence verbs, retire `persist=true`, and rewrite fence-lane prompt
 - **[T261213-task-minting-friction]** Make task minting match the repository workflow
-- **[T261213-script-result-artifact-labels]** Distinguish script artifacts in RESULT
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
