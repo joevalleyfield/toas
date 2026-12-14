@@ -689,14 +689,24 @@ journal bytes stayed intact. CLI regressions cover the standalone and
 ordered cases, a staged-looking block inside the Bash body, and the YAML
 fallbacks for a saved path, a body-less reference, and inline stdin.
 
-Verified separately at baseline `d4bb244c`. A USER fence headed
-`bash exec out=out.txt` with body `printf 'hello'` journals `hello` as
+## USER shell output destinations
+
+Verified at baseline `d4bb244c` and reconfirmed on `7dacc3de`. In a fresh
+workspace under the code-fences prompt, place each form in a separate
+`## TOAS:USER` turn and run `TOAS_RPC_MODE=off toas step` for each. A
+`bash exec out=out.txt` fence with body `printf 'hello'` journals `hello` as
 stdout and creates no `out.txt`. A USER YAML `shell_script` with
 `args.script: printf 'hello'` and `args.out: out.txt` does the same.
 The [assistant redirection contract](../closed/261212-bash-fence-output-redirection.md)
 covers the assistant lane. The retained retry header exposes the original
 destination for editing. USER destination handling remains open on the
 shared execution path.
+
+Decided (cycle). Check that both direct USER forms honor the requested
+stdout destination. The fixture should create `out.txt` containing exactly
+`hello`, and the rendered and durable results should identify the file.
+Retain direct USER authority and verify the session and prior journal
+bytes through the CLI.
 
 ## Bash fence sequencing after a nonzero exit (2026-12-14)
 

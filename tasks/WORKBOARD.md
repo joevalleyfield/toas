@@ -41,10 +41,16 @@ A denied inline Bash fence now returns as an editable USER fence. A fresh
 CLI replay preserved its working directory and timeout, recorded the edited
 script against its own turn, and ran the suffix after separate adoption.
 
-Decided (cycle). Next, address [Bash sequencing after a nonzero exit](open/260803-language-exec-fenced-block-lane.md#bash-fence-sequencing-after-a-nonzero-exit-2026-12-14).
-Three Bash fences ran the suffix after exit 7 by default. The equivalent
-YAML plan stopped after the error. Verify the default stop and explicit
-`continue_on_error=true` paths.
+[Bash sequencing after a nonzero exit](open/260803-language-exec-fenced-block-lane.md#bash-fence-sequencing-after-a-nonzero-exit-2026-12-14)
+now stops later assistant actions by default. Fresh CLI steps recorded the
+same two outcomes as YAML. The failing fence's `continue_on_error=true`
+allowed the suffix to run. In the compound cases, the saved script remained
+on disk in both modes.
+
+Decided (cycle). Next, address [stdout destinations on USER Bash and YAML](open/260803-language-exec-fenced-block-lane.md#user-shell-output-destinations).
+Fresh CLI replays journaled stdout from both direct USER forms but created
+neither named destination. Check explicit destination capture through the
+shared USER execution path and preserve direct USER authority.
 
 [Journal reasoning retention](closed/261214-journal-reasoning-retention-and-retrieval.md)
 now supports `toas reasoning` and independent storage depth. A CLI replay
