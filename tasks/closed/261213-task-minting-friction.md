@@ -42,10 +42,8 @@ normalized, deduplicated keywords and a single lifecycle marker. Check that
 the default invocation still marks a task active and updates the workboard
 when the sync script is present.
 
-## Additional Live Observations (2026-12-13, Antigravity)
+## Resolution (2026-12-13)
 
-Observed while minting five tasks in two batches (`261213-*` and `261214-*`):
-
-1. **Documented path failure reproduced:** `SKILL.md` still invokes `python3 scripts/mint_task.py`, which fails with exit 2 from the repo root; callers must discover `.agents/skills/record-task/scripts/mint_task.py`.
-2. **UTC date stamp vs. local date breaks same-session links without warning:** At 21:53 local time on 2026-12-13 (02:53 UTC on 2026-12-14), `mint_task.py` minted `261214-reasoning-lifecycle-contract.md` while the chained child invocations passed `--parent 261213-reasoning-lifecycle-contract`. Because `mint_task.py` neither documents UTC stamping nor checks whether `--parent` / `--related` targets exist, it silently wrote dangling `Parent:` / `Related:` handles that had to be repaired manually.
-3. **Missing relationship flags and workboard sync:** `mint_task.py` has no `--depends-on`, `--blocks`, or `--blocked-by` flags (forcing manual header edits for sequenced slices like `261214-model-input-reasoning-roundtrip`) and does not run `tasks/scripts/sync_workboard.py` after writing.
+- Updated `.agents/skills/record-task/SKILL.md` to document the repo-root invocation (`python3 .agents/skills/record-task/scripts/mint_task.py`) and all relationship flags (`--parent`, `--depends-on`, `--blocks`, `--blocked-by`, `--related`).
+- Updated `.agents/skills/record-task/scripts/mint_task.py` to normalize space- and comma-separated `--keywords`, deduplicate while enforcing a single lifecycle marker (defaulting to `active` when none is supplied, rejecting conflicting markers), stamp filenames with local date instead of UTC, support `--depends-on`, warn on unresolved referenced handles, and surface `sync_workboard.py` failures on stderr.
+- Verified with `tests/test_mint_task.py` (mixed comma/space keywords with `inception`, default `active`, `--depends-on` + unresolved-handle warning, conflicting lifecycle rejection, and workboard sync hook), Ruff, and mypy.
