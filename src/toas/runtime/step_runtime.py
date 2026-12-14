@@ -1043,6 +1043,9 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
                 plan=candidate["value"],
                 action_plan=_action_plan_from_candidate(candidate=candidate, frontier=frontier),
                 plan_index=plan_index,
+                following_candidates=(
+                    assistant_candidates[plan_index + 1 :] if candidate.get("toolset", "toas") is None else None
+                ),
                 execute=execute,
                 command_cwd=command_cwd,
                 workspace_mode=workspace_mode,
@@ -1109,6 +1112,7 @@ def _handle_plan_frontier(  # noqa: PLR0913
     config,
     action_plan: ActionPlan | None = None,
     plan_index: int = 0,
+    following_candidates: list[dict] | None = None,
 ) -> bool:
     if action_plan is not None:
         plan = action_plan.as_normalized_plan()
@@ -1130,6 +1134,23 @@ def _handle_plan_frontier(  # noqa: PLR0913
         if isinstance(payload, dict) and "grant_denial" in payload:
             payload["grant_denial"]["plan_index"] = plan_index
             return True
+    failed_index = _failed_result_index(results)
+    if (
+        following_candidates
+        and failed_index is not None
+        and results[failed_index]["payload"].get("failure_kind") == "authorization"
+    ):
+        # Later candidates belong to the same authored turn. Give recovery
+        # their requests without executing them or replaying a completed fence.
+        forward_plan = [call for candidate in following_candidates for call in candidate["value"]]
+        _append_plan_recovery_consequence(
+            step_mod=step_mod,
+            consequences=consequences,
+            plan=[*plan, *forward_plan],
+            results=results,
+            frontier_content=frontier["content"],
+        )
+        return True
     assistant_shell_authorization = (
         frontier["role"] == "assistant"
         and len(plan) == 1

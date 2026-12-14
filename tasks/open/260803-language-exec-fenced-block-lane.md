@@ -653,11 +653,27 @@ a script authored as Bash. The desired recovery artifact is one editable
 Bash fence preserving the source and applicable attributes, with explicit
 USER adoption before execution.
 
-Next, find the boundary where authorization staging diverges from
-first-failure recovery. Verify in a fresh process that adopting and
-successfully editing the first retry advances to the remaining fence in
-order, without executing the remainder early or replaying a completed
-prefix. Check stdout and the durable operation results together.
+The first-failure slice is fixed. Separate executable fence candidates
+were dispatched after the authorization error had already staged its own
+retry. A blocked fence now projects one editable YAML retry and the
+unattempted requests as an inert YAML suffix. The suffix keeps the original
+order of recognized callable candidates, including mixed fence and YAML
+candidates. Authorization still stops when the blocked fence sets
+`continue_on_error=true`.
+
+Verified from baseline `5a115c52` using actual local CLI processes. A granted
+Bash prefix appended its marker, the second fence was denied, and a granted
+Bash suffix ran prematurely at baseline. On the fix, the first step recorded
+only the prefix and denial results. The edited and adopted retry appended its
+marker and projected the suffix for separate adoption. Adopting that output
+appended the suffix marker once. Each step preserved submitted bytes and the
+existing journal prefix. No model call occurred. The CLI regression covers
+this sequence, including durable outcomes and the marker order.
+
+Decided (cycle). Next, preserve authored Bash fence syntax and applicable
+attributes when restaging the denied script, using the single-fence case
+above. The first-failure fix uses the existing normalized YAML recovery
+format.
 
 ## Likely Ownership And Follow-On Split
 

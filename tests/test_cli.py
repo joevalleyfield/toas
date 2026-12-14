@@ -5216,6 +5216,54 @@ def test_assistant_bash_fence_redirects_distinct_streams(monkeypatch, tmp_path, 
     assert session.read_text(encoding="utf-8") == authored
 
 
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
+def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    marker = tmp_path / "order.txt"
+    authored = (
+        "## TOAS:ASSISTANT\n\n"
+        "```bash exec\necho prefix >> order.txt\n```\n\n"
+        "```bash exec continue_on_error=true\ndenied_probe_one\n```\n\n"
+        "```bash exec\necho suffix >> order.txt\n```\n"
+    )
+    session.write_text(authored, encoding="utf-8")
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    first_events = _events_without_message_timestamps(journal)
+    assert marker.read_text(encoding="utf-8") == "prefix\n"
+    assert session.read_text(encoding="utf-8") == authored
+    assert rendered.count("Retry failed operation") == 1
+    assert "```yaml staged\n" in rendered
+    assert [event["payload"]["ok"] for event in first_events if event.get("kind") == "tool_result"] == [True, False]
+
+    retry = authored + "\n" + rendered.replace("script: denied_probe_one", "script: echo retry >> order.txt")
+    session.write_text(retry, encoding="utf-8")
+    before_retry = journal.read_bytes()
+    cli.run_step()
+    activated = capsys.readouterr().out
+    assert marker.read_text(encoding="utf-8") == "prefix\nretry\n"
+    assert "```yaml staged" not in activated
+    assert "script: echo suffix >> order.txt" in activated
+    assert session.read_text(encoding="utf-8") == retry
+    assert journal.read_bytes().startswith(before_retry)
+
+    adopted = retry + activated
+    session.write_text(adopted, encoding="utf-8")
+    before_suffix = journal.read_bytes()
+    cli.run_step()
+    assert "[OK] exec" in capsys.readouterr().out
+    assert marker.read_text(encoding="utf-8") == "prefix\nretry\nsuffix\n"
+    assert session.read_text(encoding="utf-8") == adopted
+    assert journal.read_bytes().startswith(before_suffix)
+    final_events = _events_without_message_timestamps(journal)
+    assert [event["payload"]["ok"] for event in final_events if event.get("kind") == "tool_result"] == [
+        True, False, True, True,
+    ]
+    assert not any(event.get("kind") == "llm_call" for event in final_events)
+
+
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences and symlinks")
 @pytest.mark.parametrize("destination", ["escape.txt", "scratch", "transcript.md", ".toas/events.jsonl", "history-link"])
 def test_assistant_bash_fence_rejects_unsafe_destination(monkeypatch, tmp_path, capsys, destination):
