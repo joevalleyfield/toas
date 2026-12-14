@@ -1,11 +1,11 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-13
+> **Last Sync:** 2026-12-14
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-13
+### Current focus — 2026-12-14
 
 [First successor step](open/260825-visible-transcript-turn-ids.md#first-successor-step-with-zero-matching-turns--2026-12-13)
 now starts at the virtual root when no submitted turns match. Fresh CLI
@@ -31,12 +31,23 @@ the saved file. Fresh CLI replays verified a path with spaces, an append
 whose code depended on the existing file, and execution from a separate
 working directory. The assistant path still applied its shell grants.
 
-Decided (cycle). Next, isolate the first-failure gap in
-[fence authorization recovery](open/260803-language-exec-fenced-block-lane.md#authorization-recovery-at-the-fence-frontier-2026-12-13).
-Two denied Bash fences in one plan produced two executable USER retries.
-The equivalent YAML plan stopped at the first denial and kept the second
-operation staged. Verify one editable first retry and an inert ordered
-remainder before addressing the reported loss of Bash syntax on restaging.
+[Fence authorization recovery](open/260803-language-exec-fenced-block-lane.md#authorization-recovery-at-the-fence-frontier-2026-12-13)
+now stages later operations after a denial. A fresh CLI replay saw one
+completed prefix and one denial, then one edited retry and one separately
+adopted suffix. The journal and the file written by the commands agreed on
+their order, with each successful operation running once.
+
+Decided (cycle). Next, preserve authored Bash syntax in the editable retry
+for a denied Bash fence. The same task has a multiline reproduction. Verify
+that recovery preserves source and applicable attributes, that the suffix
+stays inert until the retry succeeds, and that execution requires adoption.
+
+[Journal reasoning retention](closed/261214-journal-reasoning-retention-and-retrieval.md)
+now supports `toas reasoning` and independent storage depth. A CLI replay
+retrieved full text from a rotated segment and showed the presence-only
+status for the latest hot call. The
+[model-input follow-on](open/261214-model-input-reasoning-roundtrip.md)
+prioritizes investigating plaintext Qwen reasoning and reduction.
 
 [Code-fences prompt continuity](closed/261212-handoff-reuse-code-fences-prompt.md)
 now carries an exact USER prompt selection into the successor. Fresh CLI
