@@ -1115,4 +1115,18 @@ def test_run_subprocess_prepared_launch_rejects_unresolved_executable(tmp_path):
         run_subprocess(launch, cwd=tmp_path, timeout_s=5)
 
 
+def test_run_subprocess_preserves_raw_redirected_streams(tmp_path):
+    from toas.runtime.tool_stream_context import redirect_tool_streams
+
+    with redirect_tool_streams(frozenset({"stdout"})):
+        result = run_subprocess(
+            [sys.executable, "-c", "print('hello')"],
+            cwd=tmp_path,
+            timeout_s=5,
+        )
+    assert result["ok"] is True
+    assert result["stdout"].strip() == "hello"
+
+
+
 

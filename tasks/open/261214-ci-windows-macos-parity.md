@@ -28,4 +28,7 @@ Diagnose and fix the GitHub Actions CI failures observed on `macos-15` and `wind
 
 ## Progress
 
-- 2026-12-14: Diagnosed all 7 live failures from runs 48822587774 and 48573065944; applying fixes and pushing to verify in GitHub Actions.
+- 2026-12-14: Diagnosed all 7 live failures from runs 48822587774 and 48573065944; pushed `push-xsppvkntqnlk` (run `49288744976`).
+  - `ubuntu-24.04` and `macos-15` both passed.
+  - All 7 original Windows failures passed; 4 newer Windows CRLF test failures (`test_cli.py`, `test_runtime_session_rotation.py`) and 4 Windows-only coverage misses (from POSIX-skipped Bash fence tests) surfaced.
+- 2026-12-14: Fixed the remaining CRLF writes and added cross-platform coverage for `step_runtime.py`, `step.py`, `execution.py`, and `shell_ops.py`; pushing to re-verify.

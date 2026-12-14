@@ -348,12 +348,12 @@ def test_restoration_commands_preserve_deliberate_reads_and_stage_user_toas_md(t
     fake_home = tmp_path / "home"
     user_toas = fake_home / ".toas" / "TOAS.md"
     user_toas.parent.mkdir(parents=True)
-    user_toas.write_text("# User Rules\nAlways be direct.\n", encoding="utf-8")
+    user_toas.write_text("# User Rules\nAlways be direct.\n", encoding="utf-8", newline="\n")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
 
-    (tmp_path / "AGENTS.md").write_text("# Repo Rules\nBe concise.\n", encoding="utf-8")
-    (tmp_path / "app.py").write_text("import os\n\ndef main():\n    return 1\n", encoding="utf-8")
-    (tmp_path / "notes.md").write_text("# Notes\nhello world\n", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("# Repo Rules\nBe concise.\n", encoding="utf-8", newline="\n")
+    (tmp_path / "app.py").write_text("import os\n\ndef main():\n    return 1\n", encoding="utf-8", newline="\n")
+    (tmp_path / "notes.md").write_text("# Notes\nhello world\n", encoding="utf-8", newline="\n")
 
     handoff = _handoff(
         files="\n".join(

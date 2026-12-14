@@ -507,6 +507,20 @@ def test_apply_io_redirection(tmp_path):
     assert (tmp_path / "artifact.txt").read_bytes() == b"artifact body"
     assert (tmp_path / "empty.txt").read_bytes() == b""
 
+    with pytest.raises(RuntimeError, match="outside the workspace"):
+        apply_io_redirection({"stdout": "x"}, {"out": "../escape.txt"}, workspace_root=tmp_path)
+
+    protected = tmp_path / ".toas" / "session.md"
+    protected.parent.mkdir(parents=True, exist_ok=True)
+    protected.write_text("session", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="session or journal file"):
+        apply_io_redirection(
+            {"stdout": "x"},
+            {"out": ".toas/session.md"},
+            workspace_root=tmp_path,
+            protected_paths=(protected,),
+        )
+
 
 def test_execute_plan_calls_io_redirection(tmp_path):
     def _execute(call):

@@ -2520,7 +2520,7 @@ def test_run_step_adopts_command_looking_result_as_observation(monkeypatch, caps
     )
     session = Path(".toas/session.md")
     journal = Path(".toas/events.jsonl")
-    session.write_text(turn, encoding="utf-8")
+    session.write_text(turn, encoding="utf-8", newline="\n")
     cli.run_step()
     projection = capsys.readouterr().out
     assert "### RESULT" in projection
@@ -5290,7 +5290,6 @@ def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypa
     assert not any(event.get("kind") == "llm_call" for event in final_events)
 
 
-@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
 @pytest.mark.parametrize(
     ("source", "expected_arg"),
     [
@@ -5305,15 +5304,56 @@ def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypa
 )
 def test_assistant_bash_denial_retries_only_the_executable_operation(monkeypatch, capsys, source, expected_arg):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
-    Path("reference.sh").write_text("denied_probe_one\n", encoding="utf-8")
+    Path("reference.sh").write_text("denied_probe_one\n", encoding="utf-8", newline="\n")
     session = Path(".toas/session.md")
-    session.write_text(f"## TOAS:ASSISTANT\n\n{source}\n", encoding="utf-8")
+    session.write_text(f"## TOAS:ASSISTANT\n\n{source}\n", encoding="utf-8", newline="\n")
     cli.run_step()
     rendered = capsys.readouterr().out
     [retry] = extract_yaml_blocks(rendered)
     assert yaml.safe_load(retry) == [
         {"tool_name": "shell_script", "args": expected_arg},
     ]
+
+
+def test_assistant_bash_denial_stages_following_candidate_cross_platform(monkeypatch, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    authored = (
+        "## TOAS:ASSISTANT\n\n"
+        "```bash exec\ndenied_probe_one\n```\n\n"
+        "```bash exec\necho suffix\n```\n"
+    )
+    session.write_text(authored, encoding="utf-8", newline="\n")
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    assert "Retry failed operation" in rendered
+    assert "```bash exec\ndenied_probe_one\n```" in rendered
+    assert "Remaining forward plan" in rendered
+
+
+def test_user_bash_write_exec_records_script_path_cross_platform(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setattr(
+        "toas.step.execute_shell_call",
+        lambda *_args, **_kwargs: {
+            "tool_name": "exec",
+            "ok": True,
+            "exit_code": 0,
+            "summary": "exit=0",
+            "stdout": "hello",
+            "stderr": "",
+        },
+    )
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    authored = "## TOAS:USER\n\n```bash write path=probe.sh exec\necho hello\n```\n"
+    session.write_text(authored, encoding="utf-8", newline="\n")
+    cli.run_step()
+    capsys.readouterr()
+    events = _events_without_message_timestamps(journal)
+    _written, executed = [event["payload"] for event in events if event.get("kind") == "tool_result"]
+    assert executed["tool_name"] == "shell_script"
+    assert executed["script_path"] == str((tmp_path / "probe.sh").resolve())
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences and symlinks")
