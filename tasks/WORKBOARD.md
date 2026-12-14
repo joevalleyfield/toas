@@ -26,11 +26,17 @@ now distinguish an existing script file from a retained scratch artifact.
 Fresh Python CLI replays matched both labels to the file on disk and the
 journal. Historical results with an explicit lifetime still use it.
 
-Decided (cycle). Next, fix [USER Bash save-and-run](closed/261213-user-bash-save-and-run.md).
-A fresh CLI step saved the exact authored script, then refused to run it.
-The fence sends a staged path and the USER dispatcher requires inline
-script text. Verify that Bash runs the complete saved file, including
-after an append, and preserves the same USER execution authority.
+[USER Bash save-and-run](closed/261213-user-bash-save-and-run.md) now runs
+the saved file. Fresh CLI replays verified a path with spaces, an append
+whose code depended on the existing file, and execution from a separate
+working directory. The assistant path still applied its shell grants.
+
+Decided (cycle). Next, isolate the first-failure gap in
+[fence authorization recovery](open/260803-language-exec-fenced-block-lane.md#authorization-recovery-at-the-fence-frontier-2026-12-13).
+Two denied Bash fences in one plan produced two executable USER retries.
+The equivalent YAML plan stopped at the first denial and kept the second
+operation staged. Verify one editable first retry and an inert ordered
+remainder before addressing the reported loss of Bash syntax on restaging.
 
 [Code-fences prompt continuity](closed/261212-handoff-reuse-code-fences-prompt.md)
 now carries an exact USER prompt selection into the successor. Fresh CLI
