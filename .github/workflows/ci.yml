@@ -47,9 +47,13 @@ jobs:
         with:
           tool: jj-cli,ripgrep
 
-      - name: Create temp directory on Windows
+      - name: Create temp directory and ensure Git usr/bin on PATH on Windows
         if: runner.os == 'Windows'
-        run: mkdir -p /tmp C:/tmp
+        run: |
+          mkdir -p /tmp C:/tmp
+          if [ -d "/c/Program Files/Git/usr/bin" ]; then
+            echo 'C:\Program Files\Git\usr\bin' >> "$GITHUB_PATH"
+          fi
 
       - name: Setup Vim
         uses: rhysd/action-setup-vim@v1

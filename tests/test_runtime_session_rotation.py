@@ -285,10 +285,10 @@ def test_restoration_commands_compactors_toggle_per_filetype_and_wc_comments(tmp
 
     from toas.config import OperatorConfig, SessionPolicy
 
-    (tmp_path / "AGENTS.md").write_text("# Rules\nBe concise.\n", encoding="utf-8")
-    (tmp_path / "app.py").write_text("import os\n\ndef main():\n    return 1\n", encoding="utf-8")
-    (tmp_path / "index.ts").write_text("export function run() {}\n", encoding="utf-8")
-    (tmp_path / "notes.md").write_text("# Notes\nhello world\n", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("# Rules\nBe concise.\n", encoding="utf-8", newline="\n")
+    (tmp_path / "app.py").write_text("import os\n\ndef main():\n    return 1\n", encoding="utf-8", newline="\n")
+    (tmp_path / "index.ts").write_text("export function run() {}\n", encoding="utf-8", newline="\n")
+    (tmp_path / "notes.md").write_text("# Notes\nhello world\n", encoding="utf-8", newline="\n")
     handoff = _handoff(
         files="$ cat app.py\n$ cat index.ts\n$ cat notes.md\n$ cat ../outside.py",
         commands="$ pytest -q",
@@ -940,7 +940,7 @@ def test_continue_session_serializes_custom_grants_into_restoration_turn(tmp_pat
 def test_continue_session_respects_toas_toml_restoration_compaction_toggle(tmp_path):
     session_path, _handoff_text = _compacted_repo(tmp_path)
     (tmp_path / "src" / "toas").mkdir(parents=True)
-    (tmp_path / "src" / "toas" / "step.py").write_text("def step():\n    pass\n", encoding="utf-8")
+    (tmp_path / "src" / "toas" / "step.py").write_text("def step():\n    pass\n", encoding="utf-8", newline="\n")
     (tmp_path / "toas.toml").write_text("[session]\nrestoration_compaction = false\n", encoding="utf-8")
 
     out = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="raw-restore")

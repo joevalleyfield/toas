@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -3129,7 +3130,7 @@ def test_run_step_end_to_end_with_compact_telemetry(python_command):
     assert user_node["turn_id"] == "alpha"
     assert user_node["marker"].startswith("## TOAS:USER [alpha ")
     # First turn has no prior events, so no duration token
-    assert "ms" not in user_node["marker"] and "s" not in user_node["marker"].split()[-1]
+    assert re.search(r"\b\d+(?:\.\d+)?m?s\b", user_node["marker"]) is None
 
     # Result consequence should be decorated with hierarchical ID alpha.p1.o1
     result_node = consequences[0]

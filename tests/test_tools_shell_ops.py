@@ -17,6 +17,7 @@ from toas.runtime.environment_policy import (
     resolve_executable,
 )
 from toas.tools_cluster.shell_ops import (
+    PreparedLaunch,
     _append_shell_diag,
     _normalize_windows_shell_env,
     _probe_process_snapshot,
@@ -1087,7 +1088,31 @@ def test_shell_script_bounded_heuristics_end_to_end(tmp_path, monkeypatch):
         assert declared_override_result["bounded"] is True
         assert declared_override_result["threshold_lines"] == 50
         declared_override_rendered = shape_result_content(declared_override_result)
+        assert declared_override_rendered is not None
         assert "Output exceeded threshold" in declared_override_rendered
         assert "50 lines (declared)" in declared_override_rendered
+
+
+def test_apply_environment_policy_resolves_relative_executable_with_cwd(tmp_path):
+    policy = EnvironmentPolicy(
+        mode="inherit",
+        profiles=(EnvironmentProfile(name="extra", path_prepend=(str(tmp_path),)),),
+        bindings=(RuntimeEnvironmentBinding(selector="missing_tool", profile="extra"),),
+    )
+    with active_environment_policy(policy):
+        argv, _env = apply_environment_policy({"PATH": ""}, ["missing_tool", "--version"], cwd=tmp_path)
+    assert argv == ["missing_tool", "--version"]
+
+
+def test_run_subprocess_prepared_launch_rejects_unresolved_executable(tmp_path):
+    launch = PreparedLaunch(
+        requested_argv=("missing_tool",),
+        argv=("missing_tool",),
+        cwd=tmp_path,
+        env={},
+    )
+    with pytest.raises(FileNotFoundError, match="missing_tool"):
+        run_subprocess(launch, cwd=tmp_path, timeout_s=5)
+
 
 

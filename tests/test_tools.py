@@ -1101,6 +1101,7 @@ def test_readable_paths_allow_read_only_tools_but_disallow_writes(tmp_path, monk
     skill_file.write_text("---\nname: demo-skill\n---\nInstructions\n", encoding="utf-8")
 
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.chdir(ws)
 
     # Default readable_paths includes ~/.agents/skills: read_file/search/find succeed outside workspace_roots.

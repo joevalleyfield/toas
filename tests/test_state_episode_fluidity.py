@@ -286,7 +286,10 @@ def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_
         session_path=str(session_path), session_text=transcript, on_projection_nodes=projected.extend,
     )
     assert "[OK] exec: exit=0" in (out.rendered_text or "")
-    assert "Darwin" in (out.rendered_text or "") or "Linux" in (out.rendered_text or "")
+    assert any(
+        token in (out.rendered_text or "")
+        for token in ("Darwin", "Linux", "MINGW", "MSYS", "CYGWIN")
+    )
 
     assert out.rendered_text is not None
     assert 'Added session shell grants: ["uname"]' in out.rendered_text

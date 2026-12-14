@@ -67,16 +67,24 @@ def test_vim_state_rejection_projects_an_editable_retry(tmp_path, manual_watch):
             self.end_headers()
             self.wfile.write(body)
 
+    def _vim_quote(path: Path) -> str:
+        return path.as_posix().replace("'", "''")
+
+    plugin_quoted = _vim_quote(root / "vim" / "plugin" / "toas.vim")
+    workdir_quoted = _vim_quote(tmp_path)
+    python_quoted = _vim_quote(Path(sys.executable))
+    session_quoted = _vim_quote(session)
+
     script = tmp_path / "repair.vim"
     script.write_text(
         rf"""set nocompatible hidden noswapfile
-source {root}/vim/plugin/toas.vim
-let g:toas_workdir = '{tmp_path}'
-let g:ToasTestLocalHostStartCmd = ['{sys.executable}', '-m', 'toas', 'host', 'serve', '--session', '{session}', '--stdio-json']
+execute 'source ' . fnameescape('{plugin_quoted}')
+let g:toas_workdir = '{workdir_quoted}'
+let g:ToasTestLocalHostStartCmd = ['{python_quoted}', '-m', 'toas', 'host', 'serve', '--session', '{session_quoted}', '--stdio-json']
 let g:toas_step_nonblocking = 1
 let g:toas_notice_enabled = 0
 let g:toas_transport_mode = 'local_host'
-edit {session}
+execute 'edit ' . fnameescape('{session_quoted}')
 for g:attempt in [1, 2]
   if {int(manual_watch)}
     call ToasStepAsync()
@@ -89,11 +97,12 @@ for g:attempt in [1, 2]
     endwhile
   endif
   let g:capture = {{'status': g:toas_last_run_status, 'text': join(getline(1, '$'), "\n")}}
-  call writefile([json_encode(g:capture)], '{tmp_path}/attempt-' . g:attempt . '.json')
+  call writefile([json_encode(g:capture)], '{workdir_quoted}/attempt-' . g:attempt . '.json')
   write
 endfor
 qa!
-"""
+""",
+        encoding="utf-8",
     )
     with ThreadingHTTPServer(("127.0.0.1", 0), ModelHandler) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
@@ -102,6 +111,7 @@ qa!
             env = {
                 **os.environ,
                 "HOME": str(tmp_path),
+                "USERPROFILE": str(tmp_path),
                 "XDG_CONFIG_HOME": str(tmp_path / ".config"),
                 "PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]]),
                 "TOAS_RPC_MODE": "off",
@@ -109,7 +119,7 @@ qa!
                 "TOAS_LLM_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1",
             }
             result = subprocess.run(
-                ["vim", "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-S", str(script)],
+                ["vim", "-Nu", "NONE", "-n", "-i", "NONE", "-es", "-V1", "-S", script.as_posix()],
                 cwd=tmp_path, env=env, capture_output=True, text=True, timeout=25,
             )
             assert result.returncode == 0, result.stderr
