@@ -41,3 +41,11 @@ forms and an explicit `inception` keyword. Inspect the resulting task for
 normalized, deduplicated keywords and a single lifecycle marker. Check that
 the default invocation still marks a task active and updates the workboard
 when the sync script is present.
+
+## Additional Live Observations (2026-12-13, Antigravity)
+
+Observed while minting five tasks in two batches (`261213-*` and `261214-*`):
+
+1. **Documented path failure reproduced:** `SKILL.md` still invokes `python3 scripts/mint_task.py`, which fails with exit 2 from the repo root; callers must discover `.agents/skills/record-task/scripts/mint_task.py`.
+2. **UTC date stamp vs. local date breaks same-session links without warning:** At 21:53 local time on 2026-12-13 (02:53 UTC on 2026-12-14), `mint_task.py` minted `261214-reasoning-lifecycle-contract.md` while the chained child invocations passed `--parent 261213-reasoning-lifecycle-contract`. Because `mint_task.py` neither documents UTC stamping nor checks whether `--parent` / `--related` targets exist, it silently wrote dangling `Parent:` / `Related:` handles that had to be repaired manually.
+3. **Missing relationship flags and workboard sync:** `mint_task.py` has no `--depends-on`, `--blocks`, or `--blocked-by` flags (forcing manual header edits for sequenced slices like `261214-model-input-reasoning-roundtrip`) and does not run `tasks/scripts/sync_workboard.py` after writing.
