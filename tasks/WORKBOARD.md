@@ -47,10 +47,16 @@ same two outcomes as YAML. The failing fence's `continue_on_error=true`
 allowed the suffix to run. In the compound cases, the saved script remained
 on disk in both modes.
 
-Decided (cycle). Next, address [stdout destinations on USER Bash and YAML](open/260803-language-exec-fenced-block-lane.md#user-shell-output-destinations).
-Fresh CLI replays journaled stdout from both direct USER forms but created
-neither named destination. Check explicit destination capture through the
-shared USER execution path and preserve direct USER authority.
+[USER Bash and YAML output destinations](open/260803-language-exec-fenced-block-lane.md#user-shell-output-destinations)
+now write the named files and report their paths. Fresh CLI steps verified
+Bash stdout and appended stderr separately, YAML stdout, and refusal of
+the active transcript as a destination before dispatch. The journal kept
+separate streams and the authored transcript stayed byte-identical.
+
+Decided (cycle). Next, check [stdin delivery on USER Bash](open/260803-language-exec-fenced-block-lane.md#user-bash-stdin-delivery).
+The journal records the resolved input, but the child reads EOF. Deliver
+that input through the direct USER runner and verify the resulting stream
+against the request.
 
 [Journal reasoning retention](closed/261214-journal-reasoning-retention-and-retrieval.md)
 now supports `toas reasoning` and independent storage depth. A CLI replay

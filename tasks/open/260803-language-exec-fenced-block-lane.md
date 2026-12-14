@@ -723,6 +723,29 @@ of the active custom transcript and journal. The full check passed 4,904
 tests with nine skips and 100% statement coverage, 17 acceptance
 scenarios, Ruff, and mypy.
 
+## USER Bash stdin delivery
+
+In a fresh workspace write `payload\n` to `input.txt`, then submit this
+`## TOAS:USER` turn with `TOAS_RPC_MODE=off toas step`.
+
+~~~~markdown
+## TOAS:USER
+
+```bash exec stdin=input.txt
+IFS= read -r captured
+printf 'observed=<%s>\n' "$captured"
+```
+~~~~
+
+The request on `936fb0e1` contains `stdin: input.txt` and the resolved
+`args.input: "payload\n"`. The successful result reports `observed=<>`,
+which shows the child received no input. The [fence I/O contract](../closed/261104-fence-io-channels.md)
+requires passing the resolved input to the process. Decided (cycle).
+Deliver declared input through the direct USER shell runner. The same
+fresh CLI replay should report `observed=<payload>` in the result and
+journal. Preserve direct USER authority and verify the authored transcript
+and prior journal bytes.
+
 ## Bash fence sequencing after a nonzero exit (2026-12-14)
 
 Verified on `d4bb244c` in a fresh workspace. Create `.toas/config.toml`
