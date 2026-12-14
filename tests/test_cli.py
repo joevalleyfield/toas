@@ -1585,7 +1585,7 @@ def test_run_step_uses_real_generation_callback_with_projected_llm_input(monkeyp
                 "attempt": 1,
                 "max_attempts": 1,
                 "endpoint_base_url": "http://localhost:8080/v1",
-                "provider": "openai",
+                "api_protocol": "openai",
                 "message_id": n3_id,
             },
         },
@@ -1615,7 +1615,7 @@ def test_run_step_records_llm_failure_and_exits(monkeypatch, tmp_path, offline):
             cli.run_step()
 
     assert Path(".toas/events.jsonl").read_text(encoding="utf-8") == (
-        '{"kind": "llm_call", "payload": {"requested_model": "local-model", "trace_mode": "minimal", "input_count": 1, "error": "backend unavailable (endpoint=http://localhost:8080/v1, endpoint_source=env_or_default, model=local-model, model_source=env_or_default, api_key_source=env:TOAS_LLM_API_KEY, transport_source=default)", "error_class": "transient", "attempt": 1, "max_attempts": 1, "endpoint_base_url": "http://localhost:8080/v1", "provider": "openai"}}\n'
+        '{"kind": "llm_call", "payload": {"requested_model": "local-model", "trace_mode": "minimal", "input_count": 1, "error": "backend unavailable (endpoint=http://localhost:8080/v1, endpoint_source=env_or_default, model=local-model, model_source=env_or_default, api_key_source=env:TOAS_LLM_API_KEY, transport_source=default)", "error_class": "transient", "attempt": 1, "max_attempts": 1, "endpoint_base_url": "http://localhost:8080/v1", "api_protocol": "openai"}}\n'
     )
 
 
@@ -1692,7 +1692,7 @@ def test_run_step_retries_transient_llm_failure_then_succeeds(monkeypatch, tmp_p
                 "attempt": 1,
                 "max_attempts": 3,
                 "endpoint_base_url": "http://localhost:8080/v1",
-                "provider": "openai",
+                "api_protocol": "openai",
             },
         },
         {"id": n1_id, "parent": "n0", "role": "user", "content": "hello", "metadata": {}, "provenance": {"source": "user_authored"}},
@@ -1708,7 +1708,7 @@ def test_run_step_retries_transient_llm_failure_then_succeeds(monkeypatch, tmp_p
                 "attempt": 2,
                 "max_attempts": 3,
                 "endpoint_base_url": "http://localhost:8080/v1",
-                "provider": "openai",
+                "api_protocol": "openai",
                 "message_id": n2_id,
             },
         },
@@ -2381,7 +2381,7 @@ def test_run_step_writes_full_llm_trace_when_enabled(monkeypatch, tmp_path):
                 "attempt": 1,
                 "max_attempts": 1,
                 "endpoint_base_url": "http://localhost:8080/v1",
-                "provider": "openai",
+                "api_protocol": "openai",
                 "message_id": n2_id,
             },
         },

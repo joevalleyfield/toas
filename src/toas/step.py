@@ -961,6 +961,7 @@ def step(
     file_config: OperatorConfig | None = None,
     preview: bool = False,
     session_path: Path | None = None,
+    events_path: Path | None = None,
     on_marker_decorations: Callable[[list[dict]], None] | None = None,
 ):
     from .runtime.step_runtime import run_step
@@ -983,5 +984,6 @@ def step(
         file_config=file_config,
         preview=preview,
         session_path=session_path,
+        events_path=events_path,
         on_marker_decorations=on_marker_decorations,
     )

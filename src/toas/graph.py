@@ -1127,7 +1127,7 @@ def write_llm_call_record(
     target: str | None = None,
     endpoint_id: str | None = None,
     endpoint_base_url: str | None = None,
-    provider: str | None = None,
+    api_protocol: str | None = None,
     message_id: str | None = None,
     transition_id: str | None = None,
     **_extra: Any,
@@ -1174,7 +1174,7 @@ def write_llm_call_record(
         ("target", target),
         ("endpoint_id", endpoint_id),
         ("endpoint_base_url", endpoint_base_url),
-        ("provider", provider),
+        ("api_protocol", api_protocol),
     ):
         if isinstance(field_value, str) and field_value and not (field_name == "effort" and field_value == "unset"):
             payload[field_name] = field_value

@@ -49,7 +49,12 @@ def _append_frontier_debug(record: dict) -> None:
         logger.debug("%s", json.dumps(record, ensure_ascii=True))
 
 
-def _provenance_env_for_working(working: list[dict], *, session_path: Path | None) -> dict[str, str]:
+def _provenance_env_for_working(
+    working: list[dict],
+    *,
+    session_path: Path | None,
+    events_path: Path | None = None,
+) -> dict[str, str]:
     env: dict[str, str] = {}
     head = next((node for node in reversed(working) if isinstance(node.get("id"), str) and node["id"]), None)
     if head is not None:
@@ -59,6 +64,8 @@ def _provenance_env_for_working(working: list[dict], *, session_path: Path | Non
             env["TOAS_TURN_ID"] = turn_id.strip()
     if session_path is not None:
         env["TOAS_SESSION_PATH"] = str(session_path.absolute())
+    if events_path is not None:
+        env["TOAS_EVENTS_PATH"] = str(events_path.absolute())
     return env
 
 
@@ -1642,6 +1649,7 @@ def run_step(  # noqa: PLR0913
     file_config: OperatorConfig | None = None,
     preview: bool = False,
     session_path: Path | None = None,
+    events_path: Path | None = None,
     on_marker_decorations=None,
 ):
     step_mod = importlib.import_module("toas.step")
@@ -1765,7 +1773,7 @@ def run_step(  # noqa: PLR0913
         return handoff_new + consequences, consequences
     persisted_prefix = log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]
     with active_provenance_env(
-        _provenance_env_for_working(persisted_prefix, session_path=session_path)
+        _provenance_env_for_working(persisted_prefix, session_path=session_path, events_path=events_path)
     ):
         consequences, should_return_early = _execute_frontier_consequences(
             step_mod=step_mod,

@@ -115,7 +115,7 @@ def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(tmp_
         "  argv:\n"
         "    - sh\n"
         "    - -c\n"
-        "    - 'printf \"%s\\n%s\\n%s\\n\" \"$TOAS_HEAD_MESSAGE_ID\" \"$TOAS_SESSION_PATH\" \"$TOAS_TURN_ID\"'\n"
+        "    - 'printf \"%s\\n%s\\n%s\\n%s\\n\" \"$TOAS_HEAD_MESSAGE_ID\" \"$TOAS_SESSION_PATH\" \"$TOAS_EVENTS_PATH\" \"$TOAS_TURN_ID\"'\n"
         "intent: inspect provenance env\n"
         "```"
     )
@@ -136,7 +136,8 @@ def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(tmp_
     assert llm_calls[0]["target"] == "local-qwen"
     assert llm_calls[0]["endpoint_id"] == "local-ep"
     assert llm_calls[0]["endpoint_base_url"] == "http://127.0.0.1:8081/v1"
-    assert llm_calls[0]["provider"] == "openai"
+    assert llm_calls[0]["api_protocol"] == "openai"
+    assert "provider" not in llm_calls[0]
 
     transcript = (
         "## TOAS:USER\n\nPrint provenance env.\n\n"
@@ -155,11 +156,13 @@ def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(tmp_
         file_config=config,
         events=events,
         session_path=session_path,
+        events_path=events_path,
     )
     lines = consequences[0]["payload"]["stdout"].splitlines()
     assert lines == [
         assistant_msg["id"],
         str(session_path.absolute()),
+        str(events_path.absolute()),
         assistant_msg["turn_id"],
     ]
 
@@ -174,11 +177,13 @@ def test_llm_call_records_call_time_provenance_and_child_shell_sees_head_id(tmp_
         file_config=config,
         events=events,
         session_path=session_path,
+        events_path=events_path,
     )
     run_lines = run_consequences[0]["payload"]["stdout"].splitlines()
     assert run_lines == [
         assistant_msg["id"],
         str(session_path.absolute()),
+        str(events_path.absolute()),
         assistant_msg["turn_id"],
     ]
 

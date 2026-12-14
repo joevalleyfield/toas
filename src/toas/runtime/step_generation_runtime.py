@@ -47,7 +47,7 @@ def _plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, str | No
         "target": getattr(plan, "target_id", None),
         "endpoint_id": getattr(plan, "endpoint_id", None),
         "endpoint_base_url": getattr(settings, "llm_base_url", None) or None,
-        "provider": getattr(settings, "llm_provider", None) or None,
+        "api_protocol": getattr(settings, "llm_provider", None) or None,
     }
 
 
