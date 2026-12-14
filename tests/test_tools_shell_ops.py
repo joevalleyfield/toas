@@ -602,15 +602,17 @@ def test_execute_shell_call_user_blank_command_preserves_literal_argv(monkeypatc
     assert seen["command"] is None
 
 
-def test_run_subprocess_timeout(monkeypatch, tmp_path):
+@pytest.mark.parametrize("stream", [False, True])
+def test_run_subprocess_timeout(monkeypatch, tmp_path, stream):
     def _raise(*_args, **_kwargs):
         raise subprocess.TimeoutExpired(cmd="echo", timeout=1)
 
     monkeypatch.setattr("toas.tools_cluster.shell_ops.subprocess.run", _raise)
+    monkeypatch.setattr("toas.tools_cluster.shell_ops.run_streaming_subprocess", _raise)
     from toas.tools_cluster.shell_ops import run_subprocess
 
     with pytest.raises(RuntimeError, match="timed out after 1s; set timeout_s"):
-        run_subprocess(["echo", "hi"], cwd=tmp_path, timeout_s=1, stream_stdout_override=False)
+        run_subprocess(["echo", "hi"], cwd=tmp_path, timeout_s=1, stream_stdout_override=stream)
 
 
 def test_run_subprocess_content_includes_stderr(monkeypatch, tmp_path):

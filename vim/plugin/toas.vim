@@ -3333,6 +3333,15 @@ function! s:toas_request_payload(op, payload) abort
       endif
     endif
   endif
+  " JSON channel paths do not receive MSYS argv conversion. Resolve mount
+  " points (including /tmp) before sending them to the native Python host.
+  if has('win32unix')
+    for l:key in ['workdir', 'session', 'session_path']
+      if has_key(l:out, l:key) && type(l:out[l:key]) == type('') && l:out[l:key] !=# ''
+        let l:out[l:key] = trim(system('cygpath -am -- ' . shellescape(l:out[l:key])))
+      endif
+    endfor
+  endif
   if s:toas_transport_mode() ==# 'rpc_local_backend' || s:toas_transport_mode() ==# 'local_host'
     if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'session_continue'
       let l:out.backend_mode = 'local'

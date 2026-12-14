@@ -29,3 +29,9 @@ Diagnose and fix the GitHub Actions CI failures observed on `macos-15` and `wind
 ## Progress
 
 - 2026-12-14: Diagnosed all 7 live failures from runs 48822587774 and 48573065944; applying fixes and pushing to verify in GitHub Actions.
+
+- 2026-12-14: Local MSYS verification of bookmark `push-xsppvkntqnlk` found three CLI observation-adoption fixture failures: text-mode writes expanded LF to CRLF before byte-preservation assertions. Write explicit fixture bytes to test the intended preservation contract.
+- The same run exposed CRLF inflation in the deliberate-read restoration fixture; specify LF for its four files. Focused MSYS verification passes (288 CLI tests and 67 rotation tests), as do ruff and mypy. Roadmap and manual workboard skimmed; strategic claims left unchanged.
+- MSYS Vim's JSON requests bypass argv path conversion: a buffer under the MSYS /tmp mount reached native Python as an unresolved /tmp path. Convert workdir/session payload paths with cygpath at the Vim transport boundary. All five previously failing real-host Vim integrations now pass under MSYS, including reasoning, progress, and editable state rejection recovery.
+- Enabled the Bash fence contracts on Windows instead of skipping them wholesale; keep only symlink-specific cases skipped and add a portable parent-directory escape case. Streaming and buffered timeout paths are both exercised. Focused CLI/shell verification: 427 passed, 3 skipped. A direct MSYS Vim prompt-progress driver produced status=succeeded with visible progress and final answer. The 12-worker sweep overloaded subprocess integrations; use four workers for future parallel runs on this host and verify this change serially.
+- Final local verification: MSYS Bash ./scripts/check.sh passes: 4,886 tests passed, 21 skipped, 17 deselected, 100.00% statement coverage; all 17 acceptance tests passed; ruff and mypy clean (192 source files). GitHub matrix verification remains separate.

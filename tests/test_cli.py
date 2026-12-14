@@ -2520,7 +2520,7 @@ def test_run_step_adopts_command_looking_result_as_observation(monkeypatch, caps
     )
     session = Path(".toas/session.md")
     journal = Path(".toas/events.jsonl")
-    session.write_text(turn, encoding="utf-8")
+    session.write_bytes(turn.encode())
     cli.run_step()
     projection = capsys.readouterr().out
     assert "### RESULT" in projection
@@ -5186,7 +5186,6 @@ def test_shell_add_accepts_slash_path_grants(tmp_path, monkeypatch, capsys):
     assert "- prefix:./bin/ (source: session)" in listed
 
 
-@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
 @pytest.mark.parametrize("stdout_source", ["printf 'REDIRECT_STDOUT\\n'", "printf ''"])
 def test_assistant_bash_fence_redirects_distinct_streams(monkeypatch, tmp_path, capsys, stdout_source):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
@@ -5218,7 +5217,6 @@ def test_assistant_bash_fence_redirects_distinct_streams(monkeypatch, tmp_path, 
     assert session.read_text(encoding="utf-8") == authored
 
 
-@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
 @pytest.mark.parametrize("has_suffix", [False, True])
 def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypatch, tmp_path, capsys, has_suffix):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
@@ -5290,7 +5288,6 @@ def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypa
     assert not any(event.get("kind") == "llm_call" for event in final_events)
 
 
-@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
 @pytest.mark.parametrize(
     ("source", "expected_arg"),
     [
@@ -5316,8 +5313,11 @@ def test_assistant_bash_denial_retries_only_the_executable_operation(monkeypatch
     ]
 
 
-@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences and symlinks")
-@pytest.mark.parametrize("destination", ["escape.txt", "scratch", "transcript.md", ".toas/events.jsonl", "history-link"])
+@pytest.mark.parametrize("destination", [
+    "../outside/escape.txt", "transcript.md", ".toas/events.jsonl", "history-link",
+    pytest.param("escape.txt", marks=pytest.mark.skipif(sys.platform.startswith("win"), reason="requires symlinks")),
+    pytest.param("scratch", marks=pytest.mark.skipif(sys.platform.startswith("win"), reason="requires symlinks")),
+])
 def test_assistant_bash_fence_rejects_unsafe_destination(monkeypatch, tmp_path, capsys, destination):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     workspace = tmp_path / "workspace"
@@ -5326,8 +5326,10 @@ def test_assistant_bash_fence_rejects_unsafe_destination(monkeypatch, tmp_path, 
     outside = tmp_path / "outside"
     outside.mkdir()
     (workspace / ".toas").mkdir()
-    (workspace / ".toas/scratch").symlink_to(outside, target_is_directory=True)
-    (workspace / "escape.txt").symlink_to(outside / "escape.txt")
+    if destination == "scratch":
+        (workspace / ".toas/scratch").symlink_to(outside, target_is_directory=True)
+    elif destination == "escape.txt":
+        (workspace / "escape.txt").symlink_to(outside / "escape.txt")
     session = workspace / "transcript.md"
     journal = workspace / ".toas/events.jsonl"
     journal.write_bytes(b"\n")
@@ -5338,7 +5340,7 @@ def test_assistant_bash_fence_rejects_unsafe_destination(monkeypatch, tmp_path, 
     cli.run_step(session_path=str(session))
 
     rendered = capsys.readouterr().out
-    expected = "outside the workspace" if destination in {"escape.txt", "scratch"} else "a session or journal file"
+    expected = "outside the workspace" if destination in {"../outside/escape.txt", "escape.txt", "scratch"} else "a session or journal file"
     assert expected in rendered
     assert "[ERROR] shell_script" in rendered
     assert session.read_text(encoding="utf-8") == authored
@@ -5370,7 +5372,6 @@ def test_assistant_generic_exec_envelope_does_not_enable_fence_output_attributes
     assert not (tmp_path / "unexpected.txt").exists()
 
 
-@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
 @pytest.mark.parametrize("append", [False, True])
 def test_user_bash_write_exec_runs_saved_path(monkeypatch, tmp_path, capsys, append):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
@@ -5380,7 +5381,7 @@ def test_user_bash_write_exec_runs_saved_path(monkeypatch, tmp_path, capsys, app
     saved = tmp_path / "example.sh"
     prefix = "message=hello\n" if append else ""
     if append:
-        saved.write_text(prefix, encoding="utf-8")
+        saved.write_text(prefix, encoding="utf-8", newline="\n")
     (tmp_path / "run-here").mkdir()
     body = (
         'test "${PWD##*/}" = run-here || exit 71\n'
@@ -5390,7 +5391,7 @@ def test_user_bash_write_exec_runs_saved_path(monkeypatch, tmp_path, capsys, app
     attrs = ' mode=append cwd=run-here runtime="bash -e"' if append else ""
     authored = f"## TOAS:USER\n\n```bash write path=example.sh exec{attrs}\n{body}```\n"
     monkeypatch.setenv("EXPECTED_SCRIPT", str(saved))
-    session.write_text(authored, encoding="utf-8")
+    session.write_text(authored, encoding="utf-8", newline="\n")
 
     cli.run_step()
 
