@@ -699,14 +699,29 @@ stdout and creates no `out.txt`. A USER YAML `shell_script` with
 `args.script: printf 'hello'` and `args.out: out.txt` does the same.
 The [assistant redirection contract](../closed/261212-bash-fence-output-redirection.md)
 covers the assistant lane. The retained retry header exposes the original
-destination for editing. USER destination handling remains open on the
-shared execution path.
+destination for editing.
 
-Decided (cycle). Check that both direct USER forms honor the requested
-stdout destination. The fixture should create `out.txt` containing exactly
-`hello`, and the rendered and durable results should identify the file.
-Retain direct USER authority and verify the session and prior journal
-bytes through the CLI.
+Resolved for USER stdout and stderr. Direct USER shell execution uses the
+shared destination checks and capture with its existing USER launch policy.
+Relative destinations resolve at the workspace even when the script runs
+in a subdirectory. The destination checks protect the active transcript and
+journal before dispatch and before writing.
+
+Verified on `936fb0e1` that both fresh CLI replays left `out.txt` absent.
+On the candidate, both wrote exactly `hello` and displayed
+`stdout redirected to out.txt`. The paired tool results recorded the
+destination and captured text. A Bash replay with `cwd=sub out=scratch
+err=err.txt append_err=true` captured the stdout newline and appended
+stderr to the workspace file. Targets outside the workspace and the active
+transcript were refused before the script's marker write. The authored
+transcripts and prior journal bytes stayed intact, each request and result
+shared the authored turn, and no model calls were made.
+
+The CLI regression covers both fence forms without executable grants,
+workspace-relative capture with a different script directory, and refusal
+of the active custom transcript and journal. The full check passed 4,904
+tests with nine skips and 100% statement coverage, 17 acceptance
+scenarios, Ruff, and mypy.
 
 ## Bash fence sequencing after a nonzero exit (2026-12-14)
 

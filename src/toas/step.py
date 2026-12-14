@@ -23,6 +23,7 @@ from .llm import Settings as _Settings
 from .prompts import list_prompt_assets, load_prompt_ref
 from .runtime.action_plan import attach_call_warnings
 from .runtime.context_assembly import build_context_packet, validate_context_packet
+from .runtime.environment_policy import current_environment_overrides, current_provenance_env
 from .runtime.frontier_resolution import (
     extract_staged_plan as _extract_staged_plan,
     extract_operator_command as _extract_operator_command,
@@ -33,6 +34,7 @@ from .runtime.frontier_resolution import (
     render_plan_recovery as _render_plan_recovery,
 )
 from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
+from .runtime.request_ops import resolve_events_path, resolve_session_path
 from .runtime.result_nodes import (
     RESULT_ORIGIN_KINDS,
     RESULT_ORIGIN_ROLES,
@@ -59,6 +61,7 @@ from .tools import (
     execute_shell_call,
     shape_result_content,
 )
+from .tools_cluster.execution import execute_plan_calls, io_destinations
 from .tools_cluster.rendering import result_spill_telemetry
 from .tools_guidance import render_tools_help_full
 from .assets.help_catalog import render_config_help as _render_config_help_asset
@@ -845,20 +848,44 @@ def _execute_user_shell(
         shell_args = {**shell_args, "argv": argv, "script": script}
         shell_args.pop("command", None)
     effective_env = dict(env_modifiers or {})
-    started = monotonic()
-    result = execute_shell_call(
-        shell_args,
-        context="user",
-        base_cwd=base_cwd,
-        env_overrides=effective_env,
-        spill_controls=spill_controls,
-    )
-    if script_path is not None:
-        result["tool_name"] = "shell_script"
-        result["script_path"] = str(script_path)
-    attach_call_warnings(result, warnings)
-    result["duration_ms"] = round((monotonic() - started) * 1000)
-    result["timestamp"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    def launch(call: dict) -> dict:
+        result = execute_shell_call(
+            call["args"],
+            context="user",
+            base_cwd=base_cwd,
+            env_overrides=effective_env,
+            spill_controls=spill_controls,
+        )
+        if script_path is not None:
+            result["tool_name"] = "shell_script"
+            result["script_path"] = str(script_path)
+        return result
+
+    call = {
+        "tool_name": "shell_script" if shell_script else "exec",
+        **(spill_controls or {}),
+        "args": shell_args,
+        "warnings": warnings,
+    }
+    if io_destinations(call):
+        provenance = current_provenance_env() or {}
+        protected_paths = (
+            Path(provenance.get("TOAS_SESSION_PATH") or resolve_session_path()).resolve(),
+            Path(provenance.get("TOAS_EVENTS_PATH") or resolve_events_path()).resolve(),
+        )
+        [result] = execute_plan_calls(
+            [call],
+            execute_call=launch,
+            default_process_env=current_environment_overrides(),
+            protected_paths=protected_paths,
+        )
+    else:
+        started = monotonic()
+        result = launch(call)
+        attach_call_warnings(result, warnings)
+        result["duration_ms"] = round((monotonic() - started) * 1000)
+        result["timestamp"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     return [
         _render_executed_result(result, origin_role=origin_role, origin_kind="user_shell")
     ]

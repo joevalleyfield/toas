@@ -18,7 +18,7 @@ from .rendering import redirect_target_display
 _IO_CHANNELS = (("stdout", "out"), ("stderr", "err"))
 
 
-def _io_destinations(call: dict) -> dict[str, str]:
+def io_destinations(call: dict) -> dict[str, str]:
     args = call.get("args")
     if not isinstance(args, dict):
         args = {}
@@ -47,7 +47,7 @@ def apply_io_redirection(
     *,
     protected_paths: tuple[Path, ...] = (),
 ) -> dict:
-    destinations = _io_destinations(call)
+    destinations = io_destinations(call)
     if not destinations:
         return output
 
@@ -239,7 +239,7 @@ def execute_plan_calls(
             tool_name = str(call.get("tool_name") or call.get("operation") or "unknown")
             emit_tool_start(operation=tool_name, index=idx, total=total)
             try:
-                destinations = _io_destinations(call)
+                destinations = io_destinations(call)
                 for target in destinations.values():
                     _redirect_path(
                         workspace_root, ".toas/scratch" if target == "scratch" else target, protected_paths

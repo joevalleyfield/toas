@@ -5217,6 +5217,76 @@ def test_assistant_bash_fence_redirects_distinct_streams(monkeypatch, tmp_path, 
     assert session.read_text(encoding="utf-8") == authored
 
 
+@pytest.mark.parametrize(
+    "fence",
+    [
+        "```bash exec cwd=work out=out.txt err=err.txt append_err=true\n"
+        "printf 'hello'; printf 'warning\\n' >&2\n```",
+        "```yaml\n"
+        "- tool_name: shell_script\n"
+        "  args:\n"
+        "    script: |\n"
+        "      printf 'hello'; printf 'warning\\n' >&2\n"
+        "    cwd: work\n"
+        "    out: out.txt\n"
+        "    err: err.txt\n"
+        "    append_err: true\n```",
+    ],
+)
+def test_user_shell_fences_redirect_streams_without_executable_grants(monkeypatch, capsys, fence):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    session.with_name("config.toml").write_text("[shell]\nallowed_commands = []\n", encoding="utf-8")
+    session.write_text("## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+    cli.run_step()
+    capsys.readouterr()
+    journal = session.with_name("events.jsonl")
+    prior_journal = journal.read_bytes()
+    Path("work").mkdir()
+    Path("err.txt").write_bytes(b"prior\n")
+
+    authored = session.read_text(encoding="utf-8") + f"\n## TOAS:USER\n\n{fence}\n"
+    session.write_text(authored, encoding="utf-8")
+    cli.run_step()
+
+    rendered = capsys.readouterr().out
+    assert "stdout redirected to out.txt" in rendered
+    assert "stderr redirected to err.txt" in rendered
+    assert "hello" not in rendered and "warning" not in rendered
+    assert Path("out.txt").read_bytes() == b"hello"
+    assert Path("err.txt").read_bytes() == b"prior\nwarning\n"
+    assert session.read_text(encoding="utf-8") == authored
+    current_journal = journal.read_bytes()
+    assert current_journal.startswith(prior_journal)
+    records = [json.loads(line) for line in current_journal[len(prior_journal):].splitlines()]
+    [request] = [record for record in records if record.get("kind") == "tool_request"]
+    [result] = [record for record in records if record.get("kind") == "tool_result"]
+    [source] = [record for record in records if record.get("content") == fence]
+    assert request["related_to"] == result["related_to"] == source["id"]
+    payload = result["payload"]
+    assert payload["ok"] and payload["cwd"] == str(Path("work").resolve())
+    assert (payload["stdout"], payload["stderr"]) == ("hello", "warning\n")
+    assert (payload["out_target"], payload["err_target"]) == ("out.txt", "err.txt")
+    assert not any(record.get("kind") == "llm_call" for record in records)
+
+
+@pytest.mark.parametrize("target", ["operator.md", ".toas/events.jsonl"])
+def test_user_shell_fence_refuses_active_session_and_journal_before_dispatch(monkeypatch, capsys, target):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path("operator.md")
+    journal = Path(".toas/events.jsonl")
+    authored = f"## TOAS:USER\n\n```bash exec out={target}\necho ran > side-effect.txt\n```\n"
+    session.write_text(authored, encoding="utf-8")
+
+    cli.run_step(session_path=str(session))
+
+    assert "output destination is a session or journal file" in capsys.readouterr().out
+    assert not Path("side-effect.txt").exists()
+    assert session.read_text(encoding="utf-8") == authored
+    [result] = [event for event in _events_without_message_timestamps(journal) if event.get("kind") == "tool_result"]
+    assert result["payload"]["ok"] is False
+
+
 @pytest.mark.parametrize(("modifier", "exits"), [("", [0, 7]), (" continue_on_error=true", [0, 7, 0])])
 def test_assistant_bash_fences_stop_after_nonzero_exit_by_default(monkeypatch, capsys, modifier, exits):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
