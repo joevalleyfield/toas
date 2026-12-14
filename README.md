@@ -374,6 +374,10 @@ Use `write path=<dest> exec` in place of the retired `persist=true` attribute.
 For save-and-run, `path=` is relative to the workspace and `cwd=` sets the
 child process's working directory.
 
+When an assistant Bash fence exits nonzero, TOAS reports the exit and stops
+before later actions in the turn. Set `continue_on_error=true` on the
+failing fence to let those actions run.
+
 When a standalone inline Bash fence is denied and TOAS stages a retry,
 edit the emitted USER fence, adopt it into the transcript, and step again.
 Any staged remainder becomes available for separate adoption after the

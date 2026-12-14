@@ -730,14 +730,26 @@ same three operations as one YAML list of `shell_script` calls with
 `args.script` records only success and failure and leaves `order.txt`
 at `prefix`. Neither step alters the authored transcript or calls a model.
 
-Decided (cycle). Restore the YAML plan's stop boundary for a completed
-nonzero Bash result. In the default case expect only two durable results
-and a `prefix` marker. With `continue_on_error=true` on the middle fence,
-expect three results and `prefixsuffix`. Keep normal completed-result
-handling and the existing counted feedback contract for plans that stop
-on an error. Verify those paths separately from authorization recovery. The
-[stopped-plan feedback evidence](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
-describes the counted behavior to preserve.
+Fixed and verified from baseline `7dacc3de`. In fresh CLI processes,
+exit 7 ends the default Bash plan with the prefix marker and two durable
+results. With `continue_on_error=true` on the failing fence, the suffix
+runs and a third result is recorded. The default also stops before a
+following YAML action. In a compound Bash save-and-run, the successful
+write remains on disk and the failed script result points to the saved
+path. No later fence runs. Both failure paths print the result with its
+exit code. Neither produces an editable retry or a staged remainder.
+The supplied transcript and prior journal bytes were preserved, and none
+of these cases called a model.
+
+The [counted feedback contract](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
+still applies to completed direct shell commands. Verified with
+`toas step 2 --offline` against a loopback fixture. The next request
+received the prefix success and exit error in order, before any suffix
+execution. Bash script results keep their existing projection and
+eligibility. The authorization-recovery regression still stages the
+retry and suffix for separate adoption. The full gate passed with 4,900
+tests, nine skips, 100% statement coverage, 17 acceptance scenarios,
+Ruff, and mypy.
 
 ## Likely Ownership And Follow-On Split
 

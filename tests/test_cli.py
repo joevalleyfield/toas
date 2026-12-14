@@ -5217,6 +5217,42 @@ def test_assistant_bash_fence_redirects_distinct_streams(monkeypatch, tmp_path, 
     assert session.read_text(encoding="utf-8") == authored
 
 
+@pytest.mark.parametrize(("modifier", "exits"), [("", [0, 7]), (" continue_on_error=true", [0, 7, 0])])
+def test_assistant_bash_fences_stop_after_nonzero_exit_by_default(monkeypatch, capsys, modifier, exits):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    session.with_name("config.toml").write_text('[shell]\nallowed_commands = ["printf", "exit"]\n')
+    session.write_text("## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+    cli.run_step()
+    capsys.readouterr()
+    journal = session.with_name("events.jsonl")
+    prior_journal = journal.read_bytes()
+
+    plan = (
+        "## TOAS:ASSISTANT\n\n"
+        "```bash exec\nprintf '%s' prefix >> order.txt\n```\n\n"
+        f"```bash exec{modifier}\nexit 7\n```\n\n"
+        "```bash exec\nprintf '%s' suffix >> order.txt\n```\n"
+    )
+    authored = session.read_text(encoding="utf-8") + "\n" + plan
+    session.write_text(authored, encoding="utf-8")
+    cli.run_step()
+
+    rendered = capsys.readouterr().out
+    assert "[ERROR] shell_script: exit=7" in rendered
+    assert rendered.count("[OK] shell_script: exit=0") == len(exits) - 1
+    assert "Retry failed operation" not in rendered
+    assert "Remaining forward plan" not in rendered
+    assert Path("order.txt").read_text(encoding="utf-8") == ("prefixsuffix" if modifier else "prefix")
+    assert session.read_text(encoding="utf-8") == authored
+    current_journal = journal.read_bytes()
+    assert current_journal.startswith(prior_journal)
+    records = [json.loads(line) for line in current_journal[len(prior_journal):].splitlines()]
+    results = [record["payload"] for record in records if record.get("kind") == "tool_result"]
+    assert [(result["ok"], result["exit_code"]) for result in results] == [(exit_code == 0, exit_code) for exit_code in exits]
+    assert not any(record.get("kind") == "llm_call" for record in records)
+
+
 @pytest.mark.parametrize("has_suffix", [False, True])
 def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypatch, tmp_path, capsys, has_suffix):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")

@@ -1193,7 +1193,15 @@ def _handle_plan_frontier(  # noqa: PLR0913
         config=config,
     ):
         consequences.append(_build_assistant_auto_staged_plan(step_mod=step_mod, plan=plan, config=config))
-    return False
+    # A language fence runs as its own plan. Carry a completed failure's
+    # stop boundary across the later candidates in the same assistant turn.
+    return bool(
+        following_candidates
+        and failed_index is not None
+        and _is_completed_shell_result(results[failed_index])
+        and results[failed_index]["payload"]["exit_code"] != 0
+        and not authored_plan[failed_index].get("continue_on_error")
+    )
 
 
 def _execute_plan_frontier_results(  # noqa: PLR0913
