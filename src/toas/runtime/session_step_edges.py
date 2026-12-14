@@ -249,7 +249,9 @@ def stitch_frontier_records(
                 candidate["content"],
                 yaml_position=operator_config.extraction.yaml_position,
             ) or extract_user_shell_plan(candidate["content"])
-            if candidate_plan is not None:
+            if _selected_plan_payload(
+                content=candidate["content"], fallback_plan=candidate_plan, operator_config=operator_config,
+            ) is not None:
                 frontier = candidate
                 break
     plan = extract_plan(

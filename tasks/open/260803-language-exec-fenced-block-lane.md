@@ -653,12 +653,11 @@ a script authored as Bash. The desired recovery artifact is one editable
 Bash fence preserving the source and applicable attributes, with explicit
 USER adoption before execution.
 
-The first-failure slice is fixed. Separate executable fence candidates
-were dispatched after the authorization error had already staged its own
-retry. A blocked fence now projects one editable YAML retry and the
-unattempted requests as an inert YAML suffix. The suffix keeps the original
-order of recognized callable candidates, including mixed fence and YAML
-candidates. Authorization still stops when the blocked fence sets
+The first-failure fix stopped dispatching later executable fences after
+an authorization denial and originally projected the failed operation as
+one editable YAML retry. Unattempted requests remain in an inert YAML suffix
+in the original order. This includes recognized candidates across
+mixed fence and YAML plans. Authorization still stops when the blocked fence sets
 `continue_on_error=true`.
 
 Verified from baseline `5a115c52` using actual local CLI processes. A granted
@@ -670,10 +669,25 @@ appended the suffix marker once. Each step preserved submitted bytes and the
 existing journal prefix. No model call occurred. The CLI regression covers
 this sequence, including durable outcomes and the marker order.
 
-Decided (cycle). Next, preserve authored Bash fence syntax and applicable
-attributes when restaging the denied script, using the single-fence case
-above. The first-failure fix uses the existing normalized YAML recovery
-format.
+The Bash retry source slice is fixed. A denied standalone inline Bash
+script now comes back as one editable USER fence, including the original
+delimiter, language alias, body, and header attributes. A later plan stays
+staged until the submitted retry succeeds and needs separate adoption.
+Recovery keeps the captured operation in YAML when a script comes from a
+body-less reference or needs an adjacent stdin block. A denied execution
+within a compound write-and-run fence stages the saved path without
+including the completed write.
+
+Verified from `d4bb244c` with fresh local CLI processes. Both a standalone
+denial and a denial between two granted fences returned the exact
+four-backtick `sh` fence. Editing and submitting the retry ran both Bash
+lines in the authored directory, including its space. The durable request
+recorded the edited body, directory, and timeout value, and both request
+and result pointed to the submitted retry turn. The suffix produced its own
+request and result after separate adoption. The transcript and prior
+journal bytes stayed intact. CLI regressions cover the standalone and
+ordered cases, a staged-looking block inside the Bash body, and the YAML
+fallbacks for a saved path, a body-less reference, and inline stdin.
 
 ## Likely Ownership And Follow-On Split
 

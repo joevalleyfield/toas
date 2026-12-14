@@ -18,7 +18,6 @@ from .operator_command_parse import split_operator_command
 from .xml_tool_call_lanes import extract_xml_tool_call_plans
 from .yaml_healing import heal_candidate_yaml
 
-_STAGED_PLAN_RE = re.compile(r"```yaml staged\s*\n(.*?)\n```", re.DOTALL)
 _YAML_PLAN_RE = re.compile(r"```yaml(?: staged)?\s*\n(.*?)\n```", re.DOTALL)
 
 
@@ -172,7 +171,11 @@ def render_plan_recovery(
 
 
 def extract_staged_plan(content: str) -> list[dict]:
-    matches = _STAGED_PLAN_RE.findall(content)
+    matches = [
+        fence.body.removesuffix("\n")
+        for fence in scan_markdown_fences(content)
+        if fence.info_string == "yaml staged"
+    ]
     if len(matches) != 1:
         return []
     try:

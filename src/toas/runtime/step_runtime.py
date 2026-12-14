@@ -19,6 +19,7 @@ from ..transcript import (
 )
 from .action_plan import ActionPlan
 from .environment_policy import active_provenance_env
+from .executable_fence_lanes import parse_script_exec_fence
 from .executable_grants import ExecutionSessionContext
 from .frontier_resolution import (
     extract_plan_source,
@@ -1114,6 +1115,7 @@ def _handle_plan_frontier(  # noqa: PLR0913
     plan_index: int = 0,
     following_candidates: list[dict] | None = None,
 ) -> bool:
+    authored_plan = plan
     if action_plan is not None:
         plan = action_plan.as_normalized_plan()
     results = _execute_plan_frontier_results(
@@ -1135,11 +1137,20 @@ def _handle_plan_frontier(  # noqa: PLR0913
             payload["grant_denial"]["plan_index"] = plan_index
             return True
     failed_index = _failed_result_index(results)
+    authorization_denied = (
+        failed_index is not None and results[failed_index]["payload"].get("failure_kind") == "authorization"
+    )
+    frontier_content = frontier["content"]
+    bash_denial = False
+    retry_content = None
     if (
-        following_candidates
-        and failed_index is not None
-        and results[failed_index]["payload"].get("failure_kind") == "authorization"
+        authorization_denied and action_plan is not None and action_plan.toolset is None
+        # A compound write-and-run fence cannot retry one operation by replaying the fence.
+        and len(plan) == 1 and plan[0]["tool_name"] == "shell_script"
     ):
+        bash_denial = True
+        retry_content = _authored_bash_retry(frontier_content, action_plan.source, authored_plan)
+    if following_candidates and authorization_denied:
         # Later candidates belong to the same authored turn. Give recovery
         # their requests without executing them or replaying a completed fence.
         forward_plan = [call for candidate in following_candidates for call in candidate["value"]]
@@ -1148,7 +1159,8 @@ def _handle_plan_frontier(  # noqa: PLR0913
             consequences=consequences,
             plan=[*plan, *forward_plan],
             results=results,
-            frontier_content=frontier["content"],
+            frontier_content=frontier_content,
+            retry_content=retry_content,
         )
         return True
     assistant_shell_authorization = (
@@ -1158,13 +1170,14 @@ def _handle_plan_frontier(  # noqa: PLR0913
         and step_mod._assistant_results_include_shell_block(results)
     )
     recovery_staged = False
-    if not assistant_shell_authorization:
+    if not assistant_shell_authorization or (bash_denial and config.extraction.shell_staging == "auto"):
         recovery_staged = _append_plan_recovery_consequence(
             step_mod=step_mod,
             consequences=consequences,
             plan=plan,
             results=results,
-            frontier_content=frontier["content"],
+            frontier_content=frontier_content,
+            retry_content=retry_content,
             allow_failure_recovery=frontier["role"] != "user",
         )
     if recovery_staged:
@@ -1228,6 +1241,17 @@ def _is_completed_shell_result(result: dict) -> bool:
         and payload.get("tool_name") in {"exec", "shell", "shell_script"}
         and type(payload.get("exit_code")) is int
     )
+
+
+def _authored_bash_retry(content: str, source_offset: str | None, plan: list[dict]) -> str | None:
+    for fence in scan_markdown_fences(content):
+        if str(fence.opening_offset) == source_offset and fence.body.strip():
+            source = content[fence.opening_offset : fence.closing_line_end]
+            # Inline stdin can depend on an adjacent block. Keep the normalized
+            # recovery in that case so the retry still has its captured input.
+            if parse_script_exec_fence(fence, source, lane="bash") == plan:
+                return source
+    return None
 
 
 def _append_plan_recovery_consequence(

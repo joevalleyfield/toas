@@ -4,12 +4,14 @@ import types
 from pathlib import Path
 
 import pytest
+import yaml
 
 import toas.runtime.step_generation_runtime as sgr
 from toas import cli, llm
 from toas.graph import message_id_for, write_message_events
 from toas.operator_api import StepOutcome
 from toas.runtime.result_nodes import make_result_node
+from toas.shell_intent import extract_yaml_blocks
 
 
 def _result(content: str, *, origin_role: str = "user", origin_kind: str = "slash_command", **extra):
@@ -5217,17 +5219,28 @@ def test_assistant_bash_fence_redirects_distinct_streams(monkeypatch, tmp_path, 
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
-def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("has_suffix", [False, True])
+def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypatch, tmp_path, capsys, has_suffix):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     session = Path(".toas/session.md")
     journal = Path(".toas/events.jsonl")
     marker = tmp_path / "order.txt"
-    authored = (
-        "## TOAS:ASSISTANT\n\n"
-        "```bash exec\necho prefix >> order.txt\n```\n\n"
-        "```bash exec continue_on_error=true\ndenied_probe_one\n```\n\n"
-        "```bash exec\necho suffix >> order.txt\n```\n"
+    workdir = tmp_path / "retry dir"
+    workdir.mkdir()
+    body = (
+        "denied_probe_one\n"
+        "echo captured\n"
+        ": <<'LITERAL'\n"
+        "```yaml staged\n"
+        "- tool_name: shell_script\n"
+        "  args: {script: echo nested >> order.txt}\n"
+        "```\n"
+        "LITERAL"
     )
+    fence = f"````sh exec cwd='retry dir' timeout_s=7 continue_on_error=true\n{body}\n````\n"
+    authored = "## TOAS:ASSISTANT\n\n```bash exec\necho prefix >> order.txt\n```\n\n" + fence
+    if has_suffix:
+        authored += "\n```bash exec\necho suffix >> order.txt\n```\n"
     session.write_text(authored, encoding="utf-8")
     cli.run_step()
     rendered = capsys.readouterr().out
@@ -5235,33 +5248,72 @@ def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypa
     assert marker.read_text(encoding="utf-8") == "prefix\n"
     assert session.read_text(encoding="utf-8") == authored
     assert rendered.count("Retry failed operation") == 1
-    assert "```yaml staged\n" in rendered
+    assert fence in rendered
+    assert ("Remaining forward plan" in rendered) == has_suffix
     assert [event["payload"]["ok"] for event in first_events if event.get("kind") == "tool_result"] == [True, False]
 
-    retry = authored + "\n" + rendered.replace("script: denied_probe_one", "script: echo retry >> order.txt")
+    retry_script = body.replace("denied_probe_one", "echo retry >> ../order.txt")
+    retry = authored + "\n" + rendered.replace(fence, fence.replace(body, retry_script))
     session.write_text(retry, encoding="utf-8")
     before_retry = journal.read_bytes()
     cli.run_step()
     activated = capsys.readouterr().out
     assert marker.read_text(encoding="utf-8") == "prefix\nretry\n"
+    assert "captured" in activated
     assert "```yaml staged" not in activated
-    assert "script: echo suffix >> order.txt" in activated
+    assert ("script: echo suffix >> order.txt" in activated) == has_suffix
     assert session.read_text(encoding="utf-8") == retry
-    assert journal.read_bytes().startswith(before_retry)
+    after_retry = journal.read_bytes()
+    assert after_retry.startswith(before_retry)
+    retry_events = [json.loads(line) for line in after_retry[len(before_retry):].splitlines()]
+    [request] = [event for event in retry_events if event.get("kind") == "tool_request"]
+    [result] = [event for event in retry_events if event.get("kind") == "tool_result"]
+    [retry_message] = [event for event in retry_events if retry_script in event.get("content", "")]
+    assert request["related_to"] == result["related_to"] == retry_message["id"]
+    assert request["payload"][0]["args"] == {
+        "script": retry_script, "cwd": "retry dir", "timeout_s": 7,
+    }
 
-    adopted = retry + activated
-    session.write_text(adopted, encoding="utf-8")
-    before_suffix = journal.read_bytes()
-    cli.run_step()
-    assert "[OK] exec" in capsys.readouterr().out
-    assert marker.read_text(encoding="utf-8") == "prefix\nretry\nsuffix\n"
-    assert session.read_text(encoding="utf-8") == adopted
-    assert journal.read_bytes().startswith(before_suffix)
+    if has_suffix:
+        adopted = retry + activated
+        session.write_text(adopted, encoding="utf-8")
+        before_suffix = journal.read_bytes()
+        cli.run_step()
+        assert "[OK] exec" in capsys.readouterr().out
+        assert marker.read_text(encoding="utf-8") == "prefix\nretry\nsuffix\n"
+        assert session.read_text(encoding="utf-8") == adopted
+        assert journal.read_bytes().startswith(before_suffix)
+
     final_events = _events_without_message_timestamps(journal)
-    assert [event["payload"]["ok"] for event in final_events if event.get("kind") == "tool_result"] == [
-        True, False, True, True,
-    ]
+    outcomes = [event["payload"]["ok"] for event in final_events if event.get("kind") == "tool_result"]
+    assert outcomes == ([True, False, True, True] if has_suffix else [True, False, True])
     assert not any(event.get("kind") == "llm_call" for event in final_events)
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences")
+@pytest.mark.parametrize(
+    ("source", "expected_arg"),
+    [
+        ("```bash write path=probe.sh exec\ndenied_probe_one\n```", {"path": "probe.sh"}),
+        ("```bash exec ref=reference.sh\n```", {"script": "denied_probe_one"}),
+        (
+            "```text block_id=ib_probe\nretained input\n```\n\n"
+            "```bash exec stdin=ib_probe\ndenied_probe_one\n```",
+            {"input": "retained input", "script": "denied_probe_one"},
+        ),
+    ],
+)
+def test_assistant_bash_denial_retries_only_the_executable_operation(monkeypatch, capsys, source, expected_arg):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    Path("reference.sh").write_text("denied_probe_one\n", encoding="utf-8")
+    session = Path(".toas/session.md")
+    session.write_text(f"## TOAS:ASSISTANT\n\n{source}\n", encoding="utf-8")
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    [retry] = extract_yaml_blocks(rendered)
+    assert yaml.safe_load(retry) == [
+        {"tool_name": "shell_script", "args": expected_arg},
+    ]
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="exercises POSIX Bash fences and symlinks")
