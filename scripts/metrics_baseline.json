@@ -242,7 +242,7 @@
     "src/toas/replay_runner.py:load_replay_steps:R1260": 14,
     "src/toas/runtime/action_plan.py:ActionPlan.from_normalized_plan:R0913": 8,
     "src/toas/runtime/activity_health.py:build_activity_health:R0914": 18,
-    "src/toas/runtime/async_activity_store_impl.py:<module>:C0302": 907,
+    "src/toas/runtime/async_activity_store_impl.py:<module>:C0302": 896,
     "src/toas/runtime/async_activity_store_impl.py:AsyncRun:R0902": 22,
     "src/toas/runtime/async_activity_store_impl.py:_build_watch_response:R0913": 11,
     "src/toas/runtime/async_activity_store_impl.py:cancel_async_step:R1260": 13,

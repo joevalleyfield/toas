@@ -30,7 +30,7 @@ clean through two simple, automatic rules:
 
 ## Owning Seams
 
-- `src/toas/runtime/async_activity_store_impl.py` (`error_log`)
+- `src/toas/runtime/error_log.py` (`error_log` via the activity store API)
 - `src/toas/runtime/session_rotation.py` (continuation / handoff creation seam)
 - `src/toas/tools_cluster/shell_ops.py` (line 45 `.toas/.toas/error.log` typo)
 
@@ -68,8 +68,25 @@ Apply this slice independently of retention and scratch deletion.
 serialization). Fresh CLI replay confirmed `assistant_shell_start` and
 `assistant_shell_ok` JSONL records with numeric `ts` at `.toas/error.log`,
 nested `.toas/.toas/error.log` absent, and visible `RESULT` output preserved.
-Next slice: 14-day pruning on `error_log()` and continuation + 14-day pruning
-on `.toas/scratch/`.
+
+## Timestamp-based diagnostic retention
+
+Implemented (decided cycle). After an append takes the workspace error log past
+512 KiB, drop records with a finite numeric timestamp strictly older than 14
+days. Keep current, malformed, and unrecognized records in their original
+order. Writers share an interprocess lock and replace the compacted log
+atomically. If compaction fails, the append remains in the original log.
+
+Verified with the shell diagnostic CLI reproduction above and a pre-seeded
+`.toas/error.log` containing a 15-day-old JSON object padded beyond 512 KiB,
+a recent record, and a malformed line. The baseline kept the expired row.
+The fix retained the recent and malformed lines and both new shell diagnostics.
+The authored transcript and earlier journal bytes were preserved, and the
+journal appended a matched request and result. A separate 20-process append
+probe retained all new records through compaction, and public entrypoint
+tests cover the threshold, retention, and failed replacement.
+
+Scratch cleanup remains open under the same task.
 
 ## Acceptance Criteria
 

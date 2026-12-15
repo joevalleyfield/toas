@@ -7,10 +7,10 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from ..runtime.activity_health import build_activity_health
 from ..runtime.async_lifecycle_envelope_adapter import add_lifecycle_envelope
+from ..runtime.error_log import error_log as error_log
 from ..runtime.event_classification import event_policy
 from ..runtime.watch_envelope_adapter import watch_response_with_envelopes
 
@@ -70,17 +70,6 @@ def _follow_poll_interval_s() -> float:
     except (TypeError, ValueError):
         return 0.01
     return min(0.1, max(0.001, value))
-
-
-def error_log(payload: dict, *, workdir: str | None = None) -> None:
-    """Always-on fatal/error log sink, independent of debug flags."""
-    base = Path(workdir) if isinstance(workdir, str) and workdir.strip() else Path.cwd()
-    path = base / ".toas" / "error.log"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    record = dict(payload)
-    record["ts"] = time.time()
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(record, default=str) + "\n")
 
 
 def asyncio_watch_enabled() -> bool:
