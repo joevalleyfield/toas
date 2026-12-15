@@ -15,7 +15,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from check_metrics import (  # noqa: E402
+    RELEASE_BURNDOWN_PCT,
+    _load_baseline,
+    evaluate_release_burndown,
+)
+
+REPO_ROOT = SCRIPT_DIR.parent
 DAYS_THRESHOLD = 7
 CLOSED_TASKS_THRESHOLD = 20
 
@@ -67,6 +77,16 @@ def evaluate_tripwire(
     if closed_tasks >= closed_threshold:
         reasons.append(f"{closed_tasks} closed tasks >= {closed_threshold}")
 
+    burndown: dict[str, object] | None = None
+    try:
+        burndown = evaluate_release_burndown(
+            _load_baseline(),
+            since_tag=last_tag,
+            min_reduction_pct=RELEASE_BURNDOWN_PCT,
+        )
+    except FileNotFoundError:
+        burndown = None
+
     return {
         "due": bool(reasons),
         "reason": "; ".join(reasons) if reasons else "below tripwire thresholds",
@@ -80,6 +100,7 @@ def evaluate_tripwire(
             "days": days_threshold,
             "closed_tasks": closed_threshold,
         },
+        "burndown": burndown,
     }
 
 
@@ -101,6 +122,18 @@ def main() -> int:
             f"  since tag: {result['total_commits']} commits, "
             f"{result['feat_fix_commits']} feat/fix, {result['closed_tasks']} closed tasks"
         )
+        burndown = result.get("burndown")
+        if isinstance(burndown, dict) and burndown.get("prev_debt") is not None:
+            gate_state = "READY" if burndown["ok"] else "NEEDS REFACTOR"
+            print(
+                f"  debt gate ({burndown['min_reduction_pct']}%): {gate_state} — "
+                f"current {burndown['curr_debt']:.2f} vs target <= {burndown['target_debt']:.2f} "
+                f"({burndown['reason']})"
+            )
+            top = burndown.get("top_files") or []
+            if top and not burndown["ok"]:
+                top_str = ", ".join(f"{p} ({s:.2f})" for p, s in top)
+                print(f"  top debt files: {top_str}")
     return 0
 
 

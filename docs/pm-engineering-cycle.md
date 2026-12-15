@@ -16,11 +16,16 @@ Read AGENTS.md and the [task workflow](../tasks/README.md). Check the
 [workboard](../tasks/WORKBOARD.md) and local intake. Run
 `uv run python scripts/release_tripwire.py` to check whether a release review
 is due (7+ days with >= 1 `feat`/`fix` commit, or >= 20 closed tasks since the
-last tag); when due, run the release gate in [release-process.md](release-process.md)
-and cut the next tag inside the current epoch autonomously before picking new
-feature work. Use the previous run's handoff, when available, to identify what
-to revisit. Check `jj` history, the working copy, relevant tasks, and newly
-landed changes before carrying forward a prior priority.
+last tag) and whether the 3.4% design-metric burn-down gate is ready. When due:
+if `scripts/check_metrics.py --release-gate` is not yet green, schedule a
+bounded decomposition slice on the top debt file(s) reported by the tripwire
+(locking in the reduction with `scripts/check_metrics.py --update-ratchet`)
+before cutting the tag; once green, run the release gate in
+[release-process.md](release-process.md) and cut the next tag inside the
+current epoch autonomously before picking new feature work. Use the previous
+run's handoff, when available, to identify what to revisit. Check `jj` history,
+the working copy, relevant tasks, and newly landed changes before carrying
+forward a prior priority.
 
 Review the [vision](vision.md), [roadmap](roadmap.md), and [README](../README.md)
 against current effort and workflows. Recheck their alignment in depth when

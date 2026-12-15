@@ -18,7 +18,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).resolve().parent / "metrics_baseline.json"
+BASELINE_REL = "scripts/metrics_baseline.json"
 TARGET_DIR = "src/toas"
+RELEASE_BURNDOWN_PCT = 3.4  # ~20-release half-life: (1 - 0.034)^20 ~= 0.5007
 
 # Ideal thresholds for newcomers (all classic Spyder/Pylint design rules + McCabe).
 IDEAL_LIMITS: dict[str, int] = {
@@ -34,6 +36,21 @@ IDEAL_LIMITS: dict[str, int] = {
     "max-positional-arguments": 4,    # R0917 too-many-positional-arguments
     "max-nested-blocks": 5,           # R1702 too-many-nested-blocks
     "max-complexity": 12,             # R1260 too-complex (mccabe)
+}
+
+RULE_TO_LIMIT_KEY: dict[str, str] = {
+    "C0302": "max-module-lines",
+    "R0902": "max-attributes",
+    "R0904": "max-public-methods",
+    "R0911": "max-returns",
+    "R0912": "max-branches",
+    "R0913": "max-args",
+    "R0914": "max-locals",
+    "R0915": "max-statements",
+    "R0916": "max-bool-expr",
+    "R0917": "max-positional-arguments",
+    "R1702": "max-nested-blocks",
+    "R1260": "max-complexity",
 }
 
 ENABLED_RULES = (
@@ -103,6 +120,136 @@ def collect_metrics() -> dict[str, int]:
     return dict(sorted(observed.items()))
 
 
+def normalized_excess(
+    violations: dict[str, int],
+    ideal_limits: dict[str, int] = IDEAL_LIMITS,
+) -> float:
+    total = 0.0
+    for key, actual in violations.items():
+        _, _, rule = key.rsplit(":", 2)
+        ideal = ideal_limits[RULE_TO_LIMIT_KEY[rule]]
+        if actual > ideal:
+            total += (actual - ideal) / ideal
+    return round(total, 4)
+
+
+def top_debt_files(
+    violations: dict[str, int],
+    *,
+    limit: int = 3,
+    ideal_limits: dict[str, int] = IDEAL_LIMITS,
+) -> list[tuple[str, float]]:
+    by_file: dict[str, float] = {}
+    for key, actual in violations.items():
+        path, _, rule = key.rsplit(":", 2)
+        ideal = ideal_limits[RULE_TO_LIMIT_KEY[rule]]
+        if actual > ideal:
+            by_file[path] = by_file.get(path, 0.0) + (actual - ideal) / ideal
+    ranked = sorted(by_file.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [(path, round(score, 2)) for path, score in ranked[:limit]]
+
+
+def latest_release_tag() -> str | None:
+    proc = subprocess.run(
+        ["git", "tag", "--sort=creatordate"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    tags = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    return tags[-1] if tags else None
+
+
+def load_baseline_at_tag(tag: str) -> dict[str, int] | None:
+    proc = subprocess.run(
+        ["git", "show", f"{tag}:{BASELINE_REL}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    data = json.loads(proc.stdout)
+    return {str(k): int(v) for k, v in data.get("violations", {}).items()}
+
+
+def evaluate_release_burndown(
+    current_violations: dict[str, int],
+    *,
+    since_tag: str | None = None,
+    min_reduction_pct: float = RELEASE_BURNDOWN_PCT,
+) -> dict[str, object]:
+    tag = since_tag or latest_release_tag()
+    curr_debt = normalized_excess(current_violations)
+    top_files = top_debt_files(current_violations, limit=3)
+    if not tag:
+        return {
+            "ok": True,
+            "reason": "no prior release tag",
+            "since_tag": None,
+            "prev_debt": None,
+            "curr_debt": curr_debt,
+            "target_debt": None,
+            "shortfall": 0.0,
+            "min_reduction_pct": min_reduction_pct,
+            "top_files": top_files,
+        }
+    prev_violations = load_baseline_at_tag(tag)
+    if prev_violations is None:
+        return {
+            "ok": True,
+            "reason": f"no baseline recorded at tag {tag}",
+            "since_tag": tag,
+            "prev_debt": None,
+            "curr_debt": curr_debt,
+            "target_debt": None,
+            "shortfall": 0.0,
+            "min_reduction_pct": min_reduction_pct,
+            "top_files": top_files,
+        }
+    prev_debt = normalized_excess(prev_violations)
+    if prev_debt == 0.0:
+        return {
+            "ok": curr_debt == 0.0,
+            "reason": "debt already zero" if curr_debt == 0.0 else "debt regressed above zero",
+            "since_tag": tag,
+            "prev_debt": 0.0,
+            "curr_debt": curr_debt,
+            "target_debt": 0.0,
+            "shortfall": round(curr_debt, 2),
+            "min_reduction_pct": min_reduction_pct,
+            "top_files": top_files,
+        }
+    if prev_debt <= 1.0:
+        ok = curr_debt < prev_debt or curr_debt == 0.0
+        target = 0.0
+    else:
+        target = round(prev_debt * (1.0 - min_reduction_pct / 100.0), 2)
+        ok = curr_debt <= target
+    shortfall = max(0.0, round(curr_debt - target, 2))
+    achieved_pct = round(100.0 * (prev_debt - curr_debt) / prev_debt, 2)
+    return {
+        "ok": ok,
+        "reason": (
+            f"reduced {achieved_pct:.2f}% (target >= {min_reduction_pct:.1f}%)"
+            if ok
+            else f"reduced {achieved_pct:.2f}%, need >= {min_reduction_pct:.1f}% (shed {shortfall:.2f} more)"
+        ),
+        "since_tag": tag,
+        "prev_debt": round(prev_debt, 2),
+        "curr_debt": round(curr_debt, 2),
+        "target_debt": target,
+        "shortfall": shortfall,
+        "achieved_pct": achieved_pct,
+        "min_reduction_pct": min_reduction_pct,
+        "top_files": top_files,
+    }
+
+
 def _load_baseline() -> dict[str, int]:
     if not BASELINE_PATH.exists():
         raise FileNotFoundError(
@@ -132,6 +279,22 @@ def main() -> int:
         "--update-ratchet",
         action="store_true",
         help="Monotonically lower or remove baseline entries where code improved.",
+    )
+    parser.add_argument(
+        "--release-gate",
+        action="store_true",
+        help="Also enforce per-release normalized-excess burn-down vs. the latest git tag.",
+    )
+    parser.add_argument(
+        "--since-tag",
+        default=None,
+        help="Override the prior release tag for --release-gate.",
+    )
+    parser.add_argument(
+        "--min-reduction-pct",
+        type=float,
+        default=RELEASE_BURNDOWN_PCT,
+        help=f"Minimum normalized-excess reduction percent for --release-gate (default {RELEASE_BURNDOWN_PCT}).",
     )
     args = parser.parse_args()
 
@@ -194,7 +357,35 @@ def main() -> int:
         )
         return 1
 
-    print(f"Code-quality metrics ratchet passed ({len(baseline)} grandfathered entries).")
+    if args.release_gate:
+        gate = evaluate_release_burndown(
+            observed,
+            since_tag=args.since_tag,
+            min_reduction_pct=args.min_reduction_pct,
+        )
+        if not gate["ok"]:
+            print(
+                f"Release burn-down gate failed vs {gate['since_tag']}: "
+                f"debt {gate['curr_debt']:.2f} > target {gate['target_debt']:.2f} "
+                f"({gate['reason']}).",
+                file=sys.stderr,
+            )
+            top = gate["top_files"]
+            if top:
+                print("Top debt files:", file=sys.stderr)
+                for path, score in top:
+                    print(f"  {score:6.2f}  {path}", file=sys.stderr)
+            return 1
+        print(
+            f"Release burn-down gate passed vs {gate['since_tag']} "
+            f"(debt {gate['curr_debt']:.2f}; {gate['reason']})."
+        )
+        return 0
+
+    print(
+        f"Code-quality metrics ratchet passed ({len(baseline)} grandfathered entries, "
+        f"debt {normalized_excess(baseline):.2f})."
+    )
     return 0
 
 

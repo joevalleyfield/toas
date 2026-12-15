@@ -93,6 +93,11 @@ The release gate is real, not ceremonial.
 A release should not be cut unless all of the following are true:
 
 - the routine check set in `docs/checks.md` is green for the tagged commit
+- the per-release design-metric burn-down gate passes
+  (`uv run python scripts/check_metrics.py --release-gate`), requiring at least
+  a `3.4%` reduction in normalized excess over ideal (~20-release half-life)
+  compared to the previous release tag's `scripts/metrics_baseline.json` (until
+  debt reaches zero)
 - release notes have been generated and reviewed
 - task, roadmap, and workboard state are not obviously misleading for the
   included release slice
