@@ -1,19 +1,19 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-14
+> **Last Sync:** 2026-12-15
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-14
+### Current focus — 2026-12-15
 
-Active work and immediate next steps (rolling window; closed history lives in
+Active work and immediate next steps (rolling window; closed work lives in
 `tasks/closed/` and `jj log`):
 
-- **Next ready slice (decided):** [Journal direct USER shell timeouts](open/260803-language-exec-fenced-block-lane.md#user-shell-timeout-results).
-  A plain USER Bash fence times out with a traceback and no tool facts.
-  Adding an output destination produces a structured failure. Record the
-  timeout against the authored turn in either form.
+- **Next ready slice (decided):** [Route shell diagnostics to the JSONL error log](open/261214-local-artifact-retention-error-log-and-scratch.md#shell-diagnostic-routing).
+  The shell runner writes to a nested path and omits the JSON timestamp
+  that retention needs. Verify one workspace-relative sink before
+  implementing retention or scratch cleanup.
 - **Reasoning follow-on:**
   [Model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md)
   prioritizes investigating plaintext Qwen reasoning and reduction after
@@ -30,10 +30,10 @@ Active work and immediate next steps (rolling window; closed history lives in
   - [Successor binding](open/260825-visible-transcript-turn-ids.md) still has
     open questions on ambiguous matches, retries after uncertain shell audit,
     and explicit historical source selection.
-- **Recent baseline context (2026-12-14):**
-  [USER Bash and YAML stdin](open/260803-language-exec-fenced-block-lane.md#user-bash-stdin-delivery)
-  now reaches the child. The streaming runner also handles a child that
-  writes a pipeful before reading.
+- **Recent baseline context (2026-12-15):**
+  [Direct USER shell timeouts](open/260803-language-exec-fenced-block-lane.md#user-shell-timeout-results)
+  produce a failed result on the authored turn and stop the remainder of a
+  plan by default. `continue_on_error` still allows the suffix to run.
 
 ### Queue reading
 

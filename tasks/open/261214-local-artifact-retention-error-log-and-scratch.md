@@ -34,6 +34,34 @@ clean through two simple, automatic rules:
 - `src/toas/runtime/session_rotation.py` (continuation / handoff creation seam)
 - `src/toas/tools_cluster/shell_ops.py` (line 45 `.toas/.toas/error.log` typo)
 
+## Shell diagnostic routing
+
+Verified on `5c17cbb8`. In a fresh workspace, set
+`[shell]` with `allowed_commands = ["printf"]` in `.toas/config.toml`.
+Write this to `.toas/session.md` and run `TOAS_RPC_MODE=off toas step`.
+
+~~~~markdown
+## TOAS:ASSISTANT
+
+```yaml
+- tool_name: exec
+  args:
+    argv: [printf, hello]
+```
+~~~~
+
+The command succeeds. Its start and completion records appear under
+`.toas/.toas/error.log` as a timestamp followed by a Python dictionary
+representation. The activity store's `.toas/error.log` uses JSON
+objects with numeric `ts`. Changing the path alone would place
+unparseable lines in the file this task intends to prune by timestamp.
+
+Decided (cycle). Route shell diagnostic writes to the workspace JSONL
+sink using its existing timestamp format. The CLI replay should produce
+parseable start and completion records at `.toas/error.log`, with the
+nested path absent and the visible result and journal behavior preserved.
+Apply this slice independently of retention and scratch deletion.
+
 ## Acceptance Criteria
 
 1. Writing to `error_log()` when `.toas/error.log` exceeds the prune threshold
