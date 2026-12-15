@@ -10,16 +10,15 @@
 Active work and immediate next steps (rolling window; closed work lives in
 `tasks/closed/` and `jj log`):
 
-- **Next independent investigation (decided):**
-  [Model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md)
-  prioritizes investigating plaintext Qwen reasoning and reduction after
-  [journal reasoning retention](closed/261214-journal-reasoning-retention-and-retrieval.md)
-  and [generation overlay validation](closed/261213-unvalidated-target-generation-overlay-read-path.md)
-  landed.
-- **Next ready implementation candidate:**
+- **Next implementation (decided):**
   [Per-endpoint generation knob mapping](open/261213-per-endpoint-generation-knob-mapping.md)
-  translates per-target (`endpoint`, `model`) generation knobs, suppression,
-  and accepted-value validation on top of target validation (`248987b8`).
+  can now apply effort translation and accepted-value validation per target
+  (`endpoint`, `model`) on top of target overlay validation (`248987b8`).
+- **Model-input reasoning investigation:**
+  [Live Qwen evidence](open/261214-model-input-reasoning-roundtrip.md#cycle-evidence-2026-12-15-baseline-c128d320)
+  confirms that the structured history field renders as a single thinking block.
+  Before adding an opt-in, prove that a selected transcript turn can be matched
+  to one completed call on the same target across edits and resumed branches.
 - **Open operator decisions:**
   - [Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md)
     awaits a decision on workspace policy interaction with state batches,
