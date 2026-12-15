@@ -387,7 +387,7 @@
     "src/toas/runtime/session_host_state.py:ensure_session_host_record:R0913": 11,
     "src/toas/runtime/session_host_state.py:ensure_session_host_record:R0914": 16,
     "src/toas/runtime/session_host_stream_bridge.py:_BridgeState:R0902": 20,
-    "src/toas/runtime/session_rotation.py:<module>:C0302": 675,
+    "src/toas/runtime/session_rotation.py:<module>:C0302": 671,
     "src/toas/runtime/session_rotation.py:_continuation_inputs:R0914": 33,
     "src/toas/runtime/session_rotation.py:_predecessor_grant_commands:R0914": 19,
     "src/toas/runtime/session_rotation.py:_render_successor_replay:R0914": 22,

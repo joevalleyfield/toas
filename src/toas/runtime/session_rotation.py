@@ -28,6 +28,7 @@ from ..prompts import load_prompt_ref
 from ..transcript import _lcp, extract_transcript_title, parse_transcript, render_transcript
 from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_policy_events
 from .rendering_edges import apply_newline_style, detect_newline_style
+from .scratch_retention import prune_continuation_spills
 from .session_file_edges import read_text_preserve_newlines
 from .session_step_edges import extract_operator_command_tail
 from .step_context_runtime import build_runtime_context
@@ -274,14 +275,17 @@ def _events_path(workdir: Path) -> Path:
     return legacy if legacy.exists() and not preferred.exists() else preferred
 
 
-def _default_predecessor_path(*, workdir: Path, events: list[dict]) -> Path:
-    file_config = config_from_discovered_paths(workdir=workdir)
-    config = apply_overrides(file_config, active_config_overrides(events))
+def _configured_transcript_path(config: OperatorConfig, events: list[dict]) -> str:
+    return apply_overrides(config, active_config_overrides(events)).session.transcript_path
+
+
+def _default_predecessor_path(config: OperatorConfig, events: list[dict]) -> Path:
+    configured = _configured_transcript_path(config, events)
     selected_surface_id = active_surface_id(events)
     configured_path = (
-        surface_bindings(events).get(selected_surface_id, config.session.transcript_path)
+        surface_bindings(events).get(selected_surface_id, configured)
         if isinstance(selected_surface_id, str) and selected_surface_id
-        else config.session.transcript_path
+        else configured
     )
     return Path(configured_path)
 
@@ -296,11 +300,6 @@ def _workspace_path(path: str | Path, *, workdir: Path, label: str) -> Path:
     except ValueError as exc:
         raise RuntimeError(f"{label} transcript must be inside the workspace") from exc
     return candidate
-
-
-def _handoff_from_transcript(transcript: str) -> str:
-    nodes = parse_transcript(transcript)
-    return str(_find_handoff(nodes)["handoff"])
 
 
 def _command_is(node: dict, name: str, *, allowed_args: tuple[tuple[str, ...], ...] = ((),)) -> bool:
@@ -384,7 +383,8 @@ def _continuation_inputs(
     if blocker is not None:
         raise RuntimeError(blocker)
 
-    requested = predecessor_path or _default_predecessor_path(workdir=workdir, events=events)
+    file_config = config_from_discovered_paths(workdir=workdir)
+    requested = predecessor_path or _default_predecessor_path(file_config, events)
     predecessor = _workspace_path(requested, workdir=workdir, label="predecessor")
     if not predecessor.is_file():
         raise RuntimeError(f"predecessor transcript does not exist: {predecessor}")
@@ -393,7 +393,6 @@ def _continuation_inputs(
     handoff_info = _find_handoff(nodes)
     handoff = str(handoff_info["handoff"])
 
-    file_config = config_from_discovered_paths(workdir=workdir)
     provenance_lineage = message_lineage(events)
     continuation_parent_id = provenance_lineage[-1].get("id") if provenance_lineage else None
     context = build_runtime_context(
@@ -448,8 +447,13 @@ def _continuation_inputs(
         "events_path": events_path,
         "predecessor": predecessor,
         "predecessor_text": predecessor_text,
+        "managed_transcript_paths": (
+            file_config.session.transcript_path,
+            config.session.transcript_path,
+            _configured_transcript_path(file_config, events),
+            *surface_bindings(events).values(),
+        ),
         "handoff": handoff,
-        "nodes": nodes,
         "replay_nodes": nodes[start_index:end_index],
         "handoff_index": int(handoff_info["assistant_index"]) - start_index,
         "exclude_tail": exclude_tail,
@@ -536,20 +540,6 @@ def _restoration_content(commands: list[str], overlay: list[str]) -> str:
     if overlay:
         lines[:0] = [POLICY_OVERLAY_START, *overlay, POLICY_OVERLAY_END, ""]
     return "\n".join(lines).strip()
-
-
-def _render_successor(
-    *,
-    seed: str,
-    handoff: str,
-    commands: list[str],
-    newline: str,
-    grant_commands: list[str] | None = None,
-) -> str:
-    messages: list[dict] = [_seed_message(seed), {"role": "assistant", "content": handoff}]
-    messages.append({"role": "user", "content": _restoration_content(commands, grant_commands or [])})
-    transcript = render_transcript(messages, spaced=True)
-    return apply_newline_style(transcript, newline)
 
 
 def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
@@ -666,6 +656,12 @@ def continue_session(
         if after_events == before_events:
             target.unlink(missing_ok=True)
         raise
+    prune_continuation_spills(
+        workdir=root,
+        predecessor=inputs["predecessor"],
+        predecessor_text=inputs["predecessor_text"],
+        managed_paths=(*inputs["managed_transcript_paths"], relative_target),
+    )
     return {
         "status": "continued",
         "accepted_name": accepted_name,

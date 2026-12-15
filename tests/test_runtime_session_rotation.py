@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -12,15 +14,14 @@ from toas.graph import (
     list_heads,
     message_lineage,
     read_log,
+    write_config_override_record,
     write_message_events,
     write_surface_bind_record,
     write_surface_select_record,
 )
 from toas.prompts import load_prompt_ref
 from toas.runtime.session_rotation import (
-    _handoff_from_transcript,
     _leading_graph_start,
-    _render_successor,
     _render_successor_replay,
     _resolve_target_path,
     _seed_message,
@@ -107,6 +108,106 @@ def _compacted_repo(
     return session_path, content
 
 
+def test_continuation_prunes_only_unshared_predecessor_spills_and_expired_orphans(tmp_path):
+    predecessor, _handoff_text = _compacted_repo(
+        tmp_path, handoff=_handoff(files="$ cat .toas/scratch/ib_handoff.txt"),
+    )
+    with predecessor.open("a") as stream:
+        stream.write("\n## TOAS:USER\n\nstdin=ib_predecessor and ib_predecessor_longer\n")
+    # This configured path and the inactive bound path both remain working surfaces.
+    toas_dir = predecessor.parent
+    (toas_dir / "config.toml").write_text('[session]\ntranscript_path = " notes.md "\n')
+    (tmp_path / "notes.md").write_text("stdin=ib_configured")
+    (tmp_path / "overlay.md").write_text("stdin=ib_overlay")
+    (tmp_path / "bound.md").write_text("cat .toas/scratch/ib_bound.txt")
+    (toas_dir / "session-other.md").write_text("ib_other and ib_predecessor_longer")
+    (tmp_path / "unbound.md").write_text("cat .toas/scratch/ib_orphan.txt")
+    events = toas_dir / "events.jsonl"
+    write_config_override_record(str(events), {"session": {"transcript_path": "overlay.md"}})
+    write_surface_bind_record(str(events), surface_id="missing", transcript_path="missing.md")
+    write_surface_bind_record(str(events), surface_id="side", transcript_path=" bound.md ")
+    write_surface_bind_record(str(events), surface_id="selected", transcript_path=".toas/session.md")
+    write_surface_select_record(str(events), surface_id="selected")
+    authored = predecessor.read_bytes()
+    journal = events.read_bytes()
+
+    scratch = toas_dir / "scratch"
+    scratch.mkdir()
+    keep = {
+        "ib_handoff.txt", "ib_configured.txt", "ib_bound.txt", "ib_other.txt",
+        "ib_predecessor_longer.txt", "ib_recent.txt", "ib_overlay.txt",
+        "sc_queue.txt", "ib_custom.bin",
+    }
+    drop = {"ib_predecessor.txt", "ib_orphan.txt"}
+    aged = time.time() - 15 * 24 * 60 * 60
+    for name in keep | drop:
+        path = scratch / name
+        path.write_text(name)
+        if name not in {"ib_recent.txt", "ib_predecessor.txt"}:
+            os.utime(path, (aged, aged))
+    outside = tmp_path / "outside"
+    outside.write_text("outside bytes")
+    os.utime(outside, (aged, aged))
+    symlink = scratch / "ib_symlink.txt"
+    try:
+        symlink.symlink_to(outside)
+    except OSError:
+        pass
+    else:
+        keep.add(symlink.name)
+
+    assert continue_session(workdir=tmp_path)["status"] == "suggested"
+    assert {path.name for path in scratch.iterdir()} == keep | drop
+    assert events.read_bytes() == journal
+
+    result = continue_session(workdir=tmp_path, accepted_name="next", exclude_tail=True)
+
+    assert result["status"] == "continued"
+    assert result["predecessor_path"] == ".toas/session.md"
+    assert {path.name for path in scratch.iterdir()} == keep
+    assert outside.read_text() == "outside bytes"
+    assert predecessor.read_bytes() == authored
+    assert events.read_bytes().startswith(journal)
+    assert read_log(str(events))[-1]["kind"] == "session_successor"
+
+
+@pytest.mark.parametrize("invalid_binding", [False, True])
+def test_continuation_keeps_spill_if_working_transcript_cannot_be_read(tmp_path, invalid_binding):
+    predecessor, _handoff_text = _compacted_repo(tmp_path)
+    if invalid_binding:
+        write_surface_bind_record(
+            str(predecessor.parent / "events.jsonl"),
+            surface_id="damaged",
+            transcript_path="invalid\x00.md",
+        )
+    else:
+        (predecessor.parent / "session-damaged.md").write_bytes(b"\xff")
+    scratch = predecessor.parent / "scratch"
+    scratch.mkdir()
+    candidate = scratch / "ib_old.txt"
+    candidate.write_text("old")
+    os.utime(candidate, (1, 1))
+
+    assert continue_session(workdir=tmp_path, accepted_name="next")["status"] == "continued"
+    assert candidate.read_text() == "old"
+
+
+def test_continuation_leaves_symlinked_scratch_directory_alone(tmp_path):
+    predecessor, _handoff_text = _compacted_repo(tmp_path)
+    outside = tmp_path / "external"
+    outside.mkdir()
+    candidate = outside / "ib_old.txt"
+    candidate.write_text("old")
+    os.utime(candidate, (1, 1))
+    try:
+        (predecessor.parent / "scratch").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink creation unavailable")
+
+    assert continue_session(workdir=tmp_path, accepted_name="next")["status"] == "continued"
+    assert candidate.read_text() == "old"
+
+
 def test_continue_session_accepts_verbose_compact_prompt_shape(tmp_path):
     session_path, handoff = _compacted_repo(tmp_path)
     prompt = load_prompt_ref("compaction/handoff_v1")
@@ -140,7 +241,7 @@ def test_continue_session_accepts_literal_verbose_compact_marker(tmp_path):
     assert nodes[2]["content"] == prompt
 
 
-def test_handoff_and_leading_graph_helpers_accept_direct_shapes():
+def test_leading_graph_accepts_direct_shape():
     nodes = [
         {"role": "user", "content": "/concept-graph"},
         {"role": "assistant", "content": "graph"},
@@ -148,7 +249,6 @@ def test_handoff_and_leading_graph_helpers_accept_direct_shapes():
         {"role": "assistant", "content": "handoff"},
     ]
     assert _leading_graph_start(nodes, command_index=2) == 0
-    assert _handoff_from_transcript("\n\n".join(f"## TOAS:{node['role'].upper()}\n\n{node['content']}" for node in nodes)) == "handoff"
 
 
 def test_continue_session_rejects_unrecognized_visible_prompt(tmp_path):
@@ -500,13 +600,6 @@ def test_successor_seed_composition_accepts_plain_seed_and_rejects_multiple_mess
     with pytest.raises(RuntimeError, match="one user message"):
         _seed_message("## TOAS:USER\n\none\n\n## TOAS:ASSISTANT\n\ntwo\n")
 
-    rendered = _render_successor(
-        seed="plain seed",
-        handoff=_handoff(),
-        commands=["jj status"],
-        newline="\n",
-    )
-    assert parse_transcript(rendered)[0] == {"role": "user", "content": "plain seed"}
 
 
 def test_continue_session_suggest_is_mutation_free_and_projection_independent(tmp_path):
@@ -1022,19 +1115,6 @@ def test_continue_session_serializes_grants_when_exclude_tail_is_true(tmp_path):
     assert roles == ["user", "user", "assistant", "control"]
     assert nodes[3]["role"] == "control"
     assert nodes[3]["content"] == "Shell policy: add pytest"
-
-
-def test_render_successor_supports_grant_commands():
-    rendered = _render_successor(
-        seed="seed",
-        handoff="handoff",
-        commands=["status"],
-        newline="\n",
-        grant_commands=["/shell add pytest"],
-    )
-    nodes = parse_transcript(rendered)
-    assert [node["role"] for node in nodes] == ["user", "assistant", "user"]
-    assert "/shell add pytest" in nodes[2]["content"]
 
 
 def test_render_successor_replay_supports_custom_grant_commands():

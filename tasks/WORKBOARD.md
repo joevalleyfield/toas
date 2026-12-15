@@ -23,10 +23,6 @@ Active work and immediate next steps (rolling window; closed work lives in
   after the open-channel `toas step` vertical slice (`5cb6b804`) and Vim
   channel-marker fix (`e207c764`) landed.
 - **Open operator decisions:**
-  - [Scratch spill lifetime](open/261214-local-artifact-retention-error-log-and-scratch.md#scratch-cleanup-needs-a-transcript-lifetime-decision)
-    needs a retirement boundary. CLI continuation can leave the predecessor
-    selected, and a configured transcript outside the session glob can still
-    read a spill.
   - [Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md)
     awaits a decision on workspace policy interaction with state batches,
     state `/approve`, and CONTROL source references, plus the unbounded-mode
@@ -38,9 +34,9 @@ Active work and immediate next steps (rolling window; closed work lives in
   [Generation overlay validation](closed/261213-unvalidated-target-generation-overlay-read-path.md)
   now rejects unknown/invalid generation keys at load (`rate_limit` kept
   separate);
-  [local artifact retention](open/261214-local-artifact-retention-error-log-and-scratch.md)
-  expires timestamped `.toas/error.log` entries once the size trigger is
-  reached.
+  [local artifact retention](closed/261214-local-artifact-retention-error-log-and-scratch.md)
+  expires old diagnostics and cleans predecessor-only or old unreferenced
+  scratch spills on continuation.
 
 ### Queue reading
 
@@ -185,7 +181,6 @@ Neither dated vote is a literal current queue.
 - **[T261213-effort-behavioral-effect-unmeasured]** Measure whether effort level changes model output
 - **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
-- **[T261214-local-artifact-retention-error-log-and-scratch]** Time-bound `.toas/error.log` and prune `.toas/scratch/` on continuation and 14-day age
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
@@ -257,7 +252,7 @@ should return only with a current timing reproduction.
 - **[T261214-windows-stdin-crlf-translation]** Preserve UTF-8 LF stdin bytes in non-streaming shell subprocesses on Windows
 - **[T261214-release-debt-burndown-gate]** Enforce 3.4% per-release design-metric debt burn-down gate
 - **[T261214-per-task-release-note-projection]** Project release-note drafts from per-task Release Note sections
-- **[T261214-journal-reasoning-retention-and-retrieval]** Journal reasoning retention and retrieval
+- **[T261214-local-artifact-retention-error-log-and-scratch]** Time-bound `.toas/error.log` and prune `.toas/scratch/` on continuation and 14-day age
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

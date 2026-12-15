@@ -151,6 +151,14 @@ toas step --session .toas/older.md
 toas session continue --predecessor .toas/older.md --name older-branch
 ```
 
+After a successful continuation, TOAS can remove scratch spills referenced
+only by the predecessor and unreferenced scratch spills older than 14 days.
+It protects spill references in the successor and other current working
+transcripts, including configured and bound paths and `.toas/session*.md`.
+The predecessor can still be selected afterward. Regenerate or restore an
+expired input spill before stepping a USER executable fence that names it. A
+USER fence with a missing spill input can fall through to a model request.
+
 Automatic `events.jsonl` rollover leaves your transcript file in place.
 
 ## Failure Contract

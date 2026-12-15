@@ -3,7 +3,7 @@ FKA:
 AKA: error.log retention, scratch spill cleanup on continuation, toas local hygiene
 Legacy index:
 
-keywords: runtime, storage, active, maintainability, usability, spill, logging
+keywords: runtime, storage, historical, maintainability, usability, spill, logging
 
 # Time-bound `.toas/error.log` and prune `.toas/scratch/` on continuation and 14-day age
 
@@ -19,14 +19,13 @@ clean through two simple, automatic rules:
    routine writes stay cheap. Also fix the `.toas/.toas/error.log` path typo
    in `src/toas/tools_cluster/shell_ops.py:45`.
 2. **`.toas/scratch/` (union of continuation handoff + 14-day age):**
-   - **On continuation** (`toas session continue` / `:ToasContinue`): when
-     closing a predecessor transcript and creating a handoff successor, prune
+   - **On continuation** (`toas session continue` / `:ToasContinue`): after
+     creating a handoff successor, prune
      `.toas/scratch/*` files referenced by the predecessor that are not
-     referenced by the new successor handoff (or by any other active
-     `.toas/session*.md` transcript in the workspace).
+     referenced by the new successor or another current working transcript.
    - **Age backstop:** Also prune unreferenced `.toas/scratch/*` files whose
      mtime is older than 14 days (covers abandoned sessions and legacy spills),
-     never deleting files referenced by any current `.toas/session*.md`.
+     keeping files referenced by current working transcripts.
 
 ## Owning Seams
 
@@ -86,14 +85,12 @@ journal appended a matched request and result. A separate 20-process append
 probe retained all new records through compaction, and public entrypoint
 tests cover the threshold, retention, and failed replacement.
 
-Scratch cleanup remains open under the same task.
-
-## Scratch cleanup needs a transcript lifetime decision
+## Scratch cleanup after continuation
 
 Verified on `7aa43f27`. A successful CLI continuation creates a successor
 and appends its relationship. The predecessor remains the default transcript
-for plain `toas step`. Deleting a predecessor-only spill during continuation
-can break that very next step.
+for plain `toas step`. A subsequent step that uses an expired spill may
+need to reproduce that output against the current workspace.
 
 In a fresh workspace, write `predecessor-still-readable` to
 `.toas/scratch/ib_predecessor.txt`. Use this `.toas/session.md`:
@@ -120,7 +117,8 @@ Run `toas session continue --name next --exclude-tail`, then
 while the default step reads it successfully from the predecessor. The
 continuation relationship and the prior journal bytes survive the step.
 
-The age rule has the same ownership gap. In a separate workspace, set
+The age rule needs to find current working transcripts outside the default
+filename pattern. In a separate workspace, set
 `[session]` / `transcript_path = "notes.md"` in `.toas/config.toml`.
 Put the same Bash fence in a USER turn in `notes.md` and date the spill
 15 days in the past. Run `toas session continue --predecessor .toas/session.md
@@ -129,29 +127,45 @@ turn omitted from the predecessor. No `.toas/session*.md` references the
 spill. A fresh default step still reads it through `notes.md`. Reference
 discovery must recognize bare block IDs in addition to paths.
 
-**Operator decision**
+**Decided (operator, 2026-12-15).** Continuing or revisiting a transcript
+preserves the ability to resume that conversation against the current
+workspace. Scratch files have a limited lifetime, and a predecessor-only
+spill can expire even while the CLI can still select the predecessor.
+Continuation can drop those spills without a separate retirement command.
+Earlier tool output may need regenerating after the workspace or its
+dependencies change.
 
-Does continuation retire the predecessor for spill
-retention even while the CLI can still select it, or keep references alive
-until explicit retirement? The existing contract records a successor
-relationship and separately defines what the next step selects.
+**Decided (cycle).** For cleanup, protect references in the successor and other
+current working transcripts, including configured or bound paths outside the
+default glob. The explicit predecessor is eligible for continuation cleanup
+even when it is still the configured default. The mere possibility of later
+opening a transcript with `--session` does not make it a current surface.
+Test both reference shapes from the replays above against the cleanup rules.
 [Continuation contract](../../docs/compaction-projections.md),
 [step selection precedence](../../docs/capabilities.md#command-and-transcript-surfaces)
 
-**An idea of mine**
+## Scratch cleanup verification
 
-Keep the predecessor and configured or bound transcripts'
-references alive until explicit retirement, because the next ordinary step can
-still select those transcripts. Before shipping the age rule, define the
-managed transcript set, including how independently selected `--session`
-paths count.
-Acceptance must cover both fresh-process cases above and preserve the existing
-append-only continuation record.
+On baseline `97a3b65b`, successful continuation left both a predecessor-only
+spill and a 15-day unreferenced spill on disk. On the candidate, the same
+CLI commands removed both while preserving recent unrelated spills and old
+spills named in the successor and configured `notes.md`. Fresh `toas step`
+read the configured transcript's old spill by its bare ID. The predecessor
+bytes and journal prefix matched, and the journal appended the expected
+`session_successor` relationship. In a separate fresh-process replay with
+the predecessor still selected by default, stepping its USER fence after
+the input spill expired produced an `llm_call` with the original fence in
+its projected messages and no tool request or result. The replay used an
+isolated unavailable localhost endpoint. Restore or regenerate the spill
+before stepping that fence again.
+
+Cleanup runs after the durable transition and stays within regular spill
+files directly under the workspace scratch directory. Public continuation
+tests also cover suggestion-only mode, old spills referenced by other glob,
+bound, and effective configuration paths, symlink and non-spill
+preservation, and skipping cleanup if a current transcript cannot be read.
 
 ## Acceptance Criteria
-
-Scratch deletion criteria 3 and 4 remain provisional pending the transcript
-lifetime decision above.
 
 1. Writing to `error_log()` when `.toas/error.log` exceeds the prune threshold
    drops records with `ts` older than 14 days while preserving newer records
@@ -160,7 +174,7 @@ lifetime decision above.
    `.toas/.toas/error.log`).
 3. Running `toas session continue` removes `.toas/scratch/*` files referenced
    in the predecessor transcript unless referenced in the successor handoff or
-   another current `.toas/session*.md` transcript.
+   another current working transcript, including configured or bound paths.
 4. Running `toas session continue` also removes unreferenced `.toas/scratch/*`
    files older than 14 days while keeping recent (<14d) or referenced files
    intact.
@@ -169,3 +183,11 @@ lifetime decision above.
 6. Tests exercise both seams through public entrypoints (`error_log`,
    `toas session continue`) with 100% coverage, and `scripts/check.sh` passes
    (including the Pylint metrics ratchet).
+
+
+## Release Note
+
+Session continuation removes predecessor-only scratch spills and unreferenced
+spills older than 14 days, while preserving spills referenced by the successor
+or other current working transcripts. Workspace diagnostics now prune expired
+entries when the error log grows beyond 512 KiB.
