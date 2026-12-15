@@ -182,6 +182,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-local-artifact-retention-error-log-and-scratch]** Time-bound `.toas/error.log` and prune `.toas/scratch/` on continuation and 14-day age
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
+- **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
