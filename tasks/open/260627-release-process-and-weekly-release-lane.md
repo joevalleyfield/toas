@@ -232,3 +232,19 @@ tests, 100.00% statement coverage, Ruff, and mypy. Notes:
 `docs/releases/0.0.5.0.md`; operational evidence:
 `tasks/recurring/runs/2026-11-08-release-review-weekly-tagged-lane.md`.
 State-shaped execution retains its technology-preview status.
+
+## Release Review — 2026-12-14
+
+The seventh review cuts `0.0.6.0` under the new mechanical release tripwire
+(7 days with >= 1 `feat`/`fix` or >= 20 closed tasks, evaluated via
+`scripts/release_tripwire.py`). The slice spans 473 commits (171 `feat`/`fix`,
+124 closed tasks) covering content-addressed message IDs and crash-safe rollover
+carryover, payload-bound execution policy hooks, unified executable fences,
+Gemini REST native tool advertisement, reasoning retention, inline transcript
+subchannels, state-mode stabilization, offline permission handoffs, and
+anti-drift governance (workboard invariants, Pylint design-metric ratchet, and
+CI wheel smoke). The routine gate passed: 4,904 default tests, 17 acceptance
+tests, 100.00% statement coverage (31,080 statements), Ruff, mypy, workboard
+invariants, and metrics ratchet. Notes: `docs/releases/0.0.6.0.md`; operational
+evidence: `tasks/recurring/runs/2026-12-14-release-review-weekly-tagged-lane.md`.
+State-shaped execution retains its technology-preview status.
