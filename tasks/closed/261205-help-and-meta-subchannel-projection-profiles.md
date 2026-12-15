@@ -96,6 +96,22 @@ The integrated checkout replay verified both profiles and the sidebar
 fallback with an existing journal and without one. The README documents
 the inspection workflow.
 
-Step integration remains open. Once frontier targeting is available,
-verify that inference uses the inspected profile and persistence aligns
-only the channel's authored turns.
+## Step integration verification — 2026-12-15
+
+Closed Acceptance Criterion 5 in `tests/test_channel_step.py` (`build_channel_projection`
+shared between `llm_input_messages(..., inspect_active_channel=True)` and
+`cli_session_commands.run_step`):
+
+- **`help` profile parity**: `toas llm-input` and `toas step` pass the exact same
+  `channel/help-reference_v1` system turn + channel turns (zero main-thread turns)
+  and persist only the channel's authored turns on the channel-scoped lineage.
+- **`meta` profile main-edit reactivity**: editing a main-thread turn updates the
+  XML-escaped `<transcript>` subject sent to the model while keeping prior side-branch
+  alignment intact (prior side turns are not re-appended and main `list_heads` stays
+  unchanged).
+- Documented `sidebar`, `help`, and `meta` inline subchannel behavior in
+  `docs/capabilities.md` under `Command And Transcript Surfaces`.
+
+## Release Note
+
+Added `help` and `meta` inline subchannel projection profiles (`## TOAS:CHANNEL help` with progressive-disclosure reference seed and blank main context; `## TOAS:CHANNEL meta` with XML-escaped `<transcript>` main-thread subject) with shared request parity across `toas llm-input` and `toas step`.

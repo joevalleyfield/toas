@@ -295,7 +295,7 @@ def _emit_explicit_tool_stream_event(run: AsyncRun, event_type: str, payload: di
 
 
 def _is_rendered_assistant_projection(text: str) -> bool:
-    return text.lstrip().startswith("## TOAS:ASSISTANT")
+    return bool(re.match(r"^#{2,3} TOAS:ASSISTANT(?:[/ \t\r\n]|$)", text.lstrip()))
 
 
 def _recovery_note_text(*, visible_reasoning: bool) -> str:

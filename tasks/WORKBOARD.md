@@ -16,12 +16,10 @@ Active work and immediate next steps (rolling window; closed work lives in
   [journal reasoning retention](closed/261214-journal-reasoning-retention-and-retrieval.md)
   and [generation overlay validation](closed/261213-unvalidated-target-generation-overlay-read-path.md)
   landed.
-- **Next queued reconciliation:**
-  Review remaining edge/closure items on
-  [subchannel frontier targeting](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-toas-step-vertical-slice--2026-12-15)
-  and [help/meta subchannel profiles](open/261205-help-and-meta-subchannel-projection-profiles.md)
-  after the open-channel `toas step` vertical slice (`5cb6b804`) and Vim
-  channel-marker fix (`e207c764`) landed.
+- **Next ready implementation candidate:**
+  [Per-endpoint generation knob mapping](open/261213-per-endpoint-generation-knob-mapping.md)
+  translates per-target (`endpoint`, `model`) generation knobs, suppression,
+  and accepted-value validation on top of target validation (`248987b8`).
 - **Open operator decisions:**
   - [Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md)
     awaits a decision on workspace policy interaction with state batches,
@@ -31,12 +29,13 @@ Active work and immediate next steps (rolling window; closed work lives in
     open questions on ambiguous matches, retries after uncertain shell audit,
     and explicit historical source selection.
 - **Recent baseline context (2026-12-15):**
-  [Generation overlay validation](closed/261213-unvalidated-target-generation-overlay-read-path.md)
-  now rejects unknown/invalid generation keys at load (`rate_limit` kept
-  separate);
+  [Subchannel frontier targeting](closed/261205-subchannel-frontier-targeting-for-step-and-llm-input.md)
+  and [help/meta subchannel profiles](closed/261205-help-and-meta-subchannel-projection-profiles.md)
+  closed after reconciling `step_async` `### TOAS:ASSISTANT` suppression, sealed
+  named-channel refusal, profile parity, `## /TOAS:CHANNEL` escaping, and
+  `docs/capabilities.md`;
   [local artifact retention](closed/261214-local-artifact-retention-error-log-and-scratch.md)
-  expires old diagnostics and cleans predecessor-only or old unreferenced
-  scratch spills on continuation.
+  expires old diagnostics and prunes eligible scratch spills on continuation.
 
 ### Queue reading
 
@@ -171,10 +170,8 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261128-pause-for-command-decision]** Pause for a command decision
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
-- **[T261205-help-and-meta-subchannel-projection-profiles]** Help and meta subchannel projection profiles
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
-- **[T261205-subchannel-frontier-targeting-for-step-and-llm-input]** Subchannel frontier targeting for step and llm-input
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261213-allow-user-shell-policy-generation]** Allow generation on USER shell policy declarations

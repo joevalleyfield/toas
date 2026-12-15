@@ -143,6 +143,12 @@ Transcript lane semantics:
 - `TOAS:CONTROL` content is excluded from LLM input projection; it is visible for operator mechanics/history but not treated as user/assistant model-turn content.
 - inert regions (`[[inert]]...[[/inert]]`, ```inert ... ```) dud command/call extraction in control lane the same way they do in user lane.
 
+Inline transcript subchannels:
+- An open `## TOAS:CHANNEL <kind>` block (`sidebar`, `help`, `meta`, optional `id=<name>`) with scoped `### TOAS:USER` / `### TOAS:ASSISTANT` inner turns (or unadorned initial preamble) claims the transcript frontier for both `toas llm-input` and `toas step` (sync and async).
+- `sidebar` projects only the channel's own turns; `help` prepends the progressive-disclosure `channel/help-reference_v1` system seed with zero main-thread turns; `meta` prepends `channel/meta-observer_v1` plus the authored main prefix through the channel opening encapsulated in an XML-escaped `<transcript>` block.
+- Channel turns persist on channel-scoped graph lineages (`channel` / `channel_kind` metadata) without polluting main-thread `llm-input` or `list_heads`; closed channels (`## /TOAS:CHANNEL`) are ignored by main-thread `toas step`, `toas llm-input`, and directive extraction.
+- Explicit `id=<name>` channels whose prior turns exist only in sealed rollover segments refuse continuation before inference rather than silently colliding under `n0`.
+
 Transcript/history projection guardrails:
 - `step` is transcript-first: the operator-edited working transcript remains the
   authoritative frontier input for progression.

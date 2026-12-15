@@ -1,22 +1,27 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
 
 from toas import cli_session_commands
+from toas.daemon import handle_request
 from toas.graph import (
     list_heads,
+    maybe_seal_hot_journal,
     message_lineage,
     project_llm_input,
     read_log,
+    read_logical_history,
     write_message_events,
 )
 from toas.operator_api import llm_input_messages
+from toas.prompts import load_prompt_ref
 from toas.runtime.channel_step import resolve_channel_append_parent
 from toas.runtime.step_context_runtime import extract_frontier_step_directive
-from toas.transcript import TranscriptChannelError
+from toas.transcript import TranscriptChannelError, parse_transcript_document
 
 
 def _write_session(tmp_path: Path, text: str) -> Path:
@@ -332,3 +337,335 @@ def test_open_channel_api_key_error_exits_and_emitted_stdout_newline(tmp_path, m
     )
     with pytest.raises(SystemExit, match="failed to resolve llm api key: missing key"):
         cli_session_commands.run_step()
+
+
+def _run_step_async_and_collect(workdir: Path, **payload) -> tuple[dict, list[dict]]:
+    start = handle_request({"request_id": "start", "op": "step_async", "payload": {"workdir": str(workdir), **payload}})
+    assert start["ok"], start
+    run_id = start["payload"]["run_id"]
+    since_seq = 0
+    events: list[dict] = []
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        watched = handle_request(
+            {
+                "request_id": "watch",
+                "op": "watch",
+                "payload": {"workdir": str(workdir), "run_id": run_id, "mode": "poll", "since_seq": since_seq},
+            }
+        )
+        assert watched["ok"], watched
+        batch = watched["payload"]
+        for event in batch.get("events", []):
+            since_seq = max(since_seq, event["seq"])
+            events.append(event)
+        if batch["status"] in {"succeeded", "failed", "cancelled"}:
+            return batch, events
+        time.sleep(0.01)
+    raise AssertionError("step_async did not finish before timeout")
+
+
+def test_step_async_open_channel_reasoning_fallback_suppresses_duplicate_projection(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_STREAM_THINKING", "1")
+    disk = tmp_path / ".toas" / "session.md"
+    disk.parent.mkdir(parents=True, exist_ok=True)
+    disk_bytes = b"## TOAS:USER\n\nDisk question\n"
+    disk.write_bytes(disk_bytes)
+
+    def _fake_generate(messages, **kwargs):
+        if kwargs.get("on_reasoning_delta"):
+            kwargs["on_reasoning_delta"]("thinking only")
+        return {
+            "role": "assistant",
+            "content": "thinking only",
+            "response": {"reasoning_content": "thinking only", "content_origin": "reasoning_fallback"},
+        }
+
+    monkeypatch.setattr("toas.runtime.step_generation_runtime.generate_assistant_message", _fake_generate)
+
+    batch, events = _run_step_async_and_collect(
+        tmp_path,
+        session_text="## TOAS:CHANNEL sidebar\n### TOAS:USER\nEditor question\n",
+    )
+    assert batch["status"] == "succeeded", batch
+    assert disk.read_bytes() == disk_bytes
+    projection_texts = [
+        e["payload"]["text"] for e in events if e.get("type") == "projection_delta" and e.get("lane") == "projection"
+    ]
+    assert len(projection_texts) == 1
+    assert "### TOAS:ASSISTANT" not in projection_texts[0]
+    assert "[WARN] no answer arrived; using already-streamed reasoning as the substantive completion" in projection_texts[0]
+
+    # Non-assistant markers and invalid prefixes (e.g. #### or _EXTRA) are not suppressed as assistant projections.
+    from toas.runtime.async_step_runtime_worker import _is_rendered_assistant_projection
+
+    assert _is_rendered_assistant_projection("## TOAS:ASSISTANT\n\nhi\n") is True
+    assert _is_rendered_assistant_projection("### TOAS:ASSISTANT <!-- id=t1 -->\n\nhi\n") is True
+    assert _is_rendered_assistant_projection("## TOAS:ASSISTANT_EXTRA\n\nhi\n") is False
+    assert _is_rendered_assistant_projection("#### TOAS:ASSISTANT\n\nhi\n") is False
+
+
+def test_step_async_open_channel_session_text_normal_inference_and_user_prompt(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    disk = tmp_path / ".toas" / "session.md"
+    disk.parent.mkdir(parents=True, exist_ok=True)
+    disk_bytes = b"## TOAS:USER\n\nDisk question\n"
+    disk.write_bytes(disk_bytes)
+
+    seen_messages: list[list[dict]] = []
+
+    def _fake_generate(messages, **kwargs):
+        seen_messages.append(messages)
+        if kwargs.get("on_delta"):
+            kwargs["on_delta"]("Editor answer")
+        return {"role": "assistant", "content": "Editor answer"}
+
+    monkeypatch.setattr("toas.runtime.step_generation_runtime.generate_assistant_message", _fake_generate)
+
+    # 1) Normal inference via session_text overrides disk without touching disk bytes.
+    batch, events = _run_step_async_and_collect(
+        tmp_path,
+        session_text="## TOAS:CHANNEL sidebar\n### TOAS:USER\nEditor question\n",
+    )
+    assert batch["status"] == "succeeded", batch
+    assert disk.read_bytes() == disk_bytes
+    assert seen_messages == [[{"role": "user", "content": "Editor question"}]]
+    assert [
+        e["payload"]["text"] for e in events if e.get("type") == "llm_delta" and e.get("lane") == "llm_answer"
+    ] == ["Editor answer"]
+    projection_texts = [
+        e["payload"]["text"] for e in events if e.get("type") == "projection_delta" and e.get("lane") == "projection"
+    ]
+    assert projection_texts == ["### TOAS:ASSISTANT\n\nEditor answer\n\n"]
+
+    # 2) Assistant-tail open channel via session_text emits ### TOAS:USER with zero model calls.
+    batch2, events2 = _run_step_async_and_collect(
+        tmp_path,
+        session_text="## TOAS:CHANNEL sidebar\n### TOAS:USER\nEditor question\n\n### TOAS:ASSISTANT\n\nEditor answer\n",
+    )
+    assert batch2["status"] == "succeeded", batch2
+    assert len(seen_messages) == 1
+    assert [
+        e["payload"]["text"] for e in events2 if e.get("type") == "projection_delta" and e.get("lane") == "projection"
+    ] == ["### TOAS:USER\n\n\n\n"]
+
+    # 3) Empty open channel via session_text emits ### TOAS:USER with zero model calls.
+    batch3, events3 = _run_step_async_and_collect(
+        tmp_path,
+        session_text="## TOAS:CHANNEL help\n",
+    )
+    assert batch3["status"] == "succeeded", batch3
+    assert len(seen_messages) == 1
+    assert [
+        e["payload"]["text"] for e in events3 if e.get("type") == "projection_delta" and e.get("lane") == "projection"
+    ] == ["### TOAS:USER\n\n\n\n"]
+    assert disk.read_bytes() == disk_bytes
+
+
+def test_sealed_named_channel_refuses_while_unnamed_channel_continues(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    big_text = "x" * 1_100_000
+    write_message_events(
+        str(events_path),
+        [{"role": "user", "content": big_text, "parent": "n0", "metadata": {"channel": "notes", "channel_kind": "sidebar"}}],
+    )
+    write_message_events(
+        str(events_path),
+        [{"role": "user", "content": "Prior unnamed", "parent": "n0", "metadata": {"channel": "inline:1:sidebar", "channel_kind": "sidebar"}}],
+    )
+    sealed = maybe_seal_hot_journal(
+        str(events_path),
+        configured_limit_mb=1,
+        events=read_log(str(events_path)),
+    )
+    assert sealed is not None
+    assert list_heads(read_log(str(events_path)), channel="notes") == []
+    assert len(list_heads(read_logical_history(str(events_path)), channel="notes")) == 1
+
+    hot_before = events_path.read_bytes()
+    seg_before = {p.name: p.read_bytes() for p in sorted((tmp_path / ".toas" / "segments").iterdir())}
+    model_calls = 0
+
+    def _fail_if_called(_messages):
+        nonlocal model_calls
+        model_calls += 1
+        return {"role": "assistant", "content": "should not run"}
+
+    _write_session(tmp_path, "## TOAS:CHANNEL sidebar id=notes\n### TOAS:USER\nContinue sealed\n")
+    with pytest.raises(ValueError, match="channel is sealed and cannot continue without rollover contract: notes"):
+        cli_session_commands.run_step(generate_override=_fail_if_called)
+    assert model_calls == 0
+    assert events_path.read_bytes() == hot_before
+    assert {p.name: p.read_bytes() for p in sorted((tmp_path / ".toas" / "segments").iterdir())} == seg_before
+
+    # Unnamed inline:<idx>:<kind> channels are not blocked even when an earlier inline channel was sealed.
+    _write_session(tmp_path, "## TOAS:CHANNEL sidebar\n### TOAS:USER\nFresh unnamed\n")
+    outcome = cli_session_commands.run_step(
+        generate_override=lambda msgs: {"role": "assistant", "content": f"ok:{msgs[-1]['content']}"}
+    )
+    capsys.readouterr()
+    assert outcome.completed is True
+    hot_heads = list_heads(read_log(str(events_path)), channel="inline:1:sidebar")
+    assert len(hot_heads) == 1
+    assert [m["content"] for m in message_lineage(read_log(str(events_path)), head_id=hot_heads[0]["id"])] == [
+        "Fresh unnamed",
+        "ok:Fresh unnamed",
+    ]
+
+
+def test_help_profile_parity_and_meta_main_edit_reactivity(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    _, main_a = write_message_events(
+        str(events_path),
+        [
+            {"role": "user", "content": "Original main prompt"},
+            {"role": "assistant", "content": "Original main reply"},
+        ],
+    )
+
+    # 1) help profile parity: zero main turns + help-reference_v1 seed, persists only channel turns.
+    _write_session(
+        tmp_path,
+        "## TOAS:USER\n\nOriginal main prompt\n\n"
+        "## TOAS:ASSISTANT\n\nOriginal main reply\n\n"
+        "## TOAS:CHANNEL help id=h-parity\n"
+        "### TOAS:USER\n\nHow do I configure TOAS?\n",
+    )
+    help_inspected = llm_input_messages(events_path=events_path, inspect_active_channel=True).messages
+    assert help_inspected == [
+        {"role": "system", "content": load_prompt_ref("channel/help-reference_v1")},
+        {"role": "user", "content": "How do I configure TOAS?"},
+    ]
+    help_seen: list[list[dict]] = []
+    help_outcome = cli_session_commands.run_step(
+        generate_override=lambda msgs: (help_seen.append(msgs), {"role": "assistant", "content": "Use /config."})[1]
+    )
+    capsys.readouterr()
+    assert help_outcome.completed is True
+    assert help_seen == [help_inspected]
+    events_after_help = read_log(str(events_path))
+    assert [h["id"] for h in list_heads(events_after_help)] == [main_a["id"]]
+    help_heads = list_heads(events_after_help, channel="h-parity")
+    assert len(help_heads) == 1
+    assert [m["content"] for m in message_lineage(events_after_help, head_id=help_heads[0]["id"])] == [
+        "How do I configure TOAS?",
+        "Use /config.",
+    ]
+
+    # 2) meta profile main-edit reactivity: editing main updates <transcript> subject without re-appending side turns.
+    _write_session(
+        tmp_path,
+        "## TOAS:USER\n\nOriginal main prompt\n\n"
+        "## TOAS:ASSISTANT\n\nOriginal main reply\n\n"
+        "## TOAS:CHANNEL meta id=m-react\n"
+        "### TOAS:USER\n\nExplain this.\n",
+    )
+    meta_first = cli_session_commands.run_step(
+        generate_override=lambda _msgs: {"role": "assistant", "content": "First meta reply"}
+    )
+    capsys.readouterr()
+    assert meta_first.completed is True
+    first_meta_head = list_heads(read_log(str(events_path)), channel="m-react")[0]["id"]
+
+    edited_meta_session = (
+        "## TOAS:USER\n\nEdited main subject </transcript> & details\n\n"
+        "## TOAS:ASSISTANT\n\nOriginal main reply\n\n"
+        "## TOAS:CHANNEL meta id=m-react\n"
+        "### TOAS:USER\n\nExplain this.\n\n"
+        "### TOAS:ASSISTANT\n\nFirst meta reply\n\n"
+        "### TOAS:USER\n\nRe-evaluate now.\n"
+    )
+    _write_session(tmp_path, edited_meta_session)
+    meta_inspected = llm_input_messages(events_path=events_path, inspect_active_channel=True).messages
+    assert meta_inspected[0]["role"] == "system"
+    assert "Edited main subject &lt;/transcript&gt; &amp; details" in meta_inspected[0]["content"]
+    assert "Original main prompt" not in meta_inspected[0]["content"]
+    assert meta_inspected[1:] == [
+        {"role": "user", "content": "Explain this."},
+        {"role": "assistant", "content": "First meta reply"},
+        {"role": "user", "content": "Re-evaluate now."},
+    ]
+
+    meta_seen: list[list[dict]] = []
+    meta_second = cli_session_commands.run_step(
+        generate_override=lambda msgs: (meta_seen.append(msgs), {"role": "assistant", "content": "Second meta reply"})[1]
+    )
+    capsys.readouterr()
+    assert meta_second.completed is True
+    assert meta_seen == [meta_inspected]
+    events_after_meta = read_log(str(events_path))
+    assert [h["id"] for h in list_heads(events_after_meta)] == [main_a["id"]]
+    meta_heads = list_heads(events_after_meta, channel="m-react")
+    assert len(meta_heads) == 1
+    meta_lineage = message_lineage(events_after_meta, head_id=meta_heads[0]["id"])
+    assert [m["content"] for m in meta_lineage] == [
+        "Explain this.",
+        "First meta reply",
+        "Re-evaluate now.",
+        "Second meta reply",
+    ]
+    assert meta_lineage[2]["parent"] == first_meta_head
+
+
+def test_open_channel_escapes_channel_closer_and_isolates_model_selector(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+
+    # 1) Literal ## /TOAS:CHANNEL in assistant reply escapes on stdout/transcript, persists unescaped, and reparses open.
+    _write_session(tmp_path, "## TOAS:CHANNEL sidebar id=esc\n### TOAS:USER\nShow closer\n")
+    reply_text = "Here is the closer:\n## /TOAS:CHANNEL\nStill inside."
+    outcome = cli_session_commands.run_step(
+        generate_override=lambda _msgs: {"role": "assistant", "content": reply_text}
+    )
+    stdout = capsys.readouterr().out
+    assert "\\## /TOAS:CHANNEL" in stdout
+    assert outcome.transcript is not None
+    assert "\\## /TOAS:CHANNEL" in outcome.transcript
+
+    side_heads = list_heads(read_log(str(events_path)), channel="esc")
+    assert len(side_heads) == 1
+    assert side_heads[0]["content"] == reply_text
+
+    reparsed = parse_transcript_document(outcome.transcript)
+    assert reparsed.active_channel is not None
+    assert reparsed.active_channel.closed is False
+    assert reparsed.active_channel.turns[-1] == {"role": "assistant", "content": reply_text}
+
+    # 2) Literal /model select fixture-missing inside an open channel stays verbatim and never triggers model resolution.
+    _write_session(
+        tmp_path,
+        "## TOAS:USER\n\nMain conversation\n\n"
+        "## TOAS:CHANNEL sidebar\n\n"
+        "### TOAS:USER\n\n"
+        "```text\n/model select fixture-missing\n```\n",
+    )
+    inspected = llm_input_messages(events_path=events_path, inspect_active_channel=True).messages
+    seen_wire: list[list[dict]] = []
+
+    def _fake_generate(messages, **kwargs):
+        seen_wire.append(messages)
+        return {"role": "assistant", "content": "Literal text preserved."}
+
+    monkeypatch.setattr("toas.runtime.step_generation_runtime.generate_assistant_message", _fake_generate)
+    model_outcome = cli_session_commands.run_step()
+    capsys.readouterr()
+    assert model_outcome.completed is True
+    assert seen_wire == [inspected]
+    assert "/model select fixture-missing" in seen_wire[0][-1]["content"]
+
+    _write_session(
+        tmp_path,
+        "## TOAS:USER\n\nMain conversation\n\n"
+        "## TOAS:CHANNEL sidebar\n\n"
+        "### TOAS:USER\n\n"
+        "/model select fixture-missing\n",
+    )
+    inspected_unfenced = llm_input_messages(events_path=events_path, inspect_active_channel=True).messages
+    model_outcome_unfenced = cli_session_commands.run_step()
+    capsys.readouterr()
+    assert model_outcome_unfenced.completed is True
+    assert seen_wire[-1] == inspected_unfenced
+    assert seen_wire[-1][-1]["content"] == "/model select fixture-missing"

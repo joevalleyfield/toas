@@ -14,6 +14,7 @@ from ..graph import (
     message_lineage,
     project_llm_input_from_messages,
     read_log,
+    read_logical_history,
     write_llm_call_record,
     write_message_events,
 )
@@ -42,6 +43,7 @@ class ChannelProjection:
     kind: str
     authored_turns: list[dict[str, str]]
     request_turns: list[dict[str, str]]
+    explicit_id: bool = False
 
 
 @dataclass(frozen=True)
@@ -64,7 +66,8 @@ def build_channel_projection(
 ) -> ChannelProjection:
     if "continue" in channel.attributes:
         raise TranscriptChannelError("working input inspection for continued channels is pending")
-    channel_id = channel.attributes.get("id") or f"inline:{len(document.channels)}:{channel.kind}"
+    explicit_id_value = channel.attributes.get("id")
+    channel_id = explicit_id_value or f"inline:{len(document.channels)}:{channel.kind}"
     system_turns: list[dict[str, str]] = []
     profile = CHANNEL_PROFILES.get(channel.kind)
     if profile is not None:
@@ -86,6 +89,7 @@ def build_channel_projection(
         kind=channel.kind,
         authored_turns=authored_turns,
         request_turns=[*system_turns, *authored_turns],
+        explicit_id=bool(explicit_id_value),
     )
 
 
@@ -95,9 +99,17 @@ def resolve_channel_append_parent(
     channel_id: str,
     kind: str,
     authored_turns: list[dict[str, str]],
+    events_path: Path | None = None,
+    explicit_id: bool = False,
 ) -> tuple[int, str]:
     heads = list_heads(events, channel=channel_id)
     if not heads:
+        if (
+            explicit_id
+            and events_path is not None
+            and list_heads(read_logical_history(str(events_path)), channel=channel_id)
+        ):
+            raise ValueError(f"channel is sealed and cannot continue without rollover contract: {channel_id}")
         return 0, _VIRTUAL_ROOT_SENTINEL_ID
     for head in heads:
         if head.get("metadata", {}).get("channel_kind") != kind:
@@ -131,6 +143,8 @@ def persist_channel_turns(
             channel_id=projection.channel_id,
             kind=projection.kind,
             authored_turns=projection.authored_turns,
+            events_path=events_path,
+            explicit_id=projection.explicit_id,
         )
         base_meta = {"channel": projection.channel_id, "channel_kind": projection.kind}
         nodes_to_write: list[dict[str, Any]] = [
@@ -242,6 +256,8 @@ def run_channel_step(
         channel_id=projection.channel_id,
         kind=projection.kind,
         authored_turns=projection.authored_turns,
+        events_path=request.events_path,
+        explicit_id=projection.explicit_id,
     )
     projected_messages = project_llm_input_from_messages(projection.request_turns)
     tail_is_user = bool(projection.authored_turns) and projection.authored_turns[-1]["role"] == "user"

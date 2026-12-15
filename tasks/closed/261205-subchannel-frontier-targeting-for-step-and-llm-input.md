@@ -552,3 +552,37 @@ Landed the first end-to-end open-channel stepping slice (`src/toas/runtime/chann
   `### TOAS:USER` channel projections are recognized directly instead of being
   prefixed with an outer `## TOAS:ASSISTANT` header (`channel_projection_lane`
   in `tests/test_vim_plugin_local_host_projection_cases.py`).
+
+## Reconciliation & edge closure — 2026-12-15
+
+Closed remaining edge gaps on top of `8b475f4c`:
+
+- **Async `### TOAS:ASSISTANT` suppression parity (`src/toas/runtime/async_step_runtime_worker.py`)**:
+  `_is_rendered_assistant_projection` now matches both `## TOAS:ASSISTANT` and
+  `### TOAS:ASSISTANT` (with marker boundary check via regex),
+  fixing duplicate `projection_delta` emission on `reasoning_fallback` in `step_async`
+  open-channel runs. Verified end-to-end via `handle_request` (`step_async` + `watch`)
+  covering `session_text` disk override, normal inference, assistant-tail/empty
+  `### TOAS:USER` emission, and `reasoning_fallback` suppression.
+- **Sealed named channel refusal (`src/toas/runtime/channel_step.py`)**:
+  `resolve_channel_append_parent` now checks `read_logical_history(str(events_path))`
+  when `not heads` and the channel uses an explicit `id=<name>`, raising
+  `ValueError("channel is sealed and cannot continue without rollover contract: <id>")`
+  before inference and without mutating hot or segment files. Unnamed
+  `inline:<idx>:<kind>` channels remain unblocked after sealing.
+- **Profile parity, escaping, and model-selector isolation (`tests/test_channel_step.py`)**:
+  Verified `help` profile parity (`help-reference_v1` + zero main turns), `meta`
+  profile main-edit reactivity (updated `<transcript>` subject without re-appending
+  prior side turns), literal `## /TOAS:CHANNEL` escaping on stdout/transcript with
+  unescaped journal storage and open reparse, and verbatim `/model select fixture-missing`
+  isolation through real `GenerationRunner` / `resolve_model_invocation` (both fenced
+  and bare).
+- **Closure status**: All In Scope items and Acceptance Criteria 1–3 are satisfied.
+  Explicitly out-of-scope follow-ons (`continue=` composition, channel-native tool
+  calling, rich `help` / `meta` presets) and optional future cross-segment side-channel
+  rollover carryover / dedicated scoped mid-stream cancel probes remain non-blocking
+  follow-on work under `261205-inline-transcript-subchannels`.
+
+## Release Note
+
+Added open-channel `toas step` and `toas step --async` routing for `## TOAS:CHANNEL` frontiers (`sidebar`, `help`, and `meta`), isolating channel turns onto channel-scoped graph lineages, preserving `### TOAS:ASSISTANT` projections across Vim and async streaming, and refusing sealed explicit channel IDs before inference.

@@ -106,8 +106,8 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 - [x] Split into bounded implementation follow-ons:
   1. `261205-transcript-channel-block-parsing-and-rendering`
   2. `261205-graph-native-channel-side-branch-storage-and-lineage` (landed)
-  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (draft inspection landed; basic step ready)
-  4. `261205-help-and-meta-subchannel-projection-profiles` (inspection can start; step parity follows 3)
+  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (verified and closed)
+  4. `261205-help-and-meta-subchannel-projection-profiles` (verified and closed)
   5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (verified and closed)
 
 ## Out of Scope
