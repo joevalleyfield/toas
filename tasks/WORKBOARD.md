@@ -10,17 +10,16 @@
 Active work and immediate next steps (rolling window; closed work lives in
 `tasks/closed/` and `jj log`):
 
-- **Next ready slice (decided):** Implement 14-day pruning on `.toas/error.log`
-  and continuation + 14-day pruning on `.toas/scratch/` in
-  [local artifact retention](open/261214-local-artifact-retention-error-log-and-scratch.md).
-  Shell diagnostics now route to the single JSONL `.toas/error.log` sink with
-  numeric `ts`, unblocking timestamp-based retention.
-- **Reasoning follow-on:**
+- **Next independent investigation (decided):**
   [Model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md)
   prioritizes investigating plaintext Qwen reasoning and reduction after
   [journal reasoning retention](closed/261214-journal-reasoning-retention-and-retrieval.md)
   landed.
 - **Open operator decisions:**
+  - [Scratch spill lifetime](open/261214-local-artifact-retention-error-log-and-scratch.md#scratch-cleanup-needs-a-transcript-lifetime-decision)
+    needs a retirement boundary. CLI continuation can leave the predecessor
+    selected, and a configured transcript outside the session glob can still
+    read a spill.
   - [Unnamed sidebar stepping](open/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#append-editor-submission-and-retry-evidence)
     awaits confirmation on pre-edit append and refusal rules before shared
     preview and step routing.
@@ -32,11 +31,8 @@ Active work and immediate next steps (rolling window; closed work lives in
     open questions on ambiguous matches, retries after uncertain shell audit,
     and explicit historical source selection.
 - **Recent baseline context (2026-12-15):**
-  [Shell diagnostic routing](open/261214-local-artifact-retention-error-log-and-scratch.md#shell-diagnostic-routing)
-  now writes JSONL records with numeric `ts` to `.toas/error.log` (removing
-  the nested `.toas/.toas/error.log` sink). [Direct USER shell timeouts](open/260803-language-exec-fenced-block-lane.md#user-shell-timeout-results)
-  produce a failed result on the authored turn and stop the remainder of a
-  plan by default.
+  [Local artifact retention](open/261214-local-artifact-retention-error-log-and-scratch.md)
+  now expires timestamped error log entries once the size trigger is reached.
 
 ### Queue reading
 

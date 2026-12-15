@@ -88,7 +88,70 @@ tests cover the threshold, retention, and failed replacement.
 
 Scratch cleanup remains open under the same task.
 
+## Scratch cleanup needs a transcript lifetime decision
+
+Verified on `7aa43f27`. A successful CLI continuation creates a successor
+and appends its relationship. The predecessor remains the default transcript
+for plain `toas step`. Deleting a predecessor-only spill during continuation
+can break that very next step.
+
+In a fresh workspace, write `predecessor-still-readable` to
+`.toas/scratch/ib_predecessor.txt`. Use this `.toas/session.md`:
+
+~~~~markdown
+## TOAS:USER
+
+/compact
+
+## TOAS:ASSISTANT
+
+## Current Objective
+Probe continuation.
+
+## TOAS:USER
+
+```bash exec stdin=ib_predecessor
+cat
+```
+~~~~
+
+Run `toas session continue --name next --exclude-tail`, then
+`TOAS_RPC_MODE=off toas step`. The successor omits the spill reference,
+while the default step reads it successfully from the predecessor. The
+continuation relationship and the prior journal bytes survive the step.
+
+The age rule has the same ownership gap. In a separate workspace, set
+`[session]` / `transcript_path = "notes.md"` in `.toas/config.toml`.
+Put the same Bash fence in a USER turn in `notes.md` and date the spill
+15 days in the past. Run `toas session continue --predecessor .toas/session.md
+--name next --exclude-tail` against the compact fixture, with the final USER
+turn omitted from the predecessor. No `.toas/session*.md` references the
+spill. A fresh default step still reads it through `notes.md`. Reference
+discovery must recognize bare block IDs in addition to paths.
+
+**Operator decision**
+
+Does continuation retire the predecessor for spill
+retention even while the CLI can still select it, or keep references alive
+until explicit retirement? The existing contract records a successor
+relationship and separately defines what the next step selects.
+[Continuation contract](../../docs/compaction-projections.md),
+[step selection precedence](../../docs/capabilities.md#command-and-transcript-surfaces)
+
+**An idea of mine**
+
+Keep the predecessor and configured or bound transcripts'
+references alive until explicit retirement, because the next ordinary step can
+still select those transcripts. Before shipping the age rule, define the
+managed transcript set, including how independently selected `--session`
+paths count.
+Acceptance must cover both fresh-process cases above and preserve the existing
+append-only continuation record.
+
 ## Acceptance Criteria
+
+Scratch deletion criteria 3 and 4 remain provisional pending the transcript
+lifetime decision above.
 
 1. Writing to `error_log()` when `.toas/error.log` exceeds the prune threshold
    drops records with `ts` older than 14 days while preserving newer records
