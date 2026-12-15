@@ -147,33 +147,21 @@ These are freeform theme keywords that can be used as needed:
 
 ## Lifecycle Notes
 
-Stages are a progression one task goes through, not a classification of
-tasks. An inception task is an implementation-ready task that is not yet
-implementation-ready.
+A task moves through stages in one file, and can enter at any stage — in the
+extreme, straight to closed with its worked solution:
 
-- `inception` means a task captures a known pressure or intended future work
-  area before it is ready to declare an operating status, owner, sequence, or
-  implementation plan.
-- Inception tasks should be light. They should explain why the pressure exists
-  and what evidence would let the task leave inception.
-- Elaboration is the task's own work, not a follow-on's. Design truth,
-  rejected candidates, and confirmed facts land in this task's file by
-  refinement and replacement. An elaborated task should look visibly
-  different from the one that was filed.
-- Implementation-ready means the change request names an owner seam, has a
-  test story through a public entrypoint, and has acceptance criteria
-  describing the finished behavior rather than the design question.
-- Implementation progress is recorded in the task file as the change lands.
-- Exit means the task's acceptance criteria are met with evidence. Meeting
-  the design criteria of a task that has not yet been implemented does not
-  close it.
-- Do not pair `inception` with `active` or `parked` unless the task has been
-  explicitly promoted or deferred after a real triage pass.
-
-Task files are living documents: refine and replace their sections as
-understanding sharpens, and do not preserve a filed draft for its own sake.
-A follow-on exists to close a gap in code, docs, or tests -- not to
-continue the thinking this task should be doing.
+- **Inception:** A placeholder for an idea, pressure, or future work area. A
+  title-only file is legal; scope, motivation, and acceptance criteria can
+  wait until you have them. `active` or `parked` comes after a triage pass
+  promotes or defers the task.
+- **Elaboration:** Happens in place. As you investigate, overwrite the draft
+  with what you learned — decisions, ruled-out options, confirmed facts.
+- **Ready:** Names the owning seam, has a test story through a public
+  entrypoint, and states acceptance criteria as finished behavior.
+- **Execution and exit:** Record progress in the task file as changes land.
+  Finishing the design makes an unimplemented task ready; meeting its
+  acceptance criteria with evidence closes it. Follow-on tasks are for
+  concrete gaps in code, docs, or tests.
 
 ## Requirements Parent Pattern
 
