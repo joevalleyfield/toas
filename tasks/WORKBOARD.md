@@ -179,6 +179,7 @@ Neither dated vote is a literal current queue.
 - **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
 - **[T261213-unvalidated-target-generation-overlay-read-path]** Validate the target generation overlay read path
+- **[T261214-local-artifact-retention-error-log-and-scratch]** Time-bound `.toas/error.log` and prune `.toas/scratch/` on continuation and 14-day age
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 <!-- WORKBOARD:NOW:END -->
