@@ -10,8 +10,10 @@ Managed sections:
 """
 from __future__ import annotations
 
+import argparse
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +24,7 @@ TASKS_DIR = PROJECT_ROOT
 WORKBOARD_PATH = PROJECT_ROOT / "WORKBOARD.md"
 
 STALE_THRESHOLD_DAYS = 30
+CURRENT_FOCUS_MAX_LINES = 100
 
 NOW_START = "<!-- WORKBOARD:NOW:START -->"
 NOW_END = "<!-- WORKBOARD:NOW:END -->"
@@ -438,5 +441,68 @@ def sync() -> None:
         print(f"Stale tasks (>30 days no change): {', '.join(sorted(stale_ids, key=_sort_key))}")
 
 
-if __name__ == "__main__":
+def check_invariants(content: str, open_tasks: list[TaskRecord]) -> list[str]:
+    """Validate manual-section workboard invariants."""
+    errors: list[str] = []
+    open_ids = {task.id for task in open_tasks}
+    for root_id in extract_relationship_roots(content):
+        if root_id not in open_ids:
+            errors.append(
+                f"RELATIONSHIP_ROOTS contains non-open task `{root_id}`; "
+                "remove closed or missing roots."
+            )
+
+    lines = content.splitlines()
+    focus_start = next(
+        (idx for idx, line in enumerate(lines) if line.strip().startswith("### Current focus")),
+        None,
+    )
+    if focus_start is not None:
+        focus_end = len(lines)
+        for idx in range(focus_start + 1, len(lines)):
+            stripped = lines[idx].strip()
+            if stripped.startswith("### ") or stripped.startswith("## "):
+                focus_end = idx
+                break
+        section_lines = lines[focus_start:focus_end]
+        while section_lines and not section_lines[-1].strip():
+            section_lines.pop()
+        if len(section_lines) > CURRENT_FOCUS_MAX_LINES:
+            errors.append(
+                f"`### Current focus` has {len(section_lines)} lines "
+                f"(limit {CURRENT_FOCUS_MAX_LINES}); prune closed changelog entries."
+            )
+    return errors
+
+
+def check() -> int:
+    if not WORKBOARD_PATH.exists():
+        print(f"Error: {WORKBOARD_PATH} not found.", file=sys.stderr)
+        return 1
+    content = WORKBOARD_PATH.read_text(encoding="utf-8")
+    open_tasks = get_open_tasks()
+    errors = check_invariants(content, open_tasks)
+    if errors:
+        for err in errors:
+            print(f"Workboard invariant failed: {err}", file=sys.stderr)
+        return 1
+    print("Workboard invariants passed.")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Sync or check tasks/WORKBOARD.md.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Validate workboard invariants without rewriting tasks/WORKBOARD.md.",
+    )
+    args = parser.parse_args()
+    if args.check:
+        return check()
     sync()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

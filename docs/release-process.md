@@ -37,13 +37,22 @@ Examples:
 
 ## Cadence
 
-Default release cadence:
+Release reviews are driven by a mechanical tripwire evaluated at the start of
+the PM-engineering cycle (`uv run python scripts/release_tripwire.py`):
 
-- weekly release review
+- **Time leg:** `>= 7` days since the latest release tag **and** `>= 1`
+  `feat`/`fix` commit landed since that tag, **or**
+- **Volume leg:** `>= 20` tasks closed (added under `tasks/closed/`) since the
+  latest release tag.
+
+When the tripwire fires, the PM-engineering cycle is authorized to run the
+release gate, write the release notes and review record, and cut the next
+`MINOR`/`PATCH` tag inside the current epoch autonomously without blocking on
+manual operator initiation. Epoch bumps remain an explicit operator decision.
 
 Additional release reviews are allowed:
 
-- after a milestone-worthy coherent slice lands before the next weekly review
+- after a milestone-worthy coherent slice lands before the tripwire fires
 
 Not every review must produce a release. Each review should record one of:
 

@@ -13,10 +13,14 @@ Keep the project's direction, task effort, and operator documentation aligned.
 ### Do
 
 Read AGENTS.md and the [task workflow](../tasks/README.md). Check the
-[workboard](../tasks/WORKBOARD.md) and local intake. Use the previous run's
-handoff, when available, to identify what to revisit. Check `jj` history,
-the working copy, relevant tasks, and newly landed changes before carrying
-forward a prior priority.
+[workboard](../tasks/WORKBOARD.md) and local intake. Run
+`uv run python scripts/release_tripwire.py` to check whether a release review
+is due (7+ days with >= 1 `feat`/`fix` commit, or >= 20 closed tasks since the
+last tag); when due, run the release gate in [release-process.md](release-process.md)
+and cut the next tag inside the current epoch autonomously before picking new
+feature work. Use the previous run's handoff, when available, to identify what
+to revisit. Check `jj` history, the working copy, relevant tasks, and newly
+landed changes before carrying forward a prior priority.
 
 Review the [vision](vision.md), [roadmap](roadmap.md), and [README](../README.md)
 against current effort and workflows. Recheck their alignment in depth when
@@ -25,7 +29,11 @@ should name operator problems, the roadmap should carry distinct sequencing
 decisions, the workboard should explain focus and blockers, and the README
 should emphasize workflows operators can use today.
 
-Record current focus and its rationale in manual triage. Correct evidence-backed
+Record current focus and its rationale in manual triage as a rolling window:
+replace or rotate `### Current focus` rather than appending closed history
+(closed work already lives in `tasks/closed/` and `jj log`). Remove closed
+roots from `RELATIONSHIP_ROOTS` and verify invariants with
+`uv run python tasks/scripts/sync_workboard.py --check`. Correct evidence-backed
 drift within established direction and sync generated workboard sections using
 the repository procedure. If the roadmap duplicates the workboard, identify
 the distinct decisions it still carries and recommend whether to keep, shorten,
