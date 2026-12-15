@@ -28,11 +28,11 @@ request without changing the append parent.
 
 ## In Scope
 
-- [ ] Detect an open `## TOAS:CHANNEL` at the transcript frontier and route `step` through the existing turn cadence using scoped `### TOAS:*` markers:
+- [x] Detect an open `## TOAS:CHANNEL` at the transcript frontier and route `step` through the existing turn cadence using scoped `### TOAS:*` markers:
   - `### TOAS:USER` (or unadorned preamble) → run inference and append `### TOAS:ASSISTANT`.
   - Non-tool-calling `### TOAS:ASSISTANT` → append blank `### TOAS:USER`.
-- [ ] Ensure `step` on a main-thread frontier ignores closed `## TOAS:CHANNEL ...` blocks (closed stays sealed).
-- [ ] Route `toas llm-input` to project the active open channel when the frontier is inside one (human-friendly counterpart to `--preview-request`).
+- [x] Ensure `step` on a main-thread frontier ignores closed `## TOAS:CHANNEL ...` blocks (closed stays sealed).
+- [x] Route `toas llm-input` to project the active open channel when the frontier is inside one (human-friendly counterpart to `--preview-request`).
 
 ## Out of Scope
 
@@ -515,3 +515,35 @@ records the verified ordinary-chat fix. The real stdio host reproduced the
 original defect using a gated Gemini REST stream at `36cb13c7`. Scoped
 cancellation and retry still need verification once sidebar execution is
 available.
+
+## Open-channel `toas step` vertical slice — 2026-12-15
+
+Landed the first end-to-end open-channel stepping slice (`src/toas/runtime/channel_step.py`,
+`src/toas/operator_api.py`, `src/toas/runtime/step_context_runtime.py`,
+`src/toas/cli_session_commands.py`, `tests/test_channel_step.py`):
+
+- **Shared projection (`build_channel_projection`)**: `toas llm-input` and
+  `toas step` / `toas step --preview` now share one projection path for
+  `sidebar`, `help`, and `meta` channels, resolving model/endpoint settings
+  from the active main lineage while keeping main-thread native tools out of
+  channel requests.
+- **Turn cadence & durable side-branch persistence**:
+  - `### TOAS:USER` (or unadorned preamble) runs inference through
+    `GenerationRunner.generate_state_packet`, normalizes the inner marker to
+    `### TOAS:ASSISTANT` (preserving turn telemetry stamps), persists unmatched
+    side turns + `llm_call` audit under `journal_write_lock` with explicit
+    parentage (`n0` for fresh channels or longest matched side-prefix tip on
+    continuation/edit branching), and emits via the normal projection/streaming
+    callbacks.
+  - Assistant-tail or empty open channels persist any unmatched authored edit
+    and emit a blank `### TOAS:USER` prompt without calling the model.
+  - Closing the channel (`## /TOAS:CHANNEL`) resumes the main thread without
+    leaking side turns into main `llm-input` or main `list_heads`.
+- **Refusal defaults (decided (cycle))**: distinct-parent lineage ties, kind
+  mismatches, `continue=` attributes, and `--infer-from` refuse before
+  inference and append zero journal records.
+- **Verification**: Full `./scripts/check.sh` passed (4,917 passed, 9 skipped,
+  100.00% coverage across 193 files, 17 acceptance scenarios, Ruff, Mypy,
+  workboard invariants, and design-metric ratchet with 5 lowered ceilings).
+  Live CLI smoke confirmed `toas llm-input`, `toas step --preview`, and empty
+  `toas step` on `meta` and `help` channels.

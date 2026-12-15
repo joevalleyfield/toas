@@ -89,7 +89,8 @@ _STEP_DIRECTIVE_RE = re.compile(r"\s*/step(?: +\s*(?P<count>[0-9]+))?\s*")
 def extract_frontier_step_directive(transcript: str) -> tuple[int | None, str]:
     """Remove authored /step directives from the main frontier and return its budget."""
     document = parse_transcript_document(transcript)
-    document.require_closed_channels()
+    if document.active_channel is not None:
+        return None, transcript
     role = document.main_turns[-1]["role"] if document.main_turns else None
     source_lines = document.frontier_source_lines[1:] if role else document.frontier_source_lines
     lines = transcript.splitlines(keepends=True)

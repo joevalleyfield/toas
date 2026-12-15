@@ -14,6 +14,7 @@ from .graph import (
     write_llm_call_record,  # noqa: F401
 )
 from .graph_message_edges import closed_state_episode_ranges
+from .runtime.channel_step import ChannelStepRequest, run_active_channel_step
 from .runtime.executable_grants import ExecutableGrantDenial, executable_grant_pause
 from .runtime.model_invocation_contracts import GenerationCompletion
 from .runtime.session_file_edges import (
@@ -42,14 +43,16 @@ from .runtime.step_options import (
 )
 from .runtime.step_result_runtime import persist_step_outputs_runtime
 from .tools_cluster.rendering import active_single_turn_ephemeral, collect_result_spill_telemetry
-from .transcript import _lcp, extract_transcript_title, parse_transcript, render_transcript
+from .transcript import (
+    _lcp,
+    extract_transcript_title,
+    parse_transcript,
+    parse_transcript_document,
+    render_transcript,
+)
 
 write_text_with_newline_style = _write_text_with_newline_style
-
 _build_step_cli_deps = build_step_cli_deps
-
-
-
 
 
 def _derive_best_prefix_head_id(*, events: list[dict], normalized_transcript: str) -> str | None:
@@ -235,43 +238,47 @@ def run_step(
         from .operator_api import step_bounded
 
         return step_bounded(
-            max_turns=effective_max_turns,
-            offline=offline,
-            pause_on_grant_denial=pause_on_grant_denial,
-            generate=generate_override,
-            preview=preview,
-            preview_request_pretty=preview_request_pretty,
-            preview_response=preview_response,
-            stdin_mode=stdin_mode,
-            control=control,
-            session_path=session_path,
-            session_text=normalized_transcript,
-            stream_stdout_enabled=stream_stdout_enabled,
-            stream_thinking_enabled=stream_thinking_enabled,
-            stream_prompt_progress_enabled=stream_prompt_progress_enabled,
-            llm_stream_mode=llm_stream_mode,
+            max_turns=effective_max_turns, offline=offline, pause_on_grant_denial=pause_on_grant_denial,
+            generate=generate_override, preview=preview, preview_request_pretty=preview_request_pretty,
+            preview_response=preview_response, stdin_mode=stdin_mode, control=control,
+            session_path=session_path, session_text=normalized_transcript,
+            stream_stdout_enabled=stream_stdout_enabled, stream_thinking_enabled=stream_thinking_enabled,
+            stream_prompt_progress_enabled=stream_prompt_progress_enabled, llm_stream_mode=llm_stream_mode,
             debug_prompt_progress_enabled=debug_prompt_progress_enabled,
             debug_prompt_progress_file=debug_prompt_progress_file,
-            on_llm_answer_delta=on_llm_answer_delta,
-            on_llm_reasoning_delta=on_llm_reasoning_delta,
-            on_llm_prompt_progress=on_llm_prompt_progress,
-            on_llm_stream_open=on_llm_stream_open,
-            on_llm_completion=on_llm_completion,
-            on_projection_nodes=on_projection_nodes,
-            on_projection_delta=on_projection_delta,
-            infer_from=infer_from,
-            run_step_fn=run_step,
+            on_llm_answer_delta=on_llm_answer_delta, on_llm_reasoning_delta=on_llm_reasoning_delta,
+            on_llm_prompt_progress=on_llm_prompt_progress, on_llm_stream_open=on_llm_stream_open,
+            on_llm_completion=on_llm_completion, on_projection_nodes=on_projection_nodes,
+            on_projection_delta=on_projection_delta, infer_from=infer_from, run_step_fn=run_step,
         )
 
-    turns = parse_transcript(normalized_transcript)
+    document = parse_transcript_document(normalized_transcript)
+    if document.active_channel is not None:
+        return run_active_channel_step(
+            ChannelStepRequest(
+                deps, events_path, events, document, normalized_transcript,
+                PreviewOptions(preview, preview_request_pretty, preview_response),
+                StreamCallbacks(
+                    on_projection_nodes, on_projection_delta, on_llm_answer_delta,
+                    on_llm_reasoning_delta, on_llm_prompt_progress, on_llm_stream_open, on_llm_completion,
+                ),
+                StreamOptions(
+                    stream_stdout_enabled, stream_thinking_enabled, stream_prompt_progress_enabled,
+                    llm_stream_mode, debug_prompt_progress_enabled, debug_prompt_progress_file,
+                ),
+                generate_override, _preview_request_display,
+            ),
+            infer_from=infer_from,
+        )
+
+    turns = document.main_turns
     state_turn_indices = [
         index for index, turn in enumerate(turns)
         if turn.get("role") in {"state", "state-diff"}
     ]
     episode_closed = False
     if state_turn_indices:
-        last_state_idx = state_turn_indices[-1]
-        episode_closed = any(last_state_idx in episode for episode in closed_state_episode_ranges(turns))
+        episode_closed = any(state_turn_indices[-1] in episode for episode in closed_state_episode_ranges(turns))
         if not episode_closed:
             if preview_mode:
                 deps.ensure_file(events_path)
@@ -331,26 +338,17 @@ def run_step(
             head_id=step_head_id,
             lineage_ids=step_lineage_ids,
         )
-        generation_runner.on_llm_answer_delta = on_llm_answer_delta
-        generation_runner.on_llm_reasoning_delta = on_llm_reasoning_delta
-        generation_runner.on_llm_prompt_progress = on_llm_prompt_progress
-        generation_runner.on_llm_stream_open = on_llm_stream_open
-        generation_runner.on_llm_completion = on_llm_completion
+        StreamCallbacks(
+            on_projection_nodes, on_projection_delta, on_llm_answer_delta,
+            on_llm_reasoning_delta, on_llm_prompt_progress, on_llm_stream_open, on_llm_completion,
+        ).apply_to_runner(generation_runner)
     except RuntimeError as exc:
         raise SystemExit(f"failed to resolve llm api key: {exc}") from exc
 
-    if stream_stdout_enabled is not None:
-        generation_runner.stream_stdout_enabled = stream_stdout_enabled
-    if stream_thinking_enabled is not None:
-        generation_runner.stream_thinking_enabled = stream_thinking_enabled
-    if stream_prompt_progress_enabled is not None:
-        generation_runner.stream_prompt_progress_enabled = stream_prompt_progress_enabled
-    if llm_stream_mode is not None:
-        generation_runner.llm_stream_mode = llm_stream_mode
-    if debug_prompt_progress_enabled is not None:
-        generation_runner.debug_prompt_progress_enabled = debug_prompt_progress_enabled
-    if debug_prompt_progress_file is not None:
-        generation_runner.debug_prompt_progress_file = debug_prompt_progress_file
+    StreamOptions(
+        stream_stdout_enabled, stream_thinking_enabled, stream_prompt_progress_enabled,
+        llm_stream_mode, debug_prompt_progress_enabled, debug_prompt_progress_file,
+    ).apply_to_runner(generation_runner)
 
     runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
     preview_captured = False
