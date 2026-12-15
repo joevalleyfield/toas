@@ -38,3 +38,7 @@ Commit `6569c497` (`fix(policy): apply session shell grants from adopted declara
 - `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost uv run pytest tests/acceptance -m acceptance --no-cov -q`: 17 passed (1.55s)
 - `uv run ruff check src tests`: All checks passed
 - `uv run mypy`: Success: no issues found in 192 source files
+
+## Release Note
+
+Fixed `## TOAS:USER` `Shell policy:` declarations to proceed to model generation instead of returning empty consequences while keeping `## TOAS:CONTROL` declarations non-generating and excluded from model input.
