@@ -73,17 +73,9 @@ Each invocation:
 2. aligns that proposal against history
 3. resolves exactly one layer of consequence from transcript frontier
 
-The supporting CLI surface exists to inspect, select, and project around that core behavior.
-
-Current commands:
-- `toas step`
-- `toas heads`
-- `toas transcript [head_id]`
-- `toas llm-input [head_id]`
-- `toas prompt <kind>/<version>`
-- `toas prompts [prefix]`
-- `toas history [limit]`
-- `toas daemon [start|stop|status]`
+The supporting CLI surface exists to inspect, select, and project around that
+core behavior (see `docs/capabilities.md` for the current shipped command and
+transcript-control surface).
 
 Execution contract:
 - `step` execution is transcript-frontier authoritative.

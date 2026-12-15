@@ -96,14 +96,16 @@ Projection behavior:
 ## Command And Transcript Surfaces
 
 Primary CLI surfaces include:
-- stepping: `toas step`, `toas step --async`, `toas watch`, `toas cancel`
+- session creation: `toas new [slug] [--edit] [--lf]`
+- stepping: `toas step [--session <path>]`, `toas step N --offline`, `toas step --async`, `toas watch <run_id> [--offset <n>] [--follow]`, `toas cancel <run_id>`
 - replay harness: `toas replay-script <script_path> [--output <path>] [--dry-run]`
-- lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas index rebuild`
+- lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas graph`, `toas reasoning [message_ref]`, `toas spill telemetry [events_path] [--json]`, `toas index rebuild`
   `toas history` is the bounded root-to-head lineage view; `toas heads` is the compact leaf-set view over the selected history graph.
 - intent inspection: `toas intents`
 - prompt surfaces: `toas prompts [prefix]` browses assets and
-  `toas prompt <ref>` renders an asset
+  `toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]` renders an asset
 - continuation: `toas session continue` and Vim `:ToasContinue`
+- session host lifecycle: `toas host serve [--owner-pid <pid>] [--session <path>]`, `toas host stop [--workdir <path>] [--owner-kind <editor|shell>] [--owner-id <id>]`
 - daemon compatibility transport: `toas daemon start|stop|status`
 - backend lifecycle: `toas backend start|stop|restart|status` (currently daemon RPC backed; runtime-owned local lifecycle is tracked under `260614-runtime-owned-backend-lifecycle-architecture`)
 
@@ -184,11 +186,13 @@ harvester.
 ## Tooling And Execution Capabilities
 
 Built-in tool layer includes bounded model-addressable capabilities such as:
-- shell execution (bounded policy lane)
-- file and search/edit helpers (for example `read_file`, `search`, `replace_block`, `write_file`, `replace_range`)
-- structure and echo helpers (`get_structure`, `echo_block`)
+- shell execution (`exec` direct-argv with unadvertised `shell` alias, plus `shell_script`, bounded by grants/policy)
+- file and search/edit helpers (`read_file`, `search`, `find`, `replace_block`, `apply_patch`, `write_file`, `replace_range`)
+- structure and echo helpers (`get_structure`, `code_survey`, `echo_block`)
 - capability introspection (`capability_help`) for compact topic/tool detail during active runs
 - procedure invocation (`procedure`) for reusable named multi-step repo workflows
+- executable Markdown fences (`bash exec`, `python exec`, `replace`, with `cwd=`, `stdin=`, `out=`, `err=`, `append_out=`, `append_err=`, `timeout_s=`, `continue_on_error=`, and `max_lines`/`max_bytes`/`max_line_length` bounds)
+- configurable shell runtime (`[runtime] shell_runtime = [...]`) for shell scripts and user commands requiring shell syntax
 
 Imported file-like payloads project as Markdown code fences with language, `path=...`, and quiet `source=...` metadata when the renderer can identify a single source.
 
@@ -227,7 +231,8 @@ Shell grant policy:
 Transport/runtime surfaces:
 - daemon-backed async run/watch/cancel
 - Unix socket and Windows transport support
-- Vim persistent channel integration as transport optimization
+- Vim persistent channel integration (`vim/plugin/toas.vim`: `:ToasStep`, `:ToasStepAsync`, `:ToasWatch`, `:ToasCancel`, `:ToasContinue`, `:ToasChannelFolds`) as transport optimization
+- bounded offline stepping (`toas step N --offline`) with `runtime.command_error_recovery` (`"offline"` default, `"enabled"`, `"disabled"`) and permission-pause handoff via local decision inbox/waiter
 
 Async primary-surface ownership and cutover controls:
 - `step` (sync):
@@ -270,8 +275,9 @@ Prompt-guidance starter recipes (operator presets):
   - `/config unset prompt.constraints`
 
 Generation/runtime capabilities:
-- OpenAI-compatible backend integration
-- config-backed generation policy controls (including thinking mode)
+- OpenAI-compatible and Gemini REST backend integration
+- tool advertisement lane (`capability_advertisement.lane`: `text-callable`, `native`, or `none`) governing both seed prompt teaching and advertised tool schemas
+- config-backed generation policy controls (thinking mode, scalar effort level, `llama-server` cache hints `id_slot`/`cache_prompt`, and `storage.reasoning_retention` = `full`|`presence`|`none`)
 - bounded retry behavior with transient/permanent error classification
 - per-attempt `llm_call` durability and metadata
   - optional stream-projection lanes under runtime policy:

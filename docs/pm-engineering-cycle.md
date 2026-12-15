@@ -29,10 +29,12 @@ forward a prior priority.
 
 Review the [vision](vision.md), [roadmap](roadmap.md), and [README](../README.md)
 against current effort and workflows. Recheck their alignment in depth when
-landed work changes an operator workflow or project direction. The vision
-should name operator problems, the roadmap should carry distinct sequencing
-decisions, the workboard should explain focus and blockers, and the README
-should emphasize workflows operators can use today.
+landed work changes an operator workflow or project direction. Keep the doc
+boundaries sharp: the vision names operator problems and invariants (no command
+inventories), the roadmap carries distinct sequencing decisions, the workboard
+explains focus and blockers, the README stays a scannable guide to workflows
+operators use today (~200–250 lines), and exhaustive CLI/config/surface
+reference belongs in [capabilities.md](capabilities.md).
 
 Record current focus and its rationale in manual triage as a rolling window:
 replace or rotate `### Current focus` rather than appending closed history
