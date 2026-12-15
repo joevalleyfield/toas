@@ -767,6 +767,31 @@ The full check passed 4,904 tests with nine skips and 100% statement
 coverage, 17 acceptance scenarios, Ruff, mypy, the workboard check, and
 the design-metrics ratchet.
 
+## USER shell timeout results
+
+Verified on `3b2fa680` and after the stdin fix. In a fresh workspace, write
+this turn to `.toas/session.md` and run `TOAS_RPC_MODE=off toas step`.
+
+~~~~markdown
+## TOAS:USER
+
+```bash exec timeout_s=1
+exec sleep 3
+```
+~~~~
+
+The CLI exits 1 with a Python traceback and leaves no tool request or
+result in the journal. Add `out=out.txt` to the same fence in another
+fresh workspace. The CLI returns a structured `[ERROR] shell_script`
+timeout result and journals both the request and the failed result.
+
+Decided (cycle). Use the direct USER launch and result path to record and
+render a structured timeout with or without output destinations. A fresh
+CLI regression should verify the timeout message, paired request and
+failed result on the authored turn, and the unchanged transcript and prior
+journal prefix. Check that a later action in the same plan stays unexecuted
+under the default stop-on-failure behavior.
+
 ## Bash fence sequencing after a nonzero exit (2026-12-14)
 
 Verified on `d4bb244c` in a fresh workspace. Create `.toas/config.toml`

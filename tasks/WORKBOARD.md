@@ -10,11 +10,10 @@
 Active work and immediate next steps (rolling window; closed history lives in
 `tasks/closed/` and `jj log`):
 
-- **Next ready slice (decided):** Check
-  [stdin delivery on USER Bash](open/260803-language-exec-fenced-block-lane.md#user-bash-stdin-delivery).
-  The journal records the resolved input, but the child reads EOF. Deliver
-  that input through the direct USER runner and verify the resulting stream
-  against the request.
+- **Next ready slice (decided):** [Journal direct USER shell timeouts](open/260803-language-exec-fenced-block-lane.md#user-shell-timeout-results).
+  A plain USER Bash fence times out with a traceback and no tool facts.
+  Adding an output destination produces a structured failure. Record the
+  timeout against the authored turn in either form.
 - **Reasoning follow-on:**
   [Model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md)
   prioritizes investigating plaintext Qwen reasoning and reduction after
@@ -32,9 +31,9 @@ Active work and immediate next steps (rolling window; closed history lives in
     open questions on ambiguous matches, retries after uncertain shell audit,
     and explicit historical source selection.
 - **Recent baseline context (2026-12-14):**
-  [USER Bash and YAML output destinations](open/260803-language-exec-fenced-block-lane.md#user-shell-output-destinations)
-  and [assistant Bash nonzero-exit sequencing](open/260803-language-exec-fenced-block-lane.md#bash-fence-sequencing-after-a-nonzero-exit-2026-12-14)
-  are landed and verified.
+  [USER Bash and YAML stdin](open/260803-language-exec-fenced-block-lane.md#user-bash-stdin-delivery)
+  now reaches the child. The streaming runner also handles a child that
+  writes a pipeful before reading.
 
 ### Queue reading
 
