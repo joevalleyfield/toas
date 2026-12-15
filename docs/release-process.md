@@ -195,6 +195,11 @@ It projects per-task `## Release Note` sections from tasks closed since the
 latest tag alongside `feat`/`fix` commits so closure-time prose flows directly
 into the release draft without accumulating on `tasks/WORKBOARD.md`.
 
+Treat that output as raw input rather than the finished artifact. Bias toward
+distilling related tasks and commits into a coherent summary and thematic
+highlights (and dropping the raw commit inventory), with wide latitude to
+organize, merge, or reframe the material so it reads clearly for an operator.
+
 Examples:
 
 - `docs/releases/1.0.3.2.md`
