@@ -547,3 +547,8 @@ Landed the first end-to-end open-channel stepping slice (`src/toas/runtime/chann
   workboard invariants, and design-metric ratchet with 5 lowered ceilings).
   Live CLI smoke confirmed `toas llm-input`, `toas step --preview`, and empty
   `toas step` on `meta` and `help` channels.
+- **Vim plugin projection fix**: Updated `vim/plugin/toas.vim` turn-marker
+  regexes (`^## TOAS:` -> `^#\{2,3\} TOAS:`) so `### TOAS:ASSISTANT` and
+  `### TOAS:USER` channel projections are recognized directly instead of being
+  prefixed with an outer `## TOAS:ASSISTANT` header (`channel_projection_lane`
+  in `tests/test_vim_plugin_local_host_projection_cases.py`).

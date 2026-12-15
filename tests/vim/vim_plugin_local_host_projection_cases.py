@@ -103,6 +103,18 @@ def _scenario_config(scenario: str) -> tuple[str, str, str, str]:
             event,
             "## TOAS:STATE/2",
         )
+    if scenario == "channel_projection_lane":
+        event = (
+            "{'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 1, "
+            "'payload': {'text': \"### TOAS:ASSISTANT [stamp]\\n\\nChannel answer\\n\\n\", "
+            "'projection': {'source': 'runtime_step', 'target': 'transcript', 'format': 'rendered_transcript', 'mode': 'append'}}}"
+        )
+        return (
+            "rchannelprojection1",
+            "## TOAS:CHANNEL help\n\nHow do I turn on prompt streaming?\n",
+            event,
+            "### TOAS:ASSISTANT [stamp]",
+        )
     if scenario == "tool_python_code_block_wrapper":
         return (
             "rtoolpyblock1",
@@ -777,6 +789,14 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 and "## TOAS:STATE/1" in result.get("text", "")
                 and required_text in result.get("text", "")
                 and "## TOAS:ASSISTANT" not in result.get("text", "")
+            )
+        if scenario == "channel_projection_lane":
+            lines = result.get("text", "").splitlines()
+            ok = (
+                result.get("run_id", "") == run_id
+                and result.get("status") == "succeeded"
+                and required_text in lines
+                and not any(line.startswith("## TOAS:ASSISTANT") for line in lines)
             )
         if scenario in {"tool_python_code_block_wrapper", "tool_prose_annotation_wrapper"}:
             ok = result.get("text", "") == ""

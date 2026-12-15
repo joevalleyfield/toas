@@ -1165,7 +1165,7 @@ function! s:toas_apply_watch_events(run_id, events) abort
             let s:toas_run_replacement_projection[a:run_id] = 1
           endif
           if l:replaces_answer
-                \ || l:event_text =~# '\%(^\|\n\)## TOAS:ASSISTANT\%([/ \t]\|\n\|$\)'
+                \ || l:event_text =~# '\%(^\|\n\)#\{2,3\} TOAS:ASSISTANT\%([/ \t]\|\n\|$\)'
             " The next LLM start opens a new turn. Until then, this answer
             " is complete and any remaining streamed text is provisional.
             let s:toas_run_answer_projected[a:run_id] = 1
@@ -1255,13 +1255,13 @@ function! s:toas_run_display_text(run_id) abort
   let l:formatted_active = ''
   if l:active !=# ''
     if l:kind ==# 'llm'
-      if l:active !~# '^## TOAS:'
+      if l:active !~# '^#\{2,3\} TOAS:'
         let l:formatted_active = "## TOAS:ASSISTANT\n\n" . l:active
       else
         let l:formatted_active = l:active
       endif
     elseif l:kind ==# 'tool'
-      if l:active !~# '^## TOAS:' && l:active !~# '^#\{2,3\} RESULT\>'
+      if l:active !~# '^#\{2,3\} TOAS:' && l:active !~# '^#\{2,3\} RESULT\>'
         let l:formatted_active = "## TOAS:USER\n\n### RESULT\n\n" . l:active
       else
         let l:formatted_active = l:active
@@ -1425,7 +1425,7 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
   let l:i = len(a:lines) - 1
   while l:i >= 0
     let l:line = trim(a:lines[l:i])
-    if l:line =~# '^## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>' || l:line =~# '^#\{2,3\} RESULT\>'
+    if l:line =~# '^#\{2,3\} TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>' || l:line =~# '^#\{2,3\} RESULT\>'
       let l:start = l:i + 1
       break
     endif
@@ -1545,7 +1545,7 @@ endfunction
 
 function! s:toas_render_run_body_lines(text) abort
   let l:text = substitute(a:text, '\r', '', 'g')
-  if l:text =~# '^#\{2,3\} RESULT\>' && l:text !~# '^## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
+  if l:text =~# '^#\{2,3\} RESULT\>' && l:text !~# '^#\{2,3\} TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
     let l:text = "## TOAS:USER\n\n" . l:text
   endif
   let l:lines = split(l:text, "\n", 1)
@@ -1565,7 +1565,7 @@ function! s:toas_extract_final_projection(text) abort
   if l:start >= len(l:lines)
     return l:text
   endif
-  if l:lines[l:start] =~# '^## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>' || l:lines[l:start] =~# '^#\{2,3\} RESULT\>'
+  if l:lines[l:start] =~# '^#\{2,3\} TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>' || l:lines[l:start] =~# '^#\{2,3\} RESULT\>'
     return join(l:lines[l:start:], "\n")
   endif
   return l:text
@@ -1586,7 +1586,7 @@ function! s:toas_trim_streamed_tool_prefix(text, lane) abort
   endif
   let l:i = l:start + 1
   while l:i < len(l:lines)
-    if l:lines[l:i] =~# '^## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>' || l:lines[l:i] =~# '^#\{2,3\} RESULT\>'
+    if l:lines[l:i] =~# '^#\{2,3\} TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>' || l:lines[l:i] =~# '^#\{2,3\} RESULT\>'
       return join(l:lines[l:i :], "\n")
     endif
     let l:i += 1
@@ -1604,12 +1604,12 @@ function! s:toas_trim_hallucinated_follow_on_turns(text, lane) abort
   while l:start < len(l:lines) && l:lines[l:start] =~# '^\s*$'
     let l:start += 1
   endwhile
-  if l:start < len(l:lines) && (l:lines[l:start] =~# '^## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>' || l:lines[l:start] =~# '^#\{2,3\} RESULT\>')
+  if l:start < len(l:lines) && (l:lines[l:start] =~# '^#\{2,3\} TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>' || l:lines[l:start] =~# '^#\{2,3\} RESULT\>')
     return l:text
   endif
   let l:i = l:start + 1
   while l:i < len(l:lines)
-    if l:lines[l:i] =~# '^## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
+    if l:lines[l:i] =~# '^#\{2,3\} TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
       return join(l:lines[: l:i - 1], "\n")
     endif
     let l:i += 1
@@ -1634,7 +1634,7 @@ function! s:toas_ensure_projection_for_lane(text, lane) abort
     let l:start += 1
   endwhile
   if l:start < len(l:lines)
-    if l:lines[l:start] =~# '^## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
+    if l:lines[l:start] =~# '^#\{2,3\} TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
       return join(l:lines[l:start:], "\n")
     endif
     if l:lines[l:start] =~# '^#\{2,3\} RESULT\>'

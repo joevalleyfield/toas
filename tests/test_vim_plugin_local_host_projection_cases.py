@@ -104,6 +104,16 @@ def test_local_host_state_projection_lane_preserves_state_header_without_assista
     assert "## TOAS:ASSISTANT" not in result["text"]
 
 
+def test_local_host_channel_projection_preserves_inner_assistant_without_outer_header():
+    result = _run("channel_projection_lane")
+    assert result["run_id"] == "rchannelprojection1"
+    assert result["status"] == "succeeded"
+    assert result["transport"] == "local_host_async"
+    lines = result["text"].splitlines()
+    assert "### TOAS:ASSISTANT [stamp]" in lines
+    assert not any(line.startswith("## TOAS:ASSISTANT") for line in lines)
+
+
 def test_python_code_block_does_not_seed_tool_identity():
     result = _run("tool_python_code_block_wrapper")
     assert result["text"] == ""
