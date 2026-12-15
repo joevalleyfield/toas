@@ -231,7 +231,7 @@ surface the actual seam.
   one seam has a clear owner, acceptance shape, and test story.
 ## Verification
 
-Run the full check (pytest with 100% coverage, acceptance tests, `ruff`, and `mypy`) before committing:
+Run the full check (pytest with 100% coverage, acceptance tests, `ruff`, `mypy`, workboard invariants, and Pylint design-metric ratchet) before committing:
 
 ```bash
 ./scripts/check.sh
@@ -291,20 +291,26 @@ templates, protocol representations, or CLI output:
    Evaluate the artifact critically as an operator before concluding that the
    work is complete.
 
-### Reading the 100% Coverage Signal
+### Reading Mechanical Gates as Design Sensors
 
-The 100.00% coverage gate is a design sensor, not a game to paint lines green.
-When a line or branch is hard to reach through the public entrypoint, treat that
-friction as a smell in the production code rather than an excuse to import a
-private `_` helper or mock an impossible state:
+The 100.00% coverage gate and the Pylint design-metric ratchet
+(`scripts/check_metrics.py`) are design sensors, not games to paint numbers
+green. Treat gate friction as a smell in production code rather than an excuse
+to bypass callers or shuffle lines around:
 
 - **Unreachable through the public seam**: An upstream parser, lookup table, or
   caller already enforces the invariant. Delete the redundant inner guard
   instead of bypassing the caller to test it.
-- **Requires N near-identical tests to hit N branches**: Validation or
-  instantiation is duplicated inside a diverge. Hoist or converge the shared
-  check so one test covers one invariant.
+- **Requires N near-identical tests or repeats the same logic across branches**:
+  Validation, formatting, or instantiation is duplicated. Collapse the
+  duplicate logic and converge on one shared path so one invariant has one
+  home and one test.
 - **Only reachable via synthetic test fixtures**: You built speculative
   generality or an unused fallback. Delete the capability until a real caller
   needs it.
+- **Trips `max-args`, `max-locals`, `max-branches`, or `max-module-lines`**:
+  Do not merely relocate the complexity into private single-caller wrappers or
+  circular reach-back imports with net-more lines. Collapse duplicate logic,
+  thread shared typed dataclasses across callers (grouped by concern and change
+  frequency), and move misplaced responsibilities to their real owner.
 
