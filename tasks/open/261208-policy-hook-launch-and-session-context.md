@@ -162,3 +162,14 @@ decisions determine which dispatch paths need the session snapshot
 and which checks must require a denial or an approval receipt.
 Explicit USER `/run` shell selection and `$ ...` already have a user
 authority contract. The unbounded path-validator preset is independent.
+
+## Operator decisions settled (2026-12-15)
+
+1. **Authority model (1a):** `.toas/policy.py` governs **assistant autonomy**, not operator override:
+   - **Automatic state `pending_tools` batches** run under assistant authority and must pass through `.toas/policy.py` (with session context wired).
+   - **`CONTROL` is `USER` hidden from LLM projection**:
+     - `CONTROL /run` carries **user authority** (same as `USER /run`, bypassing `.toas/policy.py`), and renders the assistant-authored plan's `### RESULT` under `## TOAS:USER`. This lets the operator replace a denial `## TOAS:USER / ### RESULT` turn with `## TOAS:CONTROL` `/run p1` so `llm-input` sees an uninterrupted `assistant proposal -> user RESULT` exchange without exposing operator intercession.
+     - Ordinary operator commands in `CONTROL` render acknowledgements/results under `## TOAS:CONTROL`.
+     - Non-executable `CONTROL` turns should render a blank `## TOAS:USER` turn (separate small fix; currently returns empty consequences in `step_runtime.py`).
+   - **State `/approve`** carries explicit human authority and executes even when `.toas/policy.py` would deny automatic execution. (Future direction: durable approval/denial history can feed an explicit inference-assisted `.toas/policy.py` refinement pass, starting narrow and broadening as evidence accumulates.)
+2. **Unbounded mode interaction (1b — Option 3):** Expose `workspace_mode` on `ExecutionRequest`, keep `require_workspace_paths()` strictly root-pinned by default, and add `respect_unbounded=True` for `toas policy init` (and opt-in custom hooks) so starter scaffolding honors an explicit `/workspace unbounded` without silently relaxing custom root-pinned hooks.

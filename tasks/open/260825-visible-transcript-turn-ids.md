@@ -865,3 +865,9 @@ revocations. The fresh root alone is expected. This supersedes the
 proposed choice between reattaching to a sealed parent and refusing the
 step in the separate evidence line. The same-journal interleaving issue
 remains open.
+
+### Operator decisions on ties, retries, and historical source (2026-12-15)
+
+1. **Ambiguous equal-length prefix ties (2a — Option 3):** Use unambiguous disambiguators first (such as matching `session_successor` registration / transcript path evidence, while being careful not to give path undue authority over transcript content), and refuse before effects naming the tied candidate IDs if multiple distinct durable parents still tie.
+2. **Retries after unadopted output & shell audit (2b):** Never block repeated command execution; extra `tool_request`/`tool_result` audit records must not prevent re-execution, and additional runs should append their own audit records (fixing the warm registered-successor retry gap where audit was skipped). Formally accept best-effort (at-least-once) external effects across mid-command crashes.
+3. **Explicit historical handoff source contract (2c — Option 1):** Journal-authoritative — build the successor's replay and policy lineage directly from the canonical handoff ID in the workspace journal even without a matching predecessor file (using optional predecessor-path hints or workspace defaults for directory, newline style, and title). Requiring a matching predecessor-file prefix (Option 2) is rejected.

@@ -19,14 +19,18 @@ Active work and immediate next steps (rolling window; closed work lives in
   confirms that the structured history field renders as a single thinking block.
   Before adding an opt-in, prove that a selected transcript turn can be matched
   to one completed call on the same target across edits and resumed branches.
-- **Open operator decisions:**
-  - [Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md)
-    awaits a decision on workspace policy interaction with state batches,
-    state `/approve`, and CONTROL source references, plus the unbounded-mode
-    path-validator contract.
-  - [Successor binding](open/260825-visible-transcript-turn-ids.md) still has
-    open questions on ambiguous matches, retries after uncertain shell audit,
-    and explicit historical source selection.
+- **Newly unblocked ready slices (operator decisions settled 2026-12-15):**
+  - [Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md#operator-decisions-settled-2026-12-15):
+    automatic state batches through `.toas/policy.py`, `CONTROL /run` user
+    authority + `USER` result rendering, `/approve` override, non-executable
+    `CONTROL` -> `USER` blank turn, and `ExecutionRequest.workspace_mode` +
+    `require_workspace_paths(respect_unbounded=True)`.
+  - [Successor binding & historical handoff](open/260825-visible-transcript-turn-ids.md#operator-decisions-on-ties-retries-and-historical-source-2026-12-15):
+    disambiguate ties via path/successor evidence then refuse remaining
+    distinct-parent ties, append audit on warm retries without blocking
+    re-execution, and make explicit historical handoff continuation
+    journal-authoritative.
+- **Open operator decisions:** None blocking the active queue.
 - **Recent baseline context (2026-12-15):**
   [Subchannel frontier targeting](closed/261205-subchannel-frontier-targeting-for-step-and-llm-input.md)
   and [help/meta subchannel profiles](closed/261205-help-and-meta-subchannel-projection-profiles.md)
