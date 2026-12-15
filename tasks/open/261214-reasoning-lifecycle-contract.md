@@ -17,11 +17,11 @@ Anchor the four orthogonal reasoning axes (generation, live display, journal ret
 
 Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `docs/notes/2026-12-12-segmenter-and-retention-handoff.md`. Model reasoning currently spans four distinct concerns that are unevenly controlled or accidentally coupled:
 
-| Axis | Question | Control / shapes | Current state (verified 2026-12-13) |
+| Axis | Question | Control / shapes | Current state |
 | --- | --- | --- | --- |
 | **1. Generation** | Should the model deliberate, and how hard? | `generation.thinking_mode`, `thinking_budget_tokens`, `effort` | Scalar slice shipped; dialect mapping & effort measurement tracked in `261213-per-endpoint-generation-knob-mapping` and `261213-effort-behavioral-effect-unmeasured`. |
 | **2. Live Display** | Watch thinking arrive live? | `runtime.thinking_stream_mode`, `## TOAS:THINKING` skip region | Works; purely ephemeral (`durable=False`). |
-| **3. Journal Retention & Retrieval** | What durable artifact is stored in `events.jsonl`, and how is it read back? | `storage.reasoning_retention` (`none` \| `presence` \| `full`, default `full`) + `toas reasoning [ref]` | Coupled to `TOAS_LLM_TRACE=full` (which also dumps quadratic `request_messages`) and write-only (no in-tree reader). |
+| **3. Journal Retention & Retrieval** | What durable artifact is stored in `events.jsonl`, and how is it read back? | `storage.reasoning_retention` (`none` \| `presence` \| `full`, default `full`) + `toas reasoning [ref]` | Shipped independently of trace depth. Retrieval labels reasoning-only fallback origin. |
 | **4. Model-Input Roundtrip** | Hand prior reasoning back on later requests? | `strip` (default) \| `preserve_opaque` \| `include` | Hardcoded strip (`project_llm_input_from_messages` strips inline `<think>` blocks; provider `reasoning_content` never enters `messages`; no opaque-item pass-through). |
 
 ### Key Invariants
@@ -34,7 +34,7 @@ Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `
 ## Child Sequence
 
 1. `261214-journal-reasoning-retention-and-retrieval` — Axis 3: independent inline journal retention (default `full`) + `toas reasoning [ref]` retrieval across hot and rotated journals.
-2. `261214-model-input-reasoning-roundtrip` — Axis 4: explicit roundtrip policy and verbatim opaque-item pass-through when an endpoint needs it.
+2. `261214-model-input-reasoning-roundtrip` — Axis 4: explicit plaintext roundtrip or reduction first, with opaque-item pass-through deferred until an endpoint requires it.
 3. Existing Axis 1 follow-ons: `261213-per-endpoint-generation-knob-mapping`, `261213-effort-behavioral-effect-unmeasured`.
 
 ## Acceptance Criteria
