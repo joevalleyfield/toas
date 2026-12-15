@@ -152,7 +152,7 @@ def _normalize_endpoint_set_value(field: str, raw_value: str) -> tuple[str, obje
         return canonical_field, parse_optional_int_nonnegative(raw_value, dotted_key=field)
     if field == "generation.cache_prompt":
         return canonical_field, parse_optional_bool(raw_value, dotted_key=field)
-    if field == "generation.effort":
+    if field in {"generation.thinking_mode", "generation.transport_mode", "generation.effort"}:
         return canonical_field, parse_choice_value(raw_value, dotted_key=field)
     if field == "rate_limit.min_interval_s":
         try:

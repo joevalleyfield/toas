@@ -1,5 +1,7 @@
 import json
+import math
 import shlex
+from collections.abc import Callable
 from dataclasses import asdict, fields
 
 from .shell_grants import normalize_shell_grants
@@ -107,7 +109,7 @@ def _parse_float_nonnegative(raw: str, *, dotted_key: str) -> float:
         parsed = float(raw)
     except ValueError as exc:
         raise ValueError(f"{dotted_key}: expected float, got {raw!r}") from exc
-    if parsed < 0:
+    if not math.isfinite(parsed) or parsed < 0:
         raise ValueError(f"{dotted_key}: expected >= 0, got {raw!r}")
     return parsed
 
@@ -153,6 +155,82 @@ def parse_choice_value(raw: str, *, dotted_key: str) -> object:
     input, so a KeyError from the subscript is the honest failure.
     """
     return _parse_choice(raw, dotted_key=dotted_key, choices=_CHOICE_MAP[dotted_key])
+
+
+def _validate_nonneg_int(dotted_key: str, value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{dotted_key}: expected non-negative integer, got {value!r}")
+    return value
+
+
+def _validate_nonneg_float(dotted_key: str, value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError(f"{dotted_key}: expected non-negative number, got {value!r}")
+    return float(value)
+
+
+def _validate_bool(dotted_key: str, value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{dotted_key}: expected boolean, got {value!r}")
+    return value
+
+
+def _validate_str_tuple(dotted_key: str, value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"{dotted_key}: expected a list of strings, got {value!r}")
+    return tuple(item.strip() for item in value if item.strip())
+
+
+def _choice_validator(choices: tuple[str, ...]) -> Callable[[str, object], str]:
+    label = "|".join(choice for choice in choices if choice)
+    if "" in choices:
+        label = f"{label} (or '')"
+
+    def _validate(dotted_key: str, value: object) -> str:
+        if not isinstance(value, str) or value not in choices:
+            raise ValueError(f"{dotted_key}: expected {label}, got {value!r}")
+        return value
+
+    return _validate
+
+
+_GENERATION_FIELD_SPECS: dict[str, tuple[bool, Callable[[str, object], object]]] = {
+    "thinking_mode": (False, _choice_validator(_CHOICE_MAP["generation.thinking_mode"])),
+    "thinking_budget_tokens": (False, _validate_nonneg_int),
+    "max_tokens": (False, _validate_nonneg_int),
+    "avoid_terms": (False, _validate_str_tuple),
+    "max_retries": (False, _validate_nonneg_int),
+    "retry_delay_s": (False, _validate_nonneg_float),
+    "transport_mode": (False, _choice_validator(_CHOICE_MAP["generation.transport_mode"])),
+    "id_slot": (True, _validate_nonneg_int),
+    "cache_prompt": (True, _validate_bool),
+    "effort": (False, _choice_validator(("", *_CHOICE_MAP["generation.effort"]))),
+}
+
+
+def validate_generation_values(
+    values: object,
+    *,
+    scope: str,
+    sparse: bool,
+) -> dict[str, object]:
+    """Validate and normalize a generation settings dict for global or overlay construction."""
+    if not isinstance(values, dict):
+        if sparse:
+            return {}
+        raise ValueError(f"{scope}: expected a table/mapping")
+    unknown = [str(key) for key in values if key not in _GENERATION_FIELD_SPECS]
+    if unknown:
+        joined = ", ".join(f"{scope}.{key}" for key in unknown)
+        raise ValueError(f"unknown generation key: {joined}")
+    normalized: dict[str, object] = {}
+    for key, value in values.items():
+        allow_none, validator = _GENERATION_FIELD_SPECS[key]
+        if value is None and (sparse or allow_none):
+            normalized[key] = None
+        else:
+            normalized[key] = validator(f"{scope}.{key}", value)
+    return normalized
 
 
 def parse_config_value(

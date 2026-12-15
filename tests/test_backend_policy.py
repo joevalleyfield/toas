@@ -64,22 +64,94 @@ def test_generation_policy_from_config_ignores_thinking_budget_when_thinking_dis
     assert policy.extra_body == NO_THINKING
 
 
-def test_generation_policy_from_config_recovers_null_numeric_overrides():
-    config = OperatorConfig(
-        generation=GenerationPolicy(
-            thinking_budget_tokens=None,  # type: ignore[arg-type]
-            max_tokens=None,  # type: ignore[arg-type]
-            max_retries=None,  # type: ignore[arg-type]
-            retry_delay_s=None,  # type: ignore[arg-type]
-        )
+def test_generation_policy_from_config_preserves_valid_request_bodies(tmp_path):
+    from unittest.mock import MagicMock
+
+    from toas.config import config_from_file
+    from toas.llm import OpenAIDriver, Settings
+    from toas.runtime.model_targets import resolve_model_target, resolve_target_invocation
+
+    toml_path = tmp_path / "toas.toml"
+    toml_path.write_text(
+        "[generation]\n"
+        'thinking_mode = "enabled"\n'
+        "thinking_budget_tokens = 256\n"
+        "max_tokens = 1024\n"
+        'avoid_terms = ["tool", "custom"]\n'
+        "max_retries = 2\n"
+        "retry_delay_s = 1\n"
+        'transport_mode = "chat_messages"\n'
+        "id_slot = 2\n"
+        "cache_prompt = true\n"
+        'effort = "medium"\n'
+        "\n"
+        "[[llm.endpoints]]\n"
+        'id = "ep"\n'
+        'base_url = "http://127.0.0.1:8080/v1"\n'
+        'default_model = "m"\n'
+        'generation = { effort = "high", id_slot = 4 }\n'
+        "\n"
+        "[llm.targets.tgt]\n"
+        'endpoint = "ep"\n'
+        'generation = { thinking_mode = "disabled", cache_prompt = false }\n',
+        encoding="utf-8",
     )
+    cfg = config_from_file(toml_path)
+    global_policy = generation_policy_from_config(cfg)
+    assert global_policy.extra_body == {
+        "thinking": {"budget_tokens": 256},
+        "reasoning_effort": "medium",
+        "id_slot": 2,
+        "cache_prompt": True,
+    }
+    assert global_policy.max_tokens == 1024
+    assert global_policy.avoid_terms == ("tool", "custom")
+    assert global_policy.max_retries == 2
+    assert global_policy.retry_delay_s == 1.0
+    assert global_policy.effort == "medium"
 
-    policy = generation_policy_from_config(config)
+    target = resolve_model_target(cfg, "tgt")
+    assert target is not None
+    inv = resolve_target_invocation(
+        cfg,
+        target,
+        Settings(llm_base_url="", llm_api_key="k", llm_model="", llm_stream_mode="disabled"),
+    )
+    assert inv is not None
+    assert inv.generation.extra_body == {
+        "chat_template_kwargs": {"enable_thinking": False},
+        "reasoning_effort": "high",
+        "id_slot": 4,
+        "cache_prompt": False,
+    }
+    assert inv.generation.max_tokens == 1024
+    assert inv.generation.retry_delay_s == 1.0
 
-    assert policy.max_tokens is None
-    assert policy.max_retries == 0
-    assert policy.retry_delay_s == 1.0
-    assert policy.extra_body == NO_THINKING
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = MagicMock(
+        choices=[MagicMock(message=MagicMock(content="ok", reasoning_content=None, tool_calls=None))],
+        model="m",
+        usage=None,
+    )
+    OpenAIDriver().call(
+        [{"role": "user", "content": "hi"}],
+        settings=inv.settings,
+        extra_body=inv.generation.extra_body,
+        max_tokens=inv.generation.max_tokens,
+        client=fake_client,
+    )
+    sent = fake_client.chat.completions.create.call_args.kwargs
+    assert sent == {
+        "model": "m",
+        "messages": [{"role": "user", "content": "hi"}],
+        "extra_body": {
+            "chat_template_kwargs": {"enable_thinking": False},
+            "reasoning_effort": "high",
+            "id_slot": 4,
+            "cache_prompt": False,
+        },
+        "max_tokens": 1024,
+    }
 
 
 def test_generation_policy_from_config_threads_cache_hints_without_mutating_no_thinking():

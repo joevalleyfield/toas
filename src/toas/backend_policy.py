@@ -30,35 +30,27 @@ def default_backend_policy() -> BackendGenerationPolicy:
 
 
 def generation_policy_from_config(config: OperatorConfig) -> BackendGenerationPolicy:
-    thinking_mode = config.generation.thinking_mode
-    thinking_budget_tokens = config.generation.thinking_budget_tokens
-    if not isinstance(thinking_budget_tokens, int) or thinking_budget_tokens < 0:
-        thinking_budget_tokens = 0
-    max_tokens: int | None = config.generation.max_tokens
-    if not isinstance(max_tokens, int) or max_tokens < 0:
-        max_tokens = 0
-    max_tokens = max_tokens or None
+    generation = config.generation
+    max_tokens: int | None = generation.max_tokens or None
     extra_body: dict[str, object] | None
-    if thinking_mode == "disabled":
+    if generation.thinking_mode == "disabled":
         extra_body = NO_THINKING
-    elif thinking_budget_tokens > 0:
-        extra_body = {"thinking": {"budget_tokens": thinking_budget_tokens}}
+    elif generation.thinking_budget_tokens > 0:
+        extra_body = {"thinking": {"budget_tokens": generation.thinking_budget_tokens}}
     else:
         extra_body = None
 
-    id_slot = config.generation.id_slot
-    if not isinstance(id_slot, int) or isinstance(id_slot, bool) or id_slot < 0:
-        id_slot = None
+    id_slot = generation.id_slot
     if (raw_id_slot := os.environ.get("TOAS_LLM_ID_SLOT")) is not None and raw_id_slot.strip():
         id_slot = parse_optional_int_nonnegative(raw_id_slot, dotted_key="TOAS_LLM_ID_SLOT")
 
-    cache_prompt = config.generation.cache_prompt if isinstance(config.generation.cache_prompt, bool) else None
+    cache_prompt = generation.cache_prompt
     if (raw_cache_prompt := os.environ.get("TOAS_LLM_CACHE_PROMPT")) is not None and raw_cache_prompt.strip():
         cache_prompt = parse_optional_bool(raw_cache_prompt, dotted_key="TOAS_LLM_CACHE_PROMPT")
 
-    effort = config.generation.effort
+    effort = generation.effort if generation.effort not in {"unset", ""} else None
     extra_body_values: dict[str, object] = {}
-    if effort not in {"unset", ""}:
+    if effort is not None:
         extra_body_values["reasoning_effort"] = effort
     if id_slot is not None:
         extra_body_values["id_slot"] = id_slot
@@ -71,8 +63,8 @@ def generation_policy_from_config(config: OperatorConfig) -> BackendGenerationPo
         name="openai-compatible-awkward-backend",
         extra_body=extra_body,
         max_tokens=max_tokens,
-        avoid_terms=tuple(config.generation.avoid_terms),
-        max_retries=(config.generation.max_retries if isinstance(config.generation.max_retries, int) and config.generation.max_retries >= 0 else 0),
-        retry_delay_s=(config.generation.retry_delay_s if isinstance(config.generation.retry_delay_s, (int, float)) and config.generation.retry_delay_s >= 0 else 1.0),
-        effort=effort if isinstance(effort, str) and effort not in {"unset", ""} else None,
+        avoid_terms=tuple(generation.avoid_terms),
+        max_retries=generation.max_retries,
+        retry_delay_s=generation.retry_delay_s,
+        effort=effort,
     )

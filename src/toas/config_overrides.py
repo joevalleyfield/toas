@@ -1,6 +1,6 @@
 from dataclasses import asdict
 
-from .config_parsing import ADVERTISEMENT_LANES
+from .config_parsing import ADVERTISEMENT_LANES, validate_generation_values
 from .shell_grants import normalize_shell_grants
 
 
@@ -64,10 +64,11 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
         nested["shell"] = nested_shell
     merged = deep_merge(base, nested)
     extraction = classes["ExtractionPolicy"](**merged.get("extraction", {}))
-    generation_values = merged.get("generation", {})
-    if "avoid_terms" in generation_values and isinstance(generation_values["avoid_terms"], list):
-        generation_values = dict(generation_values)
-        generation_values["avoid_terms"] = tuple(generation_values["avoid_terms"])
+    generation_values = validate_generation_values(
+        merged.get("generation", {}),
+        scope="generation",
+        sparse=False,
+    )
     generation = classes["GenerationPolicy"](**generation_values)
 
     llm_values = dict(merged.get("llm", {}))
@@ -124,14 +125,11 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
                                 last_seen=str(observation.get("last_seen", "")).strip(),
                             )
                         )
-            endpoint_generation_values = item.get("generation", {})
-            if not isinstance(endpoint_generation_values, dict):
-                endpoint_generation_values = {}
-            if isinstance(endpoint_generation_values.get("avoid_terms"), list):
-                endpoint_generation_values = dict(endpoint_generation_values)
-                endpoint_generation_values["avoid_terms"] = tuple(
-                    str(term).strip() for term in endpoint_generation_values["avoid_terms"] if str(term).strip()
-                )
+            endpoint_generation_values = validate_generation_values(
+                item.get("generation", {}),
+                scope=f"llm.endpoints.{endpoint_id}.generation",
+                sparse=True,
+            )
             endpoint_generation = classes["TargetGenerationOverrides"](**endpoint_generation_values)
 
             rate_limit_values = item.get("rate_limit", {})
@@ -173,14 +171,11 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     target_entries: list[object] = []
     raw_targets = llm_values.get("targets", {})
     for target_id, item in _target_map(raw_targets).items():
-        target_generation_values = item.get("generation", {})
-        if not isinstance(target_generation_values, dict):
-            target_generation_values = {}
-        if isinstance(target_generation_values.get("avoid_terms"), list):
-            target_generation_values = dict(target_generation_values)
-            target_generation_values["avoid_terms"] = tuple(
-                str(term).strip() for term in target_generation_values["avoid_terms"] if str(term).strip()
-            )
+        target_generation_values = validate_generation_values(
+            item.get("generation", {}),
+            scope=f"llm.targets.{target_id}.generation",
+            sparse=True,
+        )
         target_generation = classes["TargetGenerationOverrides"](**target_generation_values)
         tags_raw = item.get("tags", ())
         tags = tuple(str(tag).strip() for tag in tags_raw if str(tag).strip()) if isinstance(tags_raw, (list, tuple)) else ()

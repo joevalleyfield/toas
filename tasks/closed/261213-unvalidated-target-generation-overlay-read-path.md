@@ -43,14 +43,14 @@ worth its own task rather than a note.
 
 ## In Scope
 
-- [ ] Validate the generation overlay at construction, or reject unknown and
+- [x] Validate the generation overlay at construction, or reject unknown and
       misspelled keys explicitly, so a bad key fails loudly at config load.
-- [ ] Converge the type and range checks: validate once at the read path rather than
+- [x] Converge the type and range checks: validate once at the read path rather than
       in both layers.
-- [ ] Remove the now-redundant defensive coercion in
+- [x] Remove the now-redundant defensive coercion in
       `backend_policy.generation_policy_from_config`, with tests proving behavioral
       equivalence for valid configs.
-- [ ] Decide whether the same pattern in the `rate_limit` overlay
+- [x] Decide whether the same pattern in the `rate_limit` overlay
       (`config_overrides.py:137-152`, which coerces `float`/`int` with bare
       `except (ValueError, TypeError): 0.0/None`) converges here or is a separate
       instance. Record the decision either way.
@@ -73,3 +73,18 @@ worth its own task rather than a note.
 4. All existing generation fields, including `effort`, still round-trip through
    global, endpoint, and target scopes.
 5. `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and mypy.
+
+## Baseline Reproduction (`e207c764`)
+
+- Misspelled keys (`thining_mode` in global/endpoint `generation`, `efort` in target `generation`) raised raw `TypeError: ... __init__() got an unexpected keyword argument ...` instead of a scoped `ValueError`.
+- Invalid types and ranges (`thinking_budget_tokens = -5`, `max_tokens = -10`, `id_slot = True`, `thinking_mode = "bogus"`, `transport_mode = "bogus"`, `effort = "ultra"`, `cache_prompt = "yes"`, `max_retries = -1`, `retry_delay_s = -2.5`) were accepted without error into `GenerationPolicy` and `TargetGenerationOverrides` on both `apply_overrides` and `config_from_file_with_diagnostics`, then silently coerced or passed through in `backend_policy.generation_policy_from_config`.
+
+## Decisions & Implementation
+
+- **Single shared validator at the read/overlay boundary:** Added `validate_generation_values` backed by `_GENERATION_FIELD_SPECS` in `src/toas/config_parsing.py`, and routed global (`sparse=False`), endpoint (`sparse=True`), and target (`sparse=True`) `generation` dicts in `src/toas/config_overrides.py` through it. Unknown keys raise `ValueError` naming the scoped key (`unknown generation key: <scope>.<key>`), and invalid types/ranges (including `bool` for integer/float fields, non-finite floats, non-list/non-string `avoid_terms`, and out-of-set choices) raise `ValueError` at config load while preserving `effort = ""` as unset in TOML/overlays and `None` as inherit in sparse overlays.
+- **Removed redundant coercion in `backend_policy.py`:** `generation_policy_from_config` now trusts the validated `GenerationPolicy` fields (retaining only `TOAS_LLM_ID_SLOT` / `TOAS_LLM_CACHE_PROMPT` env parsing and `"unset"`/`""` effort suppression). Also added `parse_choice_value` validation for `generation.thinking_mode` and `generation.transport_mode` in `/config endpoint set` and `/config target set` and finite-float validation in `_parse_float_nonnegative`.
+- **`rate_limit` decision:** Keep `rate_limit` separate (`config_overrides.py:137-152`). `EndpointRateLimitPolicy` is an endpoint-only throttling policy (not layered through `GenerationPolicy` / `TargetGenerationOverrides` or read by `backend_policy.generation_policy_from_config`), and existing tests (`tests/test_target_coupled_generation_settings.py::test_config_overrides_endpoint_coercions`) explicitly expect invalid strings on `rate_limit` dicts to fall back to `0.0`/`None`. Converging `rate_limit` here would break that pinned contract without serving generation-knob convergence; if strict `rate_limit` overlay validation is desired later, it belongs in its own task.
+
+## Release Note
+
+Generation config overlays (global, endpoint, and target) now validate keys, types, and ranges at config load with explicit scoped `ValueError` messages instead of silently passing invalid values through to request assembly.

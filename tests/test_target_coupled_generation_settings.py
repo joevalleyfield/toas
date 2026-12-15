@@ -958,3 +958,7 @@ def test_effort_is_settable_per_endpoint_and_per_target_with_validation():
 
     with pytest.raises(ValueError, match="expected unset|low|medium|high"):
         _handle_config_command(["target", "set", "t1", "generation.effort", "bogus"], step_mod=step_mod, context=ctx)
+    with pytest.raises(ValueError, match="expected disabled|enabled"):
+        _handle_config_command(["endpoint", "ep1", "set", "generation.thinking_mode", "bogus"], step_mod=step_mod, context=ctx)
+    with pytest.raises(ValueError, match="expected chat_messages|single_user_blob"):
+        _handle_config_command(["target", "set", "t1", "generation.transport_mode", "bogus"], step_mod=step_mod, context=ctx)

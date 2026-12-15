@@ -1062,7 +1062,7 @@ def _parse_target_field(field: str, raw_value: str) -> tuple[str, object]:
         return field, parse_optional_int_nonnegative(raw_value, dotted_key=field)
     if field == "generation.cache_prompt":
         return field, parse_optional_bool(raw_value, dotted_key=field)
-    if field == "generation.effort":
+    if field in {"generation.thinking_mode", "generation.transport_mode", "generation.effort"}:
         return field, parse_choice_value(raw_value, dotted_key=field)
     return field, raw_value
 

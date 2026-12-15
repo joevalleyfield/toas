@@ -1241,3 +1241,101 @@ def test_spill_safety_brake_keys_require_positive_ints(key, raw, ok):
 def test_spill_policy_rejects_invalid_brake_values_from_toml(bad):
     with pytest.raises(ValueError, match="safety_brake_lines"):
         apply_overrides(OperatorConfig(), {"spill": {"safety_brake_lines": bad}})
+
+
+def test_generation_validation_specs_match_dataclass_fields():
+    from dataclasses import fields
+
+    from toas.config_parsing import _GENERATION_FIELD_SPECS
+
+    assert set(_GENERATION_FIELD_SPECS) == {f.name for f in fields(GenerationPolicy)}
+    assert set(_GENERATION_FIELD_SPECS) == {f.name for f in fields(TargetGenerationOverrides)}
+
+
+@pytest.mark.parametrize("scope", ["global", "endpoint", "target"])
+def test_generation_rejects_unknown_keys_across_scopes(scope, tmp_path):
+    if scope == "global":
+        toml = '[generation]\nthining_mode = "enabled"\n'
+        overlay = {"generation": {"thining_mode": "enabled"}}
+    elif scope == "endpoint":
+        toml = '[[llm.endpoints]]\nid = "ep1"\nbase_url = "http://x"\ngeneration = { thining_mode = "enabled" }\n'
+        overlay = {"llm": {"endpoints": [{"id": "ep1", "base_url": "http://x", "generation": {"thining_mode": "enabled"}}]}}
+    else:
+        toml = '[llm.targets.t1]\nmodel = "m"\ngeneration = { thining_mode = "enabled" }\n'
+        overlay = {"llm": {"targets": {"t1": {"model": "m", "generation": {"thining_mode": "enabled"}}}}}
+
+    with pytest.raises(ValueError, match=r"unknown generation key: .*thining_mode"):
+        apply_overrides(OperatorConfig(), overlay)
+
+    path = tmp_path / "toas.toml"
+    path.write_text(toml, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"unknown generation key: .*thining_mode"):
+        config_from_file(path)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [
+        ("thinking_mode", "bogus"),
+        ("thinking_mode", 123),
+        ("thinking_budget_tokens", -1),
+        ("thinking_budget_tokens", True),
+        ("thinking_budget_tokens", "100"),
+        ("max_tokens", -5),
+        ("max_tokens", False),
+        ("avoid_terms", "tool"),
+        ("avoid_terms", [123]),
+        ("max_retries", -1),
+        ("max_retries", True),
+        ("retry_delay_s", -0.5),
+        ("retry_delay_s", True),
+        ("retry_delay_s", float("nan")),
+        ("retry_delay_s", float("inf")),
+        ("transport_mode", "bogus"),
+        ("id_slot", -1),
+        ("id_slot", True),
+        ("id_slot", "3"),
+        ("cache_prompt", "yes"),
+        ("cache_prompt", 1),
+        ("effort", "ultra"),
+        ("effort", 5),
+    ],
+)
+@pytest.mark.parametrize("scope", ["global", "endpoint", "target"])
+def test_generation_rejects_invalid_values_across_scopes(scope, field, bad_value):
+    if scope == "global":
+        overlay = {"generation": {field: bad_value}}
+    elif scope == "endpoint":
+        overlay = {"llm": {"endpoints": [{"id": "ep1", "base_url": "http://x", "generation": {field: bad_value}}]}}
+    else:
+        overlay = {"llm": {"targets": {"t1": {"model": "m", "generation": {field: bad_value}}}}}
+
+    with pytest.raises(ValueError, match=field):
+        apply_overrides(OperatorConfig(), overlay)
+
+
+def test_generation_global_rejects_non_dict_and_non_nullable_none():
+    with pytest.raises(ValueError, match=r"generation: expected a table/mapping"):
+        apply_overrides(OperatorConfig(), {"generation": "not-a-table"})
+
+    for required_field in ("thinking_mode", "thinking_budget_tokens", "max_tokens", "avoid_terms", "max_retries", "retry_delay_s", "transport_mode", "effort"):
+        with pytest.raises(ValueError, match=required_field):
+            apply_overrides(OperatorConfig(), {"generation": {required_field: None}})
+
+    global_nullable = apply_overrides(OperatorConfig(), {"generation": {"id_slot": None, "cache_prompt": None, "retry_delay_s": 2}})
+    assert global_nullable.generation.id_slot is None
+    assert global_nullable.generation.cache_prompt is None
+    assert global_nullable.generation.retry_delay_s == 2.0
+    assert isinstance(global_nullable.generation.retry_delay_s, float)
+
+    target_sparse_none = apply_overrides(
+        OperatorConfig(),
+        {"llm": {"targets": {"t1": {"model": "m", "generation": {"max_tokens": None, "effort": None}}}}},
+    )
+    assert target_sparse_none.llm.targets[0].generation == TargetGenerationOverrides()
+
+
+@pytest.mark.parametrize("bad_delay", ["nan", "inf", "-0.1"])
+def test_parse_config_value_generation_retry_delay_rejects_non_finite(bad_delay):
+    with pytest.raises(ValueError, match="expected >= 0"):
+        parse_config_value("generation.retry_delay_s", bad_delay)
