@@ -226,6 +226,14 @@ Live example:
   for history-surface semantics, while implementation slices should land as
   narrower follow-ons once the per-surface gaps are concrete.
 
+## Release Note Section
+
+When closing a task, add a short `## Release Note` section (1–2 operator-facing
+sentences, or `none` for pure internal chores) while full context is fresh.
+`scripts/draft_release_notes.py` projects those sections over `<last_tag>..HEAD`
+into the next release draft so release-note prose stays out of
+`tasks/WORKBOARD.md`.
+
 ## Notes
 
 - Use the [PM-engineering cycle runbook](../docs/pm-engineering-cycle.md)

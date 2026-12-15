@@ -185,6 +185,16 @@ Release notes live under:
 
 - `docs/releases/<full-version>.md`
 
+Start from the mechanical draft projector:
+
+```bash
+uv run python scripts/draft_release_notes.py --version <full-version>
+```
+
+It projects per-task `## Release Note` sections from tasks closed since the
+latest tag alongside `feat`/`fix` commits so closure-time prose flows directly
+into the release draft without accumulating on `tasks/WORKBOARD.md`.
+
 Examples:
 
 - `docs/releases/1.0.3.2.md`

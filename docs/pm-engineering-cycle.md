@@ -36,7 +36,10 @@ should emphasize workflows operators can use today.
 
 Record current focus and its rationale in manual triage as a rolling window:
 replace or rotate `### Current focus` rather than appending closed history
-(closed work already lives in `tasks/closed/` and `jj log`). Remove closed
+(closed work already lives in `tasks/closed/` and `jj log`). When closing a
+task, add a 1–2 sentence `## Release Note` section to the closed task file
+(or `none` for pure internal chores) so `scripts/draft_release_notes.py` can
+project the next release draft directly from `<last_tag>..HEAD`. Remove closed
 roots from `RELATIONSHIP_ROOTS` and verify invariants with
 `uv run python tasks/scripts/sync_workboard.py --check`. Correct evidence-backed
 drift within established direction and sync generated workboard sections using
