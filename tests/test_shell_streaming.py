@@ -472,39 +472,28 @@ def test_completed_process_normalizes_crlf_and_cr_stdout() -> None:
 
 def test_run_streaming_subprocess_with_input(tmp_path) -> None:
     res = shell_streaming.run_streaming_subprocess(
-        argv=[sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read())"],
+        argv=[
+            sys.executable,
+            "-c",
+            "import sys; print('x' * (1024 * 1024), flush=True); print(len(sys.stdin.read()))",
+        ],
         cwd=tmp_path,
         timeout_s=5,
         env=dict(shell_streaming.os.environ),
-        input="streamed stdin data",
+        input="y" * (1024 * 1024),
     )
     assert res.returncode == 0
-    assert "streamed stdin data" in res.stdout
+    stdout, stdin_size = res.stdout.splitlines()
+    assert stdout == "x" * (1024 * 1024)
+    assert stdin_size == str(1024 * 1024)
 
 
-def test_run_streaming_subprocess_write_error(tmp_path, monkeypatch) -> None:
-    # Test OSError during stdin.write
-    class _FailingStdin:
-        def write(self, _data):
-            raise OSError("broken pipe")
-
-        def close(self):
-            pass
-
-    original_spawn = shell_streaming._spawn_streaming_process
-
-    def _failing_spawn(**kwargs):
-        proc = original_spawn(**kwargs)
-        proc.stdin.close()
-        proc.stdin = _FailingStdin()
-        return proc
-
-    monkeypatch.setattr(shell_streaming, "_spawn_streaming_process", _failing_spawn)
-    res = shell_streaming.run_streaming_subprocess(
-        argv=[sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read())"],
-        cwd=tmp_path,
-        timeout_s=5,
-        env=dict(shell_streaming.os.environ),
-        input="data",
-    )
-    assert res.returncode is not None
+def test_run_streaming_subprocess_times_out_when_child_does_not_read_input(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="timed out after 1s"):
+        shell_streaming.run_streaming_subprocess(
+            argv=[sys.executable, "-c", "import time; time.sleep(10)"],
+            cwd=tmp_path,
+            timeout_s=1,
+            env=dict(shell_streaming.os.environ),
+            input="y" * (1024 * 1024),
+        )

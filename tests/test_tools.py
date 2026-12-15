@@ -1262,9 +1262,10 @@ def test_execute_shell_call_user_command_with_shell_operator_without_argv(fake_s
 def test_execute_shell_call_user_forces_streaming_override(monkeypatch):
     seen = {}
 
-    def _fake_run_subprocess(argv, *, cwd, timeout_s, env=None, stream_stdout_override=None):
+    def _fake_run_subprocess(argv, *, cwd, timeout_s, env=None, stream_stdout_override=None, input=None):
         seen["argv"] = argv
         seen["cwd"] = str(cwd)
+        seen["input"] = input
         seen["timeout_s"] = timeout_s
         seen["stream_stdout_override"] = stream_stdout_override
         return {
@@ -1280,9 +1281,10 @@ def test_execute_shell_call_user_forces_streaming_override(monkeypatch):
         }
 
     monkeypatch.setattr("toas.tools_cluster.shell_ops.run_subprocess", _fake_run_subprocess)
-    result = execute_shell_call({"command": "printf ok"}, context="user", base_cwd=".")
+    result = execute_shell_call({"command": "printf ok", "input": "payload"}, context="user", base_cwd=".")
     assert result["ok"] is True
     assert seen["stream_stdout_override"] is True
+    assert seen["input"] == "payload"
 
 
 def test_execute_shell_call_assistant_does_not_force_streaming_override(monkeypatch):

@@ -458,17 +458,18 @@ def run_user_shell(
     timeout_s: int | None = None,
     command: str | None = None,
     env_overrides: dict[str, str | None] | None = None,
+    input: str | None = None,
 ) -> dict:
     argv = normalize_shell_argv(argv, error_prefix="invalid user shell command")
     if not isinstance(cwd, str):
         raise RuntimeError("invalid user shell command: cwd must be a string")
     if timeout_s is not None and (not isinstance(timeout_s, int) or timeout_s <= 0):
         raise RuntimeError("invalid user shell command: timeout_s must be a positive int")
-
+    if input is not None and not isinstance(input, str):
+        raise RuntimeError("invalid user shell command: input must be a string")
     resolved_cwd = Path(cwd).expanduser().resolve()
     if not resolved_cwd.is_dir():
         raise RuntimeError("user shell command requires cwd to be a directory")
-
     env = build_env_with_overrides(env_overrides)
     shell_argv, shell_hint = _resolve_user_shell_execution(argv=argv, command=command, workdir=resolved_cwd)
     if shell_hint is not None:
@@ -480,6 +481,7 @@ def run_user_shell(
         timeout_s=timeout_s,
         env=env,
         stream_stdout_override=True,
+        input=input,
     )
 
 
@@ -574,7 +576,6 @@ def execute_shell_call(
     elif context == "user":
         command = args.get("command")
         argv = _resolve_user_argv(args=args, command=command)
-
         user_timeout_s: int | None = args.get("timeout_s")
         if user_timeout_s is not None and (not isinstance(user_timeout_s, int) or user_timeout_s <= 0):
             raise RuntimeError("invalid arguments for user shell command: timeout_s must be a positive int")
@@ -582,11 +583,9 @@ def execute_shell_call(
         resolved_cwd = _resolve_user_cwd(args=args, base_cwd=base_cwd)
 
         user_env_map = _validate_env_mapping(args.get("env"), error_prefix="invalid arguments for user shell command")
-        effective_env_overrides: dict[str, str | None] | None = dict(env_overrides) if env_overrides is not None else None
+        effective_env_overrides = env_overrides
         if user_env_map is not None:
-            effective_env_overrides = dict(effective_env_overrides or {})
-            effective_env_overrides.update(user_env_map)
-
+            effective_env_overrides = {**(env_overrides or {}), **user_env_map}
         if not isinstance(command, str) or not command.strip():
             command = None
         plan_script = args.get("script")
@@ -598,6 +597,7 @@ def execute_shell_call(
             timeout_s=user_timeout_s,
             command=command,
             env_overrides=effective_env_overrides,
+            input=args.get("input"),
         )
     else:
         raise RuntimeError(f"invalid shell context: {context}")

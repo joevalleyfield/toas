@@ -5220,13 +5220,15 @@ def test_assistant_bash_fence_redirects_distinct_streams(monkeypatch, tmp_path, 
 @pytest.mark.parametrize(
     "fence",
     [
-        "```bash exec cwd=work out=out.txt err=err.txt append_err=true\n"
-        "printf 'hello'; printf 'warning\\n' >&2\n```",
+        "```bash exec cwd=work stdin=input.txt out=out.txt err=err.txt append_err=true\n"
+        "IFS= read -r captured; printf '%s' \"$captured\"; printf 'warning\\n' >&2\n```",
         "```yaml\n"
         "- tool_name: shell_script\n"
         "  args:\n"
         "    script: |\n"
-        "      printf 'hello'; printf 'warning\\n' >&2\n"
+        "      IFS= read -r captured; printf '%s' \"$captured\"; printf 'warning\\n' >&2\n"
+        "    input: |\n"
+        "      hello\n"
         "    cwd: work\n"
         "    out: out.txt\n"
         "    err: err.txt\n"
@@ -5243,6 +5245,7 @@ def test_user_shell_fences_redirect_streams_without_executable_grants(monkeypatc
     journal = session.with_name("events.jsonl")
     prior_journal = journal.read_bytes()
     Path("work").mkdir()
+    Path("input.txt").write_bytes(b"hello\n")
     Path("err.txt").write_bytes(b"prior\n")
 
     authored = session.read_text(encoding="utf-8") + f"\n## TOAS:USER\n\n{fence}\n"
@@ -5263,6 +5266,8 @@ def test_user_shell_fences_redirect_streams_without_executable_grants(monkeypatc
     [result] = [record for record in records if record.get("kind") == "tool_result"]
     [source] = [record for record in records if record.get("content") == fence]
     assert request["related_to"] == result["related_to"] == source["id"]
+    [call] = request["payload"]
+    assert call["args"]["input"] == "hello\n"
     payload = result["payload"]
     assert payload["ok"] and payload["cwd"] == str(Path("work").resolve())
     assert (payload["stdout"], payload["stderr"]) == ("hello", "warning\n")

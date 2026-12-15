@@ -497,6 +497,8 @@ def test_run_user_shell_validation_errors(tmp_path):
         run_user_shell(["echo"], cwd=1)
     with pytest.raises(RuntimeError, match="timeout_s must be a positive int"):
         run_user_shell(["echo"], timeout_s=0)
+    with pytest.raises(RuntimeError, match="input must be a string"):
+        run_user_shell(["echo"], input=14)
     with pytest.raises(RuntimeError, match="requires cwd to be a directory"):
         run_user_shell(["echo"], cwd=str(tmp_path / "missing"))
 
@@ -585,7 +587,7 @@ def test_append_shell_diag_ignores_write_failures(monkeypatch):
 def test_execute_shell_call_user_blank_command_preserves_literal_argv(monkeypatch, tmp_path):
     seen: dict[str, object] = {}
 
-    def _fake_run_user_shell(argv, *, cwd=".", timeout_s=None, command=None, env_overrides=None):  # type: ignore[no-untyped-def]
+    def _fake_run_user_shell(argv, *, cwd=".", timeout_s=None, command=None, env_overrides=None, input=None):  # type: ignore[no-untyped-def]
         seen["argv"] = argv
         seen["command"] = command
         return {"ok": True, "summary": "exit=0", "argv": argv, "cwd": cwd}
@@ -836,7 +838,7 @@ def test_execute_shell_call_spill_arguments_assistant_and_user(monkeypatch, tmp_
 def test_execute_shell_call_user_applies_and_validates_env(monkeypatch, tmp_path):
     seen: list[dict[str, str | None] | None] = []
 
-    def fake_run_user_shell(argv, *, cwd, timeout_s=None, command=None, env_overrides=None):
+    def fake_run_user_shell(argv, *, cwd, timeout_s=None, command=None, env_overrides=None, input=None):
         seen.append(env_overrides)
         return {"tool_name": "shell", "ok": True, "argv": argv, "cwd": cwd, "summary": "exit=0"}
 

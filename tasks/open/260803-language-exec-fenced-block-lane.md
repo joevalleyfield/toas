@@ -746,6 +746,27 @@ fresh CLI replay should report `observed=<payload>` in the result and
 journal. Preserve direct USER authority and verify the authored transcript
 and prior journal bytes.
 
+Verified against baseline `3b2fa680`. Bash file stdin and the equivalent
+USER YAML `shell_script` with literal `args.input` both logged
+`payload\n` and produced `observed=<>`. The direct USER runner now
+passes the resolved text to the subprocess. Fresh CLI steps for both
+formats reported and journaled `observed=<payload>`. A Bash capture wrote
+`observed=<payload>\n` to its declared output file. The no-input control
+still saw EOF. Each replay preserved the authored transcript and journal
+prefix, correlated one request and result to the USER turn, and made no
+model call. Both input forms worked with an empty shell grant list.
+
+Streaming stdin and stdout now progress concurrently so a child can emit
+more than a pipeful before it reads its input. A USER Bash replay wrote
+100,000 bytes before reading all 1 MiB of input. The equivalent
+previously stalled ASSISTANT step completed with 256 KiB transferred in
+each direction. The runner regression also verifies a child that never
+reads stdin reaches its configured timeout.
+
+The full check passed 4,904 tests with nine skips and 100% statement
+coverage, 17 acceptance scenarios, Ruff, mypy, the workboard check, and
+the design-metrics ratchet.
+
 ## Bash fence sequencing after a nonzero exit (2026-12-14)
 
 Verified on `d4bb244c` in a fresh workspace. Create `.toas/config.toml`

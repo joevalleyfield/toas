@@ -7,8 +7,9 @@ import selectors
 import subprocess
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import BinaryIO
 
 from ..runtime.tool_stream_context import current_tool_stream_emitter
 
@@ -18,7 +19,7 @@ def _is_windows() -> bool:
 
 
 def _spawn_streaming_process(
-    *, argv: list[str], cwd: Path, env: dict[str, str], input: str | None = None
+    *, argv: list[str], cwd: Path, env: dict[str, str], input: bytes | None = None
 ) -> subprocess.Popen:
     # ``env`` is already a complete process environment by the time it
     # reaches this function (see run_subprocess). Do not merge in
@@ -311,6 +312,14 @@ def _start_reader_thread(
     return reader
 
 
+def _feed_stdin(stream: BinaryIO, data: bytes) -> None:
+    # Unbuffered pipe writes can be partial, and the child may close early.
+    pending = memoryview(data)
+    with suppress(OSError), stream:
+        while pending:
+            pending = pending[stream.write(pending):]
+
+
 def run_streaming_subprocess(
     *,
     argv: list[str],
@@ -321,13 +330,8 @@ def run_streaming_subprocess(
 ) -> subprocess.CompletedProcess:
     stream_max_bytes = 512
     stream_max_latency_s = 0.12
-    proc = _spawn_streaming_process(argv=argv, cwd=cwd, env=env, input=input)
-    if input is not None and proc.stdin is not None:
-        try:
-            proc.stdin.write(input.encode("utf-8"))
-            proc.stdin.close()
-        except OSError:
-            pass
+    data = input.encode("utf-8") if input is not None else None
+    proc = _spawn_streaming_process(argv=argv, cwd=cwd, env=env, input=data)
     chunks: list[bytes] = []
     chunks_lock = threading.Lock()
     emit_chunk = _make_emit_chunk(chunks=chunks, chunks_lock=chunks_lock)
@@ -337,6 +341,8 @@ def run_streaming_subprocess(
         stream_max_latency_s=stream_max_latency_s,
         emit_chunk=emit_chunk,
     )
+    if data is not None and proc.stdin is not None:
+        threading.Thread(target=_feed_stdin, args=(proc.stdin, data), daemon=True).start()
     returncode = _wait_for_process(proc=proc, timeout_s=timeout_s)
     _drain_if_reader_alive(proc=proc, reader=reader, emit_chunk=emit_chunk)
     return _completed_process(argv=argv, returncode=returncode, chunks=chunks)
