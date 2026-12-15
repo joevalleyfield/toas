@@ -785,12 +785,22 @@ result in the journal. Add `out=out.txt` to the same fence in another
 fresh workspace. The CLI returns a structured `[ERROR] shell_script`
 timeout result and journals both the request and the failed result.
 
-Decided (cycle). Use the direct USER launch and result path to record and
-render a structured timeout with or without output destinations. A fresh
-CLI regression should verify the timeout message, paired request and
-failed result on the authored turn, and the unchanged transcript and prior
-journal prefix. Check that a later action in the same plan stays unexecuted
-under the default stop-on-failure behavior.
+Decided (cycle). Direct USER shell launches now use the same plan result
+handling with or without destinations. This also gives plain launches the
+shared progress lifecycle and structured launch-error handling. The direct
+USER launcher still decides where and how the process runs.
+
+Verified in fresh CLI processes after the fix. Bash fences with and without
+an output destination and USER YAML shell calls emit a structured
+`[ERROR]` timeout and record `failure_kind: timeout` and
+`outcome: indeterminate` on the authored turn's paired tool facts. The
+authored transcript and prior journal prefix stay byte-identical. The
+default stops the suffix, while explicit `continue_on_error: true` runs it.
+Editing and adopting the staged Bash retry in a fresh process runs the
+repaired action and then the suffix, with both results attached to the retry
+turn. The redirected timeout creates no destination file. The Bash regression in
+`tests/test_cli.py` exercises the result, audit, and stopped suffix in both
+destination modes.
 
 ## Bash fence sequencing after a nonzero exit (2026-12-14)
 

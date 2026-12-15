@@ -2,8 +2,6 @@
 import os
 import re
 import shlex
-from datetime import datetime, timezone
-from time import monotonic
 from pathlib import Path
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -868,24 +866,19 @@ def _execute_user_shell(
         "args": shell_args,
         "warnings": warnings,
     }
+    protected_paths: tuple[Path, ...] = ()
     if io_destinations(call):
         provenance = current_provenance_env() or {}
         protected_paths = (
             Path(provenance.get("TOAS_SESSION_PATH") or resolve_session_path()).resolve(),
             Path(provenance.get("TOAS_EVENTS_PATH") or resolve_events_path()).resolve(),
         )
-        [result] = execute_plan_calls(
-            [call],
-            execute_call=launch,
-            default_process_env=current_environment_overrides(),
-            protected_paths=protected_paths,
-        )
-    else:
-        started = monotonic()
-        result = launch(call)
-        attach_call_warnings(result, warnings)
-        result["duration_ms"] = round((monotonic() - started) * 1000)
-        result["timestamp"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    [result] = execute_plan_calls(
+        [call],
+        execute_call=launch,
+        default_process_env=current_environment_overrides(),
+        protected_paths=protected_paths,
+    )
     return [
         _render_executed_result(result, origin_role=origin_role, origin_kind="user_shell")
     ]

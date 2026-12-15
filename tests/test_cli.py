@@ -5518,3 +5518,35 @@ def test_user_bash_write_exec_runs_saved_path(monkeypatch, tmp_path, capsys, app
     assert saved.read_bytes() == (prefix + body).encode()
     assert session.read_bytes() == authored.encode()
     assert journal.read_bytes().startswith(b"\n")
+
+
+@pytest.mark.parametrize("destination", ["", " out=timeout.txt"])
+def test_user_bash_timeout_records_failed_result_and_stops_plan(monkeypatch, tmp_path, capsys, destination):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    journal.write_bytes(b"\n")
+    authored = (
+        f"## TOAS:USER\n\n```bash exec timeout_s=1{destination}\nexec sleep 10\n```\n\n"
+        "```bash exec\nprintf 'unexpected' > suffix.txt\n```\n"
+    ).encode()
+    session.write_bytes(authored)
+
+    cli.run_step()
+
+    output = capsys.readouterr()
+    assert "[ERROR] shell_script: tool shell timed out after 1s" in output.out
+    assert not output.err
+    assert not (tmp_path / "suffix.txt").exists()
+    assert not (tmp_path / "timeout.txt").exists()
+    assert session.read_bytes() == authored
+    assert journal.read_bytes().startswith(b"\n")
+    turn, request, result, recovery = _events_without_message_timestamps(journal)
+    assert turn["role"] == "user"
+    assert request["kind"] == "tool_request"
+    assert result["kind"] == "tool_result"
+    assert request["related_to"] == result["related_to"] == turn["id"]
+    assert result["payload"]["ok"] is False
+    assert result["payload"]["failure_kind"] == "timeout"
+    assert result["payload"]["outcome"] == "indeterminate"
+    assert recovery["kind"] == "staged_recovery"
