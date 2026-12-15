@@ -248,6 +248,18 @@ def test_run_subprocess_with_stdin_input(tmp_path):
     assert res["stdout"] == "cat this input text"
 
 
+def test_run_subprocess_with_stdin_input_preserves_lf_bytes(tmp_path):
+    res = run_subprocess(
+        [sys.executable, "-c", "import sys; sys.stdout.write(repr(sys.stdin.buffer.read()))"],
+        cwd=tmp_path,
+        timeout_s=5,
+        stream_stdout_override=False,
+        input="hello\n",
+    )
+    assert res["ok"] is True
+    assert res["stdout"] == "b'hello\\n'"
+
+
 def test_validate_shell_args_happy_and_errors(tmp_path):
     out = validate_shell_args(
         {"argv": ["echo", "hi"], "cwd": str(tmp_path), "timeout_s": 3},

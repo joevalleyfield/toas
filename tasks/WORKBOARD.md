@@ -245,11 +245,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261214-windows-stdin-crlf-translation]** Preserve UTF-8 LF stdin bytes in non-streaming shell subprocesses on Windows
 - **[T261214-release-debt-burndown-gate]** Enforce 3.4% per-release design-metric debt burn-down gate
 - **[T261214-per-task-release-note-projection]** Project release-note drafts from per-task Release Note sections
 - **[T261214-journal-reasoning-retention-and-retrieval]** Journal reasoning retention and retrieval
 - **[T261214-ci-windows-macos-parity]** Restore GitHub CI green across Ubuntu, macOS, and Windows
-- **[T261214-anti-drift-ratchets-and-release-tripwire]** Anti-drift ratchets, packaging hygiene, and release tripwire
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

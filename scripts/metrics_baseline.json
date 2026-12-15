@@ -681,7 +681,7 @@
     "src/toas/tools_cluster/rendering.py:spill_inert_block:R0913": 8,
     "src/toas/tools_cluster/rendering.py:spill_inert_block:R0914": 26,
     "src/toas/tools_cluster/script_artifact.py:prepare_script_launch:R0913": 7,
-    "src/toas/tools_cluster/shell_ops.py:<module>:C0302": 862,
+    "src/toas/tools_cluster/shell_ops.py:<module>:C0302": 861,
     "src/toas/tools_cluster/shell_ops.py:execute_shell_call:R0913": 8,
     "src/toas/tools_cluster/shell_ops.py:execute_shell_call:R0914": 24,
     "src/toas/tools_cluster/shell_ops.py:run_subprocess:R0913": 7,

@@ -334,30 +334,29 @@ def _run_subprocess_with_timeout_diagnostics(
     env: dict[str, str],
     input: str | None = None,
 ) -> subprocess.CompletedProcess:
+    def _decode(stream: bytes | str | None) -> str:
+        return stream.decode("utf-8", errors="replace").replace("\r\n", "\n") if isinstance(stream, bytes) else (stream or "")
+
     try:
-        return subprocess.run(
+        completed = subprocess.run(
             argv,
             cwd=str(cwd),
             stdin=subprocess.DEVNULL if input is None else None,
-            input=input,
+            input=input.encode("utf-8") if input is not None else None,
             capture_output=True,
-            text=True,
             env=env,
             timeout=timeout_s,
             check=False,
         )
-    except subprocess.TimeoutExpired:
-        _append_shell_diag(
-            {
-                "kind": "assistant_shell_timeout_probe",
-                "argv": argv,
-                "cwd": str(cwd),
-                "timeout_s": timeout_s,
-                "pid": None,
-                "exe": shutil.which(argv[0]),
-                "ps": "timeout from subprocess.run",
-            }
+        return subprocess.CompletedProcess(
+            completed.args, completed.returncode, stdout=_decode(completed.stdout), stderr=_decode(completed.stderr)
         )
+    except subprocess.TimeoutExpired:
+        _append_shell_diag({
+            "kind": "assistant_shell_timeout_probe",
+            "argv": argv, "cwd": str(cwd), "timeout_s": timeout_s, "pid": None,
+            "exe": shutil.which(argv[0]), "ps": "timeout from subprocess.run",
+        })
         raise
 
 
