@@ -62,6 +62,15 @@ parseable start and completion records at `.toas/error.log`, with the
 nested path absent and the visible result and journal behavior preserved.
 Apply this slice independently of retention and scratch deletion.
 
+**Landed (2026-12-15):** Routed `_append_shell_diag` in
+`src/toas/tools_cluster/shell_ops.py` through `error_log` in
+`src/toas/runtime/async_activity_store_impl.py` (with `default=str` JSON
+serialization). Fresh CLI replay confirmed `assistant_shell_start` and
+`assistant_shell_ok` JSONL records with numeric `ts` at `.toas/error.log`,
+nested `.toas/.toas/error.log` absent, and visible `RESULT` output preserved.
+Next slice: 14-day pruning on `error_log()` and continuation + 14-day pruning
+on `.toas/scratch/`.
+
 ## Acceptance Criteria
 
 1. Writing to `error_log()` when `.toas/error.log` exceeds the prune threshold

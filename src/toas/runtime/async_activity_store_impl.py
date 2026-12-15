@@ -80,7 +80,7 @@ def error_log(payload: dict, *, workdir: str | None = None) -> None:
     record = dict(payload)
     record["ts"] = time.time()
     with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(record) + "\n")
+        f.write(json.dumps(record, default=str) + "\n")
 
 
 def asyncio_watch_enabled() -> bool:

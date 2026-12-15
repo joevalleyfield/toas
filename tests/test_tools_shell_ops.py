@@ -587,13 +587,26 @@ def test_execute_shell_call_assistant_records_diagnostic_on_subprocess_error(mon
 
 
 def test_append_shell_diag_ignores_write_failures(monkeypatch):
-    class _BadPath:
-        @property
-        def parent(self):
-            raise OSError("no parent")
-
-    monkeypatch.setattr("toas.tools_cluster.shell_ops.Path", lambda *_args, **_kwargs: _BadPath())
+    monkeypatch.setattr("toas.tools_cluster.shell_ops.error_log", lambda *_a, **_k: (_ for _ in ()).throw(OSError("no sink")))
     _append_shell_diag({"kind": "probe"})
+
+
+def test_execute_shell_call_assistant_writes_jsonl_diagnostics_to_error_log(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    result = execute_shell_call(
+        {"argv": [sys.executable, "-c", "print('hello')"]},
+        context="assistant",
+        workspace_path_fn=lambda p: tmp_path / p,
+        effective_shell_allowed={sys.executable},
+    )
+    assert result["ok"] is True
+    assert not (tmp_path / ".toas" / ".toas" / "error.log").exists()
+    log_path = tmp_path / ".toas" / "error.log"
+    records = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert [r["kind"] for r in records] == ["assistant_shell_start", "assistant_shell_ok"]
+    assert all(isinstance(r["ts"], (int, float)) for r in records)
 
 
 def test_execute_shell_call_user_blank_command_preserves_literal_argv(monkeypatch, tmp_path):

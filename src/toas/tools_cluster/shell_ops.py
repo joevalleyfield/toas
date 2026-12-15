@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..runtime.async_activity_store_impl import error_log
 from ..runtime.environment_policy import (
     apply_environment_policy,
     current_environment_overrides,
@@ -42,10 +43,7 @@ SHELL_OPERATOR_TOKENS = {"|", "||", "&&", ";", ">", ">>", "<", "2>", "&>"}
 
 def _append_shell_diag(entry: dict) -> None:
     try:
-        diag_path = Path(".toas/.toas/error.log")
-        diag_path.parent.mkdir(parents=True, exist_ok=True)
-        with diag_path.open("a", encoding="utf-8") as handle:
-            handle.write(f"{time.time():.6f} {entry}\n")
+        error_log(entry)
     except Exception:
         pass
 
