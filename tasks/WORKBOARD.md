@@ -1,22 +1,21 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-15
+> **Last Sync:** 2026-12-16
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-15
+### Current focus — 2026-12-16
 
 Active work and immediate next steps (rolling window).
 
-- **Next fix (decided in cycle):**
-  [Refuse unresolved distinct-parent ties before effects](open/260825-visible-transcript-turn-ids.md#cycle-verification-of-ties-and-retries--2026-12-15).
-  A fresh local step ran a shell frontier and appended an audit pair despite
-  an equal prefix at two durable parents. Use eligible path and successor
-  evidence first. If the tie persists, name both parents before any side
-  effects. A simple warm retry already re-executes and appends a fresh audit
-  pair. Historical handoff source selection has a separate
-  [settled contract](open/260825-visible-transcript-turn-ids.md#operator-decisions-on-ties-retries-and-historical-source-2026-12-15).
+- **Next ready slice (settled contract):**
+  [Journal-authoritative historical handoff continuation (2c — Option 1)](open/260825-visible-transcript-turn-ids.md#operator-decisions-on-ties-retries-and-historical-source-2026-12-15).
+  Build successor replay and active policy lineage directly from the canonical
+  handoff ID in the workspace journal even without a matching predecessor file,
+  using optional predecessor-path hints or workspace defaults only for
+  directory, newline style, and title. (Equal-length distinct-parent prefix tie
+  disambiguation and pre-effect refusal (`2a — Option 3`) landed on primary.)
 - **Model-input reasoning investigation:**
   [Live Qwen evidence](open/261214-model-input-reasoning-roundtrip.md#cycle-evidence-2026-12-15-baseline-c128d320)
   confirms that structured reasoning history renders as a single thinking block.
