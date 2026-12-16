@@ -115,6 +115,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
   7. `261215-open-channel-user-intent-frontier-parity` (verified and closed)
   8. `261215-open-channel-assistant-tool-execution` (verified and closed)
   9. `261215-help-channel-lane-aware-tool-advertisement` (verified and closed)
+  10. `261215-channel-scoped-assistant-telemetry-and-short-id` (verified and closed)
 
 ## Out of Scope
 

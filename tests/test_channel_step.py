@@ -984,5 +984,76 @@ def test_help_channel_lane_aware_advertisement_and_config_lookup(tmp_path, monke
     assert events_path.exists()
 
 
+def test_open_channel_assistant_telemetry_uses_channel_lineage_and_exact_short_id(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    config_file = tmp_path / ".toas" / "config.toml"
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    config_file.write_text('[session]\ntelemetry_decorations = "compact"\n', encoding="utf-8")
+
+    # Seed a large main lineage with a /model turn so we also verify
+    # main-lineage model selection still applies to channel steps.
+    big_blob = "main context filler " * 400
+    main_nodes = [
+        {"role": "user", "content": "/model main-inherited-model"},
+        {"role": "assistant", "content": big_blob, "metadata": {"tokens": 98000}},
+        {"role": "user", "content": big_blob},
+        {"role": "assistant", "content": big_blob, "metadata": {"tokens": 99000}},
+        {"role": "user", "content": big_blob},
+        {"role": "assistant", "content": big_blob, "metadata": {"tokens": 100000}},
+    ]
+    write_message_events(str(events_path), main_nodes)
+
+    _write_session(tmp_path, "## TOAS:CHANNEL help\n\nWhat am I doing here?\n")
+    seen_models: list[str | None] = []
+    replies = iter(["First help answer.", "Second help answer."])
+
+    def _fake_generate(messages, **kwargs):
+        settings = kwargs.get("settings")
+        seen_models.append(getattr(settings, "llm_model", None))
+        return {"role": "assistant", "content": next(replies)}
+
+    monkeypatch.setattr("toas.runtime.step_generation_runtime.generate_assistant_message", _fake_generate)
+
+    from toas.graph import resolve_message_id_matches
+    from toas.runtime.turn_telemetry import parse_turn_stamp
+
+    outcome1 = cli_session_commands.run_step()
+    capsys.readouterr()
+    assert outcome1.completed is True
+    assert outcome1.rendered_text is not None
+    assert seen_models == ["main-inherited-model"]
+
+    events1 = read_log(str(events_path))
+    side_head1 = list_heads(events1, channel="inline:1:help")[0]
+    header1 = outcome1.rendered_text.splitlines()[0]
+    stamp1 = parse_turn_stamp(header1)
+    short_id1 = header1.rstrip("]").split()[-1]
+    assert stamp1["id"] == "bravo"
+    assert side_head1["metadata"]["tokens"] < 5000
+    assert short_id1.startswith("m_")
+    assert resolve_message_id_matches(events1, short_id1) == [side_head1["id"]]
+
+    # Second turn in the same open channel advances the channel turn handle,
+    # keeps tokens channel-scoped, and stamps a resolvable exact short ID.
+    assert outcome1.transcript is not None
+    _write_session(tmp_path, outcome1.transcript + "\n### TOAS:USER\n\nTell me more.\n")
+    outcome2 = cli_session_commands.run_step()
+    capsys.readouterr()
+    assert outcome2.completed is True
+    assert outcome2.rendered_text is not None
+
+    events2 = read_log(str(events_path))
+    side_head2 = list_heads(events2, channel="inline:1:help")[0]
+    header2 = outcome2.rendered_text.splitlines()[0]
+    stamp2 = parse_turn_stamp(header2)
+    short_id2 = header2.rstrip("]").split()[-1]
+    assert stamp2["id"] == "delta"
+    assert side_head1["metadata"]["tokens"] < side_head2["metadata"]["tokens"] < 5000
+    assert short_id2.startswith("m_")
+    assert resolve_message_id_matches(events2, short_id2) == [side_head2["id"]]
+
+
+
 
 

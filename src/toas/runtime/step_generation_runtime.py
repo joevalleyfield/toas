@@ -243,18 +243,17 @@ class GenerationRunner:
                 response = result.node.get("response")
                 if not isinstance(response, dict):
                     response = {}
-                content = result.node.get("content")
-                reasoning_content = response.get("reasoning_content")
-                content_origin = response.get("content_origin", "answer")
                 on_completion(
                     GenerationCompletion(
-                        content=content if isinstance(content, str) else "",
-                        reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
-                        content_origin=content_origin if isinstance(content_origin, str) else "",
+                        content=result.node.get("content") if isinstance(result.node.get("content"), str) else "",
+                        reasoning_content=response.get("reasoning_content") if isinstance(response.get("reasoning_content"), str) else None,
+                        content_origin=response.get("content_origin", "answer") if isinstance(response.get("content_origin", "answer"), str) else "",
                         attempt=result.attempt,
                         max_attempts=result.max_attempts,
                     )
                 )
+            if packet.get("telemetry_scope") is not None:
+                return self.build_artifacts(plan, result, telemetry_scope=packet["telemetry_scope"])
             return self.build_artifacts(plan, result)
         finally:
             self.on_llm_answer_delta = saved_delta
@@ -315,7 +314,7 @@ class GenerationRunner:
             f"llm generation failed after {attempt} attempt(s): {last_error}{suffix}"
         )
 
-    def build_artifacts(self, plan, result) -> dict:
+    def build_artifacts(self, plan, result, *, telemetry_scope: tuple[list[dict], str | None] | None = None) -> dict:
         outcome = self.build_outcome(plan, result)
         node = dict(outcome.node)
         node["_llm_call"] = outcome.model_call
@@ -332,65 +331,46 @@ class GenerationRunner:
                 format_turn_telemetry,
             )
 
-            history_items = list(getattr(plan, "history", None) or [])
+            history_items = list(
+                telemetry_scope[0] if telemetry_scope is not None else (getattr(plan, "history", None) or [])
+            )
             session_policy = getattr(self.operator_config, "session", None)
             mode = getattr(session_policy, "turn_namespace_mode", "shared_dense")
-            assistant_ns = getattr(session_policy, "turn_assistant_namespace", "nato")
             turn_idx = count_actual_turns(
-                history_items,
-                role="assistant" if mode in {"role_partitioned", "role"} else None,
-                mode=mode,
+                history_items, role="assistant" if mode in {"role_partitioned", "role"} else None, mode=mode,
             )
             turn_id = node.get("turn_id") or allocate_turn_handle(
-                turn_idx,
-                namespace=assistant_ns,
-                role="assistant",
+                turn_idx, namespace=getattr(session_policy, "turn_assistant_namespace", "nato"), role="assistant",
             )
             model_call: dict = outcome.model_call if isinstance(outcome.model_call, dict) else {}
-            target = (
-                model_call.get("response_model")
-                or model_call.get("requested_model")
-            )
-            duration_ms = model_call.get("duration_ms")
-            estimator = getattr(
-                getattr(self.operator_config, "session", None),
-                "telemetry_token_estimator",
-                "adaptive",
-            )
             tokens_count = compute_cumulative_tokens(
-                history_items,
-                node,
-                heuristic=estimator,
+                history_items, node,
+                heuristic=getattr(session_policy, "telemetry_token_estimator", "adaptive"),
                 current_usage=model_call.get("usage"),
             )
             from ..graph import format_short_message_id, message_id_for
 
             known_ids = [
                 eid
-                for item in history_items
+                for item in (*(getattr(plan, "history", None) or ()), *history_items)
                 if isinstance((eid := item.get("id")), str)
             ]
             parent_id = next(
-                (
-                    item["id"]
-                    for item in reversed(history_items)
-                    if "role" in item and "content" in item and isinstance(item.get("id"), str)
-                ),
+                (item["id"] for item in reversed(history_items) if "role" in item and "content" in item and isinstance(item.get("id"), str)),
                 None,
             )
             predicted_id = message_id_for(
-                parent=parent_id,
-                role=str(node.get("role", "assistant")),
+                parent=parent_id, role=str(node.get("role", "assistant")),
                 content=str(node.get("content", "")),
+                channel=telemetry_scope[1] if telemetry_scope is not None else None,
             )
-            node_hint = format_short_message_id(predicted_id, [*known_ids, predicted_id])
             telemetry = format_turn_telemetry(
                 turn_id=turn_id,
-                target=target,
-                duration_ms=duration_ms,
+                target=model_call.get("response_model") or model_call.get("requested_model"),
+                duration_ms=model_call.get("duration_ms"),
                 timestamp=datetime.now(timezone.utc),
                 tokens=tokens_count,
-                node_hint=node_hint,
+                node_hint=format_short_message_id(predicted_id, [*known_ids, predicted_id]),
                 style=telemetry_style,
             )
             if telemetry:
