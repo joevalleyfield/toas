@@ -179,7 +179,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
-- **[T261215-open-channel-user-intent-frontier-parity]** Open-channel user-intent frontier parity
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -246,9 +245,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261215-vim-toas-reload-and-syntax-commands]** Add `:ToasReload` and `:ToasSyntax` commands in Vim
 - **[T261215-toas-config-override-env-var]** Support `TOAS_CONFIG_OVERRIDE` highest-precedence file config layer
+- **[T261215-open-channel-user-intent-frontier-parity]** Open-channel user-intent frontier parity
 - **[T261215-open-channel-operator-slash-command-execution]** Open-channel operator slash-command execution
 - **[T261215-decompose-state-step-cli-with-option-dataclasses]** Decompose state-step CLI adapter with grouped option dataclasses
-- **[T261214-windows-stdin-crlf-translation]** Preserve UTF-8 LF stdin bytes in non-streaming shell subprocesses on Windows
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
