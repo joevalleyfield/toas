@@ -291,19 +291,43 @@ def operator_command_lines(*, deps: CapabilityHelpDeps) -> list[str]:
     return lines
 
 
+def _run_config_capability_help(requested: str) -> dict | None:
+    if requested != "config" and not requested.startswith(("config.", "config ")):
+        return None
+    from ..assets.help_catalog import render_config_help
+    from ..config import valid_config_keys
+
+    subtopic = requested[len("config"):].lstrip(". ").strip() or None
+    body = render_config_help(subtopic, valid_keys=valid_config_keys())
+    user_cmd = f"/help config {subtopic}" if subtopic else "/help config"
+    return {
+        "tool_name": "capability_help",
+        "ok": True,
+        "summary": f"config help: {subtopic or 'overview'} (user: {user_cmd})",
+        "topic": f"config.{subtopic}" if subtopic else "config",
+        "operator_command": user_cmd,
+        "tools": [],
+        "commands": [],
+        "content": f"user command: {user_cmd}\n\n{body}",
+    }
+
+
 def run_capability_help(args: dict, *, deps: CapabilityHelpDeps) -> dict:
     topic = args.get("topic", "core")
     if not isinstance(topic, str) or not topic.strip():
         raise RuntimeError("invalid arguments for tool capability_help: topic must be a non-empty string")
     requested = topic.strip().lower()
+    if config_result := _run_config_capability_help(requested):
+        return config_result
     normalized = resolve_capability_topic(requested, deps=deps)
     operator_topic = normalized == OPERATOR_COMMAND_TOPIC
+    user_cmd = "/help commands" if operator_topic else "/help tools"
     if operator_topic:
         entries = [entry.name for entry in deps.operator_commands]
-        lines = [f"capability help: {normalized}", *operator_command_lines(deps=deps)]
+        lines = [f"capability help: {normalized}", f"user command: {user_cmd}", *operator_command_lines(deps=deps)]
     else:
         entries = list(select_tools_for_topic(normalized, deps=deps))
-        lines = [f"capability help: {normalized}"]
+        lines = [f"capability help: {normalized}", f"user command: {user_cmd}"]
         if normalized != requested:
             lines.append(f"normalized from topic: {requested}")
         lines.append("aliases accepted: operation/tool_name, arguments/args/params, intent/intention")
@@ -315,6 +339,7 @@ def run_capability_help(args: dict, *, deps: CapabilityHelpDeps) -> dict:
         "ok": True,
         "summary": f"{normalized}: {len(entries)} {label}",
         "topic": normalized,
+        "operator_command": user_cmd,
         "tools": [] if operator_topic else entries,
         "commands": entries if operator_topic else [],
         "content": "\n".join(lines),

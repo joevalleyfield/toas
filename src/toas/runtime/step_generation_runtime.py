@@ -4,7 +4,7 @@ import json
 import os
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,6 +30,7 @@ from .model_invocation_contracts import (
     ModelInvocationPort,
     ResolvedModelInvocation,
     TerminalGenerationFailure,
+    build_native_tool_advertisement,
     resolve_model_invocation,
 )
 from .native_tool_ingress import project_native_tool_calls
@@ -186,40 +187,35 @@ class GenerationRunner:
 
     def prepare_request(self, working: list[dict]) -> ResolvedModelInvocation:
         return resolve_model_invocation(
-            working=working,
-            operator_config=self.operator_config,
-            base_settings=self.base_settings,
-            settings_sources=self.settings_sources,
-            policy=self.policy,
-            events_path=self.events_path,
+            working=working, operator_config=self.operator_config, base_settings=self.base_settings,
+            settings_sources=self.settings_sources, policy=self.policy, events_path=self.events_path,
             project_messages=self.deps.project_llm_input_from_messages,
-            selected_endpoint=self.deps.resolve_selected_endpoint,
-            selected_model=self.deps.resolve_selected_model,
-            secret_resolver=self.deps.resolve_secret,
-            llm_stream_mode=self.llm_stream_mode,
+            selected_endpoint=self.deps.resolve_selected_endpoint, selected_model=self.deps.resolve_selected_model,
+            secret_resolver=self.deps.resolve_secret, llm_stream_mode=self.llm_stream_mode,
         )
 
     def prepare_state_request(self, packet: dict) -> ResolvedModelInvocation:
         """Resolve provider settings for a state-only packet without transcript projection."""
-        if "request_messages" in packet:
-            request_messages = packet["request_messages"]
-        else:
-            request_messages = [{"role": "user", "content": json.dumps(packet, ensure_ascii=False)}]
-        working = list(packet.get("events") or packet.get("history") or getattr(self, "state_lineage", ()) or [])
-        return resolve_model_invocation(
-            working=working,
-            request_messages=request_messages,
-            operator_config=self.operator_config,
-            base_settings=self.base_settings,
-            settings_sources=self.settings_sources,
-            policy=self.policy,
-            events_path=self.events_path,
-            project_messages=self.deps.project_llm_input_from_messages,
-            selected_endpoint=self.deps.resolve_selected_endpoint,
-            selected_model=self.deps.resolve_selected_model,
-            secret_resolver=self.deps.resolve_secret,
-            llm_stream_mode=self.llm_stream_mode,
+        request_messages = (
+            packet["request_messages"]
+            if "request_messages" in packet
+            else [{"role": "user", "content": json.dumps(packet, ensure_ascii=False)}]
         )
+        working = list(packet.get("events") or packet.get("history") or getattr(self, "state_lineage", ()) or [])
+        plan = resolve_model_invocation(
+            working=working, request_messages=request_messages, operator_config=self.operator_config,
+            base_settings=self.base_settings, settings_sources=self.settings_sources, policy=self.policy,
+            events_path=self.events_path, project_messages=self.deps.project_llm_input_from_messages,
+            selected_endpoint=self.deps.resolve_selected_endpoint, selected_model=self.deps.resolve_selected_model,
+            secret_resolver=self.deps.resolve_secret, llm_stream_mode=self.llm_stream_mode,
+        )
+        if channel_tools := packet.get("channel_native_tools"):
+            advertisement, _ = build_native_tool_advertisement(
+                selected_settings=plan.selected_settings, operator_config=self.operator_config,
+                settings_sources=self.settings_sources, override_tools=channel_tools,
+            )
+            return replace(plan, native_tool_advertisement=advertisement)
+        return plan
 
     def generate_state_packet(
         self,

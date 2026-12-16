@@ -535,10 +535,11 @@ def test_help_profile_parity_and_meta_main_edit_reactivity(tmp_path, monkeypatch
         "### TOAS:USER\n\nHow do I configure TOAS?\n",
     )
     help_inspected = llm_input_messages(events_path=events_path, inspect_active_channel=True).messages
-    assert help_inspected == [
-        {"role": "system", "content": load_prompt_ref("channel/help-reference_v1")},
-        {"role": "user", "content": "How do I configure TOAS?"},
-    ]
+    assert len(help_inspected) == 2
+    assert help_inspected[0]["role"] == "system"
+    assert help_inspected[0]["content"].startswith(load_prompt_ref("channel/help-reference_v1"))
+    assert "operation: capability_help" in help_inspected[0]["content"]
+    assert help_inspected[1] == {"role": "user", "content": "How do I configure TOAS?"}
     help_seen: list[list[dict]] = []
     help_outcome = cli_session_commands.run_step(
         generate_override=lambda msgs: (help_seen.append(msgs), {"role": "assistant", "content": "Use /config."})[1]
@@ -920,6 +921,68 @@ def test_open_channel_executes_assistant_yaml_tool_plan_and_feeds_followup(tmp_p
     capsys.readouterr()
     assert followup.completed is True
     assert "capability help: core" in captured[0][-1]["content"]
+
+
+def test_help_channel_lane_aware_advertisement_and_config_lookup(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    _write_session(
+        tmp_path,
+        "## TOAS:CHANNEL help\n\n"
+        "How do I turn on prompt streaming?\n\n"
+        "### TOAS:ASSISTANT\n\n"
+        "```yaml\n"
+        "- operation: capability_help\n"
+        "  arguments:\n"
+        "    topic: config.streaming\n"
+        "```\n",
+    )
+
+    def _fail_generate(_messages):
+        raise AssertionError("assistant tool call must not invoke model inference")
+
+    tool_outcome = cli_session_commands.run_step(generate_override=_fail_generate)
+    capsys.readouterr()
+    assert tool_outcome.completed is True
+    assert tool_outcome.rendered_text is not None
+    assert "user command: /help config streaming" in tool_outcome.rendered_text
+    assert "runtime.prompt_progress_mode" in tool_outcome.rendered_text
+
+    # Native lane advertises capability_help in request_fields and omits the YAML snippet.
+    config_file = tmp_path / ".toas" / "config.toml"
+    config_file.write_text(
+        '[capability_advertisement]\nlane = "native"\nnative_tools = ["read_file"]\n',
+        encoding="utf-8",
+    )
+    _write_session(tmp_path, "## TOAS:CHANNEL help\n\nHow do I turn on prompt streaming?\n")
+    seen_calls: list[tuple[list[dict], dict | None]] = []
+
+    def _fake_generate(messages, **kwargs):
+        seen_calls.append((messages, kwargs.get("extra_body")))
+        return {"role": "assistant", "content": "Use runtime.prompt_progress_mode."}
+
+    monkeypatch.setattr("toas.runtime.step_generation_runtime.generate_assistant_message", _fake_generate)
+    native_outcome = cli_session_commands.run_step()
+    capsys.readouterr()
+    assert native_outcome.completed is True
+    assert len(seen_calls) == 1
+    native_msgs, native_body = seen_calls[0]
+    assert "operation: capability_help" not in native_msgs[0]["content"]
+    assert native_body is not None
+    advertised = [t["function"]["name"] for t in native_body.get("tools", [])]
+    assert advertised == ["capability_help"]
+
+    # lane = "none" suppresses both native tools and the YAML advertisement.
+    config_file.write_text('[capability_advertisement]\nlane = "none"\n', encoding="utf-8")
+    _write_session(tmp_path, "## TOAS:CHANNEL help\n\nHow do I turn on prompt streaming?\n")
+    none_outcome = cli_session_commands.run_step()
+    capsys.readouterr()
+    assert none_outcome.completed is True
+    none_msgs, none_body = seen_calls[-1]
+    assert "operation: capability_help" not in none_msgs[0]["content"]
+    assert not (none_body or {}).get("tools")
+    assert events_path.exists()
+
 
 
 

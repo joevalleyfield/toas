@@ -88,6 +88,33 @@ def test_capability_help_all_and_unknown_topic_selection_errors():
 
 def test_tool_summary_script_and_task_tools():
     assert "defer side threads" in tool_summary("capture_task_thread")
+
+
+def test_capability_help_config_topics_and_user_command_pointers():
+    deps = _deps()
+    overview = run_capability_help({"topic": "config"}, deps=deps)
+    assert overview["ok"] is True
+    assert overview["operator_command"] == "/help config"
+    assert "user command: /help config" in overview["content"]
+    assert "config help:" in overview["content"]
+
+    streaming = run_capability_help({"topic": "config.streaming"}, deps=deps)
+    assert streaming["ok"] is True
+    assert streaming["topic"] == "config.streaming"
+    assert streaming["operator_command"] == "/help config streaming"
+    assert "user command: /help config streaming" in streaming["content"]
+    assert "runtime.prompt_progress_mode" in streaming["content"]
+
+    spaced = run_capability_help({"topic": "config streaming"}, deps=deps)
+    assert spaced["operator_command"] == "/help config streaming"
+
+    ops = run_capability_help({"topic": "operator-commands"}, deps=deps)
+    assert ops["operator_command"] == "/help commands"
+    assert "user command: /help commands" in ops["content"]
+
+    tools = run_capability_help({"topic": "core"}, deps=deps)
+    assert tools["operator_command"] == "/help tools"
+    assert "user command: /help tools" in tools["content"]
     assert "Python scripts" in tool_summary("python_script")
     assert "PowerShell scripts" in tool_summary("powershell_script")
     assert "language scripts" in tool_summary("interpreter_script")

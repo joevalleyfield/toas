@@ -36,10 +36,15 @@ from .step_context_runtime import resolve_runtime_generation_context
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 from .step_options import PreviewOptions, StreamCallbacks, StreamOptions
 
-CHANNEL_PROFILES: dict[str, tuple[str, bool]] = {
-    "help": ("channel/help-reference_v1", False),
-    "meta": ("channel/meta-observer_v1", True),
+CHANNEL_PROFILES: dict[str, tuple[str, bool, tuple[str, ...]]] = {
+    "help": ("channel/help-reference_v1", False, ("capability_help",)),
+    "meta": ("channel/meta-observer_v1", True, ()),
 }
+
+_CHANNEL_YAML_HELP_AD = (
+    "To inspect TOAS help directly, emit a YAML tool block:\n"
+    "```yaml\n- operation: capability_help\n  arguments:\n    topic: config\n```"
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,7 @@ class ChannelProjection:
     authored_turns: list[dict[str, str]]
     request_turns: list[dict[str, str]]
     explicit_id: bool = False
+    native_tools: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -76,15 +82,18 @@ class _ChannelRunContext:
 def build_channel_projection(
     document: TranscriptDocument,
     channel: TranscriptChannel,
+    *,
+    tool_lane: str | None = None,
 ) -> ChannelProjection:
     if "continue" in channel.attributes:
         raise TranscriptChannelError("working input inspection for continued channels is pending")
     explicit_id_value = channel.attributes.get("id")
     channel_id = explicit_id_value or f"inline:{len(document.channels)}:{channel.kind}"
     system_turns: list[dict[str, str]] = []
+    native_tools: tuple[str, ...] = ()
     profile = CHANNEL_PROFILES.get(channel.kind)
     if profile is not None:
-        prompt_ref, include_main_subject = profile
+        prompt_ref, include_main_subject, default_tools = profile
         seed = load_prompt_ref(prompt_ref)
         if include_main_subject:
             # An open channel owns the frontier. Its parsed main turns end at
@@ -92,17 +101,19 @@ def build_channel_projection(
             main_input = project_llm_input_from_messages(document.main_turns)
             subject = escape(render_transcript(main_input, spaced=True), quote=False)
             seed = f"{seed}\n\n<transcript>\n{subject}</transcript>"
+        if default_tools:
+            if tool_lane == "native":
+                native_tools = default_tools
+            elif tool_lane != "none":
+                seed = f"{seed}\n\n{_CHANNEL_YAML_HELP_AD}"
         system_turns.append({"role": "system", "content": seed})
     authored_turns: list[dict[str, str]] = []
     if channel.preamble:
         authored_turns.append({"role": "user", "content": channel.preamble})
     authored_turns.extend(channel.turns)
     return ChannelProjection(
-        channel_id=channel_id,
-        kind=channel.kind,
-        authored_turns=authored_turns,
-        request_turns=[*system_turns, *authored_turns],
-        explicit_id=bool(explicit_id_value),
+        channel_id=channel_id, kind=channel.kind, authored_turns=authored_turns,
+        request_turns=[*system_turns, *authored_turns], explicit_id=bool(explicit_id_value), native_tools=native_tools,
     )
 
 
@@ -390,7 +401,10 @@ def run_channel_step(
 
     channel = request.document.active_channel
     assert channel is not None
-    projection = build_channel_projection(request.document, channel)
+    projection = build_channel_projection(
+        request.document, channel,
+        tool_lane=generation_runner.operator_config.capability_advertisement.lane,
+    )
     resolve_channel_append_parent(
         request.events,
         channel_id=projection.channel_id,
@@ -415,19 +429,17 @@ def run_channel_step(
             return _preview_no_inference(request)
         persist_channel_turns(request.events_path, projection=projection, generated_node=None)
         rendered = _emit_channel_nodes(
-            request=request,
-            nodes=[{"role": "user", "content": "", "marker": "### TOAS:USER"}],
+            request=request, nodes=[{"role": "user", "content": "", "marker": "### TOAS:USER"}],
             stream_state=stream_state,
         )
         return StepOutcome(
-            completed=False,
-            quiescent=True,
-            turns_executed=0,
-            rendered_text=rendered,
+            completed=False, quiescent=True, turns_executed=0, rendered_text=rendered,
             transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
         )
 
-    packet = {"request_messages": projected_messages, "history": main_lineage}
+    packet: dict[str, Any] = {"request_messages": projected_messages, "history": main_lineage}
+    if projection.native_tools:
+        packet["channel_native_tools"] = projection.native_tools
     if request.preview.active:
         _preview_channel_inference(
             request,

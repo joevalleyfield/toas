@@ -167,6 +167,63 @@ def _native_tool_schema(name: str) -> dict:
     }
 
 
+def build_native_tool_advertisement(
+    *,
+    selected_settings: Settings,
+    operator_config: OperatorConfig,
+    settings_sources: dict[str, str],
+    override_tools: tuple[str, ...] | None = None,
+) -> tuple[dict | None, list[str]]:
+    capability = operator_config.capability_advertisement
+    lane = capability.lane
+    selected_tools = override_tools if override_tools is not None else capability.native_tools
+    source_key = "capability_advertisement.native_tools"
+    if override_tools is None and lane is None and selected_tools is None and capability.native_echo:
+        selected_tools = ("echo",)
+        source_key = "capability_advertisement.native_echo"
+    if (override_tools is not None and lane != "native") or (lane is None and selected_tools is None):
+        return None, []
+    request_fields: dict = {}
+    advertised_names: list[str] = []
+    openai_native = selected_settings.llm_transport_mode == "chat_messages" and selected_settings.llm_provider == "openai"
+    gemini_native = selected_settings.llm_transport_mode == "chat_messages" and selected_settings.llm_provider == "gemini-rest"
+    if (openai_native and lane in (None, "native")) or (gemini_native and lane == "native"):
+        visible = set(visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools))
+        advertised_names = [name for name in dict.fromkeys(selected_tools or ()) if name in visible]
+    if advertised_names:
+        if gemini_native:
+            request_fields = {
+                "tools": [{"functionDeclarations": [
+                    {"name": s["name"], "description": s["description"], "parametersJsonSchema": s["parameters"]}
+                    for s in (_native_tool_schema(n) for n in advertised_names)
+                ]}],
+                "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
+            }
+        else:
+            request_fields = {
+                "tools": [{"type": "function", "function": _native_tool_schema(n)} for n in advertised_names],
+                "tool_choice": "auto",
+            }
+    advertisement: dict = {
+        "source": settings_sources.get(source_key, "operator_config"),
+        "request_fields": request_fields,
+    }
+    if lane is not None:
+        advertisement["lane"] = lane
+        advertisement["lane_source"] = settings_sources.get("capability_advertisement.lane", "operator_config")
+    if lane == "native" and not request_fields:
+        reason = (
+            "the effective native_tools selection has no visible registry tools"
+            if openai_native or gemini_native
+            else "the selected target does not use OpenAI-compatible chat_messages or Gemini REST chat_messages"
+        )
+        advertisement["error"] = (
+            f"native advertisement unavailable: {reason}. Configure an eligible target and visible tools "
+            "or set capability_advertisement.lane to text-callable or none."
+        )
+    return advertisement, advertised_names
+
+
 def resolve_model_invocation(
     *,
     working: list[dict],
@@ -275,56 +332,12 @@ def resolve_model_invocation(
         )
     native_tool_advertisement = None
     advertised_names: list[str] = []
-    capability = operator_config.capability_advertisement
-    lane = capability.lane
-    selected_tools = capability.native_tools
-    source_key = "capability_advertisement.native_tools"
-    if lane is None and selected_tools is None and capability.native_echo:
-        selected_tools = ("echo",)
-        source_key = "capability_advertisement.native_echo"
-    if request_messages is None and (lane is not None or selected_tools is not None):
-        request_fields: dict = {}
-        chat_messages = selected_settings.llm_transport_mode == "chat_messages"
-        openai_native = chat_messages and selected_settings.llm_provider == "openai"
-        gemini_native = chat_messages and selected_settings.llm_provider == "gemini-rest"
-        if (openai_native and lane in (None, "native")) or (gemini_native and lane == "native"):
-            visible = set(visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools))
-            advertised_names = [name for name in dict.fromkeys(selected_tools or ()) if name in visible]
-        if advertised_names:
-            schemas = [_native_tool_schema(name) for name in advertised_names]
-            if gemini_native:
-                request_fields = {
-                    "tools": [{"functionDeclarations": [
-                        {"name": schema["name"], "description": schema["description"],
-                         "parametersJsonSchema": schema["parameters"]}
-                        for schema in schemas
-                    ]}],
-                    "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
-                }
-            else:
-                request_fields = {
-                    "tools": [{"type": "function", "function": schema} for schema in schemas],
-                    "tool_choice": "auto",
-                }
-        native_tool_advertisement = {
-            "source": settings_sources.get(source_key, "operator_config"),
-            "request_fields": request_fields,
-        }
-        if lane is not None:
-            native_tool_advertisement["lane"] = lane
-            native_tool_advertisement["lane_source"] = settings_sources.get(
-                "capability_advertisement.lane", "operator_config",
-            )
-        if lane == "native" and not request_fields:
-            reason = (
-                "the effective native_tools selection has no visible registry tools"
-                if openai_native or gemini_native
-                else "the selected target does not use OpenAI-compatible chat_messages or Gemini REST chat_messages"
-            )
-            native_tool_advertisement["error"] = (
-                f"native advertisement unavailable: {reason}. Configure an eligible target and visible tools "
-                "or set capability_advertisement.lane to text-callable or none."
-            )
+    if request_messages is None:
+        native_tool_advertisement, advertised_names = build_native_tool_advertisement(
+            selected_settings=selected_settings,
+            operator_config=operator_config,
+            settings_sources=settings_sources,
+        )
     messages = request_messages
     if messages is None:
         projection = project_messages
