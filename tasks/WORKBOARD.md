@@ -162,6 +162,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
+- **[T261216-continue-visible-transcript-turn-ids]** Continue Visible Transcript Turn IDs (Triage First)
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
