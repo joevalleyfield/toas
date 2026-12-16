@@ -196,11 +196,13 @@ def test_stream_cursor_anchor_below_run_tracks_offset():
 
 
 @pytest.mark.parametrize("projection", ["", "_with_projection"])
-def test_stream_cursor_on_end_marker_lands_on_final_answer_line(projection):
+def test_stream_cursor_on_end_marker_lands_on_trailing_blank_line(projection):
     result = _run(f"stream_cursor_anchor_on_end_marker{projection}")
     assert result["errors"] == []
     assert result["status"] == "succeeded"
-    assert result["positions"][-1][1:] == [1, "fifth"]
+    final_lnum, final_col, final_line = result["positions"][-1]
+    assert [final_col, final_line] == [1, ""]
+    assert result["text"][final_lnum - 2] == "fifth"
     assert ("Prior turn" in result["text"]) == bool(projection)
     assert result["text"][-3:] == ["tail heading", "tail text", "last line"]
 

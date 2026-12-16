@@ -53,7 +53,8 @@ call s:wait_for_line('canonical 12')
 redraw!
 call assert_equal(s:authored + s:canonical + [''], getline(1, '$'))
 call assert_equal(s:authored, readfile('session.md'))
-call assert_equal('canonical 12', getline('.'))
+call assert_equal(line('$'), line('.'))
+call assert_equal('', getline('.'))
 call assert_equal(s:offset, line('.') - line('w0'), 'Canonical tail should preserve the cursor screen row')
 
 call writefile(v:errors, 'viewport-errors.txt')

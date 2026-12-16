@@ -1555,6 +1555,18 @@ function! s:toas_render_run_body_lines(text) abort
   return l:lines
 endfunction
 
+function! s:toas_normalize_final_body_lines(lines) abort
+  let l:out = copy(a:lines)
+  while !empty(l:out) && l:out[-1] =~# '^\s*$'
+    call remove(l:out, -1)
+  endwhile
+  if empty(l:out)
+    return ['']
+  endif
+  call add(l:out, '')
+  return l:out
+endfunction
+
 function! s:toas_extract_final_projection(text) abort
   let l:text = substitute(a:text, '\r', '', 'g')
   let l:lines = split(l:text, "\n", 1)
@@ -1757,17 +1769,11 @@ function! s:toas_replace_buffer_region(bufnr, start, end, lines, ...) abort
     let l:cursor_offset = max([0, l:orig_lnum - l:orig_topline])
     let l:delta = len(a:lines) - (a:end - a:start + 1)
     let l:new_last = max([a:start, a:end + l:delta])
-    let l:anchor_line = l:new_last
-    if l:end_anchor ==# 'last_content' && (l:view.lnum == a:end || l:view.topline == a:end)
-      while l:anchor_line > a:start && a:lines[l:anchor_line - a:start] =~# '^\s*$'
-        let l:anchor_line -= 1
-      endwhile
-    endif
     for l:key in ['lnum', 'topline']
       if l:view[l:key] > a:end
         let l:view[l:key] += l:delta
       elseif l:end_anchor !=# '' && l:view[l:key] == a:end
-        let l:view[l:key] = l:anchor_line
+        let l:view[l:key] = l:new_last
       elseif l:view[l:key] >= a:start
         let l:view[l:key] = min([l:view[l:key], l:new_last])
       endif
@@ -1838,7 +1844,7 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   if a:keep_markers
     let l:new_lines = s:toas_render_run_lines(a:run_id, a:status, a:text, get(s:toas_run_progress, a:run_id, ''))
   else
-    let l:new_lines = s:toas_render_run_body_lines(a:text)
+    let l:new_lines = s:toas_normalize_final_body_lines(s:toas_render_run_body_lines(a:text))
   endif
   let l:existing_lines = getbufline(l:bufnr, l:start, l:end)
   if l:existing_lines ==# l:new_lines
@@ -1846,7 +1852,7 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
     return 0
   endif
   let l:join_undo = a:0 >= 1 ? a:1 : 1
-  call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:new_lines, l:join_undo, a:keep_markers ? 'last_line' : 'last_content')
+  call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:new_lines, l:join_undo, 'last_line')
   let s:toas_run_last_rendered_text[a:run_id] = a:text
   return 1
 endfunction
@@ -1872,9 +1878,9 @@ function! s:toas_replace_run_region_with_canonical(run_id, status, raw_text, can
 
   " Phase 2: break undo group and replace with canonical text without undojoin.
   let l:new_end = l:start + len(l:raw_lines) - 1
-  let l:canonical_lines = s:toas_render_run_body_lines(a:canonical_text)
+  let l:canonical_lines = s:toas_normalize_final_body_lines(s:toas_render_run_body_lines(a:canonical_text))
   let &undolevels = &undolevels
-  call s:toas_replace_buffer_region(l:bufnr, l:start, l:new_end, l:canonical_lines, 0, 'last_content')
+  call s:toas_replace_buffer_region(l:bufnr, l:start, l:new_end, l:canonical_lines, 0, 'last_line')
 
   let s:toas_run_last_rendered_text[a:run_id] = a:canonical_text
   return 1
@@ -3751,7 +3757,7 @@ function! ToasStep(...) abort
       endif
       let l:out = get(l:result, 'out', '')
       if l:out !=# ''
-        call append(line('$'), split(substitute(l:out, '\r', '', 'g'), "\n"))
+        call append(line('$'), s:toas_normalize_final_body_lines(split(substitute(l:out, '\r', '', 'g'), "\n", 1)))
         normal! G
       endif
       return
@@ -4317,7 +4323,9 @@ function! ToasStepHere(...) abort
   endtry
 
   let l:out = substitute(l:out, '\r', '', 'g')
-  call append(line('$'), split(l:out, "\n"))
+  if l:out !=# ''
+    call append(line('$'), s:toas_normalize_final_body_lines(split(l:out, "\n", 1)))
+  endif
 
   " reattach tail
   if !empty(l:tail)
