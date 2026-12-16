@@ -262,42 +262,41 @@ def _preview_no_inference(request: ChannelStepRequest):
     return StepOutcome(completed=False, quiescent=True, turns_executed=0)
 
 
-def _persist_channel_user_consequences(
-    request: ChannelStepRequest,
-    *,
-    projection: ChannelProjection,
-    consequences: list[dict],
-    operator_config,
+def _persist_channel_frontier_consequences(
+    request: ChannelStepRequest, *, projection: ChannelProjection, consequences: list[dict], operator_config,
 ) -> None:
     result_nodes = [node for node in consequences if node.get("role") == "result"]
     with journal_write_lock(str(request.events_path)):
-        _, tip_id = _persist_channel_turns_locked(
-            request.events_path,
-            projection=projection,
-            generated_node=None,
-        )
+        _, tip_id = _persist_channel_turns_locked(request.events_path, projection=projection, generated_node=None)
         side_lineage = _lineage(read_log(str(request.events_path)), head_id=tip_id)
         frontier_record = {**projection.authored_turns[-1], "id": tip_id}
         request.deps.stitch_frontier_records(
-            events_path=request.events_path,
-            materialized=[frontier_record],
-            operator_config=operator_config,
-            result_nodes=result_nodes,
-            head_id=tip_id,
-            lineage=side_lineage,
-            frontier=frontier_record,
+            events_path=request.events_path, materialized=[frontier_record], operator_config=operator_config,
+            result_nodes=result_nodes, head_id=tip_id, lineage=side_lineage, frontier=frontier_record,
         )
     request.deps.apply_result_side_effects(
-        events_path=request.events_path,
-        result_nodes=result_nodes,
-        operator_config=operator_config,
-        session_path=request.deps.resolve_session_path(request.events),
-        session_newline="\n",
-        source_message_id=tip_id,
+        events_path=request.events_path, result_nodes=result_nodes, operator_config=operator_config,
+        session_path=request.deps.resolve_session_path(request.events), session_newline="\n", source_message_id=tip_id,
     )
 
 
-def _try_channel_user_intents(
+def _has_channel_frontier_candidates(step_runtime, frontier: dict[str, Any], signals: tuple, config) -> bool:
+    if frontier["role"] == "user":
+        return bool(
+            step_runtime._select_user_intent_candidates(
+                content=frontier["content"], plan=signals[1], operator_command=signals[2],
+                shell_command=signals[4], shell_argv=signals[5], yaml_position=config.extraction.yaml_position,
+                include_plan_candidates=not signals[0], operator_commands=signals[3],
+            )
+        )
+    return bool(
+        step_runtime._select_assistant_plan_candidates(
+            content=frontier["content"], plan=signals[1], yaml_position=config.extraction.yaml_position,
+        )
+    )
+
+
+def _try_channel_frontier_intents(
     request: ChannelStepRequest,
     *,
     projection: ChannelProjection,
@@ -313,11 +312,7 @@ def _try_channel_user_intents(
         step_mod=step_mod, frontier=frontier, working=projection.authored_turns,
         config=config, stream_stdout_enabled=request.stream.stream_stdout_enabled,
     )
-    if not step_runtime._select_user_intent_candidates(
-        content=frontier["content"], plan=signals[1], operator_command=signals[2],
-        shell_command=signals[4], shell_argv=signals[5], yaml_position=config.extraction.yaml_position,
-        include_plan_candidates=not signals[0], operator_commands=signals[3],
-    ):
+    if not _has_channel_frontier_candidates(step_runtime, frontier, signals, config):
         return None
     if request.preview.active:
         return _preview_no_inference(request)
@@ -332,17 +327,18 @@ def _try_channel_user_intents(
     )
     consequences: list[dict] = []
     with active_shell_runtime(config.runtime.shell_runtime), active_spill_policy(config.spill):
-        step_runtime._handle_user_or_control_frontier(
+        step_runtime._route_frontier_consequence_path(
             step_mod=step_mod, frontier=frontier, consequences=consequences, plan=signals[1],
             operator_command=signals[2], operator_commands=signals[3], shell_command=signals[4],
-            shell_argv=signals[5], turn_inert=signals[0], execute=execute_fn, events=request.events,
+            shell_argv=signals[5], loose_command=signals[6], loose_command_recovered=signals[7],
+            turn_inert=signals[0], execute=execute_fn, events=request.events,
             working=projection.authored_turns, transcript=request.normalized_transcript,
             command_cwd=cmd_ctx[0], previous_command_cwd=cmd_ctx[1], workspace_mode=ws_ctx[0],
             workspace_roots=ws_ctx[1], config=config, config_sources=context.config_sources,
             already_executed_indices=set(), env_modifiers=signals[8], stream_stdout_enabled=signals[9],
             generate=None, preview=False,
         )
-    _persist_channel_user_consequences(
+    _persist_channel_frontier_consequences(
         request, projection=projection, consequences=consequences, operator_config=config,
     )
     rendered = _emit_channel_nodes(
@@ -406,6 +402,14 @@ def run_channel_step(
     projected_messages = project_llm_input_from_messages(projection.request_turns)
     tail_is_user = bool(projection.authored_turns) and projection.authored_turns[-1]["role"] == "user"
 
+    if projection.authored_turns:
+        intent_outcome = _try_channel_frontier_intents(
+            request, projection=projection,
+            context=_ChannelRunContext(main_lineage, generation_runner, stream_state, config_sources),
+        )
+        if intent_outcome is not None:
+            return intent_outcome
+
     if not tail_is_user:
         if request.preview.active:
             return _preview_no_inference(request)
@@ -422,19 +426,6 @@ def run_channel_step(
             rendered_text=rendered,
             transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
         )
-
-    intent_outcome = _try_channel_user_intents(
-        request,
-        projection=projection,
-        context=_ChannelRunContext(
-            main_lineage=main_lineage,
-            generation_runner=generation_runner,
-            stream_state=stream_state,
-            config_sources=config_sources,
-        ),
-    )
-    if intent_outcome is not None:
-        return intent_outcome
 
     packet = {"request_messages": projected_messages, "history": main_lineage}
     if request.preview.active:

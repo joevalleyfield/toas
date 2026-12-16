@@ -861,3 +861,65 @@ def test_open_channel_executes_user_shell_shorthand_and_mixed_intents(tmp_path, 
     assert parse_transcript_document(mixed_outcome.transcript).active_channel is not None
 
 
+def test_open_channel_executes_assistant_yaml_tool_plan_and_feeds_followup(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    _write_session(
+        tmp_path,
+        "## TOAS:CHANNEL help\n\n"
+        "What tools are available?\n\n"
+        "### TOAS:ASSISTANT\n\n"
+        "Let me check.\n\n"
+        "```yaml\n"
+        "- operation: capability_help\n"
+        "  arguments:\n"
+        "    topic: core\n"
+        "```\n",
+    )
+
+    preview_outcome = cli_session_commands.run_step(preview=True)
+    preview_out = capsys.readouterr().out
+    assert preview_outcome.completed is False
+    assert "no_inference" in preview_out
+    assert not events_path.exists()
+
+    def _fail_generate(_messages):
+        raise AssertionError("callable assistant channel turn must not invoke model inference")
+
+    outcome = cli_session_commands.run_step(generate_override=_fail_generate)
+    capsys.readouterr()
+    assert outcome.completed is True
+    assert outcome.quiescent is False
+    assert outcome.rendered_text is not None
+    assert "### TOAS:USER" in outcome.rendered_text
+    assert "### RESULT" in outcome.rendered_text
+    assert "capability help: core" in outcome.rendered_text
+    assert not any(line.startswith("## TOAS:") for line in outcome.rendered_text.splitlines())
+
+    events = read_log(str(events_path))
+    assert list_heads(events) == []
+    side_assistant_id = list_heads(events, channel="inline:1:help")[0]["id"]
+    tool_requests = [e for e in events if e.get("kind") == "tool_request"]
+    tool_results = [e for e in events if e.get("kind") == "tool_result"]
+    assert len(tool_requests) == 1
+    assert len(tool_results) == 1
+    assert tool_requests[0]["related_to"] == side_assistant_id
+    assert tool_results[0]["related_to"] == side_assistant_id
+
+    assert outcome.transcript is not None
+    assert parse_transcript_document(outcome.transcript).active_channel is not None
+    _write_session(tmp_path, outcome.transcript)
+
+    captured: list[list[dict]] = []
+
+    def _followup_generate(messages):
+        captured.append(messages)
+        return {"role": "assistant", "content": "Here are the core tools."}
+
+    followup = cli_session_commands.run_step(generate_override=_followup_generate)
+    capsys.readouterr()
+    assert followup.completed is True
+    assert "capability help: core" in captured[0][-1]["content"]
+
+
+
