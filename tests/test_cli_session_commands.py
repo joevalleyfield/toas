@@ -1561,6 +1561,35 @@ def test_derive_best_prefix_head_id(monkeypatch):
     best = _derive_best_prefix_head_id(events=events, normalized_transcript=transcript)
     assert best == "n2"
 
+    # 4. zero-match falls back to longest lineage head
+    assert _derive_best_prefix_head_id(
+        events=events,
+        normalized_transcript="## TOAS:USER\n\nunmatched",
+    ) == "n2"
+
+    # 5. shorter head is skipped when a longer match exists, and distinct-parent ties refuse
+    monkeypatch.setattr(mod, "list_heads", lambda evs: [{"id": "n2"}, {"id": "n4"}])
+    def mixed_lineage(evs, head_id=None):
+        if head_id == "n2":
+            return [{"id": "n1", "role": "user", "content": "hello"}, {"id": "n2", "role": "assistant", "content": "world"}]
+        if head_id == "n4":
+            return [{"id": "n3", "role": "user", "content": "hello"}, {"id": "n4", "role": "assistant", "content": "other"}]
+        return []
+    monkeypatch.setattr(mod, "message_lineage", mixed_lineage)
+    assert _derive_best_prefix_head_id(events=events, normalized_transcript=transcript) == "n2"
+
+    def tied_lineage(evs, head_id=None):
+        if head_id == "n2":
+            return [{"id": "n1", "role": "user", "content": "hello"}, {"id": "n2", "role": "assistant", "content": "a"}]
+        if head_id == "n4":
+            return [{"id": "n3", "role": "user", "content": "hello"}, {"id": "n4", "role": "assistant", "content": "b"}]
+        return []
+    monkeypatch.setattr(mod, "message_lineage", tied_lineage)
+    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
+
+    with pytest.raises(AmbiguousPrefixLineageError, match=r"n1.*n3"):
+        _derive_best_prefix_head_id(events=events, normalized_transcript="## TOAS:USER\n\nhello\n\n## TOAS:USER\n\nnext")
+
 
 def test_persist_step_outputs_trailing_newline(monkeypatch):
     import toas.cli_session_commands as mod

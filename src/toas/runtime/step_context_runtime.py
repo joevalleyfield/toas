@@ -4,6 +4,8 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -16,6 +18,7 @@ from ..config import (
 )
 from ..graph import (
     _VIRTUAL_ROOT_SENTINEL_ID,
+    _message_id_sort_key,
     active_command_context,
     active_policy_state,
     active_workspace_scope,
@@ -130,6 +133,25 @@ def extract_frontier_step_directive(transcript: str) -> tuple[int | None, str]:
     return count, "".join(line for i, line in enumerate(lines) if i not in removed)
 
 
+class AmbiguousPrefixLineageError(ValueError):
+    """Multiple distinct durable parents tie for the best aligned transcript prefix."""
+
+
+@dataclass(frozen=True)
+class _PrefixCandidate:
+    head_id: str | None
+    lineage: list[dict]
+    start: int
+    boundary_offset: int | None
+    parent_id: str | None
+
+
+@dataclass(frozen=True)
+class _PathEvidence:
+    boundaries: list[tuple[str, int]]
+    predecessor_ancestors: set[str]
+
+
 def _workspace_relative_path(path: str | Path, *, workdir: Path) -> str | None:
     candidate = Path(path)
     if not candidate.is_absolute():
@@ -163,6 +185,45 @@ def _session_boundaries(events: list[dict], requested_path: str | None) -> list[
     return boundaries
 
 
+def _predecessor_path_ancestors(events: list[dict], requested_path: str | None) -> set[str]:
+    if not requested_path:
+        return set()
+    existing_ids = {
+        event["id"]
+        for event in events
+        if event.get("kind", "message") == "message" and isinstance(event.get("id"), str)
+    }
+    ancestors: set[str] = set()
+    for event in events:
+        if event.get("kind") != "session_successor":
+            continue
+        payload = event.get("payload")
+        if not isinstance(payload, dict) or payload.get("predecessor_path") != requested_path:
+            continue
+        parent_id = payload.get("continuation_parent_id")
+        if isinstance(parent_id, str) and parent_id in existing_ids:
+            ancestors.update(
+                str(node["id"]) for node in message_lineage(events, head_id=parent_id) if node.get("id")
+            )
+    return ancestors
+
+
+def _path_evidence(
+    events: list[dict],
+    *,
+    session_path: str | Path | None,
+    workdir: str | Path | None,
+) -> _PathEvidence:
+    if session_path is None:
+        return _PathEvidence([], set())
+    root = Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
+    requested_path = _workspace_relative_path(session_path, workdir=root)
+    return _PathEvidence(
+        _session_boundaries(events, requested_path),
+        _predecessor_path_ancestors(events, requested_path),
+    )
+
+
 def _bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tuple[int, int | None]:
     positions = {event["id"]: index for index, event in enumerate(lineage)}
     return next(
@@ -171,37 +232,116 @@ def _bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tu
     )
 
 
-def _better_reconciled_prefix(
-    events: list[dict], turns: list[dict], lineage: list[dict], bind_index: int, boundaries: list[tuple[str, int]],
-    *, successor_view: bool,
-) -> tuple[list[dict], int, bool]:
-    """Return the comparison lineage and whether the transcript starts at the virtual root."""
-    incumbent_length = _lcp(turns, lineage[bind_index:])
-    if incumbent_length == len(turns):
-        return lineage, bind_index, False
+def _resolve_tied_candidates(
+    best_candidates: list[_PrefixCandidate],
+    *,
+    predecessor_ancestors: set[str],
+) -> list[_PrefixCandidate]:
+    distinct_parents = {c.parent_id for c in best_candidates if c.parent_id is not None}
+    if len(distinct_parents) <= 1:
+        return best_candidates
 
-    incumbent_head = lineage[-1]["id"] if lineage else None
-    best_length = incumbent_length
-    best_prefixes: dict[str, tuple[list[dict], int]] = {}
-    for head in list_heads(events):
-        if head["id"] == incumbent_head:
+    for predicate in (
+        lambda c: c.boundary_offset is not None,
+        lambda c: c.parent_id in predecessor_ancestors,
+    ):
+        matched = [c for c in best_candidates if predicate(c)]
+        if matched:
+            best_candidates = matched
+            distinct_parents = {c.parent_id for c in best_candidates if c.parent_id is not None}
+            if len(distinct_parents) <= 1:
+                return best_candidates
+
+    candidates_text = ", ".join(sorted(distinct_parents, key=_message_id_sort_key))
+    raise AmbiguousPrefixLineageError(
+        f"ambiguous transcript prefix lineage ({candidates_text}); "
+        "multiple branches match equally — submit a transcript that distinguishes them"
+    )
+
+
+def _rank_prefix_candidates(
+    *,
+    events: list[dict],
+    turns: list[dict],
+    head_ids: list[str | None],
+    message_lineage_fn: Callable[..., list[dict]],
+    boundaries: list[tuple[str, int]],
+) -> tuple[int, list[_PrefixCandidate], str | None]:
+    best_head = head_ids[0]
+    best_length = 0
+    best_len = -1
+    best_candidates: list[_PrefixCandidate] = []
+    for head_id in head_ids:
+        lineage = message_lineage_fn(events, head_id=head_id)
+        start, offset = _bind_boundary(lineage, boundaries)
+        length = _lcp(turns, lineage[start:])
+        if length == 0:
+            if best_length == 0 and len(lineage) > best_len:
+                best_head, best_len = head_id, len(lineage)
             continue
-        candidate = message_lineage(events, head_id=head["id"])
-        start, _ = _bind_boundary(candidate, boundaries)
-        length = _lcp(turns, candidate[start:])
-        if length <= incumbent_length or length < best_length:
+        if length < best_length:
             continue
         if length > best_length:
-            best_prefixes.clear()
+            best_candidates.clear()
             best_length = length
-        # Only reconciled turns can supply command and policy context.
-        prefix = candidate[:start + length]
-        best_prefixes[prefix[-1]["id"]] = (prefix, start)
+        best_candidates.append(
+            _PrefixCandidate(head_id, lineage, start, offset, lineage[start + length - 1].get("id"))
+        )
+    return best_length, best_candidates, best_head
 
-    if len(best_prefixes) == 1:
-        prefix, start = next(iter(best_prefixes.values()))
-        return prefix, start, False
-    return lineage, bind_index, best_length == 0 and successor_view
+
+def _better_reconciled_prefix(
+    *,
+    events: list[dict],
+    turns: list[dict],
+    lineage: list[dict],
+    bind_index: int,
+    boundary_offset: int | None,
+    evidence: _PathEvidence,
+) -> tuple[list[dict], list[dict], int, bool]:
+    """Return comparison lineage, active lineage, bind index, and root-start flag."""
+    successor_view = boundary_offset != 0 and any(offset == 1 for _, offset in evidence.boundaries)
+    incumbent_head = lineage[-1]["id"] if lineage else None
+    best_length, best_candidates, _ = _rank_prefix_candidates(
+        events=events,
+        turns=turns,
+        head_ids=[head["id"] for head in list_heads(events)],
+        message_lineage_fn=message_lineage,
+        boundaries=evidence.boundaries,
+    )
+    if best_length == 0:
+        return lineage, ([] if successor_view else lineage), bind_index, successor_view
+
+    survivors = _resolve_tied_candidates(best_candidates, predecessor_ancestors=evidence.predecessor_ancestors)
+    if any(candidate.head_id == incumbent_head for candidate in survivors):
+        return lineage, lineage[:bind_index + best_length], bind_index, False
+    winner = survivors[0]
+    prefix = winner.lineage[:winner.start + best_length]
+    return prefix, prefix, winner.start, False
+
+
+def select_best_prefix_head_id(
+    *,
+    events: list[dict],
+    turns: list[dict],
+    candidates: list[str | None],
+    message_lineage_fn: Callable[..., list[dict]],
+    session_path: str | Path | None = None,
+    workdir: str | Path | None = None,
+) -> str | None:
+    """Select the head with the longest prefix match, refusing unresolved distinct-parent ties."""
+    evidence = _path_evidence(events, session_path=session_path, workdir=workdir)
+    best_length, best_candidates, best_head = _rank_prefix_candidates(
+        events=events,
+        turns=turns,
+        head_ids=candidates,
+        message_lineage_fn=message_lineage_fn,
+        boundaries=evidence.boundaries,
+    )
+    if best_length == 0:
+        return best_head
+    survivors = _resolve_tied_candidates(best_candidates, predecessor_ancestors=evidence.predecessor_ancestors)
+    return max(survivors, key=lambda c: len(c.lineage)).head_id
 
 
 def build_runtime_context(
@@ -213,29 +353,28 @@ def build_runtime_context(
     selected_head: str | None = None,
     ordinary_turns: list[dict] | None = None,
 ):
-    boundaries = []
-    if session_path is not None:
-        root = Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
-        requested_path = _workspace_relative_path(session_path, workdir=root)
-        boundaries = _session_boundaries(events, requested_path)
-    lineage = message_lineage(events, head_id=selected_head)
-    bind_index, boundary_offset = _bind_boundary(lineage, boundaries)
+    evidence = _path_evidence(events, session_path=session_path, workdir=workdir)
+    comparison_lineage = message_lineage(events, head_id=selected_head)
+    lineage = comparison_lineage
+    bind_index, boundary_offset = _bind_boundary(lineage, evidence.boundaries)
     starts_at_root = False
     if ordinary_turns and selected_head is None and lineage:
-        lineage, bind_index, starts_at_root = _better_reconciled_prefix(
-            events, ordinary_turns, lineage, bind_index, boundaries,
-            successor_view=boundary_offset != 0 and any(offset == 1 for _, offset in boundaries),
+        comparison_lineage, lineage, bind_index, starts_at_root = _better_reconciled_prefix(
+            events=events,
+            turns=ordinary_turns,
+            lineage=lineage,
+            bind_index=bind_index,
+            boundary_offset=boundary_offset,
+            evidence=evidence,
         )
     log = [
         {
             "role": event["role"], "content": event["content"], "id": event.get("id"),
             **{key: event[key] for key in ("metadata", "provenance") if key in event},
         }
-        for event in lineage
+        for event in comparison_lineage
     ]
     # The comparison log can still identify a replayed declaration on a rewritten branch.
-    if starts_at_root:
-        lineage = []
     bind_parent = _VIRTUAL_ROOT_SENTINEL_ID if starts_at_root else None
     lineage_ids: set[str] = {str(event["id"]) for event in lineage if event.get("id")}
     head_id = lineage[-1].get("id") if lineage else None

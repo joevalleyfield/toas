@@ -922,3 +922,19 @@ The second run emitted success, appended a second line to the file and a
 second audit pair attached to the original shell turn, and added no message.
 Both runs preserved the authored files and prior journal prefix. Leave the
 old concurrent seam separate until a current replay demonstrates it.
+
+### Equal-length distinct-parent prefix tie disambiguation and refusal (2a — Option 3) — 2026-12-16
+
+Implemented Option 3 in `src/toas/runtime/step_context_runtime.py` (`AmbiguousPrefixLineageError`, `_better_reconciled_prefix`, `select_best_prefix_head_id`, `build_runtime_context`), wired into closed-episode head selection in `src/toas/cli_session_commands.py` (`_derive_best_prefix_head_id`) and clean CLI exit handling in `src/toas/cli.py` (`main`), plus ratchet update in `scripts/metrics_baseline.json`.
+
+Behavior:
+- Prefix alignment ranks all candidate heads by longest common prefix (`_lcp`) first, evaluating the incumbent head uniformly alongside all other heads (including full-transcript matches). Longer content alignment always wins; path registration never overrides longer/better content alignment or zero-match content.
+- When multiple heads tie at the best positive prefix length across distinct durable parent IDs, eligible workspace-relative path evidence breaks the tie in order: (1) matching `session_successor` / `session_rotation` boundary (`successor_path == requested_path`), then (2) matching `session_successor` `predecessor_path` lineage ancestry.
+- If multiple distinct durable parents still tie after eligible disambiguation (including conflicting registrations or unregistered copies), `AmbiguousPrefixLineageError` (`ValueError` subclass; converted to `SystemExit` in `cli.main()` and captured as `failed` in `async_step_runtime_worker`) refuses before any shell execution, model call, file writeback, or message/tool journal append, naming the sorted candidate parent IDs.
+- Same-parent convergence (including `test_ordinary_step_uses_only_unambiguous_better_prefix[True]`) continues to resolve cleanly to that shared durable parent. When the incumbent head is truncated/rewritten back to an earlier matched prefix, `lineage` and `head_id` narrow to the matched prefix while preserving the full incumbent `log` for rewrite/restep comparison.
+
+Tests and CLI verification:
+- Updated `tests/test_runtime_session_rotation.py::test_ordinary_step_uses_only_unambiguous_better_prefix[False]` to assert refusal before effects naming `n1, n3`, and kept `[True]` as the same-parent control.
+- Added regressions in `tests/test_runtime_session_rotation.py` and `tests/test_cli_session_commands.py` covering `cli.main()`, `start_async_step`, incumbent-branch full/partial ties, `session_successor` tie breaking without overriding longer or non-matching content, unregistered copies, `predecessor_path` disambiguation, missing/conflicting `session_successor` records, and closed-episode head derivation.
+- Fresh `TOAS_RPC_MODE=off` CLI verification on the `n1`/`n3` tie fixture exited `1` with `0` stdout bytes, `stderr` naming `n1, n3`, absent `tie-effects.txt`, and byte-identical `.toas/session.md` (`83` bytes) and `.toas/events.jsonl` (`365` bytes); a matching `session_successor` fixture exited `0`, executed `carry-effects.txt`, and attached under `n3`.
+- Open scope remaining in this task: 2c explicit historical handoff continuation (journal-authoritative Option 1), visible turn IDs / handles, and model-packet policy.

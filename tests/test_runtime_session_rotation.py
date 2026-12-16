@@ -1461,14 +1461,16 @@ def test_resuming_successor_uses_matched_prefix_after_sibling(tmp_path, monkeypa
 
 @pytest.mark.parametrize("same_boundary", [True, False])
 def test_ordinary_step_uses_only_unambiguous_better_prefix(
-    tmp_path, monkeypatch, same_boundary,
+    tmp_path, monkeypatch, capsys, same_boundary,
 ):
     from toas import cli
+    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
 
     monkeypatch.chdir(tmp_path)
     session = tmp_path / ".toas" / "session.md"
     session.parent.mkdir()
-    journal = str(session.parent / "events.jsonl")
+    journal_path = session.parent / "events.jsonl"
+    journal = str(journal_path)
     write_message_events(
         journal,
         [
@@ -1479,17 +1481,28 @@ def test_ordinary_step_uses_only_unambiguous_better_prefix(
             {"id": "n5", "parent": "n0", "role": "user", "content": "Incumbent sibling."},
         ],
     )
-    session.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
-
-    cli.run_step(session_path=str(session))
-
-    *_, frontier, request, result = read_log(journal)
-    assert frontier["content"] == "/pwd"
-    assert request["payload"]["target_head_id"] == ("n1" if same_boundary else "n5")
     if same_boundary:
+        session.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+        cli.run_step(session_path=str(session))
+        *_, frontier, request, result = read_log(journal)
+        assert frontier["content"] == "/pwd"
+        assert request["payload"]["target_head_id"] == "n1"
         assert frontier["parent"] == "n1"
-    assert request["related_to"] == frontier["id"]
-    assert result["related_to"] == request["payload"]["id"]
+        assert request["related_to"] == frontier["id"]
+        assert result["related_to"] == request["payload"]["id"]
+        return
+
+    authored = "## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n$ printf 'ran\\n' >> tie-effects.txt\n"
+    session.write_text(authored, encoding="utf-8")
+    before_journal = journal_path.read_bytes()
+
+    with pytest.raises(AmbiguousPrefixLineageError, match=r"n1.*n3"):
+        cli.run_step(session_path=str(session))
+
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / "tie-effects.txt").exists()
+    assert session.read_text(encoding="utf-8") == authored
+    assert journal_path.read_bytes() == before_journal
 
 
 @pytest.mark.parametrize("step_sibling", [False, True])
@@ -1533,3 +1546,220 @@ def test_first_successor_step_without_match_uses_virtual_root(tmp_path, monkeypa
     assert request["related_to"] == turns[-1]["id"]
     assert result["kind"] == "command_result"
     assert result["related_to"] == request["payload"]["id"]
+
+
+def test_cli_main_and_async_step_refuse_unresolved_tie_before_effects(tmp_path, monkeypatch, capsys):
+    from toas import cli
+    from toas.runtime import async_activity_store_impl as drs_impl
+    from toas.runtime.async_start_adapter import start_async_step
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir()
+    journal = session.parent / "events.jsonl"
+    write_message_events(
+        str(journal),
+        [
+            {"id": "n1", "parent": "n0", "role": "user", "content": "Returning prefix."},
+            {"id": "n2", "parent": "n1", "role": "assistant", "content": "One later branch."},
+            {"id": "n3", "parent": "n0", "role": "user", "content": "Returning prefix."},
+            {"id": "n4", "parent": "n3", "role": "assistant", "content": "Another later branch."},
+            {"id": "n5", "parent": "n0", "role": "user", "content": "Incumbent sibling."},
+        ],
+    )
+    authored = "## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n$ printf 'ran\\n' >> tie-effects.txt\n"
+    session.write_text(authored, encoding="utf-8")
+    before_journal = journal.read_bytes()
+
+    monkeypatch.setattr(cli.sys, "argv", ["toas", "step"])
+    with pytest.raises(SystemExit, match=r"n1.*n3"):
+        cli.main()
+
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / "tie-effects.txt").exists()
+    assert session.read_text(encoding="utf-8") == authored
+    assert journal.read_bytes() == before_journal
+
+    response = start_async_step({"workdir": str(tmp_path)})
+    run = drs_impl._RUNS[response["run_id"]]
+    try:
+        assert run.reader_thread is not None
+        run.reader_thread.join(timeout=5.0)
+        assert run.status == "failed"
+        assert run.error is not None
+        assert "n1, n3" in run.error
+    finally:
+        drs_impl._RUNS.pop(response["run_id"], None)
+    assert not (tmp_path / "tie-effects.txt").exists()
+    assert session.read_text(encoding="utf-8") == authored
+    # Async run lifecycle writes run status records, never message or tool records.
+    after_kinds = [event.get("kind") for event in read_log(str(journal))[len(before_journal.splitlines()):]]
+    assert all(kind == "run" for kind in after_kinds)
+
+
+@pytest.mark.parametrize("with_frontier", [True, False])
+def test_tie_refusal_catches_incumbent_branch_even_on_full_transcript_match(tmp_path, monkeypatch, with_frontier):
+    from toas import cli
+    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
+
+    monkeypatch.chdir(tmp_path)
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir()
+    journal = session.parent / "events.jsonl"
+    write_message_events(
+        str(journal),
+        [
+            {"id": "n1", "parent": "n0", "role": "user", "content": "Returning prefix."},
+            {"id": "n2", "parent": "n1", "role": "assistant", "content": "One later branch."},
+            {"id": "n3", "parent": "n0", "role": "user", "content": "Returning prefix."},
+            {"id": "n4", "parent": "n3", "role": "assistant", "content": "Another later branch."},
+        ],
+    )
+    body = "## TOAS:USER\n\nReturning prefix.\n"
+    if with_frontier:
+        body += "\n## TOAS:USER\n\n$ printf 'ran\\n' >> tie-effects.txt\n"
+    session.write_text(body, encoding="utf-8")
+    before_journal = journal.read_bytes()
+
+    with pytest.raises(AmbiguousPrefixLineageError, match=r"n1.*n3"):
+        cli.run_step(session_path=str(session))
+
+    assert not (tmp_path / "tie-effects.txt").exists()
+    assert journal.read_bytes() == before_journal
+
+
+def test_successor_registration_breaks_equal_prefix_tie_without_overriding_content(tmp_path, monkeypatch, capsys):
+    from toas import cli
+    from toas.graph import write_session_successor_record
+    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
+
+    monkeypatch.chdir(tmp_path)
+    session_dir = tmp_path / ".toas"
+    session_dir.mkdir()
+    journal = session_dir / "events.jsonl"
+    write_message_events(
+        str(journal),
+        [
+            {"id": "n1", "parent": "n0", "role": "user", "content": "Predecessor start."},
+            {"id": "n2", "parent": "n1", "role": "assistant", "content": "Handoff."},
+            {"id": "n3", "parent": "n2", "role": "user", "content": "Shared prefix."},
+            {"id": "n4", "parent": "n3", "role": "assistant", "content": "Successor branch."},
+            {"id": "n5", "parent": "n0", "role": "user", "content": "Shared prefix."},
+            {"id": "n6", "parent": "n5", "role": "assistant", "content": "Longer content match."},
+            {"id": "n7", "parent": "n6", "role": "assistant", "content": "Unrelated branch."},
+            {"id": "n8", "parent": "n0", "role": "user", "content": "Shared prefix."},
+            {"id": "n9", "parent": "n8", "role": "assistant", "content": "Other root branch."},
+        ],
+    )
+    write_session_successor_record(
+        str(journal),
+        predecessor_path=".toas/session.md",
+        successor_path=".toas/session-carry.md",
+        continuation_parent_id="n2",
+        seed_prompt_ref="session/bootstrap_v1",
+    )
+
+    # 1. Equal-length prefix tie breaks in favor of registered successor path.
+    successor = session_dir / "session-carry.md"
+    successor.write_text("## TOAS:USER\n\nShared prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+    cli.run_step(session_path=str(successor))
+    capsys.readouterr()
+    *_, frontier, request, _result = read_log(str(journal))
+    assert frontier["parent"] == "n3"
+    assert request["payload"]["target_head_id"] == "n3"
+
+    # 2. Unregistered copy with the same content cannot borrow registration and refuses.
+    copy_path = session_dir / "session-copy.md"
+    copy_path.write_text("## TOAS:USER\n\nShared prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+    with pytest.raises(AmbiguousPrefixLineageError, match=r"n5.*n8"):
+        cli.run_step(session_path=str(copy_path))
+
+    # 3. Longer content alignment beats successor registration path.
+    successor.write_text(
+        "## TOAS:USER\n\nShared prefix.\n\n## TOAS:ASSISTANT\n\nLonger content match.\n\n## TOAS:USER\n\n/pwd\n",
+        encoding="utf-8",
+    )
+    cli.run_step(session_path=str(successor))
+    capsys.readouterr()
+    *_, frontier2, request2, _result2 = read_log(str(journal))
+    assert frontier2["parent"] == "n6"
+    assert request2["payload"]["target_head_id"] == "n6"
+
+
+def test_path_disambiguation_edge_cases_predecessor_nonmatch_and_conflict(tmp_path, monkeypatch, capsys):
+    from toas import cli
+    from toas.graph import write_session_successor_record
+    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
+
+    monkeypatch.chdir(tmp_path)
+    session_dir = tmp_path / ".toas"
+    session_dir.mkdir()
+    journal = session_dir / "events.jsonl"
+    write_message_events(
+        str(journal),
+        [
+            {"id": "n1", "parent": "n0", "role": "user", "content": "Returning prefix."},
+            {"id": "n2", "parent": "n1", "role": "assistant", "content": "Predecessor branch."},
+            {"id": "n3", "parent": "n0", "role": "user", "content": "Returning prefix."},
+            {"id": "n4", "parent": "n3", "role": "assistant", "content": "Other branch."},
+            {"id": "n5", "parent": "n2", "role": "user", "content": "Carry start."},
+            {"id": "n6", "parent": "n4", "role": "user", "content": "Carry start."},
+        ],
+    )
+    # Missing/sealed continuation_parent_id is ignored cleanly; valid predecessor_path breaks tie.
+    write_session_successor_record(
+        str(journal),
+        predecessor_path=".toas/session.md",
+        successor_path=".toas/session-missing.md",
+        continuation_parent_id="n999",
+        seed_prompt_ref="session/bootstrap_v1",
+    )
+    # Malformed payload is ignored cleanly by predecessor scan.
+    with journal.open("a", encoding="utf-8") as stream:
+        stream.write('{"kind": "session_successor", "payload": "bad"}\n')
+    write_session_successor_record(
+        str(journal),
+        predecessor_path=".toas/session.md",
+        successor_path=".toas/session-carry.md",
+        continuation_parent_id="n2",
+        seed_prompt_ref="session/bootstrap_v1",
+    )
+    # Conflicting registration for the same successor_path leaves both candidates tied.
+    write_session_successor_record(
+        str(journal),
+        predecessor_path=".toas/other.md",
+        successor_path=".toas/session-carry.md",
+        continuation_parent_id="n4",
+        seed_prompt_ref="session/bootstrap_v1",
+    )
+
+    carry = session_dir / "session-carry.md"
+    carry.write_text("## TOAS:USER\n\nCarry start.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+    with pytest.raises(AmbiguousPrefixLineageError, match=r"n5.*n6"):
+        cli.run_step(session_path=str(carry))
+
+    # Registered successor with zero matching post-boundary content cannot override content match.
+    empty_post = session_dir / "session-empty-post.md"
+    write_session_successor_record(
+        str(journal),
+        predecessor_path=".toas/unused.md",
+        successor_path=".toas/session-empty-post.md",
+        continuation_parent_id="n5",
+        seed_prompt_ref="session/bootstrap_v1",
+    )
+    empty_post.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+    cli.run_step(session_path=str(empty_post))
+    capsys.readouterr()
+    *_, frontier_ep, request_ep, _result_ep = read_log(str(journal))
+    assert frontier_ep["parent"] == "n3"
+    assert request_ep["payload"]["target_head_id"] == "n3"
+
+    # Predecessor path evidence breaks the n1/n3 tie for .toas/session.md.
+    predecessor = session_dir / "session.md"
+    predecessor.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\nPredecessor step.\n\n/pwd\n", encoding="utf-8")
+    cli.run_step(session_path=str(predecessor))
+    capsys.readouterr()
+    *_, frontier, request, _result = read_log(str(journal))
+    assert frontier["parent"] == "n1"
+    assert request["payload"]["target_head_id"] == "n1"

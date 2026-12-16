@@ -50,9 +50,7 @@ from .replay_runner import (
 from .rpc_client import RpcClientError, rpc_request
 from .rpc_transport import default_endpoint, endpoint_exists
 from .runtime.cancel_latency_summary import summarize_cancel_latency_file
-from .runtime.presentation_edges import (
-    extract_response_stdout as extract_runtime_response_stdout,
-)
+from .runtime.presentation_edges import extract_response_stdout as extract_runtime_response_stdout
 from .runtime.request_ops import _ensure_file, resolve_events_path, resolve_session_path
 from .runtime.rpc_payload_edges import (
     drop_none_fields as drop_runtime_none_fields,
@@ -671,11 +669,12 @@ def _build_dispatch_deps() -> DispatchDeps:
 def main():
     from .runtime.logging_bootstrap import configure_logging
     from .runtime.state_step import StateTurnYamlError
+    from .runtime.step_context_runtime import AmbiguousPrefixLineageError
 
     configure_logging(config_from_discovered_paths(workdir=Path.cwd()).diagnostics)
     try:
         dispatch_cli_main(sys.argv[1:], deps=_build_dispatch_deps())
-    except StateTurnYamlError as exc:
+    except (StateTurnYamlError, AmbiguousPrefixLineageError) as exc:
         raise SystemExit(str(exc)) from None
 
 

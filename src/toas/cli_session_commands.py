@@ -32,6 +32,7 @@ from .runtime.step_context_runtime import (
 from .runtime.step_context_runtime import (
     resolve_runtime_generation_context as _resolve_runtime_generation_context,
 )
+from .runtime.step_context_runtime import select_best_prefix_head_id
 from .runtime.step_generation_runtime import StepCliDeps, build_step_cli_deps
 from .runtime.step_options import (
     PreviewOptions,
@@ -44,7 +45,6 @@ from .runtime.step_options import (
 from .runtime.step_result_runtime import persist_step_outputs_runtime
 from .tools_cluster.rendering import active_single_turn_ephemeral, collect_result_spill_telemetry
 from .transcript import (
-    _lcp,
     extract_transcript_title,
     parse_transcript,
     parse_transcript_document,
@@ -55,35 +55,25 @@ write_text_with_newline_style = _write_text_with_newline_style
 _build_step_cli_deps = build_step_cli_deps
 
 
-def _derive_best_prefix_head_id(*, events: list[dict], normalized_transcript: str) -> str | None:
-    configured_head = None
+def _derive_best_prefix_head_id(
+    *, events: list[dict], normalized_transcript: str, session_path: str | Path | None = None, workdir: str | Path | None = None,
+) -> str | None:
     if not normalized_transcript.strip():
-        return configured_head
-
+        return None
     import toas.step as step_mod
 
     nodes = step_mod.parse_transcript(normalized_transcript)
     if not nodes:
-        return configured_head
-
-    candidates: list[str | None] = [configured_head]
+        return None
+    candidates: list[str | None] = [None]
     for head in list_heads(events):
         head_id = head.get("id")
         if isinstance(head_id, str) and head_id not in candidates:
             candidates.append(head_id)
-
-    best_head = configured_head
-    best_lcp = -1
-    best_len = -1
-    for head_id in candidates:
-        lineage = message_lineage(events, head_id=head_id)
-        log = [{"role": event["role"], "content": event["content"], "id": event.get("id")} for event in lineage]
-        lcp = _lcp(nodes, log)
-        if lcp > best_lcp or (lcp == best_lcp and len(log) > best_len):
-            best_head = head_id
-            best_lcp = lcp
-            best_len = len(log)
-    return best_head
+    return select_best_prefix_head_id(
+        events=events, turns=nodes, candidates=candidates, message_lineage_fn=message_lineage,
+        session_path=session_path, workdir=workdir,
+    )
 
 
 def _build_step_kwargs(
@@ -321,7 +311,7 @@ def run_step(
         workdir=Path.cwd(),
         ordinary_turns=None if episode_closed else turns,
         selected_head=(
-            _derive_best_prefix_head_id(events=events, normalized_transcript=normalized_transcript)
+            _derive_best_prefix_head_id(events=events, normalized_transcript=normalized_transcript, session_path=resolved_session_path, workdir=Path.cwd())
             if episode_closed else None
         ),
     )
