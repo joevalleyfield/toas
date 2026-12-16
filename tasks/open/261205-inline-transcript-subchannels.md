@@ -91,7 +91,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
      main and side elements needed for stepping and inspection. Preserve
      their relationships through source-qualified references or remapping
      and revalidate the append parent under the journal lock. Keep the
-     sealed journal intact. See the [frontier identity replay](261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-identity-across-steps).
+     sealed journal intact. See the [frontier identity replay](../closed/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-identity-across-steps).
    - Explicit reuse across intervening main turns via `continue=` remains
      a separate affordance. Define its composition when a caller needs it.
    - The first `help`, `sidebar`, and `meta` affordances determine the

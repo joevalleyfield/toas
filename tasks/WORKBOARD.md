@@ -7,31 +7,22 @@
 
 ### Current focus — 2026-12-15
 
-Active work and immediate next steps (rolling window; closed work lives in
-`tasks/closed/` and `jj log`):
+Active work and immediate next steps (rolling window).
 
+- **Next fix (decided in cycle):**
+  [Refuse unresolved distinct-parent ties before effects](open/260825-visible-transcript-turn-ids.md#cycle-verification-of-ties-and-retries--2026-12-15).
+  A fresh local step ran a shell frontier and appended an audit pair despite
+  an equal prefix at two durable parents. Use eligible path and successor
+  evidence first. If the tie persists, name both parents before any side
+  effects. A simple warm retry already re-executes and appends a fresh audit
+  pair. Historical handoff source selection has a separate
+  [settled contract](open/260825-visible-transcript-turn-ids.md#operator-decisions-on-ties-retries-and-historical-source-2026-12-15).
 - **Model-input reasoning investigation:**
   [Live Qwen evidence](open/261214-model-input-reasoning-roundtrip.md#cycle-evidence-2026-12-15-baseline-c128d320)
-  confirms that the structured history field renders as a single thinking block.
-  Before adding an opt-in, prove that a selected transcript turn can be matched
-  to one completed call on the same target across edits and resumed branches.
-- **Unblocked ready slices (operator decisions settled 2026-12-15):**
-  - [Successor binding & historical handoff](open/260825-visible-transcript-turn-ids.md#operator-decisions-on-ties-retries-and-historical-source-2026-12-15):
-    disambiguate ties via path/successor evidence then refuse remaining
-    distinct-parent ties, append audit on warm retries without blocking
-    re-execution, and make explicit historical handoff continuation
-    journal-authoritative.
+  confirms that structured reasoning history renders as a single thinking block.
+  Before adding an opt-in, prove that the selected transcript turn identifies
+  one completed call on the same target across edits and resumed branches.
 - **Open operator decisions:** None blocking the active queue.
-- **Recent baseline context (2026-12-15):**
-  [Policy hook launch and session context](closed/261208-policy-hook-launch-and-session-context.md)
-  closed after wiring `.toas/policy.py` + session context into automatic state
-  batches, preserving human `/approve` override and `CONTROL /run` user
-  authority (`## TOAS:USER` result rendering), rendering blank `## TOAS:USER` on
-  non-executable `CONTROL`, and adding `ExecutionRequest.workspace_mode` +
-  `require_workspace_paths(respect_unbounded=True)`.
-  [Open-channel slash commands](closed/261215-open-channel-operator-slash-command-execution.md)
-  closed after routing unfenced operator slash commands inside open
-  `## TOAS:CHANNEL` turns through the existing registry.
 
 ### Queue reading
 
