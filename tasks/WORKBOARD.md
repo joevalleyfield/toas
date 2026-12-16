@@ -9,13 +9,15 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Next ready slice (settled contract):**
-  [Journal-authoritative historical handoff continuation (2c — Option 1)](open/260825-visible-transcript-turn-ids.md#operator-decisions-on-ties-retries-and-historical-source-2026-12-15).
-  Build successor replay and active policy lineage directly from the canonical
-  handoff ID in the workspace journal even without a matching predecessor file,
-  using optional predecessor-path hints or workspace defaults only for
-  directory, newline style, and title. (Equal-length distinct-parent prefix tie
-  disambiguation and pre-effect refusal (`2a — Option 3`) landed on primary.)
+- **Next verification slice (settled contract):**
+  [Warm-successor shell retry auditing (2b)](open/260825-visible-transcript-turn-ids.md#cycle-verification-of-ties-and-retries--2026-12-15).
+  The simple unadopted retry already appends a second audit pair. Re-run the
+  older interleaved successor replay on current code and verify one audit
+  pair for every actual execution, with the request attached to the
+  submitted shell turn. Implement a bounded fix if that failure persists.
+- **Historical handoff continuation (2c) landed.** The
+  [operator workflow](../docs/compaction-projections.md#continue-from-a-recorded-handoff)
+  uses the canonical handoff ID for replay, policy, and the successor parent.
 - **Model-input reasoning investigation:**
   [Live Qwen evidence](open/261214-model-input-reasoning-roundtrip.md#cycle-evidence-2026-12-15-baseline-c128d320)
   confirms that structured reasoning history renders as a single thinking block.
