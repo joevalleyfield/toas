@@ -216,3 +216,24 @@ authority contract. The unbounded path-validator preset is independent.
 6. **Documentation & help alignment:**
    Updated `docs/executable-policy.md`, `docs/capabilities.md`,
    `docs/state-step.md`, and `/run` help text in `src/toas/step.py`.
+
+## Verification
+
+- Fresh CLI E2E artifact checks (`TOAS_RPC_MODE=off`):
+  - `toas policy init --dry-run` emits `require_workspace_paths(respect_unbounded=True)`.
+  - State `pending_tools` evaluated `.toas/policy.py` with `session_path`, `recent_turns`, and `workspace_mode`, denying before child execution (`leaked-marker` absent) and emitting `[FAILED] tool 0 (exec): ... (grant policy payload_hook)`.
+  - State `/approve` executed the pending batch without invoking `.toas/policy.py`, emitted no noisy `Added session shell grants: []`, and persisted `state_transition` / `state_tool_result`.
+  - `CONTROL /run p1` bypassed `.toas/policy.py` and rendered `### RESULT` under `## TOAS:USER`; adopting that output produced an uninterrupted `user -> assistant -> user(### RESULT)` sequence in `toas llm-input` without exposing `## TOAS:CONTROL`, while ordinary `CONTROL /pwd` still rendered under `## TOAS:CONTROL`.
+  - Non-executable `CONTROL` turn emitted a blank `## TOAS:USER` turn while persisting only `user` and `control` in `.toas/events.jsonl`.
+  - `toas policy init` + `/workspace mode unbounded` + `/cd <outside>` executed `pwd` outside the workspace root cleanly.
+- Full `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh`:
+  - `pytest`: 5,012 passed, 9 skipped, 17 deselected (acceptance markers), 100.00% statement coverage (`31522` statements, `0` missed across 194 files).
+  - Acceptance suite (`tests/acceptance`): 17 passed.
+  - `ruff check src tests`: all checks passed.
+  - `mypy`: 0 issues across 198 source files.
+  - Workboard invariants (`sync_workboard.py --check`): passed.
+  - Design-metric ratchet (`check_metrics.py`): passed (678 grandfathered entries, debt 494.27).
+
+## Release Note
+
+Wired `.toas/policy.py` and `ExecutionSessionContext` (`session_path` and submitted main-thread `recent_turns`) into automatic state `pending_tools` batches, while preserving explicit human override for state `/approve` and user authority for `CONTROL /run` (rendering `### RESULT` under `## TOAS:USER` for clean `llm-input` continuity), projecting a blank `## TOAS:USER` turn on non-executable `CONTROL` turns, and exposing `ExecutionRequest.workspace_mode` with `require_workspace_paths(respect_unbounded=True)` in `toas policy init`.

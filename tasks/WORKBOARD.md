@@ -176,7 +176,6 @@ Neither dated vote is a literal current queue.
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
-- **[T261208-policy-hook-launch-and-session-context]** Bind policy requests to the child they're authorizing and supply the session context needed to inspect that request.
 - **[T261213-effort-behavioral-effect-unmeasured]** Measure whether effort level changes model output
 - **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
