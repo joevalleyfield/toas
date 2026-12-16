@@ -226,11 +226,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261216-size-cycles-for-operator-outcomes]** Size PM-engineering cycles for operator outcomes
 - **[T261215-vim-toas-reload-and-syntax-commands]** Add `:ToasReload` and `:ToasSyntax` commands in Vim
 - **[T261215-vim-step-single-trailing-blank-line]** End Vim step output with exactly one trailing blank line
 - **[T261215-toas-config-override-env-var]** Support `TOAS_CONFIG_OVERRIDE` highest-precedence file config layer
 - **[T261215-open-channel-user-intent-frontier-parity]** Open-channel user-intent frontier parity
-- **[T261215-open-channel-operator-slash-command-execution]** Open-channel operator slash-command execution
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

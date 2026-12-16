@@ -12,8 +12,8 @@ Keep the project's direction, task effort, and operator documentation aligned.
 
 ### Do
 
-Read AGENTS.md and the [task workflow](../tasks/README.md). Check the
-[workboard](../tasks/WORKBOARD.md) and local intake. Run
+Read AGENTS.md and the [task workflow](../tasks/README.md). Check local
+intake for operator direction. Run
 `uv run python scripts/release_tripwire.py` to check whether a release review
 is due (7+ days with >= 1 `feat`/`fix` commit, or >= 20 closed tasks since the
 last tag) and whether the 3.4% design-metric burn-down gate is ready. When due:
@@ -24,10 +24,9 @@ dataclasses across callers over private single-caller wrappers that leave
 upstream signatures and circular imports intact — and lock in the reduction
 with `scripts/check_metrics.py --update-ratchet` before cutting the tag; once green, run the release gate in
 [release-process.md](release-process.md) and cut the next tag inside the
-current epoch autonomously before picking new feature work. Use the previous
-run's handoff, when available, to identify what to revisit. Check `jj` history,
-the working copy, relevant tasks, and newly landed changes before carrying
-forward a prior priority.
+current epoch autonomously before picking new feature work. Check `jj` history,
+the working copy, and newly landed changes before carrying forward a prior
+priority.
 
 Review the [vision](vision.md), [roadmap](roadmap.md), and [README](../README.md)
 against current effort and workflows. Recheck their alignment in depth when
@@ -54,23 +53,41 @@ operator.
 
 ### Decide
 
-Choose one issue to advance. After checking for urgent operator direction,
-resume an unfinished, unblocked fix from the previous handoff, or select a
-ready defect from the existing queue. Rank ready defects by operator impact
-and what they unblock.
+After checking urgent operator direction and release obligations, identify
+the operator workflow where TOAS can make the most useful progress now.
+Use the vision, roadmap, and recent operator evidence to name what the
+operator is trying to do and what would be observably better. Then use the
+[workboard](../tasks/WORKBOARD.md), intake, and prior handoff to find work that
+advances that outcome.
+Resume prior work when it still serves that priority. A ready defect earns
+the cycle when fixing it removes meaningful friction or unlocks the workflow.
+A capability improvement or a real operator trial can earn the cycle on
+the same grounds.
+
+Choose one coherent outcome the Engineer can deliver and verify end to end
+in the cycle. Size the brief around what the operator can do or evaluate at
+the end. Include the related work needed to make that outcome usable, such
+as wiring the normal entry point, exercising the next operator action, and
+updating instructions the operator relies on. When several steps fit the
+same outcome and authority, give them to the Engineer together. Before
+dispatching, identify any step the operator would still need to reach that
+outcome. Include it in the brief unless it requires separate authority,
+an unresolved prerequisite, or enough work to warrant its own outcome.
 
 A defect is ready when the task identifies a reproducible operator failure,
-the expected behavior follows from an established contract, and a bounded fix
-and its acceptance checks fit the authorized scope. Confirm the reproduction is
-reachable from normal TOAS commands (or explicitly framed as a journal-integrity
-task) rather than a hand-crafted impossible journal. The Engineer can locate
-the exact code seam and choose the implementation. A new task can carry a
-ready defect found during intake. Reuse the owning task when one exists.
+the expected behavior follows from an established contract, and the fix
+and acceptance checks fit the authorized scope. Confirm the reproduction
+through normal TOAS commands or frame it explicitly as a journal-integrity
+task. The Engineer can locate the code seam and choose the implementation.
+Reuse the owning task when one exists.
 
-If a higher-priority issue awaits an operator decision, record the specific
-decision on its task and continue with an independent ready defect. When no
-ready fix is available, choose one investigation or requirements question whose
-answer would make implementation possible. Record why the cycle took that path.
+Choose an investigation when its result can change a consequential decision
+or resolve a real prerequisite. Exercise the operator workflow and state
+what would justify proceeding, changing direction, or stopping. When the
+evidence clears the path and the work fits the brief, continue through
+implementation and verification in the same cycle. If an operator decision
+blocks the priority, record the exact decision and choose another outcome
+with meaningful operator impact.
 
 ### Forest check
 
@@ -79,8 +96,8 @@ Before opening a multi-axis state matrix (e.g. `Arm 1/2/3`, `B1/B4`, transport
 task past ~200 lines, pause and answer three questions in plain English (one
 sentence each, no matrix jargon):
 
-1. **What am I solving here?** Name the one concrete operator workflow that is
-   actually broken today—not an empty cell in a previous cycle's matrix.
+1. **What am I solving here?** Name the concrete operator workflow and the
+   change the operator would be able to observe.
 2. **Does this still belong under this task's title?** If the investigation
    drifted into a different problem, stop appending to the file: split, rename,
    or close the completed work first.
@@ -95,11 +112,12 @@ appended forever in `tasks/open/`).
 
 ### Return
 
-Spawn one engineering subagent. Give it the issue, why it matters now, the
-baseline revision, relevant task and evidence links, strategic constraints,
-authorized write scope, and the expected acceptance evidence. For a ready
-defect, explicitly authorize reproduction, implementation, verification,
-and task closure in one handoff.
+Spawn one engineering subagent. Give it the operator outcome, why it matters
+now, the baseline revision, relevant task and evidence links, strategic
+constraints, authorized write scope, and the expected acceptance evidence.
+For an implementable outcome, authorize delivery, verification, and task
+closure in one handoff. For an investigation, authorize completing the
+outcome within the same scope if the evidence clears the path.
 
 ## Engineer
 
@@ -111,11 +129,11 @@ task closure where feasible.
 ### Do
 
 Check the claim against current behavior, existing tasks, and recent changes.
-Use the owning task or open one if warranted. Claim the ready slice, reproduce
-the failure, and implement and verify the fix in the same handoff. If an
-investigation establishes a ready fix inside the brief, continue through
-implementation. Task creation and reproduction are intermediate steps in
-both cases.
+Use the owning task or open one if warranted. Establish the current behavior
+and deliver the outcome in the same handoff. When an investigation clears
+the path within the brief, continue through implementation and verification.
+Task creation, reproduction, and locating the code seam are intermediate
+steps.
 
 For operator-facing changes, inspect actual command output or the rendered
 artifact alongside the checks required by AGENTS.md. For side effects, pauses,
@@ -125,10 +143,11 @@ applicable. Check visible output and durable history together.
 ### Decide
 
 Make routine technical and verification decisions within the brief. Proceed
-from triage through implementation as the issue becomes ready. A verified
-finding can complete the handoff when the suspected gap is absent. Escalate
-product choices, authority boundaries, or unavailable prerequisites. Record an
-exact blocker and next action in the task if progress stops there.
+from triage through implementation as the issue becomes ready. Complete an
+investigation-only handoff when the evidence settles the decision in the
+brief or identifies a prerequisite outside its scope. Escalate consequential
+product choices, authority boundaries, or unavailable prerequisites. Record
+the exact blocker and next action if progress stops there.
 
 ### Return
 
@@ -152,9 +171,9 @@ proposals to change the authority boundary to the operator.
 - **Ready to land.** Review verified implementation and its task update
   together. Integrate the reviewed changes into the primary line and check the
   integrated result there.
-- **Actionable finding.** When the finding meets the ready criteria and fits
-  the brief, return it to the Engineer to finish the fix in this cycle. If
-  work must carry over, leave the owning task ready with the next engineering
+- **Actionable finding.** When the finding makes the outcome achievable within
+  the brief, return it to the Engineer to deliver it in this cycle. If work
+  must carry over, leave the owning task ready with the next engineering
   action and record why verification or integration could not finish.
   Update the task that owns the behavior. Open a
   follow-on only when it has a distinct outcome and can be executed
