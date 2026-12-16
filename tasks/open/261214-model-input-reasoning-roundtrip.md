@@ -85,24 +85,50 @@ on the same unchanged draft, returning equal answers and different reasoning.
 The ordinary path appended two different assistant message IDs. That case
 establishes no ambiguous call match.
 
-**Decided (cycle):** For a bounded structured spike, use a selected target
-that explicitly opts in and a uniquely attributable completed ordinary answer
-on the selected transcript lineage. Wire and envelope should show the same
-eligibility and structured value. Skip fallback, edited or omitted turns,
-calls with absent reasoning, and any ambiguous match. Prove the association
-with real branches, including edited and resumed transcripts, before using
-journal evidence to enrich an outgoing message. `toas reasoning` chooses
-a call by message ID for inspection. That lookup alone cannot establish
-which call occurrence supplied an adopted transcript turn. Keep the
-current strip and fallback behavior as the baseline in the regression
-cases.
+## Call attribution from a resumed transcript
 
-**An idea of mine:** Start with the current target, a unique ordinary answer,
-and explicit same-target opt-in, since the live template evidence is
-target-specific and this avoids moving private reasoning between models.
-Only broaden it after a separate decision on cross-target transfer or on
-changing the adopted fallback contract. Handoff reduction remains open.
+**Verified on baseline `9ae16b8c` with fresh local CLI processes:** Configure
+an isolated workspace and an OpenAI-compatible loopback SSE fixture. For
+each POST return the same visible assistant answer and a distinct synthetic
+`reasoning_content` marker. Run `toas step` on two drafts with different USER
+seeds and save each draft with its printed answer. The journal records distinct
+assistant IDs with one completed ordinary call each, and `toas reasoning <id>`
+returns that call's marker. After stepping the second draft, resubmit the first
+saved draft with a new USER turn. The new USER node's parent is the first
+assistant ID. Replace that answer in the draft and step again. The edited
+assistant node has a new ID and zero calls. The actual wire request contains
+the edited text. Both cases omit the reasoning field. The steps preserve their
+authored bytes and prior journal bytes.
 
-No production change in this investigation. The scratch full check passed
-5,003 tests, nine skips, 100.00% statement coverage, 17 acceptance cases,
-Ruff, mypy, workboard and design metrics.
+`toas llm-input <id> --envelope` is a read-only view of the selected journal
+lineage. Selecting the saved node after editing the draft still shows the saved
+answer. Selecting the new node after stepping the edit shows the replacement.
+Neither inspection sends a POST, changes the draft or journal, or adds reasoning.
+
+Then replay the unedited saved draft against a second loopback URL with the
+same requested model. The wire reaches the other server, while the new USER
+node still descends from the original assistant ID. Both calls record
+`requested_model = "qwen-probe"` and `api_protocol = "openai"`, with distinct
+`endpoint_base_url` values. Both omit `target` and `endpoint_id` on this
+directly configured route. Matching by answer or model name can therefore
+attach another branch's thoughts or carry thoughts to another server.
+
+**Decided (cycle):** The first bounded opt-in can use a unique completed
+ordinary call joined on the canonical ID of an aligned assistant turn.
+Compare the call's recorded protocol, effective endpoint URL, and requested
+model with the resolved outgoing route. Skip missing route evidence,
+ambiguous calls or alignments, authored edits, absent reasoning, and fallback
+turns. The inspection command's latest-call lookup is for retrieval and does
+not establish uniqueness. Keep the default omission and adopted fallback
+behavior.
+
+**Next engineering action:** Specify the explicit same-route opt-in and verify
+the same eligibility in live generation and the envelope of the corresponding
+selected journal lineage. Include the edit and endpoint-switch controls above,
+plus cases with missing or ambiguous evidence. Confirm the configured path
+on the live Qwen template before shipping. Keep handoff reduction and
+cross-target transfer separate from this slice.
+
+No runtime change. Mechanical verification on this baseline passed 5,054
+tests, nine skips, 100.00% statements, 17 acceptance scenarios, Ruff, mypy,
+workboard invariants, and design metrics.
