@@ -9,7 +9,11 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Next active slice:**
+- **Current triage:** Verified the existing turn-handle and historical
+  continuation workflow. Keep new selector syntax and retained references
+  conditional on an observed operator need.
+
+- **Next queued slice:**
   [Same-route reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md#next-slice).
   Implement the explicit opt-in for ordinary conversation and verify that
   generation and envelope inspection use the same eligibility rules.
@@ -160,7 +164,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
-- **[T261216-continue-visible-transcript-turn-ids]** Continue Visible Transcript Turn IDs (Triage First)
 - **[T261216-journal-duplicate-sibling-integrity]** Broken-Journal Duplicate-Sibling Integrity Refusal
 <!-- WORKBOARD:NOW:END -->
 
@@ -227,10 +230,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261216-size-cycles-for-operator-outcomes]** Size PM-engineering cycles for operator outcomes
+- **[T261216-continue-visible-transcript-turn-ids]** Continue Visible Transcript Turn IDs (Triage First)
 - **[T261215-vim-toas-reload-and-syntax-commands]** Add `:ToasReload` and `:ToasSyntax` commands in Vim
 - **[T261215-vim-step-single-trailing-blank-line]** End Vim step output with exactly one trailing blank line
 - **[T261215-toas-config-override-env-var]** Support `TOAS_CONFIG_OVERRIDE` highest-precedence file config layer
-- **[T261215-open-channel-user-intent-frontier-parity]** Open-channel user-intent frontier parity
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

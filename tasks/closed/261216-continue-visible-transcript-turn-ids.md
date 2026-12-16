@@ -6,7 +6,7 @@ Legacy index:
 Parent: `260823-concept-graph-artifact-reuse`
 Related: `260825-successor-binding-and-continuation-probes`; `docs/notes/2026-10-04-transcript-decorators.md`; `docs/notes/2026-10-04-transcript-reference-contract.md`
 
-keywords: transcript, surface, parked, projection, usability, contract, triage
+keywords: transcript, surface, historical, projection, usability, contract, triage
 
 # Continue Visible Transcript Turn IDs (Triage First)
 
@@ -46,20 +46,30 @@ decorators, compact headers, turn handles, and short message IDs:
 | [`261215-channel-scoped-assistant-telemetry-and-short-id`](../closed/261215-channel-scoped-assistant-telemetry-and-short-id.md) | Channel-scoped turn handles, token totals, and short message IDs |
 | `82c8f801` (closed in `260825-successor-binding-and-continuation-probes`) | Explicit stateless historical handoff selection via `toas session continue --handoff <message_id>` / `:ToasContinue --handoff` |
 
-## Remaining Triage Questions (Before Any Implementation)
+## Closure — 2026-12-16
 
-Only promote a follow-on if real operator friction confirms a gap against what
-is already shipped above:
+Decided (cycle): close the remaining triage obligation as covered by the
+shipped turn display and recorded-handoff workflow. The remaining ideas
+would extend reference lifetimes or selection syntax beyond existing
+operator workflows. The task cites no operator report that needs either.
 
-1. **Retained references after truncation/continuation:** Do `[[handle]]` or
-   short `m_...` references need a retained-target lifecycle once the referenced
-   turn leaves the visible transcript (across save/reopen or continuation)?
-2. **Reference-aware LCP comparison:** Is there any remaining mismatch between
-   decorated headers / in-prose references and transcript-to-journal LCP
-   alignment?
-3. **Ergonomic handle-to-command wiring:** Are there CLI or Vim operations that
-   still require a full canonical ID where a visible turn handle or short
-   `m_<prefix>*<rest>` ID should work directly?
-4. **Close vs. slice:** If triage against current operator usage finds no
-   unmet need across (1)–(3), close this task directly rather than inventing
-   speculative machinery.
+Verified at `5ae3d735` with separate CLI processes and RPC off in disposable
+workspaces. After `toas step` ran `/pwd`, `toas transcript` rendered the
+`alpha` handle and a short message ID. Reusing that decorated transcript
+with a new turn citing `[[alpha]]` and running `/pwd` appended a single
+message under the previous head plus the command request and result. Prior
+journal bytes were preserved.
+
+For continuation, a fixture supplied a recorded compaction and its
+projection record. `toas history` exposed the full handoff ID, and
+`toas transcript <id>` showed its content. `toas session continue --handoff
+<id>` previewed without changing the journal. Adding `--name older-branch`
+created a successor containing the historical handoff and excluding the
+later turn. A fresh `toas step --session .toas/session-older-branch.md`
+executed `/pwd`. Both the successor binding and first appended message
+pointed to the chosen handoff, and prior journal bytes stayed intact.
+The documented full-ID selector is discoverable through the ordinary CLI.
+
+## Release Note
+
+none
