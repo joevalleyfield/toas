@@ -51,8 +51,8 @@ topics:
         next_actions: ["/config endpoint add local BASE_URL", "/models refresh local", "/model select local MODEL", "/models known local"]
       config:
         summary: "Endpoints can be configured with base_url, default_model, models, provider, api_key_source, api_key_ref, and notes using `/config endpoint set NAME.FIELD VALUE`. For environment-variable authentication, api_key_source is env and api_key_ref is the variable name (default: TOAS_LLM_API_KEY). First setup: add an endpoint, run /models refresh NAME, then use a displayed /model select NAME MODEL command. Selection creates its target automatically; a default model is optional. `live` reads the endpoint without writing; `known` reads local catalog state; `refresh` probes and writes the catalog; target creation is local and non-probing."
-        related_keys: [llm.target, llm.model, llm.endpoints, llm.targets, llm.base_url, llm.api_key_source, llm.api_key_ref, llm.provider, backend.mode]
-        next_actions: ["/config show models", "/config show models --flat", "/config show models --sources", "/config endpoint list", "/config endpoint add NAME BASE_URL", "/config endpoint set NAME.api_key_ref ENV_VAR_NAME", "/models live [ENDPOINT] [--details|--raw]", "/models known [ENDPOINT] [--details]", "/models refresh [ENDPOINT] [--details|--raw]", "/model select ENDPOINT MODEL", "/config target list", "/model targets", "/model select TARGET"]
+        related_keys: [llm.target, llm.model, llm.endpoints, llm.targets, llm.base_url, llm.api_key_source, llm.api_key_ref, llm.provider, llm.reasoning_roundtrip, backend.mode]
+        next_actions: ["/config show models", "/config show models --flat", "/config show models --sources", "/config endpoint list", "/config endpoint add NAME BASE_URL", "/config endpoint set NAME.api_key_ref ENV_VAR_NAME", "/config values llm.reasoning_roundtrip", "/models live [ENDPOINT] [--details|--raw]", "/models known [ENDPOINT] [--details]", "/models refresh [ENDPOINT] [--details|--raw]", "/model select ENDPOINT MODEL", "/config target list", "/model targets", "/model select TARGET"]
   - id: generation
     aliases: [generate, thinking, tokens, retries]
     summary: "Generation settings control thinking, output budgets, retries, and request transport."
@@ -200,6 +200,7 @@ key_descriptions:
   llm.endpoints: "Defines configured endpoint entries and their known models."
   llm.targets: "Defines durable named endpoint/model/generation selections."
   llm.base_url: "Sets the provider-compatible base URL."
+  llm.reasoning_roundtrip: "Controls prior assistant reasoning roundtrip in ordinary model input: off (default, strips inline <think> and omits reasoning_content) or same_route (carries structured reasoning_content from a single completed ordinary answer call matching the resolved endpoint URL, protocol, and requested model)."
   generation.thinking_mode: "Enables or disables backend thinking behavior."
   generation.thinking_budget_tokens: "Limits the token budget available for thinking."
   generation.max_tokens: "Limits generated output tokens."

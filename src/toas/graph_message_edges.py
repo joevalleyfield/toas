@@ -120,9 +120,14 @@ def closed_state_episode_ranges(messages: list[dict]) -> list[range]:
     return episodes
 
 
-def project_llm_input_from_messages(messages: list[dict], *, model_turn_ids: str = "off") -> list[dict]:
+def project_llm_input_from_messages(
+    messages: list[dict],
+    *,
+    model_turn_ids: str = "off",
+    reasoning_by_id: dict[str, str] | None = None,
+) -> list[dict]:
     skip_indices = {index for episode in closed_state_episode_ranges(messages) for index in episode}
-    projected: list[dict[str, str]] = []
+    projected: list[dict[str, object]] = []
     seen_ids: list[str] = []
     for idx, message in enumerate(messages):
         msg_id = message.get("id")
@@ -144,9 +149,17 @@ def project_llm_input_from_messages(messages: list[dict], *, model_turn_ids: str
             if prefix is not None:
                 content = f"{prefix}\n{content}"
         if projected and projected[-1]["role"] == "user" and message["role"] == "user":
-            projected[-1]["content"] += f"\n\n{content}"
+            projected[-1]["content"] = f"{projected[-1]['content']}\n\n{content}"
             continue
-        projected.append({"role": message["role"], "content": content})
+        entry: dict[str, object] = {"role": message["role"], "content": content}
+        if (
+            reasoning_by_id
+            and message["role"] == "assistant"
+            and isinstance(msg_id, str)
+            and (reasoning := reasoning_by_id.get(msg_id))
+        ):
+            entry["reasoning_content"] = reasoning
+        projected.append(entry)
     return projected
 
 

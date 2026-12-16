@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import functools
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -51,8 +50,13 @@ from .runtime.context_assembly import build_context_packet, shape_messages_for_p
 from .runtime.diff_ancestry_view_edges import build_ancestry_lines, build_diff_lines
 from .runtime.executable_grants import ExecutableGrantDenial
 from .runtime.history_view_edges import build_heads_row_input
-from .runtime.model_invocation_contracts import GenerationCompletion, TerminalGenerationFailure
+from .runtime.model_invocation_contracts import (
+    GenerationCompletion,
+    TerminalGenerationFailure,
+    project_model_input_envelope,
+)
 from .runtime.policy import PolicyResolver, transcript_shell_policy_events
+from .runtime.policy_edges import settings_for_runtime
 from .runtime.presentation_edges import (
     format_heads_row,
     format_recent_event_row,
@@ -650,20 +654,15 @@ def llm_input_messages(
     # re-rendering (e.g. single_user_blob) is not a message-content change and is
     # intentionally not reflected here.
     working = message_lineage(events, head_id=selected)
-    file_config = config_from_discovered_paths(workdir=Path.cwd())
-    config = apply_overrides(file_config, active_config_overrides(events, head_id=selected))
-    project_fn = (
-        functools.partial(project_llm_input_from_messages, model_turn_ids=config.session.model_turn_ids)
-        if config.session.model_turn_ids != "off"
-        else project_llm_input_from_messages
+    session_overrides = active_config_overrides(
+        events, head_id=selected, lineage_ids={str(m["id"]) for m in working if isinstance(m.get("id"), str)} or None,
     )
-    packet = build_context_packet(
-        working=working,
-        project_messages_fn=project_fn,
-        events=events,
-        config=config,
-    )
-    return LLMInputOutcome(messages=shape_messages_for_packet(packet))
+    config = apply_overrides(config_from_discovered_paths(workdir=Path.cwd()), session_overrides)
+    base_settings, settings_sources = settings_for_runtime(config, session_overrides=session_overrides)
+    return LLMInputOutcome(messages=project_model_input_envelope(
+        working=working, events=events, operator_config=config, base_settings=base_settings,
+        settings_sources=settings_sources, project_messages=project_llm_input_from_messages,
+    ))
 
 
 def prompt_text(*, events_path: Path, ref: str, mode: str = "direct", constraints: list[str] | None = None) -> PromptOutcome:

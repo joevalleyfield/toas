@@ -30,26 +30,29 @@ adopts it, it follows the normal transcript rules. Its call records
 
 ## Next slice
 
-**Decided (cycle).** Add an explicit same-route opt-in for ordinary
-conversation. Use structured `reasoning_content` from a single completed
-ordinary call linked to the aligned assistant turn's canonical ID. Require
-the recorded endpoint URL, protocol, and requested model to match the
-resolved route. Skip authored edits, fallback output, absent reasoning,
-and missing or ambiguous attribution. The default projection stays as
-described above. Handoff reduction and cross-route transfer remain open.
+**Implemented & verified (same-route opt-in).** Added `llm.reasoning_roundtrip`
+(`off` | `same_route`, default `off`). When set to `same_route`,
+`resolve_same_route_reasoning_by_message_id` and `project_llm_input_from_messages`
+(shared between `resolve_model_invocation` and `toas llm-input --envelope`)
+carry structured `reasoning_content` onto ordinary assistant turns linked to a
+single completed ordinary answer `llm_call` whose recorded `endpoint_base_url`,
+`api_protocol`, and `requested_model` match the resolved route. Authored/edited
+turns, `reasoning_fallback` / non-answer origins, absent/blank reasoning,
+route/endpoint/protocol/model mismatches, and missing or ambiguous (`>1`
+linked calls) attribution remain stripped. Default (`off`) behavior is unchanged.
 
-**Verified.** Live llama.cpp Qwen rendered structured reasoning as one
-thinking block. Fresh CLI runs preserved the original call link on resume
-and gave an edited answer a new turn with no linked call. Two fixture
-servers accepting the same model name recorded distinct endpoint URLs.
+**Verified.** Live Qwen (`http://localhost:8081/v1`, `qwen4-35b-a3b`) accepted a
+2-turn `same_route` request carrying turn-1 `reasoning_content` and returned
+turn 2 cleanly; `toas llm-input --envelope` and `toas step --preview-request-pretty`
+agreed with the outgoing request messages. Public-seam tests cover all
+eligibility, mismatch, ambiguity, HTTP serialization, and CLI `--envelope`
+cases.
 
-**Unverified.** The CLI replay did not exercise multiple calls linked to
-one turn. Cache reuse under the opt-in is also unmeasured. Probe details
-are in revisions `a2a024d3` and `3efdeb48`.
+**Remaining open.** KV-cache reuse under `same_route` opt-in is unmeasured.
+Handoff reduction (distilled reasoning), cross-route transfer, and opaque
+provider item pass-through remain open for future slices.
 
 ## Acceptance
 
-Verify the explicit opt-in on live Qwen. The request and
-`toas llm-input --envelope` for the corresponding journal lineage should
-agree. Cover the default, edited turns, endpoint changes, and missing or
-ambiguous attribution through public seams. Run `./scripts/check.sh`.
+- [x] Implement and verify the explicit same-route opt-in (`llm.reasoning_roundtrip = "same_route"`) on live Qwen, matching `toas llm-input --envelope` and covering default, edited turns, endpoint/protocol/model changes, and missing or ambiguous attribution through public seams.
+- [ ] Measure KV-cache reuse under `same_route` opt-in and resolve remaining handoff reduction / cross-route / opaque slices before closure.

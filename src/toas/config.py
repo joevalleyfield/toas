@@ -101,6 +101,7 @@ class LLMPolicy:
     api_key_source: str = "env"
     api_key_ref: str = "TOAS_LLM_API_KEY"
     provider: str = ""
+    reasoning_roundtrip: str = "off"
     endpoints: tuple[EndpointCatalogEntry, ...] = ()
     targets: tuple[TargetCatalogEntry, ...] = ()
     effort_mappings: EffortMappings = field(default_factory=dict)
@@ -197,7 +198,6 @@ class ShellPolicy:
         "whoami",
     )
     environment: EnvironmentPolicy = field(default_factory=EnvironmentPolicy)
-
 
 @dataclass(frozen=True)
 class CapabilityAdvertisementPolicy:

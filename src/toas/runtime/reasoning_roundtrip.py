@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from ..llm import Settings, model_name
+
+
+def _eligible_same_route_reasoning(
+    payload: dict,
+    *,
+    norm_url: str,
+    norm_protocol: str,
+    norm_model: str,
+) -> str | None:
+    if payload.get("error") is not None or payload.get("error_class") is not None:
+        return None
+    origin = payload.get("response_content_origin")
+    if origin is not None and origin != "answer":
+        return None
+    rec_url = payload.get("endpoint_base_url")
+    rec_protocol = payload.get("api_protocol")
+    rec_model = payload.get("requested_model")
+    if not (
+        isinstance(rec_url, str)
+        and isinstance(rec_protocol, str)
+        and isinstance(rec_model, str)
+        and rec_url.strip().rstrip("/") == norm_url
+        and rec_protocol.strip().lower() == norm_protocol
+        and rec_model.strip() == norm_model
+    ):
+        return None
+    response = payload.get("response")
+    reasoning = response.get("reasoning_content") if isinstance(response, dict) else None
+    return reasoning if isinstance(reasoning, str) and reasoning.strip() else None
+
+
+def resolve_same_route_reasoning_by_message_id(
+    *,
+    working: list[dict],
+    events: list[dict],
+    settings: Settings,
+) -> dict[str, str]:
+    """Return eligible structured reasoning_content keyed by canonical assistant message ID."""
+    norm_url = settings.llm_base_url.strip().rstrip("/")
+    norm_protocol = settings.llm_provider.strip().lower()
+    norm_model = model_name(settings).strip()
+    if not norm_url or not norm_protocol or not norm_model:
+        return {}
+    assistant_ids = {
+        msg["id"]
+        for msg in working
+        if msg.get("role") == "assistant"
+        and isinstance(msg.get("id"), str)
+        and msg["id"].startswith("m_")
+    }
+    if not assistant_ids:
+        return {}
+    calls_by_id: dict[str, list[dict]] = {}
+    for event in events:
+        if event.get("kind") != "llm_call":
+            continue
+        payload = event.get("payload")
+        if isinstance(payload, dict) and isinstance(mid := payload.get("message_id"), str) and mid in assistant_ids:
+            calls_by_id.setdefault(mid, []).append(payload)
+    out: dict[str, str] = {}
+    for mid, payloads in calls_by_id.items():
+        if len(payloads) != 1:
+            continue
+        reasoning = _eligible_same_route_reasoning(
+            payloads[0],
+            norm_url=norm_url,
+            norm_protocol=norm_protocol,
+            norm_model=norm_model,
+        )
+        if reasoning is not None:
+            out[mid] = reasoning
+    return out

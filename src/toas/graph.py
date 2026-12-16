@@ -602,8 +602,8 @@ def rebuild_logical_index(events_path: str) -> list[str]:
     return _rebuild_logical_index(events_path)
 
 
-def project_llm_input_from_messages(messages: list[dict], *, model_turn_ids: str = "off") -> list[dict]:
-    return _project_llm_input_from_messages_core(messages, model_turn_ids=model_turn_ids)
+def project_llm_input_from_messages(messages: list[dict], *, model_turn_ids: str = "off", reasoning_by_id: dict[str, str] | None = None) -> list[dict]:
+    return _project_llm_input_from_messages_core(messages, model_turn_ids=model_turn_ids, reasoning_by_id=reasoning_by_id)
 
 
 def message_view(events: list[dict], head_id: str | None = None) -> list[dict]:

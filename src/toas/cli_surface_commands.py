@@ -75,7 +75,7 @@ def run_llm_input(
             envelope=envelope,
             inspect_active_channel=True,
         )
-    except TranscriptChannelError as exc:
+    except (TranscriptChannelError, ValueError) as exc:
         raise SystemExit(f"llm-input: {exc}") from None
     print_blocks_with_newline(out.messages, "\n")
 

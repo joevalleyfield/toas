@@ -8,6 +8,7 @@ from .generation_effort import EFFORT_VALUES
 from .shell_grants import normalize_shell_grants
 
 ADVERTISEMENT_LANES = ("text-callable", "native", "none")
+REASONING_ROUNDTRIP_MODES = ("off", "same_route")
 
 _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "generation.thinking_mode": ("disabled", "enabled"),
@@ -16,6 +17,7 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "extraction.shell_staging": ("auto", "manual"),
     "extraction.projection_shape": ("auto", "yaml", "shell"),
     "llm.api_key_source": ("env", "keyring"),
+    "llm.reasoning_roundtrip": REASONING_ROUNDTRIP_MODES,
     "runtime.context_budget_mode": ("balanced", "strict"),
     "runtime.streaming_mode": ("enabled", "disabled"),
     "runtime.command_error_recovery": ("offline", "enabled", "disabled"),

@@ -291,7 +291,7 @@ Prompt-guidance starter recipes (operator presets):
 Generation/runtime capabilities:
 - OpenAI-compatible and Gemini REST backend integration
 - tool advertisement lane (`capability_advertisement.lane`: `text-callable`, `native`, or `none`) governing both seed prompt teaching and advertised tool schemas
-- config-backed generation policy controls (thinking mode, scalar effort level, `llama-server` cache hints `id_slot`/`cache_prompt`, and `storage.reasoning_retention` = `full`|`presence`|`none`)
+- config-backed generation policy controls (thinking mode, scalar effort level, `llama-server` cache hints `id_slot`/`cache_prompt`, `storage.reasoning_retention` = `full`|`presence`|`none`, and `llm.reasoning_roundtrip` = `off`|`same_route`)
 - bounded retry behavior with transient/permanent error classification
 - per-attempt `llm_call` durability and metadata
   - optional stream-projection lanes under runtime policy:
@@ -335,10 +335,13 @@ LLM-input projection guardrails:
   - `TOAS:CONTROL` is dropped
   - assistant `<think>...</think>` content is stripped
   - adjacent user turns are coalesced
-- live generation may still add deterministic packet/envelope/system material
-  around that projected body, so `llm-input` should be read as the core
-  projected conversation unless/until an explicit envelope-inclusive mode
-  exists.
+- `toas llm-input --envelope` mirrors live generation's packet/system shaping,
+  `session.model_turn_ids`, and `llm.reasoning_roundtrip = "same_route"`
+  (which carries structured `reasoning_content` onto eligible assistant turns
+  from a single completed ordinary answer call matching the resolved endpoint
+  URL, protocol, and requested model, while keeping authored/edited turns,
+  fallback output, absent reasoning, route mismatches, and missing or ambiguous
+  attribution stripped).
 
 ## Inspection, Provenance, And Scale Aids
 

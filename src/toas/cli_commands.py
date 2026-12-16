@@ -90,6 +90,9 @@ from .runtime.rendering_edges import (
     apply_newline_style as _apply_newline_style,
 )
 from .runtime.rendering_edges import (
+    render_llm_input_blocks as _render_llm_input_blocks,
+)
+from .runtime.rendering_edges import (
     render_transcript_blocks as _render_transcript_blocks,
 )
 from .runtime.request_ops import (  # noqa: F401
@@ -128,6 +131,16 @@ def _build_config_sources(
 def _print_blocks_with_newline(content: list[dict], newline: str) -> None:
     rendered = _render_output_with_newline_style(
         rendered=_render_transcript_blocks(content),
+        newline=newline,
+        apply_newline_style_fn=_apply_newline_style,
+    )
+    if rendered:
+        print(rendered, end="")
+
+
+def _print_llm_input_blocks_with_newline(content: list[dict], newline: str) -> None:
+    rendered = _render_output_with_newline_style(
+        rendered=_render_llm_input_blocks(content),
         newline=newline,
         apply_newline_style_fn=_apply_newline_style,
     )
@@ -217,7 +230,7 @@ def run_llm_input(
     run_surface_llm_input(
         resolve_events_path=resolve_events_path,
         operator_llm_input_messages=operator_llm_input_messages,
-        print_blocks_with_newline=_print_blocks_with_newline,
+        print_blocks_with_newline=_print_llm_input_blocks_with_newline,
         head_id=head_id,
         source_tokens=source_tokens,
         envelope=envelope,

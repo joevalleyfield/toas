@@ -62,6 +62,19 @@ def render_transcript_blocks(nodes: list[dict]) -> str:
     return "\n".join(lines) + ("\n" if lines else "")
 
 
+def render_llm_input_blocks(nodes: list[dict]) -> str:
+    """Render projected model-input messages, including carried reasoning_content when present."""
+    lines: list[str] = []
+    for node in nodes:
+        lines.extend([render_transcript_marker(node["role"]), ""])
+        reasoning = node.get("reasoning_content")
+        if isinstance(reasoning, str) and reasoning:
+            lines.extend(["## TOAS:THINKING", escape_transcript_content(reasoning), "## /TOAS:THINKING", ""])
+        content = node.get("content")
+        lines.extend([escape_transcript_content(content if isinstance(content, str) else ""), ""])
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 def format_content_preview(content: str, *, full: bool, width: int = 80) -> str:
     if full:
         return content

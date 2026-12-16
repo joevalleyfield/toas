@@ -1,6 +1,10 @@
 from dataclasses import asdict
 
-from .config_parsing import ADVERTISEMENT_LANES, validate_generation_values
+from .config_parsing import (
+    ADVERTISEMENT_LANES,
+    REASONING_ROUNDTRIP_MODES,
+    validate_generation_values,
+)
 from .generation_effort import merge_effort_mappings
 from .shell_grants import normalize_shell_grants
 
@@ -47,6 +51,17 @@ def _merge_named_target_maps(base: object, override: object) -> object:
         else:
             merged[normalized_id] = dict(item)
     return merged
+
+
+def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, llm_policy_cls):
+    llm_values["effort_mappings"] = merge_effort_mappings(
+        config.llm.effort_mappings,
+        (nested_llm_input if isinstance(nested_llm_input, dict) else {}).get("effort_mappings", {}),
+    )
+    roundtrip = llm_values.get("reasoning_roundtrip", "off")
+    if roundtrip not in REASONING_ROUNDTRIP_MODES:
+        raise ValueError(f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}")
+    return llm_policy_cls(**{key: value for key, value in llm_values.items() if key != "models"})
 
 
 def apply_overrides(config, nested: dict, *, classes) -> object:
@@ -190,8 +205,7 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
             )
         )
     llm_values["targets"] = tuple(target_entries)
-    llm_values["effort_mappings"] = merge_effort_mappings(config.llm.effort_mappings, (nested_llm_input or {}).get("effort_mappings", {}))
-    llm = classes["LLMPolicy"](**{key: value for key, value in llm_values.items() if key != "models"})
+    llm = _build_llm_policy(config, llm_values, nested_llm_input, llm_policy_cls=classes["LLMPolicy"])
     runtime = classes["RuntimePolicy"](**merged.get("runtime", {}))
     storage = classes["StoragePolicy"](**merged.get("storage", {}))
 
