@@ -1390,3 +1390,30 @@ def test_generation_global_rejects_non_dict_and_non_nullable_none():
 def test_parse_config_value_generation_retry_delay_rejects_non_finite(bad_delay):
     with pytest.raises(ValueError, match="expected >= 0"):
         parse_config_value("generation.retry_delay_s", bad_delay)
+
+
+@pytest.mark.parametrize(("source", "message"), [
+    ('[llm]\neffort_mappings = false', "expected a table keyed by endpoint and model"),
+    ('[llm.effort_mappings]\nep = false', "expected a table keyed by model"),
+    ('[llm.effort_mappings.ep]\nm = false', "expected a table with path"),
+    ('[llm.effort_mappings.ep.m]\npath = "messages"', "expected a provider field path"),
+    ('[llm.effort_mappings.ep.m]\npath = "effort"\nvalues = {}', "specify values for a wire path"),
+    ('[llm.effort_mappings.ep.m]\npath = "effort"\nvalues = {off = []}', "expected a supported logical effort"),
+])
+def test_invalid_effort_mapping_config(tmp_path, source, message):
+    config = tmp_path / "toas.toml"
+    config.write_text(source)
+    with pytest.raises(ValueError, match=message):
+        config_from_file(config)
+
+
+def test_higher_config_layer_replaces_an_exact_effort_mapping():
+    base = OperatorConfig()
+    configured = apply_overrides(base, {"llm": {"effort_mappings": {"local": {
+        "qwen": {"path": "reasoning_effort", "values": {"off": "off", "high": "high"}},
+        "other": {"path": "reasoning_effort", "values": {"medium": "medium"}},
+    }}}})
+    for override in ({"path": ""}, {"path": "reasoning_effort", "values": {"high": True}}):
+        merged = apply_overrides(configured, {"llm": {"effort_mappings": {"local": {"qwen": override}}}})
+        assert merged.llm.effort_mappings["local"]["qwen"].values == override.get("values", {})
+        assert merged.llm.effort_mappings["local"]["other"].values == {"medium": "medium"}

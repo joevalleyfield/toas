@@ -116,7 +116,7 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
         values = nested[section]
         lines.append(f"[{section}]")
         for key, value in values.items():
-            if (section, key) == ("llm", "targets") or (
+            if (section == "llm" and key in {"targets", "effort_mappings"}) or (
                 section in {"capability_advertisement", "generation"} and value is None
             ):
                 continue
@@ -124,6 +124,15 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
         lines.append("")
         if section == "llm":
             lines.extend(_target_toml_lines(values.get("targets")))
+            for endpoint, models in config.llm.effort_mappings.items():
+                for model, mapping in models.items():
+                    key_path = ".".join(_toml_table_key(key) for key in (endpoint, model))
+                    lines.extend([
+                        f"[llm.effort_mappings.{key_path}]",
+                        f"path = {_toml_literal(mapping.path)}",
+                        f"values = {_toml_literal(mapping.values)}",
+                        "",
+                    ])
     return "\n".join(lines).rstrip() + "\n"
 
 

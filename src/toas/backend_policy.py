@@ -1,9 +1,11 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .config import OperatorConfig
+from .config_overrides import deep_merge
 from .config_parsing import parse_optional_bool, parse_optional_int_nonnegative
-from .llm import NO_THINKING
+from .generation_effort import DIALECT_ONLY_EFFORT_VALUES
+from .llm import NO_THINKING, Settings
 
 
 @dataclass(frozen=True)
@@ -15,6 +17,8 @@ class BackendGenerationPolicy:
     max_retries: int = 0
     retry_delay_s: float = 1.0
     effort: str | None = None
+    effort_outcome: str = ""
+    effort_error: str = ""
 
 
 def default_backend_policy() -> BackendGenerationPolicy:
@@ -67,4 +71,45 @@ def generation_policy_from_config(config: OperatorConfig) -> BackendGenerationPo
         max_retries=generation.max_retries,
         retry_delay_s=generation.retry_delay_s,
         effort=effort,
+    )
+
+
+def apply_effort_mapping(
+    policy: BackendGenerationPolicy,
+    config: OperatorConfig,
+    endpoint: str,
+    settings: Settings,
+) -> BackendGenerationPolicy:
+    effort = getattr(policy, "effort", None)
+    if effort is None:
+        return policy
+
+    model = settings.llm_model
+    mapping = config.llm.effort_mappings.get(endpoint, {}).get(model)
+    if mapping is None and effort not in DIALECT_ONLY_EFFORT_VALUES:
+        return replace(policy, effort_outcome=f"sent as reasoning_effort={effort!r}")
+
+    extra = dict(policy.extra_body or {})
+    extra.pop("reasoning_effort", None)
+    if mapping is None or (mapping.path and effort not in mapping.values):
+        accepted = ", ".join(mapping.values) if mapping else "low, medium, high"
+        error = (
+            f"generation.effort {effort!r} unsupported for endpoint {endpoint or '(default)'!r}, "
+            f"model {model!r}. Accepted values: {accepted}, or unset."
+        )
+        return replace(policy, extra_body=extra or None, effort_outcome=error, effort_error=error)
+    if not mapping.path:
+        return replace(policy, extra_body=extra or None, effort_outcome="suppressed by target mapping")
+    if settings.llm_provider != "openai":
+        error = f"generation.effort mapping unsupported for provider {settings.llm_provider!r}. Wire mappings require an OpenAI-compatible provider."
+        return replace(policy, extra_body=extra or None, effort_outcome=error, effort_error=error)
+
+    payload: object = mapping.values[effort]
+    for field in reversed(mapping.path.split(".")):
+        payload = {field: payload}
+    assert isinstance(payload, dict)
+    return replace(
+        policy,
+        extra_body=deep_merge(extra, payload),
+        effort_outcome=f"sent as {mapping.path}={mapping.values[effort]!r}",
     )

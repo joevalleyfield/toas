@@ -379,6 +379,7 @@ def _config_execution_overview(*, step_mod: Any, context: OperatorCommandContext
 
 def _config_target_overview(target_id: str, *, step_mod: Any, context: OperatorCommandContext) -> str:
     """Render details for a specific configured model target."""
+    from ..backend_policy import apply_effort_mapping
     from ..config import EndpointRateLimitPolicy
     from .model_targets import (
         resolve_model_target,
@@ -397,13 +398,10 @@ def _config_target_overview(target_id: str, *, step_mod: Any, context: OperatorC
     generation = resolve_target_generation(context.config, target)
     endpoint = next((e for e in context.config.llm.endpoints if e.id == target.endpoint.strip()), None) if target.endpoint else None
 
-    endpoint_desc = target.endpoint or "(default)"
-    if endpoint is not None and endpoint.base_url:
-        endpoint_desc = f"{endpoint_desc} ({endpoint.base_url})"
+    endpoint_desc = f"{target.endpoint} ({endpoint.base_url})" if endpoint and endpoint.base_url else target.endpoint or "(default)"
     model_desc = target.model or (resolved_inv.settings.llm_model if resolved_inv else "(unresolved)")
 
     rate_limit = endpoint.rate_limit if endpoint is not None else EndpointRateLimitPolicy()
-    rpm_str = str(rate_limit.requests_per_minute) if rate_limit.requests_per_minute is not None else "(none)"
     avoid_terms_str = ", ".join(generation.avoid_terms) if generation.avoid_terms else "(none)"
 
     rendered = render_template(
@@ -415,13 +413,14 @@ def _config_target_overview(target_id: str, *, step_mod: Any, context: OperatorC
         thinking_mode=generation.thinking_mode,
         thinking_budget=generation.thinking_budget_tokens or "(unset)",
         effort=generation.effort or "(unset)",
+        effort_wire_outcome=(apply_effort_mapping(resolved_inv.generation, context.config, target.endpoint.strip(), resolved_inv.settings).effort_outcome or "suppressed (unset)") if resolved_inv else "(unresolved)",
         max_tokens=generation.max_tokens or "(auto/unset)",
         transport_mode=generation.transport_mode,
         max_retries=generation.max_retries,
         retry_delay_s=generation.retry_delay_s,
         avoid_terms_str=avoid_terms_str,
         min_interval_s=rate_limit.min_interval_s,
-        rpm_str=rpm_str,
+        rpm_str=str(rate_limit.requests_per_minute) if rate_limit.requests_per_minute is not None else "(none)",
     )
 
     lines = [rendered]

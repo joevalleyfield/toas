@@ -962,3 +962,100 @@ def test_effort_is_settable_per_endpoint_and_per_target_with_validation():
         _handle_config_command(["endpoint", "ep1", "set", "generation.thinking_mode", "bogus"], step_mod=step_mod, context=ctx)
     with pytest.raises(ValueError, match="expected chat_messages|single_user_blob"):
         _handle_config_command(["target", "set", "t1", "generation.transport_mode", "bogus"], step_mod=step_mod, context=ctx)
+
+
+@pytest.mark.parametrize(("model", "effort", "path", "values", "wire", "outcome"), [
+    ("m.v2", "xhigh", "reasoning_effort", '{ xhigh = "xhigh" }', {"reasoning_effort": "xhigh"}, "sent as reasoning_effort='xhigh'"),
+    ("m.v2", "off", "chat_template_kwargs.enable_thinking", "{ off = false }", NO_THINKING, "sent as chat_template_kwargs.enable_thinking=False"),
+    ("m.v2", "high", "thinking.effort", "{ high = 3 }", {"thinking": {"effort": 3}}, "sent as thinking.effort=3"),
+    ("m.v2", "medium", "reasoning_effort", '{ off = "off" }', {}, "unsupported"),
+    ("m.v2", "high", "", "{}", {}, "suppressed by target mapping"),
+    ("m.v2", "unset", "reasoning_effort", '{ high = 3 }', {}, ""),
+    ("other", "medium", "reasoning_effort", '{ low = "low" }', {"reasoning_effort": "medium"}, "sent as reasoning_effort='medium'"),
+    ("other", "xhigh", "reasoning_effort", '{ xhigh = "xhigh" }', {}, "unsupported"),
+])
+def test_effort_mapping_uses_selected_endpoint_and_model(
+    tmp_path, model, effort, path, values, wire, outcome,
+):
+    config_path = tmp_path / "toas.toml"
+    config_path.write_text(f"""
+[generation]
+effort = "{effort}"
+thinking_mode = "enabled"
+
+[[llm.endpoints]]
+id = "endpoint"
+base_url = "http://127.0.0.1:8000/v1"
+default_model = "other"
+generation = {{ transport_mode = "single_user_blob" }}
+
+[llm.targets.probe]
+endpoint = "endpoint"
+model = "{model}"
+
+[llm.effort_mappings.endpoint."m.v2"]
+path = "{path}"
+values = {values}
+""")
+    config = config_from_file(config_path)
+    config_path.write_text(serialize_operator_config_toml(config))
+    assert config_from_file(config_path).llm.effort_mappings == config.llm.effort_mappings
+    args = {
+        "working": [{"role": "user", "content": "hello"}],
+        "base_settings": Settings(),
+        "settings_sources": {"model": "env", "endpoint": "env", "api_key": "env", "transport": "env"},
+        "policy": generation_policy_from_config(config),
+        "events_path": tmp_path / "events.jsonl",
+        "project_messages": lambda w: w,
+        "selected_endpoint": lambda w: "endpoint",
+        "selected_model": lambda w: model,
+        "secret_resolver": lambda **kw: "",
+    }
+    direct = resolve_model_invocation(operator_config=config, **args)
+    named = resolve_model_invocation(operator_config=replace(config, llm=replace(config.llm, target="probe")), **args)
+    assert named.generation == direct.generation
+    assert direct.selected_settings.llm_transport_mode == "chat_messages"
+    assert named.selected_settings.llm_transport_mode == "single_user_blob"
+    assert (named.generation.extra_body or {}) == wire
+    assert outcome in named.generation.effort_outcome
+    assert bool(named.generation.effort_error) == (outcome == "unsupported")
+    if path and effort != "unset" and effort in config.llm.effort_mappings["endpoint"]["m.v2"].values and model == "m.v2":
+        gemini = replace(config, llm=replace(config.llm, provider="gemini-rest"))
+        args["base_settings"] = Settings(llm_provider="gemini-rest")
+        rejected = resolve_model_invocation(operator_config=gemini, **args)
+        assert "mapping unsupported for provider 'gemini-rest'" in rejected.generation.effort_error
+
+
+
+def test_unsupported_mapped_effort_surfaces_without_model_dispatch(tmp_path, monkeypatch, capsys):
+    root = tmp_path / ".toas"
+    root.mkdir()
+    session = root / "session.md"
+    source = "## TOAS:USER\n\nTell me a story.\n"
+    session.write_text(source)
+    (tmp_path / "toas.toml").write_text("""
+[generation]
+effort = "medium"
+[llm]
+target = "probe"
+[[llm.endpoints]]
+id = "endpoint"
+base_url = "http://127.0.0.1:8000/v1"
+[llm.targets.probe]
+endpoint = "endpoint"
+model = "m"
+[llm.effort_mappings.endpoint.m]
+path = "reasoning_effort"
+values = { high = "high" }
+""")
+    monkeypatch.chdir(tmp_path)
+    generate = MagicMock()
+    monkeypatch.setattr(sgr, "generate_assistant_message", generate)
+    cli.run_step(preview=True)
+    assert "effort_wire_outcome" in capsys.readouterr().out
+    from toas.runtime.step_generation_runtime import TerminalGenerationFailure
+
+    with pytest.raises(TerminalGenerationFailure, match="generation.effort 'medium' unsupported"):
+        cli.run_step()
+    generate.assert_not_called()
+    assert session.read_text() == source

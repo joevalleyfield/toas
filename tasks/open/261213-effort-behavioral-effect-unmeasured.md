@@ -27,7 +27,7 @@ one."
 
 This is the only one of the three effort follow-ons that needs a measurement method
 rather than a code change, which is why it is separate. Its output feeds
-[261213-per-endpoint-generation-knob-mapping](261213-per-endpoint-generation-knob-mapping.md),
+[261213-per-endpoint-generation-knob-mapping](../closed/261213-per-endpoint-generation-knob-mapping.md),
 which is the task that holds per-endpoint accepted values.
 
 ## In Scope

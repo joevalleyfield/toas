@@ -296,6 +296,29 @@ Generation/runtime capabilities:
   - thinking stream projection (`runtime.thinking_stream_mode`)
   - prompt-processing progress projection (`runtime.prompt_progress_mode`)
 
+#### Per-model reasoning effort
+
+Set `generation.effort` globally, on an endpoint, or on a named target. The
+most specific value wins. `unset` omits the wire field. By default
+`low`, `medium`, and `high` are sent as `reasoning_effort`. Configure an
+exact endpoint ID and model ID pair in `toas.toml` when a provider accepts
+different values or uses a different field.
+
+```toml
+[llm.effort_mappings.local."model-id"]
+path = "reasoning_effort"
+values = { low = "low", high = "high", xhigh = "xhigh", off = "off" }
+```
+
+The keys are logical effort levels. Their values are the strings, integers,
+or booleans to send. A dotted path writes a nested provider field. A mapping
+with `path = ""` and no values suppresses effort for that model. With a
+nonempty path, any set effort missing from `values` fails generation before
+contacting the provider. `xhigh` and `off` require a mapping. Wire translation
+is supported for OpenAI-compatible providers. Higher config layers replace
+the entire mapping for a matching endpoint and model.
+`/config show target <name>` reports the effective effort and its wire outcome.
+
 Context assembly lens workflow:
 - durable lens management: `/lens list|set|remove|reset`
 - packet quality triage: `/lens packet`, `/lens doctor`

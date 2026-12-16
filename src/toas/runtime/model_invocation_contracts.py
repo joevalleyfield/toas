@@ -6,7 +6,11 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 
-from ..backend_policy import BackendGenerationPolicy, generation_policy_from_config
+from ..backend_policy import (
+    BackendGenerationPolicy,
+    apply_effort_mapping,
+    generation_policy_from_config,
+)
 from ..capability_prompts import tool_summary, visible_tool_names
 from ..cli_streaming import StreamPresenter
 from ..config import EndpointRateLimitPolicy, OperatorConfig
@@ -308,28 +312,16 @@ def resolve_model_invocation(
                 selected_model_source = f"endpoint:{endpoint_id}:{endpoint_model_source}"
     transcript_model = selected_model(working) if target_invocation is None else None
     if transcript_model:
-        selected_settings = Settings(
-            llm_base_url=selected_settings.llm_base_url,
-            llm_api_key=selected_settings.llm_api_key,
+        selected_settings = replace(
+            selected_settings,
             llm_model=transcript_model,
             llm_trace=base_settings.llm_trace,
             llm_transport_mode=base_settings.llm_transport_mode,
             llm_stream_mode=base_settings.llm_stream_mode,
-            llm_provider=selected_settings.llm_provider,
-            llm_ca_file=selected_settings.llm_ca_file,
         )
         selected_model_source = "transcript:/model"
     if llm_stream_mode in {"enabled", "disabled"}:
-        selected_settings = Settings(
-            llm_base_url=selected_settings.llm_base_url,
-            llm_api_key=selected_settings.llm_api_key,
-            llm_model=selected_settings.llm_model,
-            llm_trace=selected_settings.llm_trace,
-            llm_transport_mode=selected_settings.llm_transport_mode,
-            llm_stream_mode=llm_stream_mode,
-            llm_provider=selected_settings.llm_provider,
-            llm_ca_file=selected_settings.llm_ca_file,
-        )
+        selected_settings = replace(selected_settings, llm_stream_mode=llm_stream_mode)
     native_tool_advertisement = None
     advertised_names: list[str] = []
     if request_messages is None:
@@ -364,7 +356,7 @@ def resolve_model_invocation(
         transport_source=settings_sources["transport"],
         attempts=getattr(selected_generation, "max_retries", operator_config.generation.max_retries) + 1,
         retry_delay_s=getattr(selected_generation, "retry_delay_s", operator_config.generation.retry_delay_s),
-        generation=selected_generation,
+        generation=apply_effort_mapping(selected_generation, operator_config, resolved_endpoint_id or "", selected_settings),
         history=tuple(working),
         target_id=active_target_id if target_invocation is not None else None,
         endpoint_id=resolved_endpoint_id,

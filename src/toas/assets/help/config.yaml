@@ -205,7 +205,7 @@ key_descriptions:
   generation.max_tokens: "Limits generated output tokens."
   generation.max_retries: "Controls retry attempts after a generation failure."
   generation.retry_delay_s: "Controls the delay between generation retries."
-  generation.effort: "Sets model reasoning effort (unset|low|medium|high); sent as top-level reasoning_effort unless unset."
+  generation.effort: "Sets reasoning effort. unset omits the knob. low, medium, and high use reasoning_effort by default. xhigh and off require a mapping for the active endpoint and model."
   generation.id_slot: "Pins llama-server KV cache slot index (non-negative integer) or unset."
   generation.cache_prompt: "Enables or disables llama-server prompt KV caching (true/false) or unset."
   runtime.streaming_mode: "Enables or disables stdout answer streaming."

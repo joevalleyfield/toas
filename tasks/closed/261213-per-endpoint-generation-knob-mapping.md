@@ -3,7 +3,7 @@ FKA:
 AKA: make generation knob mapping per-endpoint data
 Legacy index:
 
-keywords: active, feature, config, endpoints, generation, effort, dialect, suppression
+keywords: historical, implementation, config, endpoints, generation, effort, dialect, suppression
 
 Parent: `261209-model-effort-configuration`
 
@@ -19,7 +19,7 @@ Design test, in operator priority order: the right side can be expressed at all;
 
 Absorbs the accepted-value-set gap that broke the shipped effort enum: the active endpoint accepts xhigh and off and rejects medium, while the logical set admits medium and omits both accepted values.
 
-## Context & Motivation
+## Baseline Context & Motivation
 
 `backend_policy.generation_policy_from_config` is a hardcoded logical-knob-to-wire-key
 table: `thinking_mode` to `chat_template_kwargs`, budget to `thinking.budget_tokens`,
@@ -52,29 +52,21 @@ resolves to exactly one outcome), and the evidence for the authoring surface. Re
 that section before designing; it exists so this task starts from reasoning rather
 than rediscovery.
 
-Related: [261213-effort-behavioral-effect-unmeasured](261213-effort-behavioral-effect-unmeasured.md)
+Related: [261213-effort-behavioral-effect-unmeasured](../open/261213-effort-behavioral-effect-unmeasured.md)
 supplies the per-target value evidence this table holds.
 
-## In Scope
+## Delivered Scope
 
-- [ ] Declarative table keyed per (endpoint, model) at minimum: wire path for the
-      knob, optional literal value for dialect differences, explicit suppression for
-      endpoints that reject it, and composition rules for knobs that interact.
-- [ ] Per-target accepted value sets, validated at one boundary so an
-      unsupported value is reported rather than sent.
-- [ ] Every knob resolves to exactly one outcome: sent via mapping, deliberately
-      suppressed, or reported unsupported. No silent third path.
-- [ ] The right-side questions rejected from the parent (261209) on 2026-12-12
-      are expressiveness requirements for this table, not standing acceptance
-      criteria: suppression of `chat_template_kwargs` for endpoints that reject it
-      (premise live: rejection evidence exists, unshared), composition of
-      effort/`thinking_mode`/budget, and the affirmative thinking state
-      (`enable_thinking: true`, probe-verified on the active endpoint). Each enters
-      scope when a real endpoint demands it.
-- [ ] Shippable with partial coverage. A target with no mapping entry behaves
-      exactly as it does today.
-- [ ] Resolve sentinel values (`0` for budget/max_tokens) before translating, so a
-      faithful translation does not become a behavior change.
+- A declarative effort table keyed by endpoint and model with literal values,
+  nested provider paths, and explicit suppression.
+- Accepted-value validation before the provider request. The operator can
+  distinguish sent, suppressed, and unsupported effort in target inspection.
+- The request for an unmapped target retains legacy wire behavior. Existing
+  budget and max-token sentinel resolution is preserved.
+
+Use a concrete endpoint requirement to extend the effort table to other
+knobs. The parent records composition pressures around
+`chat_template_kwargs`, `thinking_mode`, and thinking budget.
 
 ## Out of Scope
 
@@ -105,3 +97,58 @@ supplies the per-target value evidence this table holds.
 5. Rendered artifacts are inspected end to end (real `/config show` and a live
    request body), not only unit assertions.
 6. `./scripts/check.sh` passes with 100.00% statement coverage, Ruff, and mypy.
+
+## Resolution, 2026-12-15
+
+Verified on baseline `54878222`: the same endpoint sent `medium` for two
+models and rejected `xhigh` and `off` during config loading. The correction
+resolves effort after selecting the endpoint and model. A higher config
+layer replaces the exact pair's complete mapping. Existing unmapped
+`low`, `medium`, and `high` retain their wire format. `unset`, an explicit
+suppression mapping, and an unsupported setting produce distinct outcomes.
+
+### Reproduce and verify
+
+Use an OpenAI-compatible test endpoint named `fixture` with named target
+`probe` set to model `qwen-fixture`. Set `llm.target = "probe"` and add the
+following tables to the same `toas.toml` as the endpoint and target.
+
+```toml
+[llm.targets.probe.generation]
+effort = "xhigh"
+
+[llm.effort_mappings.fixture."qwen-fixture"]
+path = "reasoning_effort"
+values = { low = "low", high = "high", xhigh = "xhigh", off = "off" }
+```
+
+Set the transcript frontier to `/config show target probe` and run
+`toas step` to inspect the effective value and wire outcome. Replace the
+operator command with an ordinary USER prompt and run
+`toas step --preview-request`, then `toas step`. Repeat with `off` and
+`medium`. The first two settings send their literal values. `medium`
+identifies the model, endpoint, and accepted values without a provider
+request. Set `effort = "unset"` for logical omission, or empty the mapping
+path and delete the values table for explicit wire suppression.
+
+Verified with a local HTTP fixture and independent operator replay. The
+mapped target sent `xhigh` and `off`; `medium` produced a permanent
+generation error without a POST. Switching to an unmapped second model
+kept the `medium` request body byte-for-byte. A nested literal resolved to the expected provider field. The transcript and prior
+journal bytes survived all replay arms. Positive Qwen server acceptance is
+recorded in the parent probe; the cycle fixture verifies TOAS dispatch rather
+than measuring model behavior. Verification passed 5,038 tests, nine skips,
+100.00% statement coverage, 17 acceptance scenarios, Ruff, mypy, workboard
+invariants, and the design-metric ratchet.
+
+Decided (cycle): scope wire translation to OpenAI-compatible requests.
+Gemini REST uses a different body shape, and a configured wire translation
+for it yields an actionable unsupported outcome. Extend the table to other
+knobs when a concrete provider needs their composition. A configured effort
+mapping can already target a nested field relative to the request body.
+
+## Release Note
+
+TOAS can map reasoning effort by endpoint and model, including provider-specific
+values such as `xhigh` and `off`, and reports unsupported values before sending
+the request. Use `/config show target <name>` to inspect the wire outcome.

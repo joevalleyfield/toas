@@ -1,6 +1,7 @@
 from dataclasses import asdict
 
 from .config_parsing import ADVERTISEMENT_LANES, validate_generation_values
+from .generation_effort import merge_effort_mappings
 from .shell_grants import normalize_shell_grants
 
 
@@ -76,7 +77,6 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     nested_llm_input = nested.get("llm")
     if legacy_endpoints is not None and not (isinstance(nested_llm_input, dict) and "endpoints" in nested_llm_input):
         llm_values["endpoints"] = legacy_endpoints
-    llm_values.pop("models", None)
 
     endpoint_entries: list[object] = []
     raw_endpoints = llm_values.get("endpoints", [])
@@ -190,7 +190,8 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
             )
         )
     llm_values["targets"] = tuple(target_entries)
-    llm = classes["LLMPolicy"](**llm_values)
+    llm_values["effort_mappings"] = merge_effort_mappings(config.llm.effort_mappings, (nested_llm_input or {}).get("effort_mappings", {}))
+    llm = classes["LLMPolicy"](**{key: value for key, value in llm_values.items() if key != "models"})
     runtime = classes["RuntimePolicy"](**merged.get("runtime", {}))
     storage = classes["StoragePolicy"](**merged.get("storage", {}))
 

@@ -4,10 +4,9 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import cast
 
+from . import config_parsing
 from .config_overrides import apply_overrides as _apply_overrides_impl
-from .config_parsing import build_valid_config_keys
-from .config_parsing import config_value_choices as _config_value_choices_impl
-from .config_parsing import parse_config_value as _parse_config_value_impl
+from .generation_effort import EffortMappings
 from .runtime.activity_health import HealthTimingProfile, resolve_health_timing_profile
 from .runtime.environment_policy import (
     EnvironmentPolicy,
@@ -104,6 +103,7 @@ class LLMPolicy:
     provider: str = ""
     endpoints: tuple[EndpointCatalogEntry, ...] = ()
     targets: tuple[TargetCatalogEntry, ...] = ()
+    effort_mappings: EffortMappings = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -436,7 +436,7 @@ def _nested_override(dotted_key: str, value: object) -> dict:
     return {parts[0]: _nested_override(parts[1], value)}
 
 
-_VALID_KEYS: frozenset[str] = build_valid_config_keys(OperatorConfig) | {"shell.allowed"}
+_VALID_KEYS: frozenset[str] = config_parsing.build_valid_config_keys(OperatorConfig) | {"shell.allowed"}
 
 
 def valid_config_keys() -> list[str]:
@@ -444,11 +444,11 @@ def valid_config_keys() -> list[str]:
 
 
 def parse_config_value(dotted_key: str, raw: str) -> object:
-    return _parse_config_value_impl(dotted_key, raw, valid_keys=_VALID_KEYS, operator_config_cls=OperatorConfig)
+    return config_parsing.parse_config_value(dotted_key, raw, valid_keys=_VALID_KEYS, operator_config_cls=OperatorConfig)
 
 
 def config_value_choices(dotted_key: str) -> tuple[str, ...] | None:
-    return _config_value_choices_impl(dotted_key, valid_keys=_VALID_KEYS, operator_config_cls=OperatorConfig)
+    return config_parsing.config_value_choices(dotted_key, valid_keys=_VALID_KEYS, operator_config_cls=OperatorConfig)
 
 
 def apply_overrides(config: OperatorConfig, nested: dict) -> "OperatorConfig":

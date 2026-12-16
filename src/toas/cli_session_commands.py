@@ -352,7 +352,6 @@ def run_step(
 
     runtime_ctx["file_config"] = getattr(generation_runner, "file_config", None)
     preview_captured = False
-
     def _preview_generation(working: list[dict]) -> dict:
         nonlocal preview_captured
         preview_captured = True
@@ -364,6 +363,7 @@ def run_step(
             "base_url": plan.selected_settings.llm_base_url,
             "transport_mode": plan.selected_settings.llm_transport_mode,
             "messages": plan.messages,
+            "effort_wire_outcome": getattr(plan.generation, "effort_outcome", "") or "suppressed (unset)",
         }
         if getattr(plan, "native_tool_advertisement", None) is not None:
             request_payload["native_tool_advertisement"] = plan.native_tool_advertisement

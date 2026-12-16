@@ -4,6 +4,7 @@ import shlex
 from collections.abc import Callable
 from dataclasses import asdict, fields
 
+from .generation_effort import EFFORT_VALUES
 from .shell_grants import normalize_shell_grants
 
 ADVERTISEMENT_LANES = ("text-callable", "native", "none")
@@ -11,7 +12,7 @@ ADVERTISEMENT_LANES = ("text-callable", "native", "none")
 _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "generation.thinking_mode": ("disabled", "enabled"),
     "generation.transport_mode": ("chat_messages", "single_user_blob"),
-    "generation.effort": ("unset", "low", "medium", "high"),
+    "generation.effort": EFFORT_VALUES,
     "extraction.shell_staging": ("auto", "manual"),
     "extraction.projection_shape": ("auto", "yaml", "shell"),
     "llm.api_key_source": ("env", "keyring"),
@@ -271,8 +272,8 @@ def parse_config_value(
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key.startswith("health_timing.") and dotted_key.endswith("_ms"):
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
-    if dotted_key == "llm.targets":
-        raise ValueError("llm.targets cannot be set via /config set; edit toas.toml")
+    if dotted_key in {"llm.targets", "llm.effort_mappings"}:
+        raise ValueError(f"{dotted_key} cannot be set via /config set; edit toas.toml")
     if dotted_key in {"shell.allowed", "shell.allowed_commands"}:
         commands_value = normalize_shell_grants(tuple(part.strip() for part in raw.split(",") if part.strip()))
         if not commands_value:
