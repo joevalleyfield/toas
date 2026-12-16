@@ -9,20 +9,23 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Next verification slice (settled contract):**
-  [Warm-successor shell retry auditing (2b)](open/260825-visible-transcript-turn-ids.md#cycle-verification-of-ties-and-retries--2026-12-15).
-  The simple unadopted retry already appends a second audit pair. Re-run the
-  older interleaved successor replay on current code and verify one audit
-  pair for every actual execution, with the request attached to the
-  submitted shell turn. Implement a bounded fix if that failure persists.
-- **Historical handoff continuation (2c) landed.** The
-  [operator workflow](../docs/compaction-projections.md#continue-from-a-recorded-handoff)
-  uses the canonical handoff ID for replay, policy, and the successor parent.
-- **Model-input reasoning investigation:**
-  [Live Qwen evidence](open/261214-model-input-reasoning-roundtrip.md#cycle-evidence-2026-12-15-baseline-c128d320)
-  confirms that structured reasoning history renders as a single thinking block.
-  Before adding an opt-in, prove that the selected transcript turn identifies
-  one completed call on the same target across edits and resumed branches.
+- **Next active investigation / slice:**
+  [Model-input reasoning attribution and opt-in](open/261214-model-input-reasoning-roundtrip.md#cycle-evidence-2026-12-15-baseline-c128d320).
+  Live Qwen evidence confirms structured reasoning history renders as a single
+  thinking block. Before adding an explicit same-target opt-in, prove that
+  the selected transcript turn identifies one completed call on the same target
+  across edited and resumed branches.
+- **Interleaved successor retry auditing (2b) fixed.**
+  [Retry audit evidence](open/260825-visible-transcript-turn-ids.md#warm-successor-and-historical-handoff-interleaved-retry-audit-2b--2026-12-16)
+  confirmed ordinary warm-successor retries already pass; `--handoff`
+  continuations (`bind_index > 0`) now align the existing frontier across the
+  bound lineage on unadopted retries. Remaining scope in
+  `260825-visible-transcript-turn-ids`: visible turn IDs / handles and
+  model-packet policy.
+- **Design-metric debt burn-down (pre-release gate):** Release review is below
+  threshold (1d since `0.0.7.0`), while the 3.4% design-metric gate remains
+  open (`489.61` vs target `<= 474.78`; top debt files: `state_step.py`,
+  `step_runtime.py`, `graph.py`).
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
