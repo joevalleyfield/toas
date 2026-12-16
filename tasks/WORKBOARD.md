@@ -183,6 +183,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
+- **[T261215-open-channel-operator-slash-command-execution]** Open-channel operator slash-command execution
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

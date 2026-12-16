@@ -45,8 +45,10 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
   - Excluded from main `llm-input` once closed.
 
 ### R3. Frontier Resolution (`step` & `llm-input`)
+- By symmetry ("allow `n` instead of 2 or 3"), `## TOAS:CHANNEL` is intended to hold any scoped transcript eventually—not a permanently stripped-down channel-only subset.
 - When the transcript frontier is inside an open subchannel block, `toas step` resolves against that subchannel's projection and appends inside the block, following the same turn cadence as the main thread:
-  - `### TOAS:USER` (or unadorned preamble) frontier → runs inference and appends `### TOAS:ASSISTANT`.
+  - `### TOAS:USER` (or unadorned preamble) with operator slash commands → executes through the existing operator-command seam, persists tool facts against the channel's materialized user turn, and emits scoped `### RESULT` blocks inside the channel without falling through to model inference.
+  - `### TOAS:USER` (or unadorned preamble) without operator slash commands → runs inference and appends `### TOAS:ASSISTANT`.
   - Non-tool-calling `### TOAS:ASSISTANT` frontier → appends a blank `### TOAS:USER` heading to fill in.
   - Tool-calling `### TOAS:ASSISTANT` frontier → executes channel-native tools (once supported).
 - `toas llm-input` mirrors `step` targeting: when the frontier is inside an open subchannel, it projects whatever would be sent to the LLM for that channel (human-friendly counterpart to `--preview-request`).
@@ -109,6 +111,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
   3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (verified and closed)
   4. `261205-help-and-meta-subchannel-projection-profiles` (verified and closed)
   5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (verified and closed)
+  6. `261215-open-channel-operator-slash-command-execution` (in progress)
 
 ## Out of Scope
 
