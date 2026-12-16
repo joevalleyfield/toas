@@ -248,3 +248,13 @@ tests, 100.00% statement coverage (31,080 statements), Ruff, mypy, workboard
 invariants, and metrics ratchet. Notes: `docs/releases/0.0.6.0.md`; operational
 evidence: `tasks/recurring/runs/2026-12-14-release-review-weekly-tagged-lane.md`.
 State-shaped execution retains its technology-preview status.
+
+## Release Review — 2026-12-15
+
+The eighth review cuts `0.0.7.0` after 20 task closures. The compatible
+additions include inline channel commands and tool calls, model-specific
+effort mapping, workspace override config, and Vim reload commands.
+The release debt gate reported 491.49, a 5.91% reduction. The local routine
+gate passed with 5,038 tests, 100.00% statement coverage, and 17 acceptance
+passes. See the [release notes](../../docs/releases/0.0.7.0.md) and
+[review record](../recurring/runs/2026-12-15-release-review-weekly-tagged-lane.md).
