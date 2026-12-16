@@ -183,7 +183,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
-- **[T261215-open-channel-operator-slash-command-execution]** Open-channel operator slash-command execution
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -248,11 +247,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261215-open-channel-operator-slash-command-execution]** Open-channel operator slash-command execution
 - **[T261215-decompose-state-step-cli-with-option-dataclasses]** Decompose state-step CLI adapter with grouped option dataclasses
 - **[T261214-windows-stdin-crlf-translation]** Preserve UTF-8 LF stdin bytes in non-streaming shell subprocesses on Windows
 - **[T261214-release-debt-burndown-gate]** Enforce 3.4% per-release design-metric debt burn-down gate
 - **[T261214-per-task-release-note-projection]** Project release-note drafts from per-task Release Note sections
-- **[T261214-local-artifact-retention-error-log-and-scratch]** Time-bound `.toas/error.log` and prune `.toas/scratch/` on continuation and 14-day age
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

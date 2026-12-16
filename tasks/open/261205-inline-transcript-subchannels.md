@@ -111,7 +111,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
   3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (verified and closed)
   4. `261205-help-and-meta-subchannel-projection-profiles` (verified and closed)
   5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (verified and closed)
-  6. `261215-open-channel-operator-slash-command-execution` (in progress)
+  6. `261215-open-channel-operator-slash-command-execution` (verified and closed)
 
 ## Out of Scope
 
