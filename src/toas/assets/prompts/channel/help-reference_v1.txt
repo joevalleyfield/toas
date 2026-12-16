@@ -6,9 +6,9 @@ category: channel
 Help the operator use TOAS. Give the shortest grounded answer and point to the next reference when more detail is needed.
 
 - Command-line syntax: `toas --help` and `toas <command> --help`.
-- Transcript commands and tool shapes: `/help commands` and `/help tools` in a main transcript turn, then `toas step` to see the reference.
-- Configuration: `/help config` for topics, `/help config <topic>` for details, and `/config show` for live settings in the main transcript.
-- History and projections: `/help history` in the main transcript.
+- Transcript commands and tool shapes: `/help commands` and `/help tools` in a user turn (inside this channel or in the main transcript), then `toas step` to see the reference.
+- Configuration: `/help config` for topics, `/help config <topic>` for details, and `/config show` for live settings.
+- History and projections: `/help history`.
 - Prompt library: `toas prompts [prefix]` lists prompt references and `toas prompt <ref>` displays one.
 - Workflow and design context: README.md and docs/capabilities.md in the TOAS checkout.
 

@@ -656,6 +656,7 @@ def test_open_channel_escapes_channel_closer_and_isolates_model_selector(tmp_pat
     assert seen_wire == [inspected]
     assert "/model select fixture-missing" in seen_wire[0][-1]["content"]
 
+    # Unfenced slash commands execute through the operator-command seam without calling the model.
     _write_session(
         tmp_path,
         "## TOAS:USER\n\nMain conversation\n\n"
@@ -663,9 +664,121 @@ def test_open_channel_escapes_channel_closer_and_isolates_model_selector(tmp_pat
         "### TOAS:USER\n\n"
         "/model select fixture-missing\n",
     )
-    inspected_unfenced = llm_input_messages(events_path=events_path, inspect_active_channel=True).messages
+    calls_before = len(seen_wire)
     model_outcome_unfenced = cli_session_commands.run_step()
     capsys.readouterr()
     assert model_outcome_unfenced.completed is True
-    assert seen_wire[-1] == inspected_unfenced
-    assert seen_wire[-1][-1]["content"] == "/model select fixture-missing"
+    assert model_outcome_unfenced.quiescent is False
+    assert len(seen_wire) == calls_before
+    assert model_outcome_unfenced.rendered_text is not None
+    assert "### TOAS:USER" in model_outcome_unfenced.rendered_text
+    assert "### RESULT" in model_outcome_unfenced.rendered_text
+    assert not any(line.startswith("## TOAS:") for line in model_outcome_unfenced.rendered_text.splitlines())
+    assert model_outcome_unfenced.transcript is not None
+    assert parse_transcript_document(model_outcome_unfenced.transcript).active_channel is not None
+
+
+def test_open_channel_executes_multiple_slash_commands_and_feeds_followup_inference(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    _write_session(
+        tmp_path,
+        "# Try Channels\n\n"
+        "## TOAS:CHANNEL help\n\n"
+        "How do I turn on prompt streaming?\n\n"
+        "### TOAS:ASSISTANT\n\n"
+        "Run /help config and /help config streaming.\n\n"
+        "### TOAS:USER\n\n"
+        "/help config\n"
+        "/help config streaming\n",
+    )
+
+    # Preview skips model inference and does not create events.jsonl.
+    preview_outcome = cli_session_commands.run_step(preview=True)
+    preview_out = capsys.readouterr().out
+    assert preview_outcome.completed is False
+    assert preview_outcome.turns_executed == 0
+    assert "no_inference" in preview_out
+    assert not events_path.exists()
+
+    # Step 1: executes both slash commands with zero model calls.
+    def _fail_generate(_messages):
+        raise AssertionError("slash-command channel turn must not invoke model inference")
+
+    outcome = cli_session_commands.run_step(generate_override=_fail_generate)
+    capsys.readouterr()
+    assert outcome.completed is True
+    assert outcome.quiescent is False
+    assert outcome.turns_executed == 1
+    assert outcome.rendered_text is not None
+    assert outcome.rendered_text.count("### TOAS:USER") == 2
+    assert outcome.rendered_text.count("### RESULT") == 2
+    assert not any(line.startswith("## TOAS:") for line in outcome.rendered_text.splitlines())
+    assert "runtime.streaming_mode" in outcome.rendered_text
+
+    # Durable history keeps main lineage untouched and attaches command records to the channel user turn.
+    events = read_log(str(events_path))
+    assert list_heads(events) == []
+    side_heads = list_heads(events, channel="inline:1:help")
+    assert len(side_heads) == 1
+    side_user_id = side_heads[0]["id"]
+    cmd_requests = [e for e in events if e.get("kind") == "command_request"]
+    cmd_results = [e for e in events if e.get("kind") == "command_result"]
+    assert len(cmd_requests) == 2
+    assert len(cmd_results) == 2
+    assert all(req["related_to"] == side_user_id for req in cmd_requests)
+
+    # Repeating the same slash-command turn reuses the persisted channel user turn without duplicating it.
+    repeat_outcome = cli_session_commands.run_step(generate_override=_fail_generate)
+    capsys.readouterr()
+    assert repeat_outcome.completed is True
+    events_after_repeat = read_log(str(events_path))
+    assert list_heads(events_after_repeat, channel="inline:1:help")[0]["id"] == side_user_id
+
+    # Step 2: adopting the emitted ### RESULT blocks reparses cleanly and sends them to the model.
+    assert outcome.transcript is not None
+    reparsed = parse_transcript_document(outcome.transcript)
+    assert reparsed.active_channel is not None
+    assert reparsed.active_channel.closed is False
+    _write_session(tmp_path, outcome.transcript)
+
+    captured: list[list[dict]] = []
+
+    def _followup_generate(messages):
+        captured.append(messages)
+        return {"role": "assistant", "content": "Set runtime.streaming_mode."}
+
+    followup = cli_session_commands.run_step(generate_override=_followup_generate)
+    capsys.readouterr()
+    assert followup.completed is True
+    assert len(captured) == 1
+    assert "runtime.streaming_mode" in captured[0][-1]["content"]
+
+
+def test_open_channel_slash_commands_side_effects_and_errors(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    sub = tmp_path / "subdir"
+    sub.mkdir()
+    _write_session(
+        tmp_path,
+        "## TOAS:CHANNEL help\n\n"
+        f"/cd {sub.name}\n"
+        "/pwd\n"
+        "/workspace mode unbounded\n"
+        "/config set runtime.streaming_mode enabled\n"
+        "/help too many extra args\n",
+    )
+
+    def _fail_generate(_messages):
+        raise AssertionError("slash-command channel turn must not invoke model inference")
+
+    outcome = cli_session_commands.run_step(generate_override=_fail_generate)
+    capsys.readouterr()
+    assert outcome.completed is True
+    assert outcome.rendered_text is not None
+    assert str(sub.resolve()) in outcome.rendered_text
+    assert "[ERROR] /help:" in outcome.rendered_text
+    assert not any(line.startswith("## TOAS:") for line in outcome.rendered_text.splitlines())
+    assert outcome.transcript is not None
+    assert parse_transcript_document(outcome.transcript).active_channel is not None
+

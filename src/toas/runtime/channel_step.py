@@ -10,6 +10,8 @@ from typing import Any
 from ..graph import (
     _VIRTUAL_ROOT_SENTINEL_ID,
     _lineage,
+    active_command_context,
+    active_workspace_scope,
     list_heads,
     message_lineage,
     project_llm_input_from_messages,
@@ -20,6 +22,7 @@ from ..graph import (
 )
 from ..graph_journal_lock_edges import journal_write_lock
 from ..prompts import load_prompt_ref
+from ..tools_cluster.rendering import active_spill_policy
 from ..transcript import (
     TranscriptChannel,
     TranscriptChannelError,
@@ -27,6 +30,10 @@ from ..transcript import (
     _lcp,
     render_transcript,
 )
+from .frontier_resolution import extract_operator_commands
+from .operator_commands import execute_operator_command
+from .result_nodes import make_result_node, validate_result_node
+from .session_step_edges import _write_command_records
 from .step_context_runtime import resolve_runtime_generation_context
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 from .step_options import PreviewOptions, StreamCallbacks, StreamOptions
@@ -58,6 +65,14 @@ class ChannelStepRequest:
     stream: StreamOptions = StreamOptions()
     generate_override: Callable[[list[dict]], dict] | None = None
     preview_display_fn: Callable[..., str] | None = None
+
+
+@dataclass(frozen=True)
+class _ChannelRunContext:
+    main_lineage: list[dict]
+    generation_runner: GenerationRunner
+    stream_state: dict[str, object]
+    config_sources: dict[str, str] | None = None
 
 
 def build_channel_projection(
@@ -130,6 +145,44 @@ def resolve_channel_append_parent(
     return best_prefix, next(iter(best_parents))
 
 
+def _persist_channel_turns_locked(
+    events_path: Path,
+    *,
+    projection: ChannelProjection,
+    generated_node: dict[str, Any] | None = None,
+) -> tuple[list[dict], str]:
+    events = read_log(str(events_path))
+    prefix, parent_id = resolve_channel_append_parent(
+        events,
+        channel_id=projection.channel_id,
+        kind=projection.kind,
+        authored_turns=projection.authored_turns,
+        events_path=events_path,
+        explicit_id=projection.explicit_id,
+    )
+    base_meta = {"channel": projection.channel_id, "channel_kind": projection.kind}
+    nodes_to_write: list[dict[str, Any]] = [
+        {"role": turn["role"], "content": turn["content"], "metadata": dict(base_meta)}
+        for turn in projection.authored_turns[prefix:]
+    ]
+    if generated_node is not None:
+        merged_meta = {**dict(generated_node.get("metadata") or {}), **base_meta}
+        nodes_to_write.append({**generated_node, "metadata": merged_meta})
+    if not nodes_to_write:
+        return [], parent_id
+    nodes_to_write[0]["parent"] = parent_id
+    materialized = write_message_events(str(events_path), nodes_to_write)
+    if generated_node is not None:
+        llm_call = generated_node.get("_llm_call")
+        if llm_call is not None:
+            write_llm_call_record(
+                str(events_path),
+                message_id=materialized[-1]["id"],
+                **llm_call,
+            )
+    return materialized, materialized[-1]["id"]
+
+
 def persist_channel_turns(
     events_path: Path,
     *,
@@ -137,35 +190,11 @@ def persist_channel_turns(
     generated_node: dict[str, Any] | None = None,
 ) -> list[dict]:
     with journal_write_lock(str(events_path)):
-        events = read_log(str(events_path))
-        prefix, parent_id = resolve_channel_append_parent(
-            events,
-            channel_id=projection.channel_id,
-            kind=projection.kind,
-            authored_turns=projection.authored_turns,
-            events_path=events_path,
-            explicit_id=projection.explicit_id,
+        materialized, _ = _persist_channel_turns_locked(
+            events_path,
+            projection=projection,
+            generated_node=generated_node,
         )
-        base_meta = {"channel": projection.channel_id, "channel_kind": projection.kind}
-        nodes_to_write: list[dict[str, Any]] = [
-            {"role": turn["role"], "content": turn["content"], "metadata": dict(base_meta)}
-            for turn in projection.authored_turns[prefix:]
-        ]
-        if generated_node is not None:
-            merged_meta = {**dict(generated_node.get("metadata") or {}), **base_meta}
-            nodes_to_write.append({**generated_node, "metadata": merged_meta})
-        if not nodes_to_write:
-            return []
-        nodes_to_write[0]["parent"] = parent_id
-        materialized = write_message_events(str(events_path), nodes_to_write)
-        if generated_node is not None:
-            llm_call = generated_node.get("_llm_call")
-            if llm_call is not None:
-                write_llm_call_record(
-                    str(events_path),
-                    message_id=materialized[-1]["id"],
-                    **llm_call,
-                )
         return materialized
 
 
@@ -205,10 +234,118 @@ def _append_rendered_to_transcript(normalized_transcript: str, rendered: str) ->
     return normalized_transcript + prefix + rendered
 
 
-def _normalize_inner_assistant_node(node: dict[str, Any]) -> dict[str, Any]:
+def _normalize_inner_node(node: dict[str, Any]) -> dict[str, Any]:
     marker = str(node.get("marker") or "")
-    inner_marker = f"#{marker}" if marker.startswith("## TOAS:ASSISTANT") else "### TOAS:ASSISTANT"
-    return {**node, "role": "assistant", "marker": inner_marker}
+    if marker.startswith("## TOAS:"):
+        return {**node, "marker": f"#{marker}"}
+    if node.get("role") == "result":
+        lane = (
+            "ASSISTANT"
+            if node.get("projection_lane") == "assistant" or node.get("transcript_render") == "assistant_message"
+            else "USER"
+        )
+        return {**node, "marker": f"### TOAS:{lane}"}
+    return {**node, "role": "assistant", "marker": "### TOAS:ASSISTANT"}
+
+
+def _preview_no_inference(request: ChannelStepRequest):
+    from ..operator_api import StepOutcome
+
+    assert request.preview_display_fn is not None
+    print(
+        request.preview_display_fn(
+            {"phase": "no_inference", "status": "frontier_did_not_reach_model_inference"},
+            pretty=request.preview.preview_request_pretty,
+        )
+    )
+    return StepOutcome(completed=False, quiescent=True, turns_executed=0)
+
+
+def _persist_channel_command_records(
+    request: ChannelStepRequest,
+    *,
+    projection: ChannelProjection,
+    executed: list[tuple[str, list[str], list[dict]]],
+) -> str:
+    with journal_write_lock(str(request.events_path)):
+        _, tip_id = _persist_channel_turns_locked(
+            request.events_path,
+            projection=projection,
+            generated_node=None,
+        )
+        side_lineage = _lineage(read_log(str(request.events_path)), head_id=tip_id)
+        for command, args, nodes in executed:
+            _write_command_records(
+                events_path=request.events_path,
+                command=command,
+                args=args,
+                source_message_id=tip_id,
+                head_id=tip_id,
+                result_nodes=nodes,
+                lineage=side_lineage,
+            )
+    return tip_id
+
+
+def _run_channel_command_batch(
+    request: ChannelStepRequest,
+    projection: ChannelProjection,
+    operator_commands: list[tuple[str, list[str]]],
+    context: _ChannelRunContext,
+) -> tuple[list[tuple[str, list[str], list[dict]]], list[dict]]:
+    head_id = context.main_lineage[-1].get("id") if context.main_lineage else None
+    cmd_ctx = active_command_context(request.events, head_id=head_id)
+    ws_ctx = active_workspace_scope(request.events, head_id=head_id)
+    executed: list[tuple[str, list[str], list[dict]]] = []
+    result_nodes: list[dict] = []
+    with active_spill_policy(context.generation_runner.operator_config.spill):
+        for command, args in operator_commands:
+            try:
+                nodes = execute_operator_command(
+                    command, args, execute=None, events=request.events, working=projection.authored_turns,
+                    transcript=request.normalized_transcript, command_cwd=cmd_ctx[0], previous_command_cwd=cmd_ctx[1],
+                    workspace_mode=ws_ctx[0], workspace_roots=ws_ctx[1],
+                    config=context.generation_runner.operator_config,
+                    config_sources=context.config_sources, already_executed_indices=set(),
+                )
+            except (RuntimeError, ValueError) as exc:
+                nodes = [make_result_node(f"[ERROR] /{command}: {exc}", origin_role="user", origin_kind="slash_command")]
+            for node in nodes:
+                if node.get("role") == "result":
+                    validate_result_node(node)
+                if node.get("context_update"):
+                    cmd_ctx = (node["context_update"]["cwd"], node["context_update"].get("previous_cwd"))
+                if node.get("workspace_update"):
+                    ws_ctx = (node["workspace_update"]["mode"], node["workspace_update"]["roots"])
+            executed.append((command, args, nodes))
+            result_nodes.extend(nodes)
+    return executed, result_nodes
+
+
+def _execute_channel_operator_commands(
+    request: ChannelStepRequest,
+    *,
+    projection: ChannelProjection,
+    operator_commands: list[tuple[str, list[str]]],
+    context: _ChannelRunContext,
+):
+    from ..operator_api import StepOutcome
+
+    executed, result_nodes = _run_channel_command_batch(request, projection, operator_commands, context)
+    tip_id = _persist_channel_command_records(request, projection=projection, executed=executed)
+    request.deps.apply_result_side_effects(
+        events_path=request.events_path, result_nodes=result_nodes,
+        operator_config=context.generation_runner.operator_config,
+        session_path=request.deps.resolve_session_path(request.events),
+        session_newline="\n", source_message_id=tip_id,
+    )
+    rendered = _emit_channel_nodes(
+        request=request, nodes=[_normalize_inner_node(n) for n in result_nodes], stream_state=context.stream_state,
+    )
+    return StepOutcome(
+        completed=True, quiescent=False, turns_executed=1, rendered_text=rendered,
+        transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
+    )
 
 
 def _preview_channel_inference(
@@ -245,6 +382,7 @@ def run_channel_step(
     main_lineage: list[dict],
     generation_runner: GenerationRunner,
     stream_state: dict[str, object],
+    config_sources: dict[str, str] | None = None,
 ):
     from ..operator_api import StepOutcome
 
@@ -264,14 +402,7 @@ def run_channel_step(
 
     if not tail_is_user:
         if request.preview.active:
-            assert request.preview_display_fn is not None
-            print(
-                request.preview_display_fn(
-                    {"phase": "no_inference", "status": "frontier_did_not_reach_model_inference"},
-                    pretty=request.preview.preview_request_pretty,
-                )
-            )
-            return StepOutcome(completed=False, quiescent=True, turns_executed=0)
+            return _preview_no_inference(request)
         persist_channel_turns(request.events_path, projection=projection, generated_node=None)
         rendered = _emit_channel_nodes(
             request=request,
@@ -284,6 +415,26 @@ def run_channel_step(
             turns_executed=0,
             rendered_text=rendered,
             transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
+        )
+
+    operator_commands = (
+        extract_operator_commands(projection.authored_turns[-1]["content"])
+        if generation_runner.operator_config.extraction.operator_command
+        else []
+    )
+    if operator_commands:
+        if request.preview.active:
+            return _preview_no_inference(request)
+        return _execute_channel_operator_commands(
+            request,
+            projection=projection,
+            operator_commands=operator_commands,
+            context=_ChannelRunContext(
+                main_lineage=main_lineage,
+                generation_runner=generation_runner,
+                stream_state=stream_state,
+                config_sources=config_sources,
+            ),
         )
 
     packet = {"request_messages": projected_messages, "history": main_lineage}
@@ -301,7 +452,7 @@ def run_channel_step(
         if request.generate_override is not None
         else generation_runner.generate_state_packet(packet)
     )
-    assistant_node = _normalize_inner_assistant_node(raw_node)
+    assistant_node = _normalize_inner_node(raw_node)
     persist_channel_turns(request.events_path, projection=projection, generated_node=assistant_node)
     rendered = _emit_channel_nodes(request=request, nodes=[assistant_node], stream_state=stream_state)
     return StepOutcome(
@@ -324,7 +475,7 @@ def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | No
         if isinstance(event_id := event.get("id"), str) and event_id
     }
     try:
-        _, _, generation_runner, stream_state = resolve_runtime_generation_context(
+        _, config_sources, generation_runner, stream_state = resolve_runtime_generation_context(
             deps=request.deps,
             events_path=request.events_path,
             events=request.events,
@@ -340,4 +491,5 @@ def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | No
         main_lineage=main_lineage,
         generation_runner=generation_runner,
         stream_state=stream_state,
+        config_sources=config_sources,
     )
