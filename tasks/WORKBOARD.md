@@ -10,12 +10,9 @@
 Active work and immediate next steps (rolling window).
 
 - **Next active slice:**
-  [Same-route reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md#call-attribution-from-a-resumed-transcript).
-  Decided (cycle): use the matched durable assistant ID and a single completed
-  ordinary call with the selected endpoint URL, protocol, and requested model.
-  Land the explicit opt-in for ordinary conversation with wire and preview
-  parity. Skip edited turns, fallback, and calls with missing or ambiguous
-  attribution.
+  [Same-route reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md#next-slice).
+  Implement the explicit opt-in for ordinary conversation and verify that
+  generation and envelope inspection use the same eligibility rules.
 - **Design-metric debt burn-down (pre-release gate):** Release review is below
   threshold (1d since `0.0.7.0`), while the 3.4% design-metric gate remains
   open (`489.61` vs target `<= 474.78`; top debt files: `state_step.py`,
