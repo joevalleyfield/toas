@@ -8,7 +8,11 @@ the output into the primary line, and report the outcome.
 
 ### Own
 
-Keep the project's direction, task effort, and operator documentation aligned.
+Pay down the existing backlog in the service of the project's direction.
+Finish work that still matters to operators. Close work already satisfied
+by shipped behavior, consolidate duplicates, and narrow oversized tasks to
+their remaining obligation. Keep operator documentation aligned with what
+ships.
 
 ### Do
 
@@ -58,11 +62,11 @@ the operator workflow where TOAS can make the most useful progress now.
 Use the vision, roadmap, and recent operator evidence to name what the
 operator is trying to do and what would be observably better. Then use the
 [workboard](../tasks/WORKBOARD.md), intake, and prior handoff to find work that
-advances that outcome.
-Resume prior work when it still serves that priority. A ready defect earns
-the cycle when fixing it removes meaningful friction or unlocks the workflow.
-A capability improvement or a real operator trial can earn the cycle on
-the same grounds.
+advances that outcome. Start with work the backlog already carries. Favor a
+cycle that finishes an existing task or resolves a shared obligation across
+related tasks. A capability improvement, a defect fix, and an operator trial
+can each earn the cycle by addressing that obligation. Promote newly found
+work when its verified impact warrants priority over existing work.
 
 Choose one coherent outcome the Engineer can deliver and verify end to end
 in the cycle. Size the brief around what the operator can do or evaluate at
@@ -90,6 +94,14 @@ blocks the priority, record the exact decision and choose another outcome
 with meaningful operator impact.
 
 ### Forest check
+
+When an edge case behaves unexpectedly, make a focused check to establish
+whether an operator can reach it and what it changes for the chosen workflow
+or a journal invariant. If that check finds no concrete consequence, record
+the disposition briefly and stop probing. If it finds a consequential
+failure, resolve it in the current brief when it is needed for the chosen
+outcome. Otherwise give it a separate triage disposition. Before adding
+cases, name the decision or acceptance requirement each case could change.
 
 Before opening a multi-axis state matrix (e.g. `Arm 1/2/3`, `B1/B4`, transport
 × fault tables), appending another dated probe section, or advancing an open
@@ -175,18 +187,19 @@ proposals to change the authority boundary to the operator.
   the brief, return it to the Engineer to deliver it in this cycle. If work
   must carry over, leave the owning task ready with the next engineering
   action and record why verification or integration could not finish.
-  Update the task that owns the behavior. Open a
-  follow-on only when it has a distinct outcome and can be executed
-  independently or has a named prerequisite. Record the operator scenario,
-  baseline and relevant setup, the smallest reproducible input and commands,
-  expected and observed behavior, and the acceptance check. Include the
-  relevant output or journal facts. Keep a small fixture in the repo when the
-  repro requires it. Keep bulk captures, repeated runs, and exploratory notes
+  Update the task that owns the behavior. Open a follow-on only for a distinct
+  outcome backed by a verified operator or journal-integrity consequence.
+  It must be independently actionable or have a named prerequisite. Record
+  the operator scenario, baseline and relevant setup, the smallest reproducible
+  input and commands, expected and observed behavior, and the acceptance check.
+  Include the relevant output or journal facts. Keep a small fixture in the repo
+  when the repro requires it. Keep bulk captures, repeated runs, and exploratory notes
   in scratch. The task's repro must work without a scratch capture.
 - **Decision or blocker.** Keep the owning task open with the exact decision or
   prerequisite and the minimum evidence that explains its impact on execution.
-- **Already covered or gap absent.** Record the disposition briefly on the
-  owning task when it changes what the next cycle should do.
+- **Already covered, expected behavior, or gap absent.** Record the
+  disposition briefly. Close the task when its claim is resolved or state
+  the remaining obligation in place.
 
 Review each scratch revision produced by the cycle against its disposition.
 If a branch mixes approved changes with exploratory material, apply the
@@ -212,8 +225,9 @@ needed.
 - Keep commits local.
 
 Update manual triage if the outcome changes focus, sequencing, or blockers.
-Lead with whether the cycle landed a fix, made implementation progress, or
-stopped on a specific blocker or decision. Include the chosen task, verification
-evidence, integrated commit IDs, and any intentionally separate heads. When
-the cycle ends before integration, record the baseline and the exact next
-engineering action on the owning task for the next cycle.
+Lead with the backlog obligation the cycle resolved or materially advanced.
+Name the tasks closed, consolidated, or reduced to a specific remaining
+obligation. If the cycle stopped on a blocker or decision, name it. Include
+verification evidence, integrated commit IDs, and any intentionally separate
+heads. When the cycle ends before integration, record the baseline and the
+exact next engineering action on the owning task for the next cycle.
