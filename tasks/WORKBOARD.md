@@ -19,12 +19,7 @@ Active work and immediate next steps (rolling window; closed work lives in
   confirms that the structured history field renders as a single thinking block.
   Before adding an opt-in, prove that a selected transcript turn can be matched
   to one completed call on the same target across edits and resumed branches.
-- **Newly unblocked ready slices (operator decisions settled 2026-12-15):**
-  - [Policy hook launch and session context](open/261208-policy-hook-launch-and-session-context.md#operator-decisions-settled-2026-12-15):
-    automatic state batches through `.toas/policy.py`, `CONTROL /run` user
-    authority + `USER` result rendering, `/approve` override, non-executable
-    `CONTROL` -> `USER` blank turn, and `ExecutionRequest.workspace_mode` +
-    `require_workspace_paths(respect_unbounded=True)`.
+- **Unblocked ready slices (operator decisions settled 2026-12-15):**
   - [Successor binding & historical handoff](open/260825-visible-transcript-turn-ids.md#operator-decisions-on-ties-retries-and-historical-source-2026-12-15):
     disambiguate ties via path/successor evidence then refuse remaining
     distinct-parent ties, append audit on warm retries without blocking
@@ -32,13 +27,15 @@ Active work and immediate next steps (rolling window; closed work lives in
     journal-authoritative.
 - **Open operator decisions:** None blocking the active queue.
 - **Recent baseline context (2026-12-15):**
-  [Subchannel frontier targeting](closed/261205-subchannel-frontier-targeting-for-step-and-llm-input.md)
-  and [help/meta subchannel profiles](closed/261205-help-and-meta-subchannel-projection-profiles.md)
-  closed after reconciling `step_async` `### TOAS:ASSISTANT` suppression, sealed
-  named-channel refusal, profile parity, `## /TOAS:CHANNEL` escaping, and
-  `docs/capabilities.md`;
-  [local artifact retention](closed/261214-local-artifact-retention-error-log-and-scratch.md)
-  expires old diagnostics and prunes eligible scratch spills on continuation.
+  [Policy hook launch and session context](closed/261208-policy-hook-launch-and-session-context.md)
+  closed after wiring `.toas/policy.py` + session context into automatic state
+  batches, preserving human `/approve` override and `CONTROL /run` user
+  authority (`## TOAS:USER` result rendering), rendering blank `## TOAS:USER` on
+  non-executable `CONTROL`, and adding `ExecutionRequest.workspace_mode` +
+  `require_workspace_paths(respect_unbounded=True)`.
+  [Open-channel slash commands](closed/261215-open-channel-operator-slash-command-execution.md)
+  closed after routing unfenced operator slash commands inside open
+  `## TOAS:CHANNEL` turns through the existing registry.
 
 ### Queue reading
 
@@ -67,12 +64,12 @@ remaining-gap audit. The dated inventory and theme counts below come from the
    to record whether Gemini accepts the advertised declaration and stages an
    editable call. Provider-native result correlation requires separate call
    and response metadata evidence.
-2. **Resolve workspace policy authority for state and source references.**
-   The [policy session follow-on](open/261208-policy-hook-launch-and-session-context.md)
-   records the different outcomes for ordinary assistant steps, automatic
-   state batches, state `/approve`, and CONTROL source references. The
-   [rollover follow-on](closed/261208-carry-active-policy-on-journal-rollover.md)
-   is closed after interrupted-seal recovery verification.
+2. **Workspace policy authority for state and source references (closed).**
+   The [policy session follow-on](closed/261208-policy-hook-launch-and-session-context.md)
+   and [rollover follow-on](closed/261208-carry-active-policy-on-journal-rollover.md)
+   are closed: automatic state batches pass through `.toas/policy.py`, state
+   `/approve` and `USER`/`CONTROL /run` carry explicit operator authority, and
+   `toas policy init` uses `require_workspace_paths(respect_unbounded=True)`.
 3. **Handle platform reports through current reproductions.** October 30
    verification closes the old launcher and MSYS evidence questions; gVim smoke
    also passes. MSYS Vim requires its initialized MSYS environment; direct
