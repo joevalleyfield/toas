@@ -61,7 +61,9 @@ and what they unblock.
 
 A defect is ready when the task identifies a reproducible operator failure,
 the expected behavior follows from an established contract, and a bounded fix
-and its acceptance checks fit the authorized scope. The Engineer can locate
+and its acceptance checks fit the authorized scope. Confirm the reproduction is
+reachable from normal TOAS commands (or explicitly framed as a journal-integrity
+task) rather than a hand-crafted impossible journal. The Engineer can locate
 the exact code seam and choose the implementation. A new task can carry a
 ready defect found during intake. Reuse the owning task when one exists.
 
