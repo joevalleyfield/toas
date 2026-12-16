@@ -72,6 +72,27 @@ decision on its task and continue with an independent ready defect. When no
 ready fix is available, choose one investigation or requirements question whose
 answer would make implementation possible. Record why the cycle took that path.
 
+### Forest check
+
+Before opening a multi-axis state matrix (e.g. `Arm 1/2/3`, `B1/B4`, transport
+× fault tables), appending another dated probe section, or advancing an open
+task past ~200 lines, pause and answer three questions in plain English (one
+sentence each, no matrix jargon):
+
+1. **What am I solving here?** Name the one concrete operator workflow that is
+   actually broken today—not an empty cell in a previous cycle's matrix.
+2. **Does this still belong under this task's title?** If the investigation
+   drifted into a different problem, stop appending to the file: split, rename,
+   or close the completed work first.
+3. **What can be ignored or deleted instead of hardened?** Name any synthetic,
+   corrupt-state, or combinatoric edge cases that do not justify new runtime
+   machinery.
+
+If an open task has become too dense for an operator to skim in two minutes,
+prune or overwrite it into a current 1-page summary before spawning another
+engineering cycle (old probe captures belong in `jj log` or scratch, not
+appended forever in `tasks/open/`).
+
 ### Return
 
 Spawn one engineering subagent. Give it the issue, why it matters now, the

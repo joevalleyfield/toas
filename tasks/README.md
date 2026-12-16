@@ -155,7 +155,11 @@ extreme, straight to closed with its worked solution:
   wait until you have them. `active` or `parked` comes after a triage pass
   promotes or defers the task.
 - **Elaboration:** Happens in place. As you investigate, overwrite the draft
-  with what you learned — decisions, ruled-out options, confirmed facts.
+  with what you learned — decisions, ruled-out options, confirmed facts. Keep
+  an active task scannable (~200 lines max, plain English over matrix jargon):
+  it is a live contract for a human reader, not an append-only lab notebook.
+  Move bulk probe tables and repeated runs to scratch; if the problem drifts
+  from the task's title, split or rename rather than appending.
 - **Ready:** Names the owning seam, has a test story through a public
   entrypoint, and states acceptance criteria as finished behavior.
 - **Execution and exit:** Record progress in the task file as changes land.
