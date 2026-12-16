@@ -4328,6 +4328,7 @@ function! ToasStepHere(...) abort
 endfunction
 
 function! s:toas_reset_runtime_state() abort
+  call s:toas_host_reset('reset')
   if exists('*ch_close')
     try
       if s:toas_channel isnot v:null
@@ -4337,13 +4338,10 @@ function! s:toas_reset_runtime_state() abort
     endtry
   endif
   let s:toas_channel = v:null
-  let s:toas_host_channel = v:null
-  let s:toas_host_rx_buffer = ''
   let s:toas_host_start_cmd = []
   let s:toas_host_last_exit = v:null
   let s:toas_host_stderr_tail = []
   let s:toas_host_start_time = v:null
-  let s:toas_host_launch_transport = ''
   let s:toas_watch_offset = {}
   let s:toas_watch_seq = {}
   let s:toas_run_text = {}
@@ -4662,28 +4660,82 @@ function! s:toas_host_stop_on_exit() abort
   call s:toas_system_in_workdir('toas host stop')
 endfunction
 
-function! ToasRestart() abort
+function! s:toas_reload_begin(bang) abort
+  let l:mode = s:toas_transport_mode()
+  let l:had_host = s:toas_host_debug_state().host_job_status ==# 'run'
+  let l:ctx = {
+        \ 'plugin_path': s:toas_plugin_path,
+        \ 'mode': l:mode,
+        \ 'bang': a:bang ? 1 : 0,
+        \ 'had_host': l:had_host ? 1 : 0,
+        \ 'daemon_error': '',
+        \ 'daemon_status': '',
+        \ 'daemon_stop_best_effort': 0,
+        \ }
+
   call s:toas_reset_runtime_state()
 
-  let l:stop = s:toas_system_in_workdir('toas daemon stop')
-  let l:start = s:toas_system_in_workdir('toas daemon start')
-  let l:status = s:toas_system_in_workdir('toas daemon status')
+  if l:mode ==# 'rpc_local_backend'
+    let l:stop = s:toas_system_in_workdir('toas daemon stop')
+    let l:start = s:toas_system_in_workdir('toas daemon start')
+    let l:status = s:toas_system_in_workdir('toas daemon status')
+    if l:start.exit_code !=# 0
+      let l:ctx.daemon_error = 'daemon restart failed: ' . substitute(l:start.stdout, '\n\+$', '', '')
+    else
+      let l:status_line = substitute(l:status.stdout, '\n\+$', '', '')
+      let l:ctx.daemon_status = l:status_line ==# '' ? 'daemon running' : l:status_line
+      let l:ctx.daemon_stop_best_effort = l:stop.exit_code !=# 0 ? 1 : 0
+    endif
+  endif
 
-  if l:start.exit_code !=# 0
-    let g:toas_last_error = 'daemon restart failed: ' . substitute(l:start.stdout, '\n\+$', '', '')
-    echoerr 'ToasRestart failed: ' . g:toas_last_error
+  return l:ctx
+endfunction
+
+function! s:toas_reload_finish(ctx) abort
+  unlet! g:_toas_reload_ctx
+
+  let l:syntax_reloaded = 0
+  let l:seen_bufs = {}
+  if exists('*win_execute') && exists('*getwininfo')
+    for l:win in getwininfo()
+      let l:buf = l:win.bufnr
+      if has_key(l:seen_bufs, l:buf)
+        continue
+      endif
+      let l:seen_bufs[l:buf] = 1
+      if getbufvar(l:buf, 'current_syntax', '') ==# 'toas_transcript'
+        call win_execute(l:win.winid, 'call ' . expand('<SID>') . 'toas_apply_syntax()')
+        let l:syntax_reloaded += 1
+      endif
+    endfor
+  elseif get(b:, 'current_syntax', '') ==# 'toas_transcript'
+    call s:toas_apply_syntax()
+    let l:syntax_reloaded = 1
+  endif
+
+  if get(a:ctx, 'daemon_error', '') !=# ''
+    let g:toas_last_error = a:ctx.daemon_error
+    echoerr 'ToasReload failed: ' . g:toas_last_error
     return
   endif
 
-  let g:toas_last_error = ''
-  let l:status_line = substitute(l:status.stdout, '\n\+$', '', '')
-  if l:status_line ==# ''
-    let l:status_line = 'daemon running'
+  let l:host_state = get(a:ctx, 'had_host', 0) ? 'stopped' : 'idle'
+  if get(a:ctx, 'mode', 'local_host') ==# 'local_host' && get(a:ctx, 'bang', 0)
+    call s:toas_set_owner_env()
+    if s:toas_host_ensure_started()
+      let l:host_state = 'started'
+    else
+      echoerr 'ToasReload failed: ' . get(g:, 'toas_last_error', 'host start failed')
+      return
+    endif
   endif
-  if l:stop.exit_code !=# 0
-    call s:toas_notice('toas daemon restarted (stop best-effort): ' . l:status_line)
+
+  let g:toas_last_error = ''
+  if get(a:ctx, 'mode', 'local_host') ==# 'rpc_local_backend'
+    let l:suffix = get(a:ctx, 'daemon_stop_best_effort', 0) ? ' (stop best-effort)' : ''
+    echomsg 'toas reloaded (mode=rpc_local_backend, daemon=' . get(a:ctx, 'daemon_status', 'running') . l:suffix . ', syntax=' . l:syntax_reloaded . ')'
   else
-    call s:toas_notice('toas daemon restarted: ' . l:status_line)
+    echomsg 'toas reloaded (mode=local_host, host=' . l:host_state . ', syntax=' . l:syntax_reloaded . ')'
   endif
 endfunction
 
@@ -4730,7 +4782,21 @@ function! ToasWatchHealth(...) abort
         \ get(l:summary, 'last_reason', ''))
 endfunction
 
+let s:toas_plugin_path = expand('<sfile>:p')
 let s:toas_transcript_syntax = expand('<sfile>:p:h:h') . '/syntax/toas_transcript.vim'
+
+function! s:toas_apply_syntax() abort
+  if get(b:, 'current_syntax', '') ==# 'toas_transcript'
+    if &l:syntax !=# '' && &l:syntax !=# 'toas_transcript'
+      let &l:syntax = &l:syntax
+    else
+      syntax clear
+      unlet! b:current_syntax
+    endif
+  endif
+  execute 'source ' . fnameescape(s:toas_transcript_syntax)
+  unlet! b:toas_channel_folds
+endfunction
 
 function! s:toas_channel_fold(lnum) abort
   if !exists('b:toas_channel_folds') || b:toas_channel_folds.tick != b:changedtick
@@ -4760,12 +4826,12 @@ function! s:toas_channel_fold(lnum) abort
 endfunction
 
 function! s:toas_channel_folds() abort
-  execute 'source ' . fnameescape(s:toas_transcript_syntax)
-  unlet! b:toas_channel_folds
+  call s:toas_apply_syntax()
   let &l:foldexpr = expand('<SID>') . 'toas_channel_fold(v:lnum)'
   setlocal foldmethod=expr foldlevel=1
 endfunction
 
+command! ToasSyntax call <SID>toas_apply_syntax()
 command! ToasChannelFolds call <SID>toas_channel_folds()
 
 command! -count=0 -nargs=? ToasStepHere call ToasStepHere(<q-args> !=# '' ? str2nr(<q-args>) : <count>)
@@ -4775,7 +4841,11 @@ command! -nargs=* ToasContinue call ToasContinue(<f-args>)
 nnoremap <leader>r :ToasContinue<CR>
 command! -nargs=* ToasWatch call ToasWatch(<f-args>)
 command! -nargs=? ToasCancel call ToasCancel(<f-args>)
-command! ToasRestart call ToasRestart()
+command! -bang ToasReload
+      \ let g:_toas_reload_ctx = <SID>toas_reload_begin(<bang>0)
+      \ | unlet! g:loaded_toas_plugin
+      \ | execute 'source ' . fnameescape(g:_toas_reload_ctx.plugin_path)
+      \ | call <SID>toas_reload_finish(g:_toas_reload_ctx)
 command! ToasResetState call <SID>toas_reset_runtime_state()
 command! ToasHostDebug echo string(<SID>toas_host_debug_state())
 command! ToasHostStart call ToasHostStart()
