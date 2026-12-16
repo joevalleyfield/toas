@@ -77,6 +77,20 @@ def _project_session_shell_acknowledgments(stdout_set: list[dict]) -> list[dict]
     return projected
 
 
+def _resolve_existing_frontier(normalized_transcript: str, materialized_lineage: list[dict]) -> dict:
+    from ..transcript import _lcp, parse_transcript
+
+    transcript_messages = [
+        node for node in parse_transcript(normalized_transcript) if node.get("role") != "result"
+    ]
+    count = len(transcript_messages)
+    for start in range(len(materialized_lineage) - count, -1, -1):
+        if count and _lcp(transcript_messages, materialized_lineage[start:]) == count:
+            return materialized_lineage[start + count - 1]
+    idx = count - 1
+    return materialized_lineage[idx] if 0 <= idx < len(materialized_lineage) else materialized_lineage[-1]
+
+
 def persist_step_outputs_runtime(  # noqa: PLR0913
     *,
     deps: StepCliDeps,
@@ -134,23 +148,7 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
         elif materialized:
             frontier = materialized[-1]
         if frontier is None and result_nodes and materialized_lineage:
-            from ..transcript import parse_transcript
-
-            transcript_messages = [
-                n for n in parse_transcript(normalized_transcript) if n.get("role") != "result"
-            ]
-            if ordered_execution and transcript_messages:
-                authored = transcript_messages[-1]
-                frontier = next(
-                    (node for node in reversed(materialized_lineage)
-                     if node.get("role") == authored["role"] and node.get("content") == authored["content"]),
-                    materialized_lineage[-1],
-                )
-            idx = len(transcript_messages) - 1
-            if frontier is None:
-                frontier = (
-                    materialized_lineage[idx] if 0 <= idx < len(materialized_lineage) else materialized_lineage[-1]
-                )
+            frontier = _resolve_existing_frontier(normalized_transcript, materialized_lineage)
 
         source_message_id = (
             (frontier["id"] if isinstance(frontier, dict) and isinstance(frontier.get("id"), str) else None)

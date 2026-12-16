@@ -1861,3 +1861,139 @@ def test_historical_continuation_requires_provenance_without_mutation(tmp_path, 
         continue_session(workdir=tmp_path, handoff_id=parent, accepted_name="refused")
     assert Path(events_path).read_bytes() == before
     assert not session.with_name("session-refused.md").exists()
+
+
+@pytest.mark.parametrize("mode, frontier_cmd", [
+    ("shell", "$ printf 'ran\\n' >> retry-effects.txt"),
+    ("pwd", "/pwd"),
+])
+@pytest.mark.parametrize("sibling_before_first", [False, True])
+def test_warm_successor_interleaved_unadopted_retry_audits_submitted_frontier(
+    tmp_path, monkeypatch, capsys, mode, frontier_cmd, sibling_before_first,
+):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    predecessor, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
+    journal = predecessor.with_name("events.jsonl")
+    predecessor_bytes = predecessor.read_bytes()
+    outcome = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="carry")
+    successor = tmp_path / outcome["successor_path"]
+    sibling = tmp_path / "sibling.md"
+    if sibling_before_first:
+        sibling.write_text("## TOAS:USER\n\nSibling-before marker.\n\n/pwd\n", encoding="utf-8")
+        cli.run_step(session_path=str(sibling))
+        capsys.readouterr()
+
+    successor.write_text(
+        successor.read_text(encoding="utf-8") + f"\n\n## TOAS:USER\n\nSuccessor first marker.\n\n{frontier_cmd}\n",
+        encoding="utf-8",
+    )
+    submitted_bytes = successor.read_bytes()
+
+    cli.run_step(session_path=str(successor))
+    first_out = capsys.readouterr().out
+    assert ("[OK] exec: exit=0" if mode == "shell" else str(tmp_path)) in first_out
+    after_first = read_log(str(journal))
+    frontier_turn = [e for e in after_first if "Successor first marker." in (e.get("content") or "")][-1]
+    assert [e.get("parent") for e in after_first if "role" in e and e.get("content", "").startswith("### TOAS ROLE")] == ["n0"]
+
+    sibling.write_text("## TOAS:USER\n\nSibling-between marker.\n\n/pwd\n", encoding="utf-8")
+    cli.run_step(session_path=str(sibling))
+    capsys.readouterr()
+    before_retry = journal.read_bytes()
+
+    cli.run_step(session_path=str(successor))
+    retry_out = capsys.readouterr().out
+    assert ("[OK] exec: exit=0" if mode == "shell" else str(tmp_path)) in retry_out
+    assert predecessor.read_bytes() == predecessor_bytes
+    assert successor.read_bytes() == submitted_bytes
+    after_retry_bytes = journal.read_bytes()
+    assert after_retry_bytes.startswith(before_retry)
+    retry_tail = read_log(str(journal))[len(before_retry.splitlines()):]
+    assert all("role" not in record for record in retry_tail)
+    if mode == "shell":
+        assert (tmp_path / "retry-effects.txt").read_text(encoding="utf-8").splitlines() == ["ran", "ran"]
+        reqs = [e for e in read_log(str(journal)) if e.get("kind") == "tool_request" and e.get("related_to") == frontier_turn["id"]]
+        ress = [e for e in read_log(str(journal)) if e.get("kind") == "tool_result" and e.get("related_to") == frontier_turn["id"]]
+        assert len(reqs) == len(ress) == 2
+        assert all(req["payload"] == [{"tool_name": "shell_script", "args": {"script": "printf 'ran\\n' >> retry-effects.txt"}}] for req in reqs)
+    else:
+        reqs = [e for e in read_log(str(journal)) if e.get("kind") == "command_request" and e.get("related_to") == frontier_turn["id"]]
+        assert len(reqs) == 2
+        assert reqs[1]["payload"]["target_head_id"] == frontier_turn["id"]
+        ress = [e for e in read_log(str(journal)) if e.get("kind") == "command_result" and e.get("related_to") in {r["payload"]["id"] for r in reqs}]
+        assert len(ress) == 2
+
+
+@pytest.mark.parametrize("mode, frontier_cmd", [
+    ("shell", "$ printf 'ran\\n' >> retry-effects.txt"),
+    ("pwd", "/pwd"),
+])
+def test_historical_handoff_interleaved_unadopted_retry_audits_submitted_frontier(
+    tmp_path, monkeypatch, capsys, mode, frontier_cmd,
+):
+    from toas import cli
+    from toas.graph import write_compaction_projection_record
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    predecessor, _ = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
+    journal = predecessor.with_name("events.jsonl")
+    source = message_lineage(read_log(str(journal)))
+    handoff_id = source[-1]["id"]
+    write_compaction_projection_record(
+        str(journal), projection_message_id=handoff_id, source_message_ids=[source[0]["id"]],
+        source_head_id=source[0]["id"], prompt_ref="compaction/handoff_v2",
+    )
+    predecessor_bytes = predecessor.read_bytes()
+    outcome = continue_session(workdir=tmp_path, handoff_id=handoff_id, accepted_name="carry")
+    successor = tmp_path / outcome["successor_path"]
+
+    sibling = tmp_path / "sibling.md"
+    sibling.write_text("## TOAS:USER\n\nSibling-before marker.\n\n/pwd\n", encoding="utf-8")
+    cli.run_step(session_path=str(sibling))
+    capsys.readouterr()
+
+    successor.write_text(
+        successor.read_text(encoding="utf-8") + f"\n\n## TOAS:USER\n\nSuccessor first marker.\n\n{frontier_cmd}\n",
+        encoding="utf-8",
+    )
+    submitted_bytes = successor.read_bytes()
+
+    cli.run_step(session_path=str(successor))
+    capsys.readouterr()
+    lineage_after_first = message_lineage(read_log(str(journal)))
+    assert lineage_after_first[len(source)]["parent"] == handoff_id
+    frontier_turn = lineage_after_first[-1]
+    assert "Successor first marker." in frontier_turn["content"]
+
+    sibling.write_text("## TOAS:USER\n\nSibling-between marker.\n\n/pwd\n", encoding="utf-8")
+    cli.run_step(session_path=str(sibling))
+    capsys.readouterr()
+    before_retry = journal.read_bytes()
+
+    cli.run_step(session_path=str(successor))
+    capsys.readouterr()
+    assert predecessor.read_bytes() == predecessor_bytes
+    assert successor.read_bytes() == submitted_bytes
+    after_retry_bytes = journal.read_bytes()
+    assert after_retry_bytes.startswith(before_retry)
+    retry_tail = read_log(str(journal))[len(before_retry.splitlines()):]
+    assert all("role" not in record for record in retry_tail)
+
+    if mode == "shell":
+        assert (tmp_path / "retry-effects.txt").read_text(encoding="utf-8").splitlines() == ["ran", "ran"]
+        reqs = [e for e in read_log(str(journal)) if e.get("kind") == "tool_request"]
+        ress = [e for e in read_log(str(journal)) if e.get("kind") == "tool_result"]
+        assert [r["related_to"] for r in reqs] == [frontier_turn["id"], frontier_turn["id"]]
+        assert [r["related_to"] for r in ress] == [frontier_turn["id"], frontier_turn["id"]]
+        assert all(req["payload"] == [{"tool_name": "shell_script", "args": {"script": "printf 'ran\\n' >> retry-effects.txt"}}] for req in reqs)
+    else:
+        reqs = [e for e in read_log(str(journal)) if e.get("kind") == "command_request" and e.get("related_to") == frontier_turn["id"]]
+        assert len(reqs) == 2
+        assert reqs[1]["payload"]["target_head_id"] == frontier_turn["id"]
+        ress = [e for e in read_log(str(journal)) if e.get("kind") == "command_result" and e.get("related_to") in {r["payload"]["id"] for r in reqs}]
+        assert len(ress) == 2
+        assert not any(e.get("kind") == "tool_request" for e in retry_tail)

@@ -976,3 +976,20 @@ The [operator continuation guide](../../docs/compaction-projections.md#continue-
 shows how to find the exact ID, preview, and create the successor. The primary
 checkout replayed the missing-predecessor, edited-hint, sibling, verbose,
 wire-model, and Vim host cases against the integrated implementation.
+
+### Warm-successor and historical-handoff interleaved retry audit (2b) — 2026-12-16
+
+Re-verified settled contract 2b with fresh `TOAS_RPC_MODE=off` CLI replays across isolated temp workspaces:
+
+- **Ordinary registered successor (`toas session continue --name carry`):**
+  - **Arm 1 (shell retry after first successor step + intervening `sibling.md`):** On retry, `$ printf 'ran\n' >> retry-effects.txt` executed a second time (`retry-effects.txt` has 2 lines), imported 0 duplicate messages (no `n0` re-import), appended a second `tool_request`/`tool_result` pair attached (`related_to`) to the submitted shell turn, preserved predecessor/submitted bytes and journal prefixes, and projected `toas llm-input <shell_turn_id>` with the successor lineage excluding sibling/predecessor-only turns.
+  - **Arm 2 (`/pwd` retry after first successor step + intervening `sibling.md`):** Same clean behavior with 2 `command_request`/`command_result` pairs (`related_to == target_head_id == <cmd_turn_id>`) and 0 re-imported messages.
+  - **Arm 3 (sibling before first successor step, followed by unadopted shell step and retry, with and without a second intervening sibling):** First successor step attached at `n0` (per virtual-root scoping when `best_length == 0` without `--handoff`) with no sibling contamination; retry executed again and appended the second `tool_request`/`tool_result` pair to the submitted shell turn.
+- **Historical handoff continuation (`toas session continue --handoff <handoff_id> --name carry`, where `bind_index > 0`):**
+  - **Observed defect before fix:** `persist_step_outputs_runtime` in `src/toas/runtime/step_result_runtime.py` indexed `materialized_lineage[len(transcript_messages) - 1]` from index `0` when resolving an already-persisted frontier on unadopted retry (`materialized == []`), ignoring the bound prefix (`bind_index > 0`). On retry after an intervening sibling, `frontier` resolved to the successor's seed-prompt turn instead of the submitted frontier turn, causing `$ ...` shell retries to attach both `tool_request` (populated with the seed prompt's few-shot YAML examples!) and `tool_result` to the seed-prompt turn, and causing `/pwd` retries to mis-record a seed-prompt `tool_request` / `tool_result` instead of `command_request` / `command_result`.
+  - **Fix:** Extracted `_resolve_existing_frontier` in `src/toas/runtime/step_result_runtime.py` to align `transcript_messages` against `materialized_lineage` from the deepest matching start boundary (`_lcp == len(transcript_messages)`) before falling back to `len(transcript_messages) - 1`, and updated `scripts/metrics_baseline.json` via `check_metrics.py --update-ratchet`.
+  - **Post-fix CLI replay:** Re-running `--handoff` Arm 1 (shell), Arm 2 (`/pwd`), and Arm 3c (sibling before first step + second sibling before retry) attached the first successor turn to `P = handoff_id`, preserved bytes and prefixes, imported 0 duplicate messages on retry, and recorded exact `tool_request`/`tool_result` or `command_request`/`command_result` pairs attached to the submitted frontier turn.
+- **Regression tests added (`tests/test_runtime_session_rotation.py`):**
+  - `test_warm_successor_interleaved_unadopted_retry_audits_submitted_frontier` (parametrized over `sibling_before_first` and `shell` / `pwd`)
+  - `test_historical_handoff_interleaved_unadopted_retry_audits_submitted_frontier` (parametrized over `shell` / `pwd`)
+- Scope remaining in this task: visible turn IDs / handles and model-packet policy.
