@@ -22,11 +22,11 @@ Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `
 | **1. Generation** | Should the model deliberate, and how hard? | `generation.thinking_mode`, `thinking_budget_tokens`, `effort` | Scalar slice shipped; dialect mapping & effort measurement tracked in `261213-per-endpoint-generation-knob-mapping` and `261213-effort-behavioral-effect-unmeasured`. |
 | **2. Live Display** | Watch thinking arrive live? | `runtime.thinking_stream_mode`, `## TOAS:THINKING` skip region | Works; purely ephemeral (`durable=False`). |
 | **3. Journal Retention & Retrieval** | What durable artifact is stored in `events.jsonl`, and how is it read back? | `storage.reasoning_retention` (`none` \| `presence` \| `full`, default `full`) + `toas reasoning [ref]` | Shipped independently of trace depth. Retrieval labels reasoning-only fallback origin. |
-| **4. Model-Input Roundtrip** | Hand prior reasoning back on later requests? | `strip` (default) \| `preserve_opaque` \| `include` | Hardcoded strip (`project_llm_input_from_messages` strips inline `<think>` blocks; provider `reasoning_content` never enters `messages`; no opaque-item pass-through). |
+| **4. Model-Input Roundtrip** | Hand prior reasoning back on later requests? | `llm.reasoning_roundtrip = "off"` (default) \| `"same_route"` | Explicit same-route plaintext roundtrip shipped for eligible ordinary assistant turns. Inline `<think>` blocks are stripped. Handoff reduction, cross-route transfer, and opaque items are open in the roundtrip child. |
 
 ### Key Invariants
 
-- **Journal retention has zero roundtrip risk.** `events.jsonl` is durable state, never sent raw to the model; gating it on `llm.trace=full` or conflating it with transcript display is accidental coupling.
+- **Retention and roundtrip are independent.** Model input includes eligible journal reasoning only when the operator opts into roundtrip. The retention setting controls what is available for retrieval and projection.
 - **Retention depth is artifact depth, not legibility.** Plaintext `reasoning_content` and future opaque/encrypted provider payloads (`reasoning_items`) must share the same retention axis without assuming human-readable text.
 - **Account for `content_origin != "answer"`.** Reasoning-only streams promoted to `content` (`src/toas/llm.py`) must remain distinguishable from ordinary answers in both retrieval and roundtrip.
 - **Inline `<think>...</think>` stripping is verified.** `src/toas/graph_message_edges.py` (`project_llm_input_from_messages`) strips inline reasoning blocks via `strip_reasoning_blocks`.

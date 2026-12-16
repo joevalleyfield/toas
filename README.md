@@ -96,6 +96,11 @@ toas spill telemetry            # aggregate spill and reread statistics
 toas transcript <head_id> > .toas/session.md   # explicit lineage switch
 ```
 
+To send eligible retained reasoning back to the same model route, set
+`llm.reasoning_roundtrip = "same_route"` and inspect the projected messages with
+`toas llm-input --envelope`. The default is `off`. Eligibility is defined in the
+[projection rules](docs/capabilities.md#prompt-and-generation-surfaces).
+
 To continue from a recorded `/compact` handoff, run
 `toas session continue --handoff <message_id> --name <session_name>`, or use
 `:ToasContinue --handoff <message_id>` in Vim. The handoff and its policy come
