@@ -9,19 +9,18 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Shipped the explicit same-route reasoning roundtrip
-  opt-in (`llm.reasoning_roundtrip = "same_route"`, default `"off"`) in
-  [261214-model-input-reasoning-roundtrip](open/261214-model-input-reasoning-roundtrip.md#next-slice),
-  sharing one route/eligibility seam between live generation and
-  `toas llm-input --envelope` (verified on live Qwen and public-seam tests).
-  KV-cache reuse measurement, handoff reduction, cross-route transfer, and
-  opaque items remain open.
+- **Current triage:** Closed the
+  [cache measurement](open/261214-model-input-reasoning-roundtrip.md#kv-cache-measurement)
+  obligation for ordinary same-route reasoning on the tested Qwen route.
+  Server counters and an independent primary-checkout repeat both showed
+  29 newly evaluated prompt tokens with `same_route` versus 36 with `off`.
+  Decided (cycle) to keep the opt-in as shipped for this route.
 
-- **Next queued slice:**
-  Measure KV-cache reuse under `llm.reasoning_roundtrip = "same_route"` (and
-  scope the handoff-reduction slice in
-  [261214-model-input-reasoning-roundtrip](open/261214-model-input-reasoning-roundtrip.md#next-slice))
-  or schedule a bounded design-metric burn-down slice on `state_step.py`.
+- **Next queued slice:** Compare a standard `/compact` handoff with an
+  operator-reviewed distillation through `toas session continue --handoff`.
+  Check the successor's first action and cold prompt size in a case where a
+  prior constraint matters. Cross-route transfer and opaque items stay open in
+  the [roundtrip task](open/261214-model-input-reasoning-roundtrip.md#remaining-work).
 - **Design-metric debt burn-down (pre-release gate):** Release review is below
   threshold (1d since `0.0.7.0`), while the 3.4% design-metric gate remains
   open (`487.95` vs target `<= 474.78`, `0.72%` reduced; top debt files:
