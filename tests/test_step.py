@@ -4282,8 +4282,9 @@ def test_control_lane_inert_region_duds_slash_and_tool_intent_inside_region():
 [[/inert]]
 """
     append, out = step(transcript, [])
-    assert append == [{"role": "control", "content": "[[inert]]\n/help\n```yaml\n- operation: echo\n  arguments:\n    text: should-not-run\n```\n[[/inert]]"}]
-    assert out == []
+    flip = {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    assert append == [{"role": "control", "content": "[[inert]]\n/help\n```yaml\n- operation: echo\n  arguments:\n    text: should-not-run\n```\n[[/inert]]"}, flip]
+    assert out == [flip]
 
 
 def test_control_lane_markdown_inert_fence_duds_slash_and_tool_intent_inside_region():
@@ -4299,8 +4300,9 @@ def test_control_lane_markdown_inert_fence_duds_slash_and_tool_intent_inside_reg
 ```
 """
     append, out = step(transcript, [])
-    assert append == [{"role": "control", "content": "```inert\n/help\n```yaml\n- operation: echo\n  arguments:\n    text: should-not-run\n```\n```"}]
-    assert out == []
+    flip = {"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}
+    assert append == [{"role": "control", "content": "```inert\n/help\n```yaml\n- operation: echo\n  arguments:\n    text: should-not-run\n```\n```"}, flip]
+    assert out == [flip]
 
 
 def test_inert_region_does_not_dud_intent_outside_region():

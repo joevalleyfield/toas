@@ -173,3 +173,46 @@ authority contract. The unbounded path-validator preset is independent.
      - Non-executable `CONTROL` turns should render a blank `## TOAS:USER` turn (separate small fix; currently returns empty consequences in `step_runtime.py`).
    - **State `/approve`** carries explicit human authority and executes even when `.toas/policy.py` would deny automatic execution. (Future direction: durable approval/denial history can feed an explicit inference-assisted `.toas/policy.py` refinement pass, starting narrow and broadening as evidence accumulates.)
 2. **Unbounded mode interaction (1b — Option 3):** Expose `workspace_mode` on `ExecutionRequest`, keep `require_workspace_paths()` strictly root-pinned by default, and add `respect_unbounded=True` for `toas policy init` (and opt-in custom hooks) so starter scaffolding honors an explicit `/workspace unbounded` without silently relaxing custom root-pinned hooks.
+
+## Remaining authority & unbounded-mode slices implemented (2026-12-16)
+
+1. **State `pending_tools` policy evaluation & session context (`src/toas/cli_state_step.py`):**
+   Automatic state `pending_tools` batches now resolve `.toas/policy.py` via
+   `resolve_executable_grant_policy(workspace_root=Path.cwd(), config=...)` and
+   pass `ExecutionSessionContext(path=session_path.absolute(), turns=...)` from
+   the submitted main-thread turns into `step_mod._execute_plan`. Policy
+   denials fail cleanly via `ToolOutcomeError` and record `status: "failed"`
+   without executing the command or creating child artifacts.
+2. **State `/approve` human override (`src/toas/cli_state_step.py`, `src/toas/cli_state_projection.py`):**
+   When an active `/approve` directive is present, `_maybe_approve_pending`
+   marks the runtime environment as human-approved (`ExecutableGrantPolicy(default=True)`),
+   allowing the pending batch to execute even when `.toas/policy.py` would deny
+   automatic execution (while suppressing noisy empty `Added session shell grants: []`
+   receipts when no legacy shell grants were missing). Removing `/approve` from
+   the transcript restores `.toas/policy.py` enforcement on subsequent steps.
+3. **`CONTROL /run` user authority & `## TOAS:USER` projection (`src/toas/runtime/source_reference_operations.py`):**
+   `CONTROL /run` now shares the `USER /run` user-authority branch
+   (`context.frontier_role in {"user", "control"}`), bypassing `.toas/policy.py`
+   and `shell.allowed_commands` for shell operations and rendering the
+   assistant-authored plan's `### RESULT` under `## TOAS:USER`. Adopting that
+   `## TOAS:USER` / `### RESULT` turn yields an uninterrupted
+   `assistant proposal -> user RESULT` sequence in `toas llm-input` without
+   exposing `## TOAS:CONTROL`. Ordinary `CONTROL` commands (`/pwd`, `/config`,
+   `/help`) continue to render under `## TOAS:CONTROL`.
+4. **Non-executable `CONTROL` frontier flip (`src/toas/runtime/step_runtime.py`):**
+   `_handle_user_generation_fallback` now emits a transient blank `## TOAS:USER`
+   turn (`frontier_flip`) when `frontier["role"] == "control"` has no executable
+   candidates, matching assistant non-plan frontiers while persisting only the
+   `control` turn in `events.jsonl`.
+5. **Unbounded mode interaction (`src/toas/runtime/executable_grants.py`, `src/toas/tools.py`, `src/toas/runtime/matchers.py`, `src/toas/cli_policy_commands.py`, `src/toas/runtime/step_runtime.py`):**
+   `ExecutionRequest` exposes `workspace_mode` (split cleanly across
+   `_ExecutionRequestCore` and `ExecutionRequest` to satisfy design metrics).
+   `require_workspace_paths(respect_unbounded=False)` remains strictly
+   root-pinned by default and abstains when `respect_unbounded=True` and
+   `request.workspace_mode == "unbounded"`. `toas policy init` uses
+   `require_workspace_paths(respect_unbounded=True)`, and `step_runtime.py`
+   falls back to `workspace_roots[0]` for policy discovery after `/cd` moves
+   `command_cwd` outside the workspace root.
+6. **Documentation & help alignment:**
+   Updated `docs/executable-policy.md`, `docs/capabilities.md`,
+   `docs/state-step.md`, and `/run` help text in `src/toas/step.py`.

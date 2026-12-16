@@ -215,8 +215,11 @@ When `toas step` executes:
    is applied and recorded immediately. Proposed tool requests (`pending_tools`)
    are recorded as pending.
 2. **Explicit Tool Stepping**: Pending tool calls do not execute automatically.
-   The operator inspects them and runs `toas step` to execute the batch through
-   TOAS's standard capability and permission engine.
+   The operator inspects them and runs `toas step` to execute the batch under
+   assistant autonomy (evaluating `.toas/policy.py` with session context when
+   present, or falling back to `shell.allowed_commands`). An explicit
+   `/approve` turn carries human authority and executes the batch even when
+   `.toas/policy.py` would deny automatic execution.
 3. **Compound Observations**: Tool results are formatted as inert output blocks
    and incorporated into the next compound observation.
 4. **Authoritative Transcript**: If the operator manually edits the current state

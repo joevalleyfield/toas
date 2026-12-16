@@ -21,7 +21,7 @@ from toas.runtime.matchers import (
 
 
 def _payload_hook(request):
-    for check in (require_workspace_paths(), ast_validate_python(), legacy_shell_grants()):
+    for check in (require_workspace_paths(respect_unbounded=True), ast_validate_python(), legacy_shell_grants()):
         decision = check(request)
         if decision is not None:
             return decision

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,8 @@ from .config import apply_overrides, config_from_discovered_paths
 from .graph import active_config_overrides
 from .operator_api import StepOutcome
 from .runtime import state_step as state_step_mod
+from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
+from .runtime.policy_loader import resolve_executable_grant_policy
 from .runtime.state_step import (
     ToolOutcomeError,
     _merge_patch,
@@ -79,6 +81,8 @@ class _StateRuntimeEnv:
     state_head_id: str | None
     state_lineage_ids: set[str]
     operator_config: Any
+    session_context: ExecutionSessionContext | None = None
+    approved: bool = False
 
 
 @dataclass(frozen=True)
@@ -173,11 +177,7 @@ def _apply_sync_directive(events_path: Path, part: _StatePartition) -> None:
     print(f"[OK] synchronized transcript state: {key_designations}")
 
 
-def _preview_unresolved_intent(
-    part: _StatePartition,
-    cleaned_input_turns: list[dict],
-    events: list[dict],
-) -> StepOutcome | None:
+def _preview_unresolved_intent(part: _StatePartition, cleaned_input_turns: list[dict], events: list[dict]) -> StepOutcome | None:
     from . import step as step_mod
 
     if not cleaned_input_turns:
@@ -203,12 +203,7 @@ def _preview_unresolved_intent(
 
 
 def _run_preview_phase(
-    req: StateStepRequest,
-    part: _StatePartition,
-    resolved: _ResolvedState,
-    *,
-    directives: _StateDirectives,
-    observation: Any,
+    req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, *, directives: _StateDirectives, observation: Any,
 ) -> tuple[dict[str, Any] | None, Any, bool]:
     from . import cli_session_commands as cli_mod
 
@@ -237,10 +232,7 @@ def _run_preview_phase(
 
 
 def _prepare_execution(
-    req: StateStepRequest,
-    part: _StatePartition,
-    resolved: _ResolvedState,
-    directives: _StateDirectives,
+    req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, directives: _StateDirectives,
 ) -> tuple[_PreparedExecution | None, Any]:
     from . import cli_session_commands as cli_mod
 
@@ -249,11 +241,8 @@ def _prepare_execution(
     cleaned_all = [*part.prefix_turns, part.state_turn, *(cleaned_inputs or [])]
     if directives.effective_infer_from:
         find_state_turn_index_by_label(cleaned_all, directives.effective_infer_from)
-    observation = (
-        observation_with_user_turns(part.parsed_turn.get("observation"), cleaned_inputs)
-        if cleaned_inputs
-        else part.parsed_turn.get("observation")
-    )
+    base_obs = part.parsed_turn.get("observation")
+    observation = observation_with_user_turns(base_obs, cleaned_inputs) if cleaned_inputs else base_obs
     preview_request = None
     if req.preview.active:
         preview_request, early_outcome, done = _run_preview_phase(
@@ -273,19 +262,12 @@ def _prepare_execution(
             return None, None
         resolved = _ResolvedState(new_events, resolved.reconciliation, resolved.state_message_id, resolved.current_state)
         cleaned_all = [*part.prefix_turns, part.state_turn, *(cleaned_inputs or [])]
-        observation = (
-            observation_with_user_turns(part.parsed_turn.get("observation"), cleaned_inputs)
-            if cleaned_inputs
-            else part.parsed_turn.get("observation")
-        )
+        observation = observation_with_user_turns(base_obs, cleaned_inputs) if cleaned_inputs else base_obs
     return _PreparedExecution(transcript, cleaned_inputs, cleaned_all, observation, resolved, preview_request), None
 
 
 def _build_runtime_env(
-    req: StateStepRequest,
-    part: _StatePartition,
-    resolved: _ResolvedState,
-    normalized_transcript: str,
+    req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, normalized_transcript: str,
 ) -> _StateRuntimeEnv:
     from . import cli_session_commands as cli_mod
 
@@ -306,13 +288,14 @@ def _build_runtime_env(
         config_from_discovered_paths(workdir=Path.cwd()),
         active_config_overrides(resolved.events, head_id=state_head_id, lineage_ids=state_lineage_ids),
     )
+    session_context = ExecutionSessionContext(
+        path=req.files.session_path.absolute(),
+        turns=tuple((t["role"], t["content"]) for t in part.turns),
+    )
     return _StateRuntimeEnv(
-        events=resolved.events,
-        runtime_ctx=runtime_ctx,
-        state_lineage=state_lineage,
-        state_head_id=state_head_id,
-        state_lineage_ids=state_lineage_ids,
-        operator_config=operator_config,
+        events=resolved.events, runtime_ctx=runtime_ctx, state_lineage=state_lineage,
+        state_head_id=state_head_id, state_lineage_ids=state_lineage_ids,
+        operator_config=operator_config, session_context=session_context,
     )
 
 
@@ -351,6 +334,11 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
     from . import step as step_mod
 
     def execute_call(call: dict) -> list[dict]:
+        executable_policy = (
+            ExecutableGrantPolicy(default=True)
+            if env.approved
+            else resolve_executable_grant_policy(workspace_root=Path.cwd(), config=env.operator_config)
+        )
         with active_spill_policy(env.operator_config.spill):
             results = step_mod._execute_plan(
                 [call],
@@ -362,6 +350,8 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
                 shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
                     env.state_lineage, env.operator_config, env.events,
                 ),
+                executable_grant_policy=executable_policy,
+                session_context=env.session_context,
                 assistant_timeout_s=env.operator_config.shell.assistant_timeout_s,
                 assistant_timeout_source="default",
             )
@@ -434,12 +424,7 @@ def _maybe_approve_pending(
         operator_config=env.operator_config, current_state_message_id=resolved.state_message_id,
         resolve_allowed_fn=step_mod.resolve_effective_shell_allowed, pending_cmds_fn=pending_shell_commands,
     )
-    updated_env = _StateRuntimeEnv(
-        events=events, runtime_ctx=env.runtime_ctx, state_lineage=state_lineage,
-        state_head_id=env.state_head_id, state_lineage_ids=env.state_lineage_ids,
-        operator_config=env.operator_config,
-    )
-    return updated_env, approval_grants
+    return replace(env, events=events, state_lineage=state_lineage, approved=True), approval_grants
 
 
 def run_state_step(req: StateStepRequest, hints: StateTurnHints | None = None) -> Any:

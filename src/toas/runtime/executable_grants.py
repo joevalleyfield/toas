@@ -34,8 +34,8 @@ class ExecutionSessionContext:
 
 
 @dataclass(frozen=True)
-class ExecutionRequest:
-    """Normalized execution payload and ambient context for authorization."""
+class _ExecutionRequestCore:
+    """Core normalized invocation and workspace context for authorization."""
 
     tool_name: str
     argv: tuple[str, ...]
@@ -44,6 +44,12 @@ class ExecutionRequest:
     workspace_roots: tuple[Path, ...]
     context_accessor: ExecutionContextAccessor
     intent: str | None
+
+
+@dataclass(frozen=True)
+class ExecutionRequest(_ExecutionRequestCore):
+    """Normalized execution payload and ambient context for authorization."""
+
     script: str | None = None
     stdin: str | None = None
     resolved_executable: str | None = None
@@ -51,6 +57,7 @@ class ExecutionRequest:
     session_path: Path | None = None
     launch_argv: tuple[str, ...] = ()
     env: Mapping[str, str] | None = None
+    workspace_mode: str = "strict"
 
 
 @dataclass(frozen=True)

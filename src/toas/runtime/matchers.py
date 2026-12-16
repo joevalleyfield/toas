@@ -251,9 +251,11 @@ def ast_validate_python() -> PayloadHook:
     return _hook
 
 
-def require_workspace_paths() -> PayloadHook:
+def require_workspace_paths(respect_unbounded: bool = False) -> PayloadHook:
     """Deny requests whose cwd is outside workspace_roots; abstain otherwise."""
     def _hook(request: ExecutionRequest) -> bool | None:
+        if respect_unbounded and request.workspace_mode == "unbounded":
+            return None
         resolved_cwd = request.cwd.resolve()
         if not any(resolved_cwd == root or root in resolved_cwd.parents for root in request.workspace_roots):
             return False

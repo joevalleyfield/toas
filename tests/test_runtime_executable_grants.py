@@ -520,3 +520,213 @@ def test_denied_file_script_does_not_create_prepared_artifact(tmp_path):
     [path] = paths
     assert path.parent == tmp_path / ".toas" / "scratch"
     assert not path.exists()
+
+
+def test_state_pending_tools_evaluate_policy_hook_with_session_context(tmp_path, monkeypatch, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    toas_dir = tmp_path / ".toas"
+    toas_dir.mkdir()
+    (toas_dir / "config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    (toas_dir / "policy.py").write_text(
+        """import json
+from pathlib import Path
+from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+def inspect(request):
+    Path("seen.json").write_text(json.dumps({
+        "path": str(request.session_path),
+        "turns": request.context_accessor.recent_turns(5),
+    }), encoding="utf-8")
+    return request.argv == ("echo", "allowed")
+
+policy = ExecutableGrantPolicy(default=False, payload_hook=inspect)
+""",
+        encoding="utf-8",
+    )
+    session = tmp_path / "draft.md"
+    denied_text = (
+        "## TOAS:USER\n\nCheck draft.\n\n"
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Test policy\n"
+        "pending_tools:\n"
+        "- tool_name: shell\n"
+        "  args: {argv: [echo, blocked]}\n"
+    )
+    session.write_text(denied_text, encoding="utf-8")
+    cli.run_step(session_path="draft.md")
+    denied_out = capsys.readouterr().out
+    assert "grant policy payload_hook" in denied_out
+    seen = json.loads((tmp_path / "seen.json").read_text(encoding="utf-8"))
+    assert seen["path"] == str(session.resolve())
+    assert len(seen["turns"]) == 2
+    assert seen["turns"][0] == {"role": "user", "content": "Check draft."}
+    assert seen["turns"][1]["role"] == "state"
+
+    allowed_text = denied_text.replace("blocked", "allowed")
+    session.write_text(allowed_text, encoding="utf-8")
+    cli.run_step(session_path="draft.md")
+    allowed_out = capsys.readouterr().out
+    assert "[OK] exec: exit=0" in allowed_out
+    assert "allowed" in allowed_out
+
+
+def test_state_approve_overrides_denying_policy_hook_and_expires_when_removed(tmp_path, monkeypatch, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    toas_dir = tmp_path / ".toas"
+    toas_dir.mkdir()
+    (toas_dir / "config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    (toas_dir / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False, payload_hook=lambda _req: False)\n",
+        encoding="utf-8",
+    )
+    base_state = (
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Approve override\n"
+        "pending_tools:\n"
+        "- tool_name: shell\n"
+        "  args: {argv: [echo, approved-echo]}\n"
+        "- tool_name: python_script\n"
+        "  args: {script: \"print('approved-python')\"}\n"
+    )
+    session = toas_dir / "session.md"
+    session.write_text(base_state + "\n## TOAS:CONTROL\n\n/approve\n", encoding="utf-8")
+    cli.run_step()
+    approved_out = capsys.readouterr().out
+    assert "approved-echo" in approved_out
+    assert "approved-python" in approved_out
+    assert "Added session shell grants: []" not in approved_out
+    assert approved_out.lstrip().startswith("## TOAS:USER\n")
+
+    # Removing /approve restores policy enforcement on the state batch.
+    session.write_text(base_state, encoding="utf-8")
+    cli.run_step()
+    denied_out = capsys.readouterr().out
+    assert "grant policy payload_hook" in denied_out
+
+
+def test_control_run_bypasses_policy_renders_under_user_and_feeds_llm_input(tmp_path, monkeypatch, capsys):
+    from toas import cli, cli_session_commands
+    from toas.graph import message_lineage, project_llm_input_from_messages, read_log
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    toas_dir = tmp_path / ".toas"
+    toas_dir.mkdir()
+    (toas_dir / "config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")
+    (toas_dir / "policy.py").write_text(
+        """from pathlib import Path
+from toas.runtime.executable_grants import ExecutableGrantPolicy
+
+def deny(_req):
+    Path("hook_called.txt").write_text("yes", encoding="utf-8")
+    return False
+
+policy = ExecutableGrantPolicy(default=False, payload_hook=deny)
+""",
+        encoding="utf-8",
+    )
+    plan = (
+        "```yaml\n"
+        "- tool_name: shell\n"
+        "  args: {argv: [uname]}\n"
+        "- tool_name: python_script\n"
+        "  args: {script: \"print('ctrl-py')\"}\n"
+        "```\n"
+    )
+    base = f"## TOAS:USER\n\nCheck environment.\n\n## TOAS:ASSISTANT\n\n{plan}\n"
+    session = toas_dir / "session.md"
+    session.write_text(base + "## TOAS:CONTROL\n\n/run p1\n", encoding="utf-8")
+    outcome = cli_session_commands.run_step()
+    capsys.readouterr()
+    run_out = outcome.rendered_text or ""
+    assert not (tmp_path / "hook_called.txt").exists()
+    assert run_out.lstrip().startswith("## TOAS:USER\n")
+    assert "## TOAS:CONTROL" not in run_out
+    assert "[OK] exec: exit=0" in run_out
+    assert "ctrl-py" in run_out
+
+    # Ordinary operator command in CONTROL still renders under ## TOAS:CONTROL.
+    session.write_text(base + "## TOAS:CONTROL\n\n/pwd\n", encoding="utf-8")
+    cli.run_step()
+    pwd_out = capsys.readouterr().out
+    assert "## TOAS:CONTROL\n\n### RESULT" in pwd_out
+
+    # Adopting the CONTROL /run output gives llm-input an uninterrupted assistant -> user RESULT exchange.
+    session.write_text(base + "## TOAS:CONTROL\n\n/run p1\n\n" + run_out, encoding="utf-8")
+    cli_session_commands.run_step(generate_override=lambda _w: {"role": "assistant", "content": "Done."})
+    capsys.readouterr()
+    events = read_log(str(toas_dir / "events.jsonl"))
+    lineage = message_lineage(events)
+    projected = project_llm_input_from_messages(lineage)
+    assert [msg["role"] for msg in projected] == ["user", "assistant", "user", "assistant"]
+    assert "### RESULT" in projected[2]["content"]
+    assert "ctrl-py" in projected[2]["content"]
+    assert all("TOAS:CONTROL" not in msg["content"] and "/run p1" not in msg["content"] for msg in projected)
+
+
+def test_non_executable_control_turn_renders_blank_user_turn(tmp_path, monkeypatch, capsys):
+    from toas import cli
+    from toas.graph import message_lineage, read_log
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    toas_dir = tmp_path / ".toas"
+    toas_dir.mkdir()
+    session = toas_dir / "session.md"
+    session.write_text("## TOAS:USER\n\nHello\n\n## TOAS:CONTROL\n\nOperator note.\n", encoding="utf-8")
+
+    cli.run_step()
+    out = capsys.readouterr().out
+    assert out == "## TOAS:USER\n\n\n\n"
+    lineage = message_lineage(read_log(str(toas_dir / "events.jsonl")))
+    assert [(m["role"], m["content"]) for m in lineage] == [
+        ("user", "Hello"),
+        ("control", "Operator note."),
+    ]
+
+
+def test_policy_init_and_unbounded_workspace_mode_with_cd(tmp_path, monkeypatch, capsys):
+    from toas import cli_session_commands
+    from toas.cli_policy_commands import run_cli_policy
+
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    workspace.mkdir()
+    outside.mkdir()
+    monkeypatch.chdir(workspace)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    run_cli_policy(["init"], print_fn=lambda *_a: None)
+
+    session = workspace / ".toas" / "session.md"
+    session.write_text(
+        "## TOAS:CONTROL\n\n"
+        "/workspace mode unbounded\n"
+        f"/cd {outside}\n\n"
+        "## TOAS:ASSISTANT\n\n"
+        "```yaml\n- tool_name: shell\n  args: {argv: [pwd]}\n```\n",
+        encoding="utf-8",
+    )
+    cli_session_commands.run_step(stream_stdout_enabled=False)
+    out = capsys.readouterr().out
+    assert "[OK] exec: exit=0" in out
+    assert str(outside.resolve()) in out
+
+    # A strict root-pinned hook (respect_unbounded=False default) still denies under unbounded mode.
+    (workspace / ".toas" / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "from toas.runtime.matchers import base_read_only_policy, require_workspace_paths\n"
+        "policy = base_read_only_policy().merge(\n"
+        "    ExecutableGrantPolicy(default=False, payload_hook=require_workspace_paths())\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    cli_session_commands.run_step(stream_stdout_enabled=False)
+    denied = capsys.readouterr().out
+    assert "grant policy payload_hook" in denied

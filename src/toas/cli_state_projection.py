@@ -116,7 +116,7 @@ def emit_batch_or_terminal(
     callbacks: StreamCallbacks,
 ) -> StepOutcome:
     approval_receipt = ""
-    if approval_grants is not None:
+    if approval_grants:
         receipt = make_result_node(
             f"[OK] Added session shell grants: {json.dumps(approval_grants)}",
             origin_role="control", origin_kind="slash_command", transcript_inert=False,

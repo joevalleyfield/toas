@@ -1,7 +1,7 @@
 # Executable Grant Policy And Matcher Development
 
 Status: CURRENT  
-Applies to: Ordinary assistant frontier execution of `shell`, `shell_script`, `python_script`, `powershell_script`, and `interpreter_script`.
+Applies to: Assistant frontier execution and automatic state `pending_tools` batches of `shell`, `shell_script`, `python_script`, `powershell_script`, and `interpreter_script`.
 
 ---
 
@@ -27,14 +27,18 @@ ordered, prefix-indexed policy of Python matchers.
    snapshot reflects submitted stdin and editor text and excludes closed
    channel turns and durable history absent from the submission. Without a
    supplied session context, the path is `None` and the turn tuple is empty.
-   The request's `context_accessor.read_file` stays within its declared
-   workspace roots even in unbounded tool workspace mode.
+   The request also exposes `workspace_mode` (`"strict"` or `"unbounded"`), and
+   `context_accessor.read_file` stays within its declared workspace roots even
+   in unbounded tool workspace mode.
 2. **Tri-State Decision Model**:
    Matchers return `True` (allow), `False` (deny), or `None` (abstain).
 3. **Fail-Closed by Default**:
    If no matcher yields an explicit decision, policy evaluation falls back to the configured `default` (typically `False`).
 4. **Authority Separation**:
-   Assistant tool calls are subject to policy evaluation; direct user intent execution (e.g. prompt `$ ...` shorthands) deliberately runs under user authority and bypasses assistant policy.
+   Assistant tool calls (ordinary assistant frontier calls and automatic state
+   `pending_tools` batches) are subject to policy evaluation; explicit operator
+   authority (`USER /run`, `CONTROL /run`, prompt `$ ...` shorthands, and state
+   `/approve`) bypasses `.toas/policy.py`.
 5. **Standard Python**:
    Policies are written in standard Python and run in-process with ordinary language semantics. There is no custom DSL to learn.
 
@@ -58,16 +62,19 @@ policy_module = "scripts/security_policy.py"
 ```
 
 When a policy module is active, it decides grants for ordinary assistant
-frontier calls. Without a module, shell and shell-script calls use the legacy
-`shell.allowed_commands` grants. A module can explicitly consult those grants
-with `legacy_shell_grants()`. State pending shell batches and CONTROL `/run`
-source references currently use the effective shell grants directly.
-Shell operations selected by an explicit USER `/run` use user authority.
+frontier calls and automatic state `pending_tools` batches (with `session_path`
+and `recent_turns` wired from the submitted transcript). Without a module, shell
+and shell-script calls use the legacy `shell.allowed_commands` grants. A module
+can explicitly consult those grants with `legacy_shell_grants()`. Both `USER
+/run` and `CONTROL /run` carry user authority (bypassing `.toas/policy.py` and
+rendering the assistant-authored plan's `### RESULT` under `## TOAS:USER`),
+and state `/approve` carries explicit human authority that executes pending
+batches even when `.toas/policy.py` would deny automatic execution.
 
 Run `toas policy init --dry-run` to preview the starter policy, or run
 `toas policy init` to write it to `.toas/policy.py`. The starter combines
-read-only command matchers, workspace path checks, Python AST validation, and
-the legacy shell grant adapter.
+read-only command matchers, workspace path checks (`require_workspace_paths(respect_unbounded=True)`),
+Python AST validation, and the legacy shell grant adapter.
 
 ### Export Contracts
 
@@ -178,6 +185,11 @@ TOAS includes a library of composable matchers for common security and operation
   Returns `True` if any sub-matcher allows; returns `False` if no sub-matcher allows but at least one denies; returns `None` if all abstain.
 - **`not_matcher(matcher: Matcher) -> Matcher`**  
   Inverts `True` to `False` and `False` to `True`; preserves `None`.
+
+### Payload Hooks
+
+- **`require_workspace_paths(respect_unbounded: bool = False) -> PayloadHook`**  
+  Denies (`False`) when `request.cwd` is outside `request.workspace_roots`, and abstains (`None`) otherwise. Remains strictly root-pinned by default; pass `respect_unbounded=True` (used by `toas policy init`) to abstain when `request.workspace_mode == "unbounded"`.
 
 ---
 

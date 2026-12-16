@@ -234,7 +234,7 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
             **run_context,
         )
 
-    if context.frontier_role == "user" and any(call.get("tool_name") in {"exec", "shell", "shell_script"} for call in plan):
+    if context.frontier_role in {"user", "control"} and any(call.get("tool_name") in {"exec", "shell", "shell_script"} for call in plan):
         nodes = step_mod._execute_plan_user_context(
             plan,
             origin_role="user",

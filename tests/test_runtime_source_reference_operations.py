@@ -651,3 +651,28 @@ def test_empty_candidate_plan_is_not_selectable():
             step_mod=EmptyStep,
             context=_ctx([{"role": "assistant", "content": "source"}, {"role": "user", "content": "/stage"}]),
         )
+
+
+def test_control_run_dispatches_shell_in_user_authority_and_user_lane():
+    class ControlShellStep(_Step):
+        @staticmethod
+        def _select_assistant_plan_candidates(**_kwargs):
+            return [{"kind": "plan", "value": [{"tool_name": "shell", "args": {"argv": ["uname"]}}]}]
+
+        @staticmethod
+        def _execute_plan_user_context(plan, *, origin_role, **_kwargs):
+            assert origin_role == "user"
+            return [{"role": "result", "content": "Linux", "origin_role": "user", "origin_kind": "user_shell", "projection_lane": "user", "payload": {"tool_name": "exec", "ok": True, "exit_code": 0}}]
+
+    base_ctx = _ctx([{"role": "assistant", "content": "source"}, {"role": "control", "content": "/run p1"}])
+    control_ctx = OperatorCommandContext(
+        execute=base_ctx.execute, events=base_ctx.events, working=base_ctx.working,
+        frontier_role="control", transcript=base_ctx.transcript, command_cwd=base_ctx.command_cwd,
+        previous_command_cwd=base_ctx.previous_command_cwd, workspace_mode=base_ctx.workspace_mode,
+        workspace_roots=base_ctx.workspace_roots, config=base_ctx.config, config_sources=base_ctx.config_sources,
+        already_executed_indices=base_ctx.already_executed_indices,
+    )
+    out = handle_source_reference_commands("run", ["p1"], step_mod=ControlShellStep, context=control_ctx)
+    assert len(out) == 1
+    assert out[0]["origin_role"] == "user"
+    assert out[0]["projection_lane"] == "user"

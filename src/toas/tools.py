@@ -383,8 +383,7 @@ def _build_execution_request(
         resolved_executable=launch.argv[0] if os.path.isabs(launch.argv[0]) else None,
         runtime_source=runtime_source,
         session_path=session.path if session is not None else None,
-        launch_argv=launch.argv,
-        env=MappingProxyType(launch.env),
+        launch_argv=launch.argv, env=MappingProxyType(launch.env), workspace_mode=_WORKSPACE_MODE,
     )
 
 

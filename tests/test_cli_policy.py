@@ -139,6 +139,39 @@ def test_run_cli_policy_init(tmp_path):
     loaded = load_executable_policy(out_file)
     assert loaded.payload_hook is not None
     assert loaded.evaluate(["ls"]).allowed is True
+    assert "require_workspace_paths(respect_unbounded=True)" in out_file.read_text(encoding="utf-8")
+
+
+def test_run_cli_policy_init_respects_unbounded_workspace_mode(tmp_path):
+    from toas import tools
+    from toas.runtime.policy_loader import load_executable_policy
+
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    workspace.mkdir()
+    outside.mkdir()
+    out_file = workspace / ".toas" / "policy.py"
+    run_cli_policy(["init", "--output", str(out_file)], print_fn=lambda *_a: None)
+    loaded = load_executable_policy(out_file)
+
+    [strict_res] = tools.execute_plan(
+        [{"tool_name": "shell", "args": {"argv": ["ls"], "cwd": str(outside)}}],
+        default_shell_cwd=str(workspace),
+        workspace_roots=[str(workspace)],
+        workspace_mode="strict",
+        executable_grant_policy=loaded,
+    )
+    assert strict_res["ok"] is False
+    assert "outside workspace" in strict_res["error"]
+
+    [unbounded_res] = tools.execute_plan(
+        [{"tool_name": "shell", "args": {"argv": ["ls"], "cwd": str(outside)}}],
+        default_shell_cwd=str(workspace),
+        workspace_roots=[str(workspace)],
+        workspace_mode="unbounded",
+        executable_grant_policy=loaded,
+    )
+    assert unbounded_res["ok"] is True
 
 
 def test_dispatch_main_policy(tmp_path):

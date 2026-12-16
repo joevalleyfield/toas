@@ -141,6 +141,8 @@ Transcript lane semantics:
 - `TOAS:USER` and `TOAS:ASSISTANT` are message lanes.
 - `TOAS:CONTROL` is an operator-command lane for slash-command/frontier control work (for example `/help`, `/config`, `/prompt`) and is durable in history.
 - `TOAS:CONTROL` content is excluded from LLM input projection; it is visible for operator mechanics/history but not treated as user/assistant model-turn content.
+- `TOAS:CONTROL /run` carries user authority (same as `USER /run`, bypassing `.toas/policy.py` for shell/executable tools) and renders the assistant-authored plan's `### RESULT` under `## TOAS:USER` so adopting it exposes an uninterrupted `assistant proposal -> user RESULT` exchange in `toas llm-input`. Ordinary `TOAS:CONTROL` commands render acknowledgements/results under `## TOAS:CONTROL`.
+- Non-executable `TOAS:CONTROL` turns project a blank `## TOAS:USER` turn.
 - inert regions (`[[inert]]...[[/inert]]`, ```inert ... ```) dud command/call extraction in control lane the same way they do in user lane.
 
 Inline transcript subchannels:

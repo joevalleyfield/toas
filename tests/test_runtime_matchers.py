@@ -229,7 +229,30 @@ def test_payload_validators(tmp_path):
     ) is False
     assert ws_check(
         ExecutionRequest(
+            tool_name="shell", argv=("ls",), cwd=tmp_path.parent,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            workspace_mode="unbounded",
+        )
+    ) is False
+    assert ws_check(
+        ExecutionRequest(
             tool_name="shell", argv=("ls",), cwd=tmp_path,
             env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+        )
+    ) is None
+
+    unbounded_check = require_workspace_paths(respect_unbounded=True)
+    assert unbounded_check(
+        ExecutionRequest(
+            tool_name="shell", argv=("ls",), cwd=tmp_path.parent,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            workspace_mode="strict",
+        )
+    ) is False
+    assert unbounded_check(
+        ExecutionRequest(
+            tool_name="shell", argv=("ls",), cwd=tmp_path.parent,
+            env_overrides={}, workspace_roots=(tmp_path,), context_accessor=accessor, intent=None,
+            workspace_mode="unbounded",
         )
     ) is None

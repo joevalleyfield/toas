@@ -2446,7 +2446,7 @@ def test_step_runtime_helper_route_frontier_consequence_path_control_without_can
     )
 
     assert should_return_early is False
-    assert consequences == []
+    assert consequences == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
 
 
 def test_should_project_assistant_single_shell_helper():

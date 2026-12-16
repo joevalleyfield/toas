@@ -12,11 +12,7 @@ from ..config import OperatorConfig, apply_overrides, config_from_discovered_pat
 from ..graph import normalize_tool_plan
 from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 from ..tools_cluster.rendering import active_spill_policy
-from ..transcript import (
-    _lcp,
-    _normalize_anchor_index,
-    _normalize_bind_index,
-)
+from ..transcript import _lcp, _normalize_anchor_index, _normalize_bind_index
 from .action_plan import ActionPlan
 from .environment_policy import active_provenance_env
 from .executable_fence_lanes import parse_script_exec_fence
@@ -34,10 +30,7 @@ from .operator_command_registry import get_default_operator_command_registry
 from .operator_config_endpoint_ops import endpoint_declaration_update
 from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
-from .reconciliation_handoff import (
-    ReconciliationDiagnostics,
-    ReconciliationHandoff,
-)
+from .reconciliation_handoff import ReconciliationDiagnostics, ReconciliationHandoff
 from .result_nodes import make_result_node, validate_result_node
 
 logger = logging.getLogger(__name__)
@@ -89,10 +82,10 @@ def _resolve_execution_dependencies(
         return generate_fn, execute
 
     def execute_fn(_working, plan):
-        executable_policy = resolve_executable_grant_policy(
-            workspace_root=command_cwd,
-            config=config,
-        )
+        policy_root = command_cwd if (
+            not workspace_roots or any(Path(command_cwd).resolve() == Path(r).resolve() for r in workspace_roots)
+        ) else workspace_roots[0]
+        executable_policy = resolve_executable_grant_policy(workspace_root=policy_root, config=config)
         return step_mod._execute_plan(
             plan,
             origin_role=_working[-1]["role"] if _working else "assistant",
@@ -765,7 +758,6 @@ def _branch_workspace_scope_from_direct_declarations(
             elif len(args) == 3 and args[1] == "mode" and args[2] in {"strict", "unbounded"}:
                 mode, applied = args[2], True
     return mode, roots, applied
-
 
 
 def _stabilize_lcp_for_assistant_tail_replay(*, nodes: list[dict], bound_log: list[dict], lcp_index: int) -> int:
@@ -1583,7 +1575,10 @@ def _allows_generation_preview(candidate: dict) -> bool:
 
 
 def _handle_user_generation_fallback(*, step_mod, frontier: dict, consequences: list[dict], candidates: list[dict], working: list[dict], config, generate) -> bool:
-    if candidates or frontier["role"] != "user":
+    if candidates:
+        return False
+    if frontier["role"] == "control":
+        consequences.append({"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}})
         return False
     guarded = step_mod._generation_guard_result(working=working, config=config)
     if guarded is not None:
@@ -1650,7 +1645,6 @@ def _build_run_step_frontier_context(*, step_mod, transcript: str, log: list[dic
     )
     _log_run_step_frontier_context(handoff, log=log)
     return handoff
-
 
 
 def _preview_content(node: dict | None) -> str | None:
@@ -2062,7 +2056,6 @@ def _decorate_step_telemetry(
         config=config,
     )
     return decorated_new, decorated_consequences
-
 
 
 def _frontier_has_callable_intent(*, step_mod, frontier: dict | None, working: list[dict], config) -> bool:
