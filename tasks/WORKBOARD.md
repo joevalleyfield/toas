@@ -9,25 +9,21 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Settled the
-  [distilled handoff](open/261214-model-input-reasoning-roundtrip.md#distilled-handoff-measurement)
-  obligation in `261214-model-input-reasoning-roundtrip`: on local Qwen 4 A3B
-  Q8_K_XL, replacing a verbose `/compact` handoff with an operator-reviewed
-  distillation informed by `toas reasoning` via `toas session continue --handoff`
-  cut cold prompt tokens by 30.5%–36.5% (`2,352–2,382` vs `3,414–3,704`) and
-  eliminated a first-step read-only stall when `/compact` left reasoning-only
-  symlink semantics open. Decided (cycle) to add no new runtime distillation
-  machinery; cross-route transfer and opaque items stay open in
-  [remaining work](open/261214-model-input-reasoning-roundtrip.md#remaining-work).
-
-- **Next queued slice:** Run a bounded design-metric debt burn-down slice on
-  `src/toas/runtime/state_step.py` (or `step_runtime.py`) to clear the 3.4%
-  pre-release gate before the next release review, or pick the next ready
-  operator-facing slice from the open queue.
+- **Current triage:** Closed [state stream artifact capture](closed/261216-state-stream-artifact-capture.md).
+  State-step now records the artifacts written by the shell executor. Previously
+  an approved pending script could append a rendered summary to stdout and
+  point stderr at an empty spill. Fresh CLI replays verified both append
+  directions, file overwrite, durable descriptors, and artifact contents in
+  the next request preview.
+- **Next queued slice:** Check the live callers of pending-batch and
+  user-consolidation failure handling in `src/toas/runtime/state_step.py`.
+  Share error normalization and journaling where the callers need the same
+  contract. Preserve their execution authority, progress, and record order.
+  If the overlap is limited to inactive paths, choose a bounded slice in
+  `step_runtime.py` with a normal entry point.
 - **Design-metric debt burn-down (pre-release gate):** Release review is below
-  threshold (1d since `0.0.7.0`), while the 3.4% design-metric gate remains
-  open (`487.95` vs target `<= 474.78`, `0.72%` reduced, `13.17` to shed; top
-  debt files: `state_step.py`, `step_runtime.py`, `graph.py`).
+  threshold since `0.0.7.0`. This slice reduced total debt from `487.95` to
+  `484.99`. The release gate needs `10.21` more points to reach `474.78`.
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
