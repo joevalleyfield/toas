@@ -10,59 +10,31 @@ keywords: transcript, runtime, follow-on, continuation, successor, contract, cod
 
 # Successor Binding And Continuation Probes
 
-Define transcript-facing human names and explicit references backed by
-canonical identity, so users and editor or CLI surfaces can select a turn
-without relying on cursor state or hidden global selection state. Human naming,
-LCP comparison, and model-facing identification have separate contracts;
-inference-profile defaults remain open.
+## Scope & Disposition (`#codex-gone-wild`)
 
-## Motivation
+Originally filed as `260825-visible-transcript-turn-ids` to design visible
+transcript turn handles and references. Starting 2026-12-03, autonomous cycles
+derailed this file into a multi-week probe of `session_successor` binding,
+sibling interleaving, rollover, retries, and synthetic prefix ties, while the
+actual visible turn ID / decorator work shipped separately under closed
+children (`261104-visible-turn-ids-and-compact-headers`,
+`261107-dense-turn-namespaces`, `261213-model-facing-turn-message-ids`, and
+related decorator tasks).
 
-Successor construction can recognize the latest valid handoff by walking
-backward from the transcript frontier. Selecting an older valid handoff is a
-useful fork affordance, but making that selection robust across Vim, CLI, and
-other editors needs a visible, user-addressable turn identity.
+**Landed from this thread:**
+- Returning-successor prefix alignment, zero-match first-step virtual-root
+  scoping, and sibling scalar-policy isolation (2026-12-13).
+- Prefix-tie disambiguation and pre-effect refusal stopgap (`a924ad9c`; future
+  broken-journal duplicate-sibling checks belong at the graph/journal integrity
+  boundary — see `261216-journal-duplicate-sibling-integrity`).
+- Journal-authoritative historical handoff continuation via
+  `toas session continue --handoff <message_id>` / `:ToasContinue --handoff`
+  (`82c8f801`, `d150c643`).
+- Bound-lineage frontier alignment on unadopted retries (`f12c4898`).
 
-Human decoration supports reading and reference authoring. Some model packets
-need canonical identification or reference-content inclusion. Display choices
-must not silently choose an inference profile or become graph-parent authority.
-
-## Open Shape
-
-- choose the visible syntax and placement without changing ordinary transcript
-  readability;
-- define whether IDs are stable event IDs, compact turn labels, or a separate
-  transcript-local display identity;
-- define how IDs survive branching, transcript edits, reconciliation, and
-  successor replay;
-- define how retained references carry targets after their definitions leave
-  the visible transcript, including save/reopen and reconstruction behavior;
-- define a source-preserving reference-aware LCP comparison form separately
-  from model-facing marker projection and visibility cleanup;
-- define profile-dependent identification and content-inclusion behavior
-  without selecting a universal model-input default prematurely;
-- define editor-neutral selection arguments and validation for operations such
-  as choosing an older handoff;
-- ensure selecting a turn is carried in the operation call and never persisted
-  as a global current selection.
-
-## Non-Goals For Inception
-
-- changing the canonical event graph or message-event identity model;
-- adopting a model-input identification default before its profile contract
-  and stable allocation behavior are specified;
-- adding cursor state, selected-node state, or an ambient editor selection to
-  durable history;
-- implementing every older-handoff operation that may eventually consume the
-  affordance.
-
-## Exit Criteria
-
-A human naming/reference representation, retained-target lifecycle, comparison
-form, branching/editing behavior, and stateless selection contract are
-documented and tested. At least one consumer can pass an explicit turn identity
-without creating global selection state. Model input follows an explicitly
-defined packet policy rather than inheriting human decoration choices.
+Remaining triage of the original visible turn IDs scope moves to
+`261216-continue-visible-transcript-turn-ids`. This record is retained as
+historical evidence and closed.
 
 ## Progress
 
@@ -992,4 +964,8 @@ Re-verified settled contract 2b with fresh `TOAS_RPC_MODE=off` CLI replays acros
 - **Regression tests added (`tests/test_runtime_session_rotation.py`):**
   - `test_warm_successor_interleaved_unadopted_retry_audits_submitted_frontier` (parametrized over `sibling_before_first` and `shell` / `pwd`)
   - `test_historical_handoff_interleaved_unadopted_retry_audits_submitted_frontier` (parametrized over `shell` / `pwd`)
-- Scope remaining in this task: visible turn IDs / handles and model-packet policy.
+- Scope remaining in this task: none; successor-binding and continuation slices are landed, and remaining visible-turn-IDs triage moves to `261216-continue-visible-transcript-turn-ids`.
+
+## Release Note
+
+Hardened `session_successor` continuation across sibling interleaving, explicit historical handoffs (`toas session continue --handoff <message_id>` / `:ToasContinue --handoff`), and unadopted bound-lineage retries. Also added a temporary pre-effect refusal guard when distinct durable parents tie on equal-length prefixes.
