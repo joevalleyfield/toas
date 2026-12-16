@@ -104,7 +104,9 @@ Primary CLI surfaces include:
 - intent inspection: `toas intents`
 - prompt surfaces: `toas prompts [prefix]` browses assets and
   `toas prompt <ref> [--mode <direct|mimic>] [--constraint <name> ...]` renders an asset
-- continuation: `toas session continue` and Vim `:ToasContinue`
+- continuation: `toas session continue [--handoff <message_id>]` and Vim
+  `:ToasContinue [--handoff <message_id>]`. See the
+  [continuation guide](compaction-projections.md#continue-from-a-recorded-handoff).
 - session host lifecycle: `toas host serve [--owner-pid <pid>] [--session <path>]`, `toas host stop [--workdir <path>] [--owner-kind <editor|shell>] [--owner-id <id>]`
 - daemon compatibility transport: `toas daemon start|stop|status`
 - backend lifecycle: `toas backend start|stop|restart|status` (currently daemon RPC backed; runtime-owned local lifecycle is tracked under `260614-runtime-owned-backend-lifecycle-architecture`)

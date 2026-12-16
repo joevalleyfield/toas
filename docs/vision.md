@@ -83,9 +83,9 @@ Execution contract:
 - A frontier `/run` references executable source in the latest prior assistant
   turn. `/replay` selects historical callable intent.
 - Projection targeting (`transcript [head_id]`, `llm-input [head_id]`) is read-only and does not redirect subsequent `step`.
-- Resuming from a lineage is projection plus an explicit operator redirect
-  (`toas transcript <head_id> > <session_path>`), not a separate writeback
-  surface.
+- An operator can resume an edited projection by submitting it as the working
+  transcript. Explicit continuation from a recorded handoff creates a separate
+  transcript and records its lineage from the selected journal message.
 - `history [limit]` is the current root-to-head lineage view over the shared implicit anchor slice, not a mixed head-listing/event-summary surface.
 - Projection targeting should remain explicit. Split or
   archived storage must not silently widen a surface from warm-history

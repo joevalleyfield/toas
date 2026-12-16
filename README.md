@@ -96,6 +96,12 @@ toas spill telemetry            # aggregate spill and reread statistics
 toas transcript <head_id> > .toas/session.md   # explicit lineage switch
 ```
 
+To continue from a recorded `/compact` handoff, run
+`toas session continue --handoff <message_id> --name <session_name>`, or use
+`:ToasContinue --handoff <message_id>` in Vim. The handoff and its policy come
+from the workspace journal. See the
+[continuation guide](docs/compaction-projections.md#continue-from-a-recorded-handoff).
+
 In-transcript operator commands: `/prompt <ref>` (shortcuts: `default`,
 `code-fences`, `state-swe`, `state-triage`), `/compact [--verbose]`,
 `/concept-graph`, `/replay`, `/extract`, `/lens`, and `/help`. See

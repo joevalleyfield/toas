@@ -971,3 +971,8 @@ and opened the expected successor. Exercised the visible prompt from
 Historical continuation does not expire a presentation hint's spill
 references. Scope remaining includes visible turn IDs/handles, model-packet
 policy, and any current reproduction of the separate retry-audit gap.
+
+The [operator continuation guide](../../docs/compaction-projections.md#continue-from-a-recorded-handoff)
+shows how to find the exact ID, preview, and create the successor. The primary
+checkout replayed the missing-predecessor, edited-hint, sibling, verbose,
+wire-model, and Vim host cases against the integrated implementation.

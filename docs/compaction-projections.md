@@ -111,8 +111,10 @@ continuation request.
 
 When you return to a successor after stepping a sibling, ordinary step
 reuses a uniquely better matching prefix from the submitted transcript.
-A registered successor whose first step matches no turns starts at the
-virtual root. The successor relationship records creation provenance.
+The successor relationship records creation provenance. A default successor
+whose first step matches no turns starts at the virtual root. An explicit
+historical successor starts from its recorded handoff when there is no
+accepted successor prefix.
 
 Rotation safety is conservative:
 
@@ -121,7 +123,9 @@ Rotation safety is conservative:
 | predecessor ends in a valid `/compact` handoff at a safe boundary | continuation may proceed |
 | generation/run is active or cancelling | refuse without mutation |
 | execution queue is pending, running, blocked, or awaiting approval | refuse without mutation |
-| predecessor is missing, outside the workspace, or lacks the transcript-local handoff | refuse without mutation |
+| predecessor is missing or lacks the transcript-local handoff in default continuation | refuse without mutation |
+| predecessor hint is outside the workspace | refuse without mutation |
+| explicit handoff ID cannot be resolved to a recorded handoff in the workspace's active journal | refuse without mutation |
 | name prompt is cleared | cancel without creating or selecting a successor |
 | successor filename already exists | choose the next numeric suffix; never overwrite |
 | durable journal transition fails | remove the prepared successor and retain the predecessor selection |
@@ -130,28 +134,39 @@ The CLI offers the same continuation. Omit `--name` to print a suggested
 name and path.
 
 ```text
-toas session continue [--predecessor <transcript_path>] [--name <session_name>] [--ignore-preceding-graph] [--exclude-tail]
+toas session continue [--handoff <message_id>] [--predecessor <transcript_path>] [--name <session_name>] [--ignore-preceding-graph] [--exclude-tail]
 ```
 
-With multiple handoffs, continuation scans the predecessor transcript for the
-latest handoff. `--predecessor` chooses the source file, while the successor
-record takes its parent from the current journal lineage. `--exclude-tail`
-trims turns after the chosen handoff.
+Default continuation scans the predecessor transcript for its latest handoff
+and uses the current journal lineage for the recorded parent. In this mode,
+`--predecessor` chooses the source transcript and `--exclude-tail` trims
+turns after the chosen handoff.
 
-To inspect an earlier handoff without selecting a different lineage, use
-`toas transcript <message_id>`. Saving that projection and using it as the
-predecessor can render the older handoff while linking the successor to the
-newer lineage. To continue on the older branch, save the projection to a
-separate transcript and append a `## TOAS:USER` turn containing `/pwd`.
-Run both commands from the workspace root without stepping another branch
-between them.
+### Continue from a recorded handoff
+
+Find the complete assistant message ID of a `/compact` handoff in
+`toas history` or `toas graph`. Inspect the recorded turn with
+`toas transcript <message_id>`, then preview and create the successor in
+that workspace.
 
 ```text
-toas step --session .toas/older.md
-toas session continue --predecessor .toas/older.md --name older-branch
+toas session continue --handoff <message_id>
+toas session continue --handoff <message_id> --name older-branch
 ```
 
-After a successful continuation, TOAS can remove scratch spills referenced
+The preview and creation both report the resolved ID. The successor inherits
+the selected handoff's replay, effective session policy, and model selection.
+The replay stops at that handoff. Restoration reads are staged for review.
+An optional `--predecessor` supplies a path within the workspace for directory,
+title, and newline style. If the file is absent, continuation can still use
+the journal and create the successor in that directory. Without a hint, the
+CLI uses the configured transcript location.
+
+In Vim, use `:ToasContinue --handoff <message_id>`. The current buffer path
+supplies the presentation hint. The name prompt shows the handoff ID, and Vim
+opens the new transcript after creation.
+
+After a successful default continuation, TOAS can remove scratch spills referenced
 only by the predecessor and unreferenced scratch spills older than 14 days.
 It protects spill references in the successor and other current working
 transcripts, including configured and bound paths and `.toas/session*.md`.
