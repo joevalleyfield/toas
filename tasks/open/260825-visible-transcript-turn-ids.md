@@ -413,7 +413,8 @@ resolve the ancestry of accepted turns. Edits to previously aligned content
 branch at the accepted prefix, and an exposed frontier action retains its
 ordinary meaning. An explicit request to continue from a historical handoff
 creates a separate successor while preserving the predecessor and its history.
-The source of the new successor's seed remains an open decision.
+The operator selected the workspace journal as the source of the new
+successor's seed in the [December 15 decisions](#operator-decisions-on-ties-retries-and-historical-source-2026-12-15).
 
 An operator inspecting the first of two adopted handoffs should be able to
 continue from it in one operation. An explicit request needs one validated
@@ -465,16 +466,18 @@ successor. For the recorded H1/H2 fixture, continuing from H1 carries
 Inspect the successor's staged policy, the first step's effective grants,
 and their lineage sources together.
 
-### Remaining operator decision
+### Source contract decision history
 
-- Confirm the source contract for an explicit target. Choose between a
+- The original question was whether to use a
   workspace-journal target that can produce a successor without the original
   source file, and an explicit predecessor path whose saved prefix must
   match the target's durable evidence. The path currently supplies a title,
   directory, newline convention, and replay turns. An implementation needs
   a declared source for those fields and a rule for edited source. The
   canonical request identity is independent of the eventual CLI option
-  spelling and human turn-label syntax.
+  spelling and human turn-label syntax. The operator settled this in favor of
+  the workspace journal; optional predecessor information supplies presentation
+  hints only.
 
 ### Baseline checks — 2026-12-03
 
@@ -871,3 +874,51 @@ remains open.
 1. **Ambiguous equal-length prefix ties (2a — Option 3):** Use unambiguous disambiguators first (such as matching `session_successor` registration / transcript path evidence, while being careful not to give path undue authority over transcript content), and refuse before effects naming the tied candidate IDs if multiple distinct durable parents still tie.
 2. **Retries after unadopted output & shell audit (2b):** Never block repeated command execution; extra `tool_request`/`tool_result` audit records must not prevent re-execution, and additional runs should append their own audit records (fixing the warm registered-successor retry gap where audit was skipped). Formally accept best-effort (at-least-once) external effects across mid-command crashes.
 3. **Explicit historical handoff source contract (2c — Option 1):** Journal-authoritative — build the successor's replay and policy lineage directly from the canonical handoff ID in the workspace journal even without a matching predecessor file (using optional predecessor-path hints or workspace defaults for directory, newline style, and title). Requiring a matching predecessor-file prefix (Option 2) is rejected.
+
+### Cycle verification of ties and retries — 2026-12-15
+
+Verified at `54878222` plus the documentation-only `465f33bb`. An
+ordinary step with two equally good legacy parents still executes the
+submitted shell frontier, even though the agreed contract requires refusal
+before effects. In an empty workspace, create this `.toas/events.jsonl`:
+
+```jsonl
+{"id":"n1","parent":"n0","role":"user","content":"Returning prefix."}
+{"id":"n2","parent":"n1","role":"assistant","content":"One later branch."}
+{"id":"n3","parent":"n0","role":"user","content":"Returning prefix."}
+{"id":"n4","parent":"n3","role":"assistant","content":"Another later branch."}
+{"id":"n5","parent":"n0","role":"user","content":"Incumbent sibling."}
+```
+
+Save this as `.toas/session.md` and run `TOAS_RPC_MODE=off toas step`:
+
+```markdown
+## TOAS:USER
+
+Returning prefix.
+
+## TOAS:USER
+
+$ printf 'ran\n' >> tie-effects.txt
+```
+
+Observed: `[OK] exec: exit=0`, one line in `tie-effects.txt`, two new
+messages starting under `n0`, and a request/result pair. Next engineering
+action (decided in cycle): disambiguate using eligible path or successor
+evidence, then refuse an unresolved tie between distinct parents before
+effects. This fixture should name `n1` and `n3` in the refusal and preserve
+the transcript and journal bytes, with no output file or model request.
+Keep the same-parent control in
+[`test_ordinary_step_uses_only_unambiguous_better_prefix`](../../tests/test_runtime_session_rotation.py).
+
+The simple warm retry reproduced a different outcome from the older
+concurrent run. Using the
+[standalone CLI fixture](#standalone-cli-replay), append a new USER turn
+ending in `$ printf 'ran\n' >> retry-effects.txt` immediately after
+continuation. Run `toas step --session .toas/session-carry.md` twice in
+separate processes without adopting stdout. The first run emitted a
+successful result and appended five messages and one tool audit pair.
+The second run emitted success, appended a second line to the file and a
+second audit pair attached to the original shell turn, and added no message.
+Both runs preserved the authored files and prior journal prefix. Leave the
+old concurrent seam separate until a current replay demonstrates it.
