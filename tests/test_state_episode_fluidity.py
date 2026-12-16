@@ -261,6 +261,44 @@ def test_state_step_shell_grants_are_branch_isolated(tmp_path, monkeypatch):
     assert "disallows command: uname" in (out.rendered_text or "")
 
 
+def test_approve_captures_redirected_streams_from_tool_payload(tmp_path, monkeypatch):
+    events_path, session_path = _setup_session(tmp_path, monkeypatch)
+    (tmp_path / "artifacts").mkdir()
+    stdout_path = tmp_path / "artifacts" / "out.log"
+    stdout_path.write_text("existing\n", encoding="utf-8")
+    transcript = (
+        "## TOAS:STATE [[alpha]]\n\n"
+        "state:\n  goal: Inspect redirected streams\n"
+        "pending_tools:\n"
+        "- tool_name: shell_script\n"
+        "  args:\n"
+        "    script: |\n"
+        "      printf 'build stdout\\n'\n"
+        "      printf 'build stderr\\n' >&2\n"
+        "  out: artifacts/out.log\n"
+        "  err: scratch\n"
+        "  append_out: true\n\n"
+        "## TOAS:CONTROL\n\n/approve\n"
+    )
+    session_path.write_text(transcript, encoding="utf-8")
+
+    result = run_step(session_path=str(session_path))
+
+    assert stdout_path.read_text(encoding="utf-8") == "existing\nbuild stdout\n"
+    assert session_path.read_text(encoding="utf-8") == transcript
+    records = [json.loads(line) for line in events_path.read_bytes().splitlines()]
+    outcome = next(record for record in records if record.get("kind") == "state_tool_result")
+    assert outcome["status"] == "completed"
+    captures = outcome["captured_artifacts"]
+    assert [capture["label"] for capture in captures] == ["out.log", "stderr"]
+    stdout, stderr = [capture["descriptor"] for capture in captures]
+    payload = outcome["result"][0]["payload"]
+    assert (stdout["id"], stdout["path"]) == (payload["out_block_id"], payload["out_target"])
+    assert (stderr["id"], stderr["path"]) == (payload["err_block_id"], payload["err_target"])
+    assert (tmp_path / stderr["path"]).read_text(encoding="utf-8") == "build stderr\n"
+    assert stderr["path"] in (result.rendered_text or "")
+
+
 def test_approve_directive_grants_pending_shell_commands_and_executes_batch(tmp_path, monkeypatch):
     events_path, session_path = _setup_session(tmp_path, monkeypatch)
     session_path.with_name("config.toml").write_text('[shell]\nallowed_commands = ["echo"]\n', encoding="utf-8")

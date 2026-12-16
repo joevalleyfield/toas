@@ -360,6 +360,30 @@ def _apply_captured_artifacts_from_records(records: list[dict[str, Any]], state:
     return new_state
 
 
+def _redirect_state_tool_outputs(
+    result: Any, call: dict[str, Any], workspace_root: Path | None,
+) -> list[dict[str, Any]]:
+    """Resolve redirection on the execution payload of each result."""
+    from ..tools_cluster.execution import apply_io_redirection
+
+    outputs: list[dict[str, Any]] = []
+    for item in result if isinstance(result, list) else [result]:
+        if not isinstance(item, dict):
+            continue
+        payload = item.get("payload")
+        # An already redirected tool result can be wrapped in a transcript
+        # node. Carry the original stream data and redirect flags together.
+        output = (
+            payload
+            if isinstance(payload, dict) and (payload.get("out_redirected") or payload.get("err_redirected"))
+            else item
+        )
+        apply_io_redirection(output, call, workspace_root=workspace_root)
+        outputs.append(output)
+
+    return outputs
+
+
 def _capture_fence_io_artifacts(
     *,
     call: dict[str, Any],
@@ -367,127 +391,56 @@ def _capture_fence_io_artifacts(
     state: dict[str, Any],
     workspace_root: Path | None,
 ) -> tuple[dict[str, Any], bool, list[dict[str, Any]]]:
+    from ..tools_cluster.execution import io_destinations
+
+    destinations = io_destinations(call)
+    if not destinations:
+        return state, False, []
+
+    outputs = _redirect_state_tool_outputs(result, call, workspace_root)
+    args = call.get("args")
+    args = args if isinstance(args, dict) else {}
     captured: list[dict[str, Any]] = []
-    modified = False
-    current_state = state
-
-    out_dest = call.get("out") or (call.get("args", {}).get("out") if isinstance(call.get("args"), dict) else None)
-    err_dest = call.get("err") or (call.get("args", {}).get("err") if isinstance(call.get("args"), dict) else None)
-
-    if not out_dest and not err_dest:
-        return current_state, modified, captured
-
-    from ..tools_cluster.execution import apply_io_redirection
-
-    applied = False
-    if isinstance(result, dict):
-        apply_io_redirection(result, call, workspace_root=workspace_root)
-        applied = True
-    elif isinstance(result, list):
-        for item in result:
-            if isinstance(item, dict):
-                apply_io_redirection(item, call, workspace_root=workspace_root)
-                applied = True
-
-    if out_dest:
-        append_out = bool(
-            call.get("append_out")
-            or (call.get("args", {}).get("append_out") if isinstance(call.get("args"), dict) else False)
-        )
-        redirected_item = result if isinstance(result, dict) else (next((x for x in result if isinstance(x, dict) and x.get("out_block_id")), None) if isinstance(result, list) else None)
-        if redirected_item and redirected_item.get("out_block_id"):
-            block_id = redirected_item["out_block_id"]
-            target_path = redirected_item["out_target"]
+    for stream, key, extract in (
+        ("stdout", "out", _extract_tool_result_content),
+        ("stderr", "err", _extract_tool_result_stderr),
+    ):
+        dest = destinations.get(stream)
+        if not dest:
+            continue
+        block_key, target_key = f"{key}_block_id", f"{key}_target"
+        redirected = next((output for output in outputs if output.get(block_key)), None)
+        if redirected is not None:
+            block_id, target_path = redirected[block_key], redirected[target_key]
         else:
-            raw_stdout = (
-                result.get("stdout")
-                if isinstance(result, dict) and "stdout" in result
-                else _extract_tool_result_content(result)
-            )
-            stdout_content: str = raw_stdout if isinstance(raw_stdout, str) else str(raw_stdout or "")
-            block_id = f"ib_{sha256(stdout_content.encode('utf-8')).hexdigest()[:16]}"
-            if out_dest == "scratch":
-                target_path = f".toas/scratch/{block_id}.txt"
-                if not applied:
-                    _write_scratch_artifact(workspace_root, block_id, stdout_content)
-            else:
-                target_path = out_dest
-                if not applied:
-                    dest_path = (workspace_root / out_dest) if workspace_root and not Path(out_dest).is_absolute() else Path(out_dest)
+            raw_text = result[stream] if isinstance(result, dict) and stream in result else extract(result)
+            content = raw_text if isinstance(raw_text, str) else str(raw_text or "")
+            block_id = f"ib_{sha256(content.encode('utf-8')).hexdigest()[:16]}"
+            target_path = f".toas/scratch/{block_id}.txt" if dest == "scratch" else dest
+            if not outputs:
+                if dest == "scratch":
+                    _write_scratch_artifact(workspace_root, block_id, content)
+                else:
+                    dest_path = Path(dest)
+                    if workspace_root and not dest_path.is_absolute():
+                        dest_path = workspace_root / dest_path
+                    append_key = f"append_{key}"
+                    mode = "a" if call.get(append_key) or args.get(append_key) else "w"
                     dest_path.parent.mkdir(parents=True, exist_ok=True)
-                    mode = "a" if append_out else "w"
-                    with dest_path.open(mode, encoding="utf-8") as f:
-                        f.write(stdout_content)
+                    with dest_path.open(mode, encoding="utf-8") as file:
+                        file.write(content)
 
-        if out_dest == "scratch":
-            label = "stdout"
-        elif out_dest.startswith("artifacts/"):
-            label = out_dest[len("artifacts/"):]
-        elif out_dest.startswith("artifacts."):
-            label = out_dest[len("artifacts."):]
+        if dest == "scratch":
+            label = stream
+        elif dest.startswith(("artifacts/", "artifacts.")):
+            label = dest[len("artifacts/"):]
         else:
-            label = Path(out_dest).name
-        target = "artifacts"
-        descriptor = {
-            "id": block_id,
-            "label": label,
-            "path": target_path,
-            "ref": target_path,
-        }
-        current_state = inject_artifact_into_state(current_state, label, target, descriptor)
-        modified = True
-        captured.append({"label": label, "target": target, "descriptor": descriptor})
+            label = Path(dest).name
+        descriptor = {"id": block_id, "label": label, "path": target_path, "ref": target_path}
+        state = inject_artifact_into_state(state, label, "artifacts", descriptor)
+        captured.append({"label": label, "target": "artifacts", "descriptor": descriptor})
 
-    if err_dest:
-        append_err = bool(
-            call.get("append_err")
-            or (call.get("args", {}).get("append_err") if isinstance(call.get("args"), dict) else False)
-        )
-        redirected_item = result if isinstance(result, dict) else (next((x for x in result if isinstance(x, dict) and x.get("err_block_id")), None) if isinstance(result, list) else None)
-        if redirected_item and redirected_item.get("err_block_id"):
-            block_id = redirected_item["err_block_id"]
-            target_path = redirected_item["err_target"]
-        else:
-            raw_stderr = (
-                result.get("stderr")
-                if isinstance(result, dict) and "stderr" in result
-                else _extract_tool_result_stderr(result)
-            )
-            stderr_content: str = raw_stderr if isinstance(raw_stderr, str) else str(raw_stderr or "")
-            block_id = f"ib_{sha256(stderr_content.encode('utf-8')).hexdigest()[:16]}"
-            if err_dest == "scratch":
-                target_path = f".toas/scratch/{block_id}.txt"
-                if not applied:
-                    _write_scratch_artifact(workspace_root, block_id, stderr_content)
-            else:
-                target_path = err_dest
-                if not applied:
-                    dest_path = (workspace_root / err_dest) if workspace_root and not Path(err_dest).is_absolute() else Path(err_dest)
-                    dest_path.parent.mkdir(parents=True, exist_ok=True)
-                    mode = "a" if append_err else "w"
-                    with dest_path.open(mode, encoding="utf-8") as f:
-                        f.write(stderr_content)
-
-        if err_dest == "scratch":
-            label = "stderr"
-        elif err_dest.startswith("artifacts/"):
-            label = err_dest[len("artifacts/"):]
-        elif err_dest.startswith("artifacts."):
-            label = err_dest[len("artifacts."):]
-        else:
-            label = Path(err_dest).name
-        target = "artifacts"
-        descriptor = {
-            "id": block_id,
-            "label": label,
-            "path": target_path,
-            "ref": target_path,
-        }
-        current_state = inject_artifact_into_state(current_state, label, target, descriptor)
-        modified = True
-        captured.append({"label": label, "target": target, "descriptor": descriptor})
-
-    return current_state, modified, captured
+    return state, bool(captured), captured
 
 
 def _coerce_tool_param(raw_val: str) -> Any:

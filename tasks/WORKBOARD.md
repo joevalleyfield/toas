@@ -172,7 +172,6 @@ Neither dated vote is a literal current queue.
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
 - **[T261216-journal-duplicate-sibling-integrity]** Broken-Journal Duplicate-Sibling Integrity Refusal
-- **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -237,11 +236,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
 - **[T261216-size-cycles-for-operator-outcomes]** Size PM-engineering cycles for operator outcomes
 - **[T261216-continue-visible-transcript-turn-ids]** Continue Visible Transcript Turn IDs (Triage First)
 - **[T261215-vim-toas-reload-and-syntax-commands]** Add `:ToasReload` and `:ToasSyntax` commands in Vim
 - **[T261215-vim-step-single-trailing-blank-line]** End Vim step output with exactly one trailing blank line
-- **[T261215-toas-config-override-env-var]** Support `TOAS_CONFIG_OVERRIDE` highest-precedence file config layer
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
