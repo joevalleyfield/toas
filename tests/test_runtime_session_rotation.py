@@ -994,7 +994,7 @@ def test_continue_session_respects_continuation_name_format_config(tmp_path):
     out = continue_session(
         workdir=tmp_path,
         predecessor_path=str(session_path),
-        now=datetime(2026, 10, 29, 16, 25),
+        today=datetime(2026, 10, 29, 16, 25),
     )
     assert out["status"] == "suggested"
     assert out["suggested_name"] == "261029-1625"
@@ -1763,3 +1763,101 @@ def test_path_disambiguation_edge_cases_predecessor_nonmatch_and_conflict(tmp_pa
     *_, frontier, request, _result = read_log(str(journal))
     assert frontier["parent"] == "n1"
     assert request["payload"]["target_head_id"] == "n1"
+
+
+def test_cli_historical_continuation_replays_selected_journal_and_isolates_successors(tmp_path, monkeypatch, capsys):
+    from toas.cli import main
+    from toas.graph import write_compaction_projection_record, write_session_successor_record
+
+    session, handoff = _compacted_repo(tmp_path, handoff=_handoff(files="", commands=""))
+    events_path = str(session.with_name("events.jsonl"))
+    source = message_lineage(read_log(events_path))
+    parent = source[-1]["id"]
+    write_compaction_projection_record(
+        events_path, projection_message_id=parent, source_message_ids=[source[0]["id"]],
+        source_head_id=source[0]["id"], prompt_ref="compaction/handoff_v2",
+    )
+    write_config_override_record(events_path, {"shell": {"assistant_timeout_s": 11}}, source_message_id=source[0]["id"])
+    write_session_successor_record(
+        events_path, predecessor_path=".toas/session.md", successor_path=".toas/session-newer.md",
+        continuation_parent_id=parent, seed_prompt_ref="session-start/templates/pragmatic-default_v2",
+    )
+    write_message_events(events_path, [{"parent": "n0", "role": "user", "content": "Sibling only"}])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    authored = b"# Hint title\r\n\r\n## TOAS:USER\r\n\r\nEdited presentation only.\r\n"
+    session.write_bytes(authored)
+
+    def cli(*args):
+        monkeypatch.setattr(sys, "argv", ["toas", *args])
+        main()
+        return capsys.readouterr().out
+
+    before = Path(events_path).read_bytes()
+    preview = json.loads(cli("session", "continue", "--handoff", parent))
+    assert preview["handoff_id"] == parent and Path(events_path).read_bytes() == before
+    with pytest.raises(SystemExit, match="exact recorded handoff ID"):
+        cli("session", "continue", "--handoff", parent[:-1], "--name", "prefix-refused")
+    assert not session.with_name("session-prefix-refused.md").exists()
+    assert Path(events_path).read_bytes() == before
+    successors = []
+    for name in ("one", "two"):
+        created = json.loads(cli("session", "continue", "--handoff", parent, "--name", name))
+        assert created["handoff_id"] == parent
+        path = Path(created["successor_path"])
+        raw = path.read_bytes()
+        assert raw.startswith(b"# Hint title\r\n") and b"\n" not in raw.replace(b"\r\n", b"")
+        body = path.read_text()
+        assert handoff in body and "Edited presentation only" not in body
+        assert "/config set shell.assistant_timeout_s 11" in body
+        path.write_text(body + "\n\n## TOAS:USER\n\n/config show shell.assistant_timeout_s\n")
+        assert "11" in cli("step", "--session", str(path))
+        successors.append(path)
+    second = message_lineage(read_log(events_path))
+    assert second[len(source)]["parent"] == parent
+    assert "Sibling only" not in {node["content"] for node in second}
+    assert Path(events_path).read_bytes().startswith(before) and session.read_bytes() == authored
+
+    first, other = successors
+    other.write_text(other.read_text() + "\n\n## TOAS:USER\n\n/config set shell.assistant_timeout_s 37\n")
+    assert "37" in cli("step", "--session", str(other))
+    other_branch = message_lineage(read_log(events_path))
+    assert other_branch[-1]["parent"] == second[-1]["id"]
+
+    first.write_text(first.read_text() + "\n\n## TOAS:USER\n\n/config show shell.assistant_timeout_s --sources\n")
+    shown = cli("step", "--session", str(first))
+    assert "11" in shown and "37" not in shown
+    returned = message_lineage(read_log(events_path))
+    assert returned[len(source)]["id"] == second[len(source)]["id"]
+    assert returned[-1]["parent"] == second[-1]["id"]
+    assert other_branch[-1]["id"] not in {event["id"] for event in returned}
+
+
+@pytest.mark.parametrize("case, message", [
+    ("no-record", "exact recorded handoff ID"),
+    ("invalid-source", "inconsistent source lineage"),
+    ("invalid-source-head", "inconsistent source lineage"),
+    ("no-command", "lacks its compaction command"),
+])
+def test_historical_continuation_requires_provenance_without_mutation(tmp_path, case, message):
+    from toas.graph import write_compaction_projection_record
+
+    session, _ = _compacted_repo(tmp_path)
+    events_path = str(session.with_name("events.jsonl"))
+    nodes = message_lineage(read_log(events_path))
+    parent = nodes[-1]["id"]
+    if case == "no-command":
+        result = write_message_events(events_path, [{"role": "assistant", "content": "Lookalike"}])
+        parent = result[0]["id"]
+    if case != "no-record":
+        ids = ["n999"] if case == "invalid-source" else [nodes[0]["id"]]
+        source_head = "n999" if case == "invalid-source-head" else nodes[0]["id"]
+        write_compaction_projection_record(
+            events_path, projection_message_id=parent, source_message_ids=ids,
+            source_head_id=source_head, prompt_ref="compaction/handoff_v2",
+        )
+    before = Path(events_path).read_bytes()
+    with pytest.raises(RuntimeError, match=message):
+        continue_session(workdir=tmp_path, handoff_id=parent, accepted_name="refused")
+    assert Path(events_path).read_bytes() == before
+    assert not session.with_name("session-refused.md").exists()

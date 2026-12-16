@@ -14,6 +14,7 @@ from ..config import (
     config_from_discovered_paths,
 )
 from ..graph import (
+    active_compaction_projection,
     active_config_overrides,
     active_policy_state,
     active_surface_id,
@@ -30,8 +31,11 @@ from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_p
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .scratch_retention import prune_continuation_spills
 from .session_file_edges import read_text_preserve_newlines
+from .session_naming import handoff_section
+from .session_naming import suggested_continuation_name as suggested_continuation_name
+from .session_naming import suggested_rotation_name as suggested_rotation_name
 from .session_step_edges import extract_operator_command_tail
-from .step_context_runtime import build_runtime_context
+from .step_context_runtime import build_runtime_context, flatten_nested_config
 
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ACTIVE_RUN_STATUSES = {"accepted", "starting", "running", "cancelling"}
@@ -82,27 +86,9 @@ def rotation_blocker(events: list[dict]) -> str | None:
     return continuation_blocker(events)
 
 
-def _section(content: str, heading: str) -> list[str]:
-    target_title = heading.lstrip("#").strip()
-    heading_re = re.compile(rf"^#{{2,4}}\s+{re.escape(target_title)}$")
-    lines = content.splitlines()
-    try:
-        start = next(index for index, line in enumerate(lines) if heading_re.fullmatch(line.strip())) + 1
-    except StopIteration:
-        return []
-    out: list[str] = []
-    for line in lines[start:]:
-        stripped = line.strip()
-        if re.match(r"^#{2,4}\s+", stripped):
-            break
-        if stripped:
-            out.append(stripped)
-    return out
-
-
 def _shell_entries(content: str, heading: str) -> list[str]:
     entries: list[str] = []
-    for line in _section(content, heading):
+    for line in handoff_section(content, heading):
         normalized = line[2:].strip() if line.startswith("- ") else line
         if not normalized.startswith("$ "):
             continue
@@ -194,64 +180,6 @@ def restoration_plan(handoff: str, *, workdir: Path, config: OperatorConfig | No
     return restoration_commands(handoff, workdir=workdir, config=config)
 
 
-def _objective_slug(handoff: str) -> str:
-    objective = " ".join(_section(handoff, "## Current Objective"))
-    objective = re.sub(r"[`*_#]", "", objective).strip().lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", objective).strip("-")
-    if not slug:
-        slug = "session-handoff"
-    return slug[:48].rstrip("-")
-
-
-def _successor_focus_slug(handoff: str) -> str | None:
-    focus = " ".join(_section(handoff, "## Successor Focus"))
-    focus = re.sub(r"[`*_#]", "", focus).strip().lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", focus).strip("-")
-    return slug[:48].rstrip("-") or None
-
-
-def suggested_continuation_name(
-    handoff: str,
-    *,
-    today: date | None = None,
-    now: datetime | None = None,
-    name_format: str = "datetime-slug",
-) -> str:
-    if now is not None:
-        dt = now
-    elif isinstance(today, datetime):
-        dt = today
-    elif today is not None:
-        dt = datetime.combine(today, datetime.min.time())
-    else:
-        dt = datetime.now()
-
-    slug = _successor_focus_slug(handoff) or _objective_slug(handoff)
-    if name_format == "datetime-slug":
-        return f"{dt.strftime('%y%m%d-%H%M')}-{slug}"
-    if name_format == "datetime":
-        return dt.strftime("%y%m%d-%H%M")
-    if name_format == "date-slug":
-        return f"{dt.strftime('%y%m%d')}-{slug}"
-    if name_format == "slug":
-        return slug
-    formatted = dt.strftime(name_format)
-    if "{slug}" in formatted:
-        formatted = formatted.replace("{slug}", slug)
-    return formatted
-
-
-def suggested_rotation_name(
-    handoff: str,
-    *,
-    today: date | None = None,
-    now: datetime | None = None,
-    name_format: str = "datetime-slug",
-) -> str:
-    """Compatibility alias for the original public helper."""
-    return suggested_continuation_name(handoff, today=today, now=now, name_format=name_format)
-
-
 def _resolve_target_path(name: str, *, sessions_dir: Path) -> Path:
     normalized = name.strip()
     if normalized.startswith("session-"):
@@ -330,7 +258,6 @@ def _find_handoff(nodes: list[dict]) -> dict:
                 "handoff": str(nodes[assistant_index].get("content", "")),
                 "assistant_index": assistant_index,
                 "command_index": assistant_index - 1,
-                "start_index": assistant_index - 1,
             }
         if (
             assistant_index >= 2
@@ -341,7 +268,6 @@ def _find_handoff(nodes: list[dict]) -> dict:
                 "handoff": str(nodes[assistant_index].get("content", "")),
                 "assistant_index": assistant_index,
                 "command_index": assistant_index - 2,
-                "start_index": assistant_index - 2,
             }
     raise RuntimeError("session continuation requires /compact followed by an assistant handoff at the end of the last user turn")
 
@@ -370,10 +296,46 @@ def _seed_message(seed: str) -> dict:
     return {"role": "user", "content": seed.strip()}
 
 
+def _historical_handoff_lineage(events: list[dict], handoff_id: str) -> list[dict]:
+    refusal = f"historical continuation requires an exact recorded handoff ID: {handoff_id}"
+    if not any(event.get("id") == handoff_id and event.get("role") == "assistant" for event in events):
+        raise RuntimeError(refusal)
+    nodes = message_lineage(events, head_id=handoff_id)
+    projection = active_compaction_projection(events, head_id=handoff_id)
+    if not projection or projection["payload"]["projection_message_id"] != handoff_id:
+        raise RuntimeError(refusal)
+    payload = projection["payload"]
+    node_ids = [node["id"] for node in nodes[:-1]]
+    source_ids = payload.get("source_message_ids", ())
+    source_head = payload.get("source_head_id")
+    if (
+        (source_head is not None and source_head not in node_ids)
+        or not isinstance(source_ids, list)
+        or [node_id for node_id in node_ids if node_id in source_ids] != source_ids
+    ):
+        raise RuntimeError(f"historical handoff has inconsistent source lineage: {handoff_id}")
+    return nodes
+
+
+def _matched_predecessor(
+    events: list[dict], *, workdir: Path, predecessor: Path, text: str, nodes: list[dict],
+) -> list[dict]:
+    context = build_runtime_context(
+        events=events, normalized_transcript=text, session_path=predecessor,
+        workdir=workdir, ordinary_turns=nodes,
+    )
+    bind_index = context["bind_index"]
+    lineage = context["lineage"]
+    matched_length = _lcp(nodes, lineage[bind_index:])
+    # A retained comparison lineage can extend past the submitted turns.
+    return lineage[:bind_index + matched_length] if matched_length else []
+
+
 def _continuation_inputs(
     *,
     workdir: Path,
     predecessor_path: str | None,
+    handoff_id: str | None,
     ignore_preceding_graph: bool = False,
     exclude_tail: bool = False,
 ) -> dict:
@@ -384,32 +346,32 @@ def _continuation_inputs(
         raise RuntimeError(blocker)
 
     file_config = config_from_discovered_paths(workdir=workdir)
-    requested = predecessor_path or _default_predecessor_path(file_config, events)
-    predecessor = _workspace_path(requested, workdir=workdir, label="predecessor")
-    if not predecessor.is_file():
-        raise RuntimeError(f"predecessor transcript does not exist: {predecessor}")
-    predecessor_text = read_text_preserve_newlines(predecessor)
-    nodes = parse_transcript(predecessor_text)
-    handoff_info = _find_handoff(nodes)
-    handoff = str(handoff_info["handoff"])
-
-    provenance_lineage = message_lineage(events)
-    continuation_parent_id = provenance_lineage[-1].get("id") if provenance_lineage else None
-    context = build_runtime_context(
-        events=events, normalized_transcript=predecessor_text, session_path=predecessor,
-        workdir=workdir, ordinary_turns=nodes,
+    requested = predecessor_path or (
+        file_config.session.transcript_path if handoff_id is not None else _default_predecessor_path(file_config, events)
     )
-    bind_index = context["bind_index"]
-    lineage = context["lineage"]
-    matched_length = _lcp(nodes, lineage[bind_index:])
-    # A retained comparison lineage can extend past the submitted turns.
-    matched = lineage[:bind_index + matched_length] if matched_length else []
+    predecessor = _workspace_path(requested, workdir=workdir, label="predecessor")
+    if not predecessor.is_file() and handoff_id is None:
+        raise RuntimeError(f"predecessor transcript does not exist: {predecessor}")
+    predecessor_text = read_text_preserve_newlines(predecessor) if predecessor.is_file() else ""
+    nodes = parse_transcript(predecessor_text) if handoff_id is None else _historical_handoff_lineage(events, handoff_id)
+    handoff_info = _find_handoff(nodes)
+    if handoff_id is None:
+        matched = _matched_predecessor(events, workdir=workdir, predecessor=predecessor, text=predecessor_text, nodes=nodes)
+        provenance_lineage = message_lineage(events)
+        continuation_parent_id = provenance_lineage[-1].get("id") if provenance_lineage else None
+    else:
+        matched = nodes
+        continuation_parent_id = handoff_id
+    if handoff_id is not None and handoff_info["assistant_index"] != len(nodes) - 1:
+        raise RuntimeError(f"historical handoff lacks its compaction command: {handoff_id}")
+    handoff = str(handoff_info["handoff"])
     policy_head_id = matched[-1]["id"] if matched else None
     lineage_ids = {node["id"] for node in matched}
-    config_overrides = active_config_overrides(events, head_id=policy_head_id, lineage_ids=lineage_ids)
+    policy_journal = events if handoff_id is None else [event for event in events if event.get("kind") != "session_successor"]
+    config_overrides = active_config_overrides(policy_journal, head_id=policy_head_id, lineage_ids=lineage_ids)
     config = apply_overrides(file_config, config_overrides)
     prompt_ref = config.session.bootstrap_prompt_ref
-    policy_events = transcript_shell_policy_events(nodes, events)
+    policy_events = transcript_shell_policy_events(nodes, policy_journal)
     resolved_grants = PolicyResolver().resolve_shell_grants(
         config,
         policy_events,
@@ -467,17 +429,6 @@ def _continuation_inputs(
     }
 
 
-def _flatten_config_overrides(nested: dict, prefix: str = "") -> dict[str, object]:
-    flat: dict[str, object] = {}
-    for key, value in nested.items():
-        dotted = f"{prefix}.{key}" if prefix else str(key)
-        if isinstance(value, dict):
-            flat.update(_flatten_config_overrides(value, dotted))
-        else:
-            flat[dotted] = value
-    return flat
-
-
 def _format_config_set_value(dotted_key: str, value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -513,7 +464,7 @@ def _predecessor_grant_commands(
     if config_overrides:
         valid_keys = valid_config_keys()
         skip_keys = {"llm.target", "llm.targets", "llm.backends", "backend.managed_local", "spill.profiles", "shell.allowed", "shell.allowed_commands"}
-        for dotted_key, value in sorted(_flatten_config_overrides(config_overrides).items()):
+        for dotted_key, value in sorted(flatten_nested_config(config_overrides).items()):
             if dotted_key in skip_keys or dotted_key not in valid_keys:
                 continue
             commands.append(f"/config set {dotted_key} {_format_config_set_value(dotted_key, value)}")
@@ -588,45 +539,7 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
     return apply_newline_style(transcript, newline)
 
 
-def continue_session(
-    *,
-    workdir: str | Path,
-    predecessor_path: str | None = None,
-    accepted_name: str | None = None,
-    today: date | None = None,
-    now: datetime | None = None,
-    name_format: str | None = None,
-    ignore_preceding_graph: bool = False,
-    exclude_tail: bool = False,
-) -> dict:
-    root = Path(workdir).resolve()
-    inputs = _continuation_inputs(
-        workdir=root,
-        predecessor_path=predecessor_path,
-        ignore_preceding_graph=ignore_preceding_graph,
-        exclude_tail=exclude_tail,
-    )
-    config = inputs.get("config")
-    active_format = (
-        name_format
-        if name_format is not None
-        else (getattr(config.session, "continuation_name_format", "datetime-slug") if config is not None else "datetime-slug")
-    )
-    suggestion = suggested_continuation_name(
-        inputs["handoff"],
-        today=today,
-        now=now,
-        name_format=active_format,
-    )
-    if accepted_name is None:
-        target = _resolve_target_path(suggestion, sessions_dir=inputs["predecessor"].parent)
-        return {
-            "status": "suggested",
-            "suggested_name": suggestion,
-            "suggested_path": target.relative_to(root).as_posix(),
-            "predecessor_path": inputs["predecessor"].relative_to(root).as_posix(),
-        }
-
+def _write_successor(root: Path, inputs: dict, accepted_name: str, *, historical: bool) -> str:
     target = _resolve_target_path(accepted_name, sessions_dir=inputs["predecessor"].parent)
     newline = detect_newline_style(inputs["predecessor_text"])
     transcript = _render_successor_replay(seed=inputs["seed"], inputs=inputs, newline=newline)
@@ -650,22 +563,70 @@ def continue_session(
             successor_path=relative_target,
             continuation_parent_id=inputs["continuation_parent_id"],
             seed_prompt_ref=inputs["prompt_ref"],
+            historical_handoff=historical,
         )
     except Exception:
         after_events = inputs["events_path"].read_bytes() if inputs["events_path"].exists() else b""
         if after_events == before_events:
             target.unlink(missing_ok=True)
         raise
-    prune_continuation_spills(
+    if not historical:
+        prune_continuation_spills(
+            workdir=root,
+            predecessor=inputs["predecessor"],
+            predecessor_text=inputs["predecessor_text"],
+            managed_paths=(*inputs["managed_transcript_paths"], relative_target),
+        )
+    return relative_target
+
+
+def continue_session(
+    *,
+    workdir: str | Path,
+    predecessor_path: str | None = None,
+    handoff_id: str | None = None,
+    accepted_name: str | None = None,
+    today: date | datetime | None = None,
+    name_format: str | None = None,
+    ignore_preceding_graph: bool = False,
+    exclude_tail: bool = False,
+) -> dict:
+    root = Path(workdir).resolve()
+    inputs = _continuation_inputs(
         workdir=root,
-        predecessor=inputs["predecessor"],
-        predecessor_text=inputs["predecessor_text"],
-        managed_paths=(*inputs["managed_transcript_paths"], relative_target),
+        predecessor_path=predecessor_path,
+        handoff_id=handoff_id,
+        ignore_preceding_graph=ignore_preceding_graph,
+        exclude_tail=exclude_tail,
     )
+    config = inputs.get("config")
+    active_format = (
+        name_format
+        if name_format is not None
+        else (getattr(config.session, "continuation_name_format", "datetime-slug") if config is not None else "datetime-slug")
+    )
+    suggestion = suggested_continuation_name(
+        inputs["handoff"],
+        today=today,
+        name_format=active_format,
+    )
+    handoff_result = {"handoff_id": handoff_id} if handoff_id is not None else {}
+    if accepted_name is None:
+        target = _resolve_target_path(suggestion, sessions_dir=inputs["predecessor"].parent)
+        return {
+            "status": "suggested",
+            **handoff_result,
+            "suggested_name": suggestion,
+            "suggested_path": target.relative_to(root).as_posix(),
+            "predecessor_path": inputs["predecessor"].relative_to(root).as_posix(),
+        }
+
+    relative_target = _write_successor(root, inputs, accepted_name, historical=handoff_id is not None)
     return {
         "status": "continued",
+        **handoff_result,
         "accepted_name": accepted_name,
         "successor_path": relative_target,
-        "predecessor_path": relative_predecessor,
+        "predecessor_path": inputs["predecessor"].relative_to(root).as_posix(),
         "restoration_commands": len(inputs["commands"]),
     }

@@ -938,3 +938,36 @@ Tests and CLI verification:
 - Added regressions in `tests/test_runtime_session_rotation.py` and `tests/test_cli_session_commands.py` covering `cli.main()`, `start_async_step`, incumbent-branch full/partial ties, `session_successor` tie breaking without overriding longer or non-matching content, unregistered copies, `predecessor_path` disambiguation, missing/conflicting `session_successor` records, and closed-episode head derivation.
 - Fresh `TOAS_RPC_MODE=off` CLI verification on the `n1`/`n3` tie fixture exited `1` with `0` stdout bytes, `stderr` naming `n1, n3`, absent `tie-effects.txt`, and byte-identical `.toas/session.md` (`83` bytes) and `.toas/events.jsonl` (`365` bytes); a matching `session_successor` fixture exited `0`, executed `carry-effects.txt`, and attached under `n3`.
 - Open scope remaining in this task: 2c explicit historical handoff continuation (journal-authoritative Option 1), visible turn IDs / handles, and model-packet policy.
+
+### Journal-authoritative historical continuation (2c — Option 1) — 2026-12-16
+
+Decided (cycle) and implemented on baseline `41134531`. Use
+`toas session continue --handoff <message_id>` (or
+`:ToasContinue --handoff <message_id>`) to preview and select the exact
+assistant ID of a recorded compaction handoff in the workspace journal.
+CLI creation also takes `--name <session_name>`. An optional CLI
+`--predecessor` or the Vim buffer path supplies presentation and placement.
+The preview and accepted result identify the selected handoff. The journal
+registers its ID as the new transcript's parent. This registration limits
+step reconciliation to the selected lineage. Two unchanged successors from
+the same handoff can share identical durable prefixes. Edits continue to
+branch at the shared prefix and sibling policy changes stay isolated.
+
+Verified with [the standalone CLI regression](../../tests/test_runtime_session_rotation.py)
+and fresh CLI processes with a deterministic local model. Two real
+compactions produced distinct handoffs with different model targets,
+timeouts, grants, and revocations. Historical preview preserved the
+journal. Acceptance after a sibling append used the original ID, retained
+the edited hint's CRLF/title, and used the old handoff and policy instead of
+the hint's body. Fresh successor steps and the actual loopback request
+confirmed older-target selection; the first durable append used the
+recorded historical parent. Prior journal bytes and the predecessor were
+preserved. Invalid IDs or inconsistent provenance are rejected before
+creation. A real Vim/local-host run preserved both the predecessor on disk
+and its unsaved buffer edits, passed the same ID through both requests,
+and opened the expected successor. Exercised the visible prompt from
+`/compact --verbose` alongside the ordinary compact form.
+
+Historical continuation does not expire a presentation hint's spill
+references. Scope remaining includes visible turn IDs/handles, model-packet
+policy, and any current reproduction of the separate retry-audit gap.

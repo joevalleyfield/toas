@@ -19,6 +19,7 @@ from .cli_async_commands import (
 from .cli_async_commands import (
     run_watch as _run_watch_async_command,
 )
+from .cli_commands import run_session_continue as run_session_continue
 from .cli_dispatch import DispatchDeps
 from .cli_dispatch import dispatch_main as dispatch_cli_main
 from .cli_dispatch_ops import SURFACE_BIND_USAGE, SURFACE_REBIND_USAGE, SURFACE_SELECT_USAGE
@@ -70,21 +71,6 @@ _StreamPresenter = StreamPresenter
 _ClosedSetMarkerStreamEscaper = ClosedSetMarkerStreamEscaper
 
 
-def run_session_continue(
-    *,
-    predecessor_path: str | None = None,
-    accepted_name: str | None = None,
-    ignore_preceding_graph: bool = False,
-    exclude_tail: bool = False,
-) -> None:
-    cli_commands.run_session_continue(
-        predecessor_path=predecessor_path,
-        accepted_name=accepted_name,
-        ignore_preceding_graph=ignore_preceding_graph,
-        exclude_tail=exclude_tail,
-    )
-
-
 USAGE = """Usage:
   toas [step]
   toas step [--preview-request] [--preview-response] [--session <transcript_path>]
@@ -102,7 +88,7 @@ USAGE = """Usage:
   toas skill <name>
   toas skills [filter]
   toas history [limit] [anchor] [--sources ...]
-  toas session continue [--predecessor <transcript_path>] [--name <session_name>] [--ignore-preceding-graph] [--exclude-tail]
+  toas session continue [--handoff <message_id>] [--predecessor <transcript_path>] [--name <session_name>] [--ignore-preceding-graph] [--exclude-tail]
   toas ancestry <message_id> [--depth <n>] [--full]
   toas diff <head_a> <head_b> [--full]
   toas index [rebuild]

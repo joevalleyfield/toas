@@ -145,6 +145,7 @@ def run_session_continue(
     accepted_name: str | None = None,
     ignore_preceding_graph: bool = False,
     exclude_tail: bool = False,
+    handoff_id: str | None = None,
 ) -> None:
     kwargs: dict[str, object] = {
         "workdir": Path.cwd(),
@@ -155,6 +156,8 @@ def run_session_continue(
         kwargs["ignore_preceding_graph"] = True
     if exclude_tail:
         kwargs["exclude_tail"] = True
+    if handoff_id is not None:
+        kwargs["handoff_id"] = handoff_id
     result = continue_runtime_session(**kwargs)  # type: ignore[arg-type]
     print(json.dumps(result, ensure_ascii=False))
 

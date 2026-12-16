@@ -150,6 +150,7 @@ class _PrefixCandidate:
 class _PathEvidence:
     boundaries: list[tuple[str, int]]
     predecessor_ancestors: set[str]
+    historical_parent: str | None = None
 
 
 def _workspace_relative_path(path: str | Path, *, workdir: Path) -> str | None:
@@ -162,8 +163,9 @@ def _workspace_relative_path(path: str | Path, *, workdir: Path) -> str | None:
         return None
 
 
-def _session_boundaries(events: list[dict], requested_path: str | None) -> list[tuple[str, int]]:
+def _session_boundaries(events: list[dict], requested_path: str | None) -> tuple[list[tuple[str, int]], str | None]:
     boundaries = []
+    historical_parent = None
     for event in reversed(events):
         payload = event.get("payload")
         if not isinstance(payload, dict):
@@ -182,7 +184,9 @@ def _session_boundaries(events: list[dict], requested_path: str | None) -> list[
             continue
         if isinstance(candidate, str):
             boundaries.append((candidate, offset))
-    return boundaries
+            if historical_parent is None and payload.get("historical_handoff") is True:
+                historical_parent = candidate
+    return boundaries, historical_parent
 
 
 def _predecessor_path_ancestors(events: list[dict], requested_path: str | None) -> set[str]:
@@ -218,10 +222,8 @@ def _path_evidence(
         return _PathEvidence([], set())
     root = Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
     requested_path = _workspace_relative_path(session_path, workdir=root)
-    return _PathEvidence(
-        _session_boundaries(events, requested_path),
-        _predecessor_path_ancestors(events, requested_path),
-    )
+    boundaries, historical_parent = _session_boundaries(events, requested_path)
+    return _PathEvidence(boundaries, _predecessor_path_ancestors(events, requested_path), historical_parent)
 
 
 def _bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tuple[int, int | None]:
@@ -265,7 +267,7 @@ def _rank_prefix_candidates(
     turns: list[dict],
     head_ids: list[str | None],
     message_lineage_fn: Callable[..., list[dict]],
-    boundaries: list[tuple[str, int]],
+    evidence: _PathEvidence,
 ) -> tuple[int, list[_PrefixCandidate], str | None]:
     best_head = head_ids[0]
     best_length = 0
@@ -273,7 +275,9 @@ def _rank_prefix_candidates(
     best_candidates: list[_PrefixCandidate] = []
     for head_id in head_ids:
         lineage = message_lineage_fn(events, head_id=head_id)
-        start, offset = _bind_boundary(lineage, boundaries)
+        start, offset = _bind_boundary(lineage, evidence.boundaries)
+        if evidence.historical_parent is not None and not start:
+            continue
         length = _lcp(turns, lineage[start:])
         if length == 0:
             if best_length == 0 and len(lineage) > best_len:
@@ -307,9 +311,12 @@ def _better_reconciled_prefix(
         turns=turns,
         head_ids=[head["id"] for head in list_heads(events)],
         message_lineage_fn=message_lineage,
-        boundaries=evidence.boundaries,
+        evidence=evidence,
     )
     if best_length == 0:
+        if evidence.historical_parent is not None:
+            boundary = message_lineage(events, head_id=evidence.historical_parent)
+            return boundary, boundary, len(boundary), False
         return lineage, ([] if successor_view else lineage), bind_index, successor_view
 
     survivors = _resolve_tied_candidates(best_candidates, predecessor_ancestors=evidence.predecessor_ancestors)
@@ -336,7 +343,7 @@ def select_best_prefix_head_id(
         turns=turns,
         head_ids=candidates,
         message_lineage_fn=message_lineage_fn,
-        boundaries=evidence.boundaries,
+        evidence=evidence,
     )
     if best_length == 0:
         return best_head
@@ -354,7 +361,7 @@ def build_runtime_context(
     ordinary_turns: list[dict] | None = None,
 ):
     evidence = _path_evidence(events, session_path=session_path, workdir=workdir)
-    comparison_lineage = message_lineage(events, head_id=selected_head)
+    comparison_lineage = message_lineage(events, head_id=selected_head or evidence.historical_parent)
     lineage = comparison_lineage
     bind_index, boundary_offset = _bind_boundary(lineage, evidence.boundaries)
     starts_at_root = False
@@ -374,8 +381,10 @@ def build_runtime_context(
         }
         for event in comparison_lineage
     ]
-    # The comparison log can still identify a replayed declaration on a rewritten branch.
+    # A successor starts with a freshly submitted transcript after its saved boundary.
     bind_parent = _VIRTUAL_ROOT_SENTINEL_ID if starts_at_root else None
+    if evidence.historical_parent is not None and len(lineage) == bind_index:
+        bind_parent = evidence.historical_parent
     lineage_ids: set[str] = {str(event["id"]) for event in lineage if event.get("id")}
     head_id = lineage[-1].get("id") if lineage else None
     command_cwd, previous_command_cwd = active_command_context(events, head_id=head_id, lineage_ids=lineage_ids)

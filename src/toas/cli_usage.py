@@ -112,7 +112,7 @@ STEP_HELP = (
 
 
 SESSION_CONTINUE_USAGE = (
-    "usage: toas session continue [--predecessor <transcript_path>] "
+    "usage: toas session continue [--handoff <message_id>] [--predecessor <transcript_path>] "
     "[--name <session_name>] [--ignore-preceding-graph] [--exclude-tail]"
 )
 

@@ -14,12 +14,15 @@ Before:
   execute 'edit ' . fnameescape(g:toas_rotate_root . '/.toas/session.md')
   function! ToasTestRotateRequest(op, payload, timeout_s) abort
     call add(g:toas_rotate_calls, {'op': a:op, 'payload': copy(a:payload)})
+    let l:identity = has_key(a:payload, 'handoff_id') ? {'handoff_id': a:payload.handoff_id} : {}
     if len(g:toas_rotate_calls) == 1
-      return {'ok': v:true, 'payload': {'stdout': json_encode({'status': 'suggested', 'suggested_name': 'default-name', 'suggested_path': '.toas/session-default-name.md'}) . "\n"}}
+      let l:result = extend({'status': 'suggested', 'suggested_name': 'default-name', 'suggested_path': '.toas/session-default-name.md'}, l:identity)
+      return {'ok': v:true, 'payload': {'stdout': json_encode(l:result) . "\n"}}
     endif
     let l:path = g:toas_rotate_root . '/.toas/session-' . a:payload.accepted_name . '.md'
     call writefile(['## TOAS:USER', '', 'successor'], l:path)
-    return {'ok': v:true, 'payload': {'stdout': json_encode({'status': 'continued', 'successor_path': '.toas/session-' . a:payload.accepted_name . '.md'}) . "\n"}}
+    let l:result = extend({'status': 'continued', 'successor_path': '.toas/session-' . a:payload.accepted_name . '.md'}, l:identity)
+    return {'ok': v:true, 'payload': {'stdout': json_encode(l:result) . "\n"}}
   endfunction
   let g:ToasTestLocalHostRequestFn = function('ToasTestRotateRequest')
 
@@ -43,6 +46,21 @@ Execute (continue accepts stateless replay controls and opens successor):
   AssertEqual 'edited-name', g:toas_rotate_calls[1].payload.accepted_name
   AssertEqual resolve(fnamemodify(g:toas_rotate_root . '/.toas/session-edited-name.md', ':p')), resolve(expand('%:p'))
   AssertEqual ':ToasContinue<CR>', maparg('<leader>r', 'n')
+
+Execute (historical handoff pins the same request and preserves unsaved edits):
+  let predecessor = bufnr('%')
+  let path = expand('%:p')
+  let original = readfile(path)
+  call append(line('$'), 'Unsaved changes')
+  call feedkeys("\<C-U>selected\n", 't')
+  call ToasContinue('--handoff', 'n13')
+  AssertEqual 'n13', g:toas_rotate_calls[0].payload.handoff_id
+  AssertEqual 'n13', g:toas_rotate_calls[1].payload.handoff_id
+  AssertEqual g:toas_rotate_calls[0].payload.session, g:toas_rotate_calls[1].payload.session
+  AssertEqual original, readfile(path)
+  AssertEqual 'Unsaved changes', getbufline(predecessor, '$')[0]
+  AssertEqual 'session-selected.md', expand('%:t')
+  execute 'bwipe! ' . predecessor
 
 Execute (active run refuses before contacting runtime):
   let g:toas_rotate_calls = []

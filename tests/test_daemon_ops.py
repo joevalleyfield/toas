@@ -126,6 +126,7 @@ def test_run_op_capture_stdout_unknown_op_raises():
             {
                 "session": ".toas/session.md",
                 "accepted_name": "next",
+                "handoff_id": "n4",
                 "ignore_preceding_graph": True,
                 "exclude_tail": True,
             },
@@ -135,6 +136,7 @@ def test_run_op_capture_stdout_unknown_op_raises():
                 {
                     "predecessor_path": ".toas/session.md",
                     "accepted_name": "next",
+                    "handoff_id": "n4",
                     "ignore_preceding_graph": True,
                     "exclude_tail": True,
                 },

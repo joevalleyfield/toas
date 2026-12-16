@@ -100,12 +100,17 @@ def _session_policy_start_index(events: list[dict], *, head_id: str | None) -> i
     successor_idx = -1
     for idx, event in enumerate(events):
         if event.get("kind") == "session_successor":
+            payload = event.get("payload")
+            if isinstance(payload, dict) and payload.get("historical_handoff") is True:
+                if payload.get("continuation_parent_id") == head_id:
+                    return 0
+                continue
             successor_idx = idx
     if successor_idx < 0:
         return 0
     if isinstance(head_id, str) and head_id:
         for idx, event in enumerate(events):
-            if event.get("kind") == "message" and event.get("id") == head_id:
+            if event.get("kind", "message") == "message" and event.get("id") == head_id:
                 if idx < successor_idx:
                     return 0
                 break
@@ -382,3 +387,28 @@ def deep_delete(base: dict, dotted_key: str) -> dict:
         if isinstance(child, dict) and not child:
             parent.pop(part, None)
     return result
+
+
+def write_session_successor_record(
+    path: str,
+    *,
+    predecessor_path: str,
+    successor_path: str,
+    continuation_parent_id: str | None,
+    seed_prompt_ref: str,
+    historical_handoff: bool = False,
+) -> dict:
+    from .graph import append_nodes
+
+    payload: dict = {
+        "predecessor_path": predecessor_path,
+        "successor_path": successor_path,
+        "seed_prompt_ref": seed_prompt_ref,
+    }
+    if isinstance(continuation_parent_id, str) and continuation_parent_id:
+        payload["continuation_parent_id"] = continuation_parent_id
+    if historical_handoff:
+        payload["historical_handoff"] = True
+    record = {"kind": "session_successor", "payload": payload}
+    append_nodes(path, [record])
+    return record

@@ -217,13 +217,18 @@ def _handle_session_path(argv: list[str], deps: DispatchDeps) -> None:
 def _handle_session(argv: list[str], deps: DispatchDeps) -> None:
     if deps.run_session_continue is None:
         raise SystemExit("session continuation is unavailable")
-    predecessor_path, accepted_name, ignore_preceding_graph, exclude_tail = parse_session_continue_options(argv)
+    predecessor_path, accepted_name, ignore_preceding_graph, exclude_tail, handoff_id = parse_session_continue_options(argv)
     continue_kwargs: dict[str, object] = {"predecessor_path": predecessor_path, "accepted_name": accepted_name}
     if ignore_preceding_graph:
         continue_kwargs["ignore_preceding_graph"] = True
     if exclude_tail:
         continue_kwargs["exclude_tail"] = True
-    deps.run_session_continue(**continue_kwargs)
+    if handoff_id is not None:
+        continue_kwargs["handoff_id"] = handoff_id
+    try:
+        deps.run_session_continue(**continue_kwargs)
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from None
 
 
 def _handle_new(argv: list[str], deps: DispatchDeps) -> None:

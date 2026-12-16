@@ -148,36 +148,25 @@ def parse_step_async_options(argv: list[str]) -> tuple[str | None, str | None, i
     return session_path, surface_id, max_turns
 
 
-def parse_session_continue_options(argv: list[str]) -> tuple[str | None, str | None, bool, bool]:
+def parse_session_continue_options(argv: list[str]) -> tuple[str | None, str | None, bool, bool, str | None]:
     if len(argv) < 2 or argv[1] != "continue":
         raise SystemExit(SESSION_CONTINUE_USAGE)
-    predecessor_path: str | None = None
-    accepted_name: str | None = None
-    ignore_preceding_graph = False
-    exclude_tail = False
+    values: dict[str, str | None] = dict.fromkeys(("--predecessor", "--name", "--handoff"))
+    flags = dict.fromkeys(("--ignore-preceding-graph", "--exclude-tail"), False)
     i = 2
     while i < len(argv):
         arg = argv[i]
-        if arg in {"--help", "-h"}:
-            raise SystemExit(SESSION_CONTINUE_USAGE)
-        if arg == "--predecessor" and i + 1 < len(argv):
-            predecessor_path = argv[i + 1]
+        if arg in values and i + 1 < len(argv):
+            values[arg] = argv[i + 1]
             i += 2
             continue
-        if arg == "--name" and i + 1 < len(argv):
-            accepted_name = argv[i + 1]
-            i += 2
-            continue
-        if arg == "--ignore-preceding-graph":
-            ignore_preceding_graph = True
-            i += 1
-            continue
-        if arg == "--exclude-tail":
-            exclude_tail = True
+        if arg in flags:
+            flags[arg] = True
             i += 1
             continue
         raise SystemExit(SESSION_CONTINUE_USAGE)
-    return predecessor_path, accepted_name, ignore_preceding_graph, exclude_tail
+    return (values["--predecessor"], values["--name"], flags["--ignore-preceding-graph"],
+            flags["--exclude-tail"], values["--handoff"])
 
 
 def parse_surface_options(argv: list[str]) -> tuple[str, tuple[str, ...], str | None]:

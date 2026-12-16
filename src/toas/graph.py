@@ -38,6 +38,9 @@ from .graph_control_state_edges import (
 from .graph_control_state_edges import (
     surface_bindings as _surface_bindings_core,
 )
+from .graph_control_state_edges import (
+    write_session_successor_record as write_session_successor_record,
+)
 from .graph_index_edges import (
     INDEX_RECORD_SIZE,  # noqa: F401 - compatibility export from the graph facade
     LogicalIndexRecord,
@@ -1238,26 +1241,6 @@ def write_concept_graph_projection_record(
     if isinstance(content_digest, str) and content_digest:
         payload["content_digest"] = content_digest
     record = {"kind": "concept_graph_projection", "payload": payload}
-    append_nodes(path, [record])
-    return record
-
-
-def write_session_successor_record(
-    path: str,
-    *,
-    predecessor_path: str,
-    successor_path: str,
-    continuation_parent_id: str | None,
-    seed_prompt_ref: str,
-) -> dict:
-    payload = {
-        "predecessor_path": predecessor_path,
-        "successor_path": successor_path,
-        "seed_prompt_ref": seed_prompt_ref,
-    }
-    if isinstance(continuation_parent_id, str) and continuation_parent_id:
-        payload["continuation_parent_id"] = continuation_parent_id
-    record = {"kind": "session_successor", "payload": payload}
     append_nodes(path, [record])
     return record
 

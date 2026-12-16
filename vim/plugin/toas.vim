@@ -3874,15 +3874,19 @@ endfunction
 
 function! s:toas_continuation_options(args) abort
   let l:options = {}
-  for l:arg in a:args
+  let l:args = copy(a:args)
+  while !empty(l:args)
+    let l:arg = remove(l:args, 0)
     if l:arg ==# '--ignore-preceding-graph'
       let l:options.ignore_preceding_graph = v:true
     elseif l:arg ==# '--exclude-tail'
       let l:options.exclude_tail = v:true
+    elseif l:arg ==# '--handoff' && !has_key(l:options, 'handoff_id') && !empty(l:args)
+      let l:options.handoff_id = remove(l:args, 0)
     else
-      throw 'usage: :ToasContinue [--ignore-preceding-graph] [--exclude-tail]'
+      throw 'usage: :ToasContinue [--handoff <message_id>] [--ignore-preceding-graph] [--exclude-tail]'
     endif
-  endfor
+  endwhile
   return l:options
 endfunction
 
@@ -3898,11 +3902,16 @@ function! ToasContinue(...) abort
     echoerr 'ToasContinue failed: ' . g:toas_last_error
     return
   endtry
-  if &modified
+  if &modified && !has_key(l:options, 'handoff_id')
     write
   endif
   try
-    let l:suggest_payload = {'workdir': s:toas_workdir()}
+    let l:workdir = s:toas_workdir()
+    let l:predecessor = s:toas_active_buffer_session_path()
+    let l:suggest_payload = {'workdir': l:workdir}
+    if l:predecessor !=# ''
+      let l:suggest_payload.session = l:predecessor
+    endif
     call extend(l:suggest_payload, l:options)
     let l:suggest_response = s:toas_request('session_continue', l:suggest_payload, 15.0)
     let l:suggestion = s:toas_continuation_payload(l:suggest_response)
@@ -3910,13 +3919,18 @@ function! ToasContinue(...) abort
     if l:default_name ==# ''
       throw 'session_continue suggestion missing suggested_name'
     endif
-    let l:accepted_name = input('TOAS successor name: ', l:default_name)
+    let l:handoff = get(l:options, 'handoff_id', '')
+    if l:handoff !=# '' && get(l:suggestion, 'handoff_id', '') !=# l:handoff
+      throw 'session_continue suggestion returned a different handoff'
+    endif
+    let l:identity = l:handoff !=# '' ? ' from ' . l:handoff : ''
+    let l:accepted_name = input('TOAS successor name' . l:identity . ': ', l:default_name)
     if l:accepted_name ==# ''
       call s:toas_notice('session continuation cancelled')
       return
     endif
-    let l:rotate_payload = {'workdir': s:toas_workdir(), 'accepted_name': l:accepted_name}
-    call extend(l:rotate_payload, l:options)
+    let l:rotate_payload = copy(l:suggest_payload)
+    let l:rotate_payload.accepted_name = l:accepted_name
     let l:rotate_response = s:toas_request(
           \ 'session_continue',
           \ l:rotate_payload,
@@ -3927,7 +3941,10 @@ function! ToasContinue(...) abort
     if get(l:continuation, 'status', '') !=# 'continued' || l:successor_path ==# ''
       throw 'session_continue commit missing successor_path'
     endif
-    execute 'edit ' . fnameescape(l:successor_path)
+    if l:handoff !=# '' && get(l:continuation, 'handoff_id', '') !=# l:handoff
+      throw 'session_continue commit returned a different handoff'
+    endif
+    execute 'hide edit ' . fnameescape(l:workdir . '/' . l:successor_path)
     normal! G
     call s:toas_notice('session continued: ' . l:successor_path)
   catch

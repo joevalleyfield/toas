@@ -396,7 +396,7 @@ def test_session_continue_surface_and_rebind_option_forms():
 
     assert parse_session_continue_options(["session", "continue", "--predecessor", "old.md", "--name", "new",
                                            "--ignore-preceding-graph", "--exclude-tail"]) == (
-        "old.md", "new", True, True
+        "old.md", "new", True, True, None
     )
     with pytest.raises(SystemExit, match="usage: toas session continue"):
         parse_session_continue_options(["session", "continue", "--help"])
