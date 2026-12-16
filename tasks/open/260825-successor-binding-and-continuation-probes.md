@@ -1,14 +1,14 @@
 Filed as: 260825-visible-transcript-turn-ids
-FKA:
-AKA: visible turn ids; transcript node labels; LLM-hidden turn identifiers
+FKA: 260825-visible-transcript-turn-ids
+AKA: visible turn ids; transcript node labels; LLM-hidden turn identifiers; successor binding; historical handoff continuation
 Legacy index:
 
 Parent: `260823-concept-graph-artifact-reuse`
 Related: `260823-handoff-successor-focus-naming`; `260823-projection-discoverability`; `docs/notes/2026-10-04-transcript-decorators.md`; `docs/notes/2026-10-04-transcript-reference-contract.md`
 
-keywords: transcript, surface, follow-on, projection, usability, contract
+keywords: transcript, runtime, follow-on, continuation, successor, contract, codex-gone-wild
 
-# Visible Transcript Turn IDs
+# Successor Binding And Continuation Probes
 
 Define transcript-facing human names and explicit references backed by
 canonical identity, so users and editor or CLI surfaces can select a turn

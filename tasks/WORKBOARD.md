@@ -16,11 +16,11 @@ Active work and immediate next steps (rolling window).
   the selected transcript turn identifies one completed call on the same target
   across edited and resumed branches.
 - **Interleaved successor retry auditing (2b) fixed.**
-  [Retry audit evidence](open/260825-visible-transcript-turn-ids.md#warm-successor-and-historical-handoff-interleaved-retry-audit-2b--2026-12-16)
+  [Retry audit evidence](open/260825-successor-binding-and-continuation-probes.md#warm-successor-and-historical-handoff-interleaved-retry-audit-2b--2026-12-16)
   confirmed ordinary warm-successor retries already pass; `--handoff`
   continuations (`bind_index > 0`) now align the existing frontier across the
   bound lineage on unadopted retries. Remaining scope in
-  `260825-visible-transcript-turn-ids`: visible turn IDs / handles and
+  `260825-successor-binding-and-continuation-probes`: visible turn IDs / handles and
   model-packet policy.
 - **Design-metric debt burn-down (pre-release gate):** Release review is below
   threshold (1d since `0.0.7.0`), while the 3.4% design-metric gate remains
@@ -147,7 +147,7 @@ Neither dated vote is a literal current queue.
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading... ⚠️ Stale
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
-- **[T260825-visible-transcript-turn-ids]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho...
+- **[T260825-successor-binding-and-continuation-probes]** Define transcript-facing human names and explicit references backed by canonical identity, so users and editor or CLI surfaces can select a turn witho...
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
@@ -212,7 +212,7 @@ should return only with a current timing reproduction.
 ## 3. System Health
 
 - **macOS:** Full `scripts/check.sh` passed for the
-  [zero-match successor fix](open/260825-visible-transcript-turn-ids.md#first-successor-step-with-zero-matching-turns--2026-12-13)
+  [zero-match successor fix](open/260825-successor-binding-and-continuation-probes.md#first-successor-step-with-zero-matching-turns--2026-12-13)
   on 2026-12-13 with 4,872 passes, nine skips, 100.00% statement coverage,
   all 17 acceptance scenarios, Ruff, and mypy. Fresh CLI replays covered
   parentage, command audit, carried directory edits, and model projection.
