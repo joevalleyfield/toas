@@ -9,18 +9,23 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Verified the existing turn-handle and historical
-  continuation workflow. Keep new selector syntax and retained references
-  conditional on an observed operator need.
+- **Current triage:** Shipped the explicit same-route reasoning roundtrip
+  opt-in (`llm.reasoning_roundtrip = "same_route"`, default `"off"`) in
+  [261214-model-input-reasoning-roundtrip](open/261214-model-input-reasoning-roundtrip.md#next-slice),
+  sharing one route/eligibility seam between live generation and
+  `toas llm-input --envelope` (verified on live Qwen and public-seam tests).
+  KV-cache reuse measurement, handoff reduction, cross-route transfer, and
+  opaque items remain open.
 
 - **Next queued slice:**
-  [Same-route reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md#next-slice).
-  Implement the explicit opt-in for ordinary conversation and verify that
-  generation and envelope inspection use the same eligibility rules.
+  Measure KV-cache reuse under `llm.reasoning_roundtrip = "same_route"` (and
+  scope the handoff-reduction slice in
+  [261214-model-input-reasoning-roundtrip](open/261214-model-input-reasoning-roundtrip.md#next-slice))
+  or schedule a bounded design-metric burn-down slice on `state_step.py`.
 - **Design-metric debt burn-down (pre-release gate):** Release review is below
   threshold (1d since `0.0.7.0`), while the 3.4% design-metric gate remains
-  open (`489.61` vs target `<= 474.78`; top debt files: `state_step.py`,
-  `step_runtime.py`, `graph.py`).
+  open (`487.95` vs target `<= 474.78`, `0.72%` reduced; top debt files:
+  `state_step.py`, `step_runtime.py`, `graph.py`).
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
