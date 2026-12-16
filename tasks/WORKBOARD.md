@@ -9,22 +9,25 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Closed the
-  [cache measurement](open/261214-model-input-reasoning-roundtrip.md#kv-cache-measurement)
-  obligation for ordinary same-route reasoning on the tested Qwen route.
-  Server counters and an independent primary-checkout repeat both showed
-  29 newly evaluated prompt tokens with `same_route` versus 36 with `off`.
-  Decided (cycle) to keep the opt-in as shipped for this route.
+- **Current triage:** Settled the
+  [distilled handoff](open/261214-model-input-reasoning-roundtrip.md#distilled-handoff-measurement)
+  obligation in `261214-model-input-reasoning-roundtrip`: on local Qwen 4 A3B
+  Q8_K_XL, replacing a verbose `/compact` handoff with an operator-reviewed
+  distillation informed by `toas reasoning` via `toas session continue --handoff`
+  cut cold prompt tokens by 30.5%–36.5% (`2,352–2,382` vs `3,414–3,704`) and
+  eliminated a first-step read-only stall when `/compact` left reasoning-only
+  symlink semantics open. Decided (cycle) to add no new runtime distillation
+  machinery; cross-route transfer and opaque items stay open in
+  [remaining work](open/261214-model-input-reasoning-roundtrip.md#remaining-work).
 
-- **Next queued slice:** Compare a standard `/compact` handoff with an
-  operator-reviewed distillation through `toas session continue --handoff`.
-  Check the successor's first action and cold prompt size in a case where a
-  prior constraint matters. Cross-route transfer and opaque items stay open in
-  the [roundtrip task](open/261214-model-input-reasoning-roundtrip.md#remaining-work).
+- **Next queued slice:** Run a bounded design-metric debt burn-down slice on
+  `src/toas/runtime/state_step.py` (or `step_runtime.py`) to clear the 3.4%
+  pre-release gate before the next release review, or pick the next ready
+  operator-facing slice from the open queue.
 - **Design-metric debt burn-down (pre-release gate):** Release review is below
   threshold (1d since `0.0.7.0`), while the 3.4% design-metric gate remains
-  open (`487.95` vs target `<= 474.78`, `0.72%` reduced; top debt files:
-  `state_step.py`, `step_runtime.py`, `graph.py`).
+  open (`487.95` vs target `<= 474.78`, `0.72%` reduced, `13.17` to shed; top
+  debt files: `state_step.py`, `step_runtime.py`, `graph.py`).
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading

@@ -86,21 +86,60 @@ journal bytes. Raw captures and probe are in
 build and template. Other providers, templates, cache modes, and longer
 conversations remain unmeasured.
 
+## Distilled handoff measurement
+
+**Verified on local Qwen 4 A3B Q8_K_XL, llama.cpp `b12977-1579b0254` (baseline `2a3eecab`).**
+Compared cold successor branches created with `toas session continue --handoff`
+under `storage.reasoning_retention = "full"`, `llm.reasoning_roundtrip = "off"`,
+`generation.thinking_mode = "enabled"`, `generation.cache_prompt = false`,
+non-streaming requests, `temperature = 0`, and `seed = 42`. Across two scenarios
+(`trial5_*`: cross-mount symlink `src/snapshot_io.py`; `trial6`: SQLite 3.31.1 /
+Python 3.8 `src/queue_worker.py`), replacing the verbose `/compact` handoff in
+the successor transcript with an operator-reviewed distillation informed by
+`toas reasoning` reduced cold prompt tokens by **30.5%–36.5%** and eliminated a
+first-step read-only stall when `/compact` left symlink semantics unsettled.
+
+| Trial | Arm | Prompt tokens (`timings.prompt_n`, `cache_n = 0`) | Cold first action |
+| --- | --- | ---: | --- |
+| `trial5_full` (tools enabled) | Standard `/compact` | 3,414 | Stalled on `read_file` + `search` plan (symlink semantics left open in `/compact`) |
+| `trial5_full` (tools enabled) | Distilled (`toas reasoning`) | 2,369 (`-30.6%`) | Implemented `save_snapshot` (`path.resolve()`, temp in `target.parent`, no copy fallback) |
+| `trial5_direct` (no-tool prompt) | Standard `/compact` | 3,427 | Implemented `save_snapshot` (`path.resolve()`) with unread-file caveat |
+| `trial5_direct` (no-tool prompt) | Distilled (`toas reasoning`) | 2,382 (`-30.5%`) | Implemented `save_snapshot` cleanly |
+| `trial6` (no-tool prompt) | Standard `/compact` | 3,704 | Implemented `claim_next_job` (`BEGIN IMMEDIATE`, `__future__`) |
+| `trial6` (no-tool prompt) | Distilled (`toas reasoning`) | 2,352 (`-36.5%`) | Implemented `claim_next_job` (`BEGIN IMMEDIATE`, `__future__`) |
+
+**Observed invariants & edge behavior.**
+- In `trial5_full`, `/compact` (`m_67bg3r8p...`, 5,361 chars) had no access to
+  predecessor `reasoning_content` (which had settled `os.replace(tmp, path)`
+  symlink clobbering) and left symlink preservation as an open question,
+  triggering Arm A's `read_file` stall; in an earlier unpinned run (`trial5`),
+  `/compact` also hallucinated a non-atomic copy-and-unlink `EXDEV` fallback.
+- When predecessor user messages explicitly stated version constraints (`trial6`:
+  `Python 3.8.10`, `SQLite 3.31.1`), `/compact` re-derived `no RETURNING` and
+  `from __future__ import annotations`, so both arms succeeded on correctness,
+  while Arm B still saved 1,352 cold prompt tokens.
+- Both successor arms branched append-only from `handoff_id`
+  (`historical_handoff = true`), `events.jsonl` preserved prior bytes,
+  submitted successor transcripts were untouched, and `toas step
+  --preview-request-pretty --session ...` matched outbound wire `messages`.
+- Reproduction scripts, configs, and raw wire captures are in
+  `/private/tmp/toas-cycle-261214-handoff/` (`trial5_full.py`,
+  `trial5_direct.py`, `trial6.py`).
+
+**Decided (cycle).** No new runtime distillation machinery is needed. The
+existing `toas reasoning` + `/compact` + `toas session continue --handoff` +
+direct transcript edit workflow supports operator-reviewed distillation cleanly,
+prevents `/compact` open-question stalls when constraint reasoning stayed in
+`reasoning_content`, and cuts cold successor prompt size by ~1,045–1,352 tokens.
+
 ## Remaining work
 
-Use an explicit `/compact` handoff and `toas session continue --handoff` to
-compare the existing handoff with one carrying an operator-reviewed
-distillation of eligible reasoning. Use a case where a prior rejected
-approach or unresolved constraint matters to the successor's first task.
-Check whether the distillation changes that first action and measure the
-cold successor request's prompt tokens. Add a runtime capability only if
-the trial demonstrates an obligation the current handoff cannot meet.
-Cross-route transfer remains open. Opaque items await an endpoint that
-requires them.
+Cross-route transfer remains open. Opaque items await an endpoint that requires
+them.
 
 ## Acceptance
 
 - [x] Verify same-route opt-in with live Qwen, envelope parity, and public-seam eligibility controls.
 - [x] Measure live KV-cache reuse against `off` for ordinary same-route continuation.
-- [ ] Establish whether a distilled handoff helps the operator resume correctly within a smaller prompt budget.
+- [x] Establish whether a distilled handoff helps the operator resume correctly within a smaller prompt budget.
 - [ ] Resolve cross-route and opaque provider item obligations.
