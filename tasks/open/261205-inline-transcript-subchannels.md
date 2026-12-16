@@ -50,7 +50,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
   - `### TOAS:USER` (or unadorned preamble) with operator slash commands → executes through the existing operator-command seam, persists tool facts against the channel's materialized user turn, and emits scoped `### RESULT` blocks inside the channel without falling through to model inference.
   - `### TOAS:USER` (or unadorned preamble) without operator slash commands → runs inference and appends `### TOAS:ASSISTANT`.
   - Non-tool-calling `### TOAS:ASSISTANT` frontier → appends a blank `### TOAS:USER` heading to fill in.
-  - Tool-calling `### TOAS:ASSISTANT` frontier → executes channel-native tools (once supported).
+  - Tool-calling `### TOAS:ASSISTANT` frontier → executes through the shared assistant tool path and emits a scoped `### RESULT` (see [implementation and verification](../closed/261215-open-channel-assistant-tool-execution.md)).
 - `toas llm-input` mirrors `step` targeting: when the frontier is inside an open subchannel, it projects whatever would be sent to the LLM for that channel (human-friendly counterpart to `--preview-request`).
 - When the frontier is outside/after `## /TOAS:CHANNEL`, `toas step` and `toas llm-input` resolve against the main thread and ignore closed subchannels.
 

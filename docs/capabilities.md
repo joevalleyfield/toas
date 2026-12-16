@@ -148,6 +148,10 @@ Transcript lane semantics:
 Inline transcript subchannels:
 - An open `## TOAS:CHANNEL <kind>` block (`sidebar`, `help`, `meta`, optional `id=<name>`) with scoped `### TOAS:USER` / `### TOAS:ASSISTANT` inner turns (or unadorned initial preamble) claims the transcript frontier for both `toas llm-input` and `toas step` (sync and async).
 - `sidebar` projects only the channel's own turns; `help` prepends the progressive-disclosure `channel/help-reference_v1` system seed with zero main-thread turns; `meta` prepends `channel/meta-observer_v1` plus the authored main prefix through the channel opening encapsulated in an XML-escaped `<transcript>` block.
+- An unfenced slash command such as `/help config` in an open channel's
+  `### TOAS:USER` turn runs through the operator command registry. The
+  consequence renders as a scoped `### RESULT`, and the command request
+  references the channel's durable USER turn.
 - Channel turns persist on channel-scoped graph lineages (`channel` / `channel_kind` metadata) without polluting main-thread `llm-input` or `list_heads`; closed channels (`## /TOAS:CHANNEL`) are ignored by main-thread `toas step`, `toas llm-input`, and directive extraction.
 - Explicit `id=<name>` channels whose prior turns exist only in sealed rollover segments refuse continuation before inference rather than silently colliding under `n0`.
 
