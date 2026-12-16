@@ -178,9 +178,7 @@ Neither dated vote is a literal current queue.
 - **[T261213-per-endpoint-generation-knob-mapping]** Make generation knob mapping per-target data
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
-- **[T261215-help-channel-lane-aware-tool-advertisement]** Help channel lane-aware tool advertisement
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
-- **[T261215-open-channel-assistant-tool-execution]** Open-channel assistant tool execution
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

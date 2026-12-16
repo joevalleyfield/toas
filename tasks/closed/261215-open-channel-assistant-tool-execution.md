@@ -35,3 +35,12 @@ Route open ## TOAS:CHANNEL assistant frontiers through the shared step_runtime t
 2. Stepping on a non-callable `### TOAS:ASSISTANT` still appends a blank `### TOAS:USER` heading.
 3. Adopting the emitted `### RESULT` and stepping again feeds the tool result into the channel's follow-up model request.
 4. Full `./scripts/check.sh` passes with 100.00% coverage and zero new design-metric violations.
+
+## Verification — 2026-12-15
+
+- Generalized `_try_channel_frontier_intents` in `src/toas/runtime/channel_step.py` to route both `### TOAS:USER` and `### TOAS:ASSISTANT` frontiers through `step_runtime._route_frontier_consequence_path` and `stitch_frontier_records` before falling back to blank `### TOAS:USER` staging.
+- Verified with `test_open_channel_executes_assistant_yaml_tool_plan_and_feeds_followup`, end-to-end `TOAS_RPC_MODE=off toas step` smoke, and full `./scripts/check.sh` (5,021 passed, 100.00% coverage, 17 acceptance scenarios, Ruff, Mypy, workboard invariants, and design-metric ratchet).
+
+## Release Note
+
+Routed callable `### TOAS:ASSISTANT` frontiers in open `## TOAS:CHANNEL` blocks through the shared `step_runtime` tool-execution and `stitch_frontier_records` seams before falling back to blank `### TOAS:USER` staging.
