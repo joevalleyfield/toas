@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,10 +31,7 @@ from ..transcript import (
     _lcp,
     render_transcript,
 )
-from .frontier_resolution import extract_operator_commands
-from .operator_commands import execute_operator_command
-from .result_nodes import make_result_node, validate_result_node
-from .session_step_edges import _write_command_records
+from .shell_runtime import active_shell_runtime
 from .step_context_runtime import resolve_runtime_generation_context
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 from .step_options import PreviewOptions, StreamCallbacks, StreamOptions
@@ -238,13 +236,16 @@ def _normalize_inner_node(node: dict[str, Any]) -> dict[str, Any]:
     marker = str(node.get("marker") or "")
     if marker.startswith("## TOAS:"):
         return {**node, "marker": f"#{marker}"}
-    if node.get("role") == "result":
+    role = node.get("role")
+    if role == "result":
         lane = (
             "ASSISTANT"
             if node.get("projection_lane") == "assistant" or node.get("transcript_render") == "assistant_message"
             else "USER"
         )
         return {**node, "marker": f"### TOAS:{lane}"}
+    if role == "user":
+        return {**node, "marker": "### TOAS:USER"}
     return {**node, "role": "assistant", "marker": "### TOAS:ASSISTANT"}
 
 
@@ -261,12 +262,14 @@ def _preview_no_inference(request: ChannelStepRequest):
     return StepOutcome(completed=False, quiescent=True, turns_executed=0)
 
 
-def _persist_channel_command_records(
+def _persist_channel_user_consequences(
     request: ChannelStepRequest,
     *,
     projection: ChannelProjection,
-    executed: list[tuple[str, list[str], list[dict]]],
-) -> str:
+    consequences: list[dict],
+    operator_config,
+) -> None:
+    result_nodes = [node for node in consequences if node.get("role") == "result"]
     with journal_write_lock(str(request.events_path)):
         _, tip_id = _persist_channel_turns_locked(
             request.events_path,
@@ -274,73 +277,76 @@ def _persist_channel_command_records(
             generated_node=None,
         )
         side_lineage = _lineage(read_log(str(request.events_path)), head_id=tip_id)
-        for command, args, nodes in executed:
-            _write_command_records(
-                events_path=request.events_path,
-                command=command,
-                args=args,
-                source_message_id=tip_id,
-                head_id=tip_id,
-                result_nodes=nodes,
-                lineage=side_lineage,
-            )
-    return tip_id
+        frontier_record = {**projection.authored_turns[-1], "id": tip_id}
+        request.deps.stitch_frontier_records(
+            events_path=request.events_path,
+            materialized=[frontier_record],
+            operator_config=operator_config,
+            result_nodes=result_nodes,
+            head_id=tip_id,
+            lineage=side_lineage,
+            frontier=frontier_record,
+        )
+    request.deps.apply_result_side_effects(
+        events_path=request.events_path,
+        result_nodes=result_nodes,
+        operator_config=operator_config,
+        session_path=request.deps.resolve_session_path(request.events),
+        session_newline="\n",
+        source_message_id=tip_id,
+    )
 
 
-def _run_channel_command_batch(
-    request: ChannelStepRequest,
-    projection: ChannelProjection,
-    operator_commands: list[tuple[str, list[str]]],
-    context: _ChannelRunContext,
-) -> tuple[list[tuple[str, list[str], list[dict]]], list[dict]]:
-    head_id = context.main_lineage[-1].get("id") if context.main_lineage else None
-    cmd_ctx = active_command_context(request.events, head_id=head_id)
-    ws_ctx = active_workspace_scope(request.events, head_id=head_id)
-    executed: list[tuple[str, list[str], list[dict]]] = []
-    result_nodes: list[dict] = []
-    with active_spill_policy(context.generation_runner.operator_config.spill):
-        for command, args in operator_commands:
-            try:
-                nodes = execute_operator_command(
-                    command, args, execute=None, events=request.events, working=projection.authored_turns,
-                    transcript=request.normalized_transcript, command_cwd=cmd_ctx[0], previous_command_cwd=cmd_ctx[1],
-                    workspace_mode=ws_ctx[0], workspace_roots=ws_ctx[1],
-                    config=context.generation_runner.operator_config,
-                    config_sources=context.config_sources, already_executed_indices=set(),
-                )
-            except (RuntimeError, ValueError) as exc:
-                nodes = [make_result_node(f"[ERROR] /{command}: {exc}", origin_role="user", origin_kind="slash_command")]
-            for node in nodes:
-                if node.get("role") == "result":
-                    validate_result_node(node)
-                if node.get("context_update"):
-                    cmd_ctx = (node["context_update"]["cwd"], node["context_update"].get("previous_cwd"))
-                if node.get("workspace_update"):
-                    ws_ctx = (node["workspace_update"]["mode"], node["workspace_update"]["roots"])
-            executed.append((command, args, nodes))
-            result_nodes.extend(nodes)
-    return executed, result_nodes
-
-
-def _execute_channel_operator_commands(
+def _try_channel_user_intents(
     request: ChannelStepRequest,
     *,
     projection: ChannelProjection,
-    operator_commands: list[tuple[str, list[str]]],
     context: _ChannelRunContext,
 ):
     from ..operator_api import StepOutcome
+    from . import step_runtime
 
-    executed, result_nodes = _run_channel_command_batch(request, projection, operator_commands, context)
-    tip_id = _persist_channel_command_records(request, projection=projection, executed=executed)
-    request.deps.apply_result_side_effects(
-        events_path=request.events_path, result_nodes=result_nodes,
-        operator_config=context.generation_runner.operator_config,
-        session_path=request.deps.resolve_session_path(request.events),
-        session_newline="\n", source_message_id=tip_id,
+    step_mod = importlib.import_module("toas.step")
+    config = context.generation_runner.operator_config
+    frontier = dict(projection.authored_turns[-1])
+    signals = step_runtime._collect_frontier_intents(
+        step_mod=step_mod, frontier=frontier, working=projection.authored_turns,
+        config=config, stream_stdout_enabled=request.stream.stream_stdout_enabled,
+    )
+    if not step_runtime._select_user_intent_candidates(
+        content=frontier["content"], plan=signals[1], operator_command=signals[2],
+        shell_command=signals[4], shell_argv=signals[5], yaml_position=config.extraction.yaml_position,
+        include_plan_candidates=not signals[0], operator_commands=signals[3],
+    ):
+        return None
+    if request.preview.active:
+        return _preview_no_inference(request)
+
+    head_id = context.main_lineage[-1].get("id") if context.main_lineage else None
+    cmd_ctx = active_command_context(request.events, head_id=head_id)
+    ws_ctx = active_workspace_scope(request.events, head_id=head_id)
+    _, execute_fn = step_runtime._resolve_execution_dependencies(
+        step_mod=step_mod, command_cwd=cmd_ctx[0], workspace_mode=ws_ctx[0], workspace_roots=ws_ctx[1],
+        config=config, generate=None, execute=None, events=request.events,
+        config_sources=context.config_sources, stream_stdout_enabled=signals[9],
+    )
+    consequences: list[dict] = []
+    with active_shell_runtime(config.runtime.shell_runtime), active_spill_policy(config.spill):
+        step_runtime._handle_user_or_control_frontier(
+            step_mod=step_mod, frontier=frontier, consequences=consequences, plan=signals[1],
+            operator_command=signals[2], operator_commands=signals[3], shell_command=signals[4],
+            shell_argv=signals[5], turn_inert=signals[0], execute=execute_fn, events=request.events,
+            working=projection.authored_turns, transcript=request.normalized_transcript,
+            command_cwd=cmd_ctx[0], previous_command_cwd=cmd_ctx[1], workspace_mode=ws_ctx[0],
+            workspace_roots=ws_ctx[1], config=config, config_sources=context.config_sources,
+            already_executed_indices=set(), env_modifiers=signals[8], stream_stdout_enabled=signals[9],
+            generate=None, preview=False,
+        )
+    _persist_channel_user_consequences(
+        request, projection=projection, consequences=consequences, operator_config=config,
     )
     rendered = _emit_channel_nodes(
-        request=request, nodes=[_normalize_inner_node(n) for n in result_nodes], stream_state=context.stream_state,
+        request=request, nodes=[_normalize_inner_node(n) for n in consequences], stream_state=context.stream_state,
     )
     return StepOutcome(
         completed=True, quiescent=False, turns_executed=1, rendered_text=rendered,
@@ -417,25 +423,18 @@ def run_channel_step(
             transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
         )
 
-    operator_commands = (
-        extract_operator_commands(projection.authored_turns[-1]["content"])
-        if generation_runner.operator_config.extraction.operator_command
-        else []
+    intent_outcome = _try_channel_user_intents(
+        request,
+        projection=projection,
+        context=_ChannelRunContext(
+            main_lineage=main_lineage,
+            generation_runner=generation_runner,
+            stream_state=stream_state,
+            config_sources=config_sources,
+        ),
     )
-    if operator_commands:
-        if request.preview.active:
-            return _preview_no_inference(request)
-        return _execute_channel_operator_commands(
-            request,
-            projection=projection,
-            operator_commands=operator_commands,
-            context=_ChannelRunContext(
-                main_lineage=main_lineage,
-                generation_runner=generation_runner,
-                stream_state=stream_state,
-                config_sources=config_sources,
-            ),
-        )
+    if intent_outcome is not None:
+        return intent_outcome
 
     packet = {"request_messages": projected_messages, "history": main_lineage}
     if request.preview.active:

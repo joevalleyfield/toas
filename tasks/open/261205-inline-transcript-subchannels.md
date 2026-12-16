@@ -112,6 +112,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
   4. `261205-help-and-meta-subchannel-projection-profiles` (verified and closed)
   5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (verified and closed)
   6. `261215-open-channel-operator-slash-command-execution` (verified and closed)
+  7. `261215-open-channel-user-intent-frontier-parity` (in progress)
 
 ## Out of Scope
 

@@ -782,3 +782,82 @@ def test_open_channel_slash_commands_side_effects_and_errors(tmp_path, monkeypat
     assert outcome.transcript is not None
     assert parse_transcript_document(outcome.transcript).active_channel is not None
 
+
+def test_open_channel_executes_user_shell_shorthand_and_mixed_intents(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    sample = tmp_path / "exclude.txt"
+    sample.write_text(".toas/\n", encoding="utf-8")
+    _write_session(
+        tmp_path,
+        "## TOAS:CHANNEL help\n\n"
+        "### TOAS:USER\n\n"
+        "I keep .toas untracked.\n\n"
+        "$ cat exclude.txt\n",
+    )
+
+    # Preview skips model inference and does not create events.jsonl.
+    preview_outcome = cli_session_commands.run_step(preview=True)
+    preview_out = capsys.readouterr().out
+    assert preview_outcome.completed is False
+    assert "no_inference" in preview_out
+    assert not events_path.exists()
+
+    def _fail_generate(_messages):
+        raise AssertionError("shell shorthand channel turn must not invoke model inference")
+
+    shell_outcome = cli_session_commands.run_step(generate_override=_fail_generate)
+    capsys.readouterr()
+    assert shell_outcome.completed is True
+    assert shell_outcome.quiescent is False
+    assert shell_outcome.rendered_text is not None
+    assert "### TOAS:USER" in shell_outcome.rendered_text
+    assert "### RESULT" in shell_outcome.rendered_text
+    assert ".toas/" in shell_outcome.rendered_text
+    assert not any(line.startswith("## TOAS:") for line in shell_outcome.rendered_text.splitlines())
+
+    events = read_log(str(events_path))
+    assert list_heads(events) == []
+    side_user_id = list_heads(events, channel="inline:1:help")[0]["id"]
+    tool_requests = [e for e in events if e.get("kind") == "tool_request"]
+    tool_results = [e for e in events if e.get("kind") == "tool_result"]
+    assert len(tool_requests) == 1
+    assert len(tool_results) == 1
+    assert tool_requests[0]["related_to"] == side_user_id
+    assert tool_results[0]["related_to"] == side_user_id
+
+    # Adopting the shell RESULT feeds its output to follow-up inference.
+    assert shell_outcome.transcript is not None
+    assert parse_transcript_document(shell_outcome.transcript).active_channel is not None
+    _write_session(tmp_path, shell_outcome.transcript)
+    captured: list[list[dict]] = []
+
+    def _followup_generate(messages):
+        captured.append(messages)
+        return {"role": "assistant", "content": "Confirmed .toas/ is excluded."}
+
+    followup = cli_session_commands.run_step(generate_override=_followup_generate)
+    capsys.readouterr()
+    assert followup.completed is True
+    assert ".toas/" in captured[0][-1]["content"]
+
+    # Mixed /cd + $ pwd executes in source order and preserves scoped inner markers.
+    sub = tmp_path / "nested"
+    sub.mkdir()
+    _write_session(
+        tmp_path,
+        "## TOAS:CHANNEL sidebar id=mixed\n\n"
+        "### TOAS:USER\n\n"
+        f"/cd {sub.name}\n"
+        "$ pwd\n",
+    )
+    mixed_outcome = cli_session_commands.run_step(generate_override=_fail_generate)
+    capsys.readouterr()
+    assert mixed_outcome.completed is True
+    assert mixed_outcome.rendered_text is not None
+    assert str(sub.resolve()) in mixed_outcome.rendered_text
+    assert not any(line.startswith("## TOAS:") for line in mixed_outcome.rendered_text.splitlines())
+    assert mixed_outcome.transcript is not None
+    assert parse_transcript_document(mixed_outcome.transcript).active_channel is not None
+
+
