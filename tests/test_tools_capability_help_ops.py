@@ -171,5 +171,39 @@ def test_operator_commands_topic_lists_usage_and_marks_user_only():
 
 def test_unknown_topic_error_points_at_operator_lane():
     deps = _deps()
-    with pytest.raises(RuntimeError, match="user runs /help"):
+    with pytest.raises(RuntimeError, match=r"did you mean 'editing'\?.*user runs /help"):
         run_capability_help({"topic": "missing"}, deps=deps)
+    with pytest.raises(RuntimeError) as exc_info:
+        run_capability_help({"topic": "zzzzz"}, deps=deps)
+    msg = str(exc_info.value)
+    assert "did you mean" not in msg
+    assert "user runs /help <topic>" in msg
+
+
+def test_capability_help_cross_lane_config_positions_and_topic_advertising():
+    deps = _deps()
+    assert resolve_capability_topic("operator-command", deps=deps) == "operator-commands"
+    assert any(
+        "config, config.<topic>" in line
+        for line in tool_detail_lines("capability_help", deps=deps)
+    )
+
+    values = run_capability_help({"topic": "config.values"}, deps=deps)
+    assert values["ok"] is True
+    assert values["operator_command"] == "/help config values"
+    assert "operator commands: the user runs them, not the model." in values["content"]
+    assert "do not attempt it." in values["content"]
+    assert "/config values <key>" in values["content"]
+
+    persistence = run_capability_help({"topic": "config.persistence"}, deps=deps)
+    assert persistence["ok"] is True
+    assert persistence["operator_command"] == "/help config persistence"
+    assert "operator commands: the user runs them, not the model." in persistence["content"]
+    assert ".toas/config.toml" in persistence["content"]
+    assert "step commit" in persistence["content"]
+    assert "next step" in persistence["content"]
+    assert "/config paths" in persistence["content"]
+
+    visibility = run_capability_help({"topic": "config.visibility"}, deps=deps)
+    assert visibility["ok"] is True
+    assert "same-turn reads or saves" in visibility["content"]

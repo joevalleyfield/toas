@@ -86,6 +86,10 @@ TOOL_EXAMPLES: dict[str, str] = {
 
 
 OPERATOR_COMMAND_TOPIC = "operator-commands"
+OPERATOR_COMMAND_USER_ONLY_LINES: tuple[str, ...] = (
+    "operator commands: the user runs them, not the model.",
+    "hand the exact command over; do not attempt it.",
+)
 
 
 @dataclass(frozen=True)
@@ -203,7 +207,7 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
         lines.append(f"  limits: workspace-bounded; {limit}: {allowed}")
     if name == "capability_help":
         lines.append(
-            "  topics: core, editing, shell, debug, all, operator-commands, or any single tool name"
+            "  topics: core, editing, shell, debug, all, operator-commands, config, config.<topic>, or any single tool name"
         )
     if name == "apply_patch":
         lines.append("  callable shape: use `arguments.patch` with *** Begin Patch / *** End Patch envelope")
@@ -253,7 +257,7 @@ def resolve_capability_topic(topic: str, *, deps: CapabilityHelpDeps) -> str:
     if topic in aliases:
         return aliases[topic]
 
-    candidates = sorted(set(CAPABILITY_TOPICS) | set(deps.registry) | {"all"})
+    candidates = sorted(set(CAPABILITY_TOPICS) | set(deps.registry) | {"all", OPERATOR_COMMAND_TOPIC})
     best_name = ""
     best_ratio = 0.0
     for candidate in candidates:
@@ -263,9 +267,11 @@ def resolve_capability_topic(topic: str, *, deps: CapabilityHelpDeps) -> str:
             best_name = candidate
     if best_name and best_ratio >= 0.72:
         return best_name
+    suggestion = f" (did you mean '{best_name}'?)" if best_name else ""
     raise RuntimeError(
-        f"unknown capability_help topic: {topic}; "
-        "operator command syntax lives in the operator lane -- the user runs /help <topic>"
+        f"unknown capability_help topic: {topic}{suggestion}; "
+        "operator command syntax lives in the operator lane -- the user runs /help <topic> "
+        "(or call capability_help with topic 'operator-commands' or 'config')"
     )
 
 
@@ -282,10 +288,7 @@ def select_tools_for_topic(topic: str, *, deps: CapabilityHelpDeps) -> tuple[str
 
 
 def operator_command_lines(*, deps: CapabilityHelpDeps) -> list[str]:
-    lines = [
-        "operator commands: the user runs them, not the model.",
-        "hand the exact command over; do not attempt it.",
-    ]
+    lines = list(OPERATOR_COMMAND_USER_ONLY_LINES)
     for entry in deps.operator_commands:
         lines.append(f"- {entry.name} [{entry.category}]: {entry.usage}")
     return lines
@@ -300,6 +303,7 @@ def _run_config_capability_help(requested: str) -> dict | None:
     subtopic = requested[len("config"):].lstrip(". ").strip() or None
     body = render_config_help(subtopic, valid_keys=valid_config_keys())
     user_cmd = f"/help config {subtopic}" if subtopic else "/help config"
+    header = "\n".join((f"user command: {user_cmd}", *OPERATOR_COMMAND_USER_ONLY_LINES))
     return {
         "tool_name": "capability_help",
         "ok": True,
@@ -308,7 +312,7 @@ def _run_config_capability_help(requested: str) -> dict | None:
         "operator_command": user_cmd,
         "tools": [],
         "commands": [],
-        "content": f"user command: {user_cmd}\n\n{body}",
+        "content": f"{header}\n\n{body}",
     }
 
 

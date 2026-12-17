@@ -2526,3 +2526,6 @@ def test_capability_help_operator_commands_from_registry():
     assert "/model select <target>" in content
     assert "do not attempt" in content
     assert all(entry in result["content"] for entry in result["commands"])
+    command_lines = [line for line in content.splitlines() if line.startswith("- ")]
+    assert len(command_lines) == len(result["commands"])
+    assert all("]: usage: /" in line for line in command_lines)

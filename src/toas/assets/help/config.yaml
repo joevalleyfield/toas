@@ -24,7 +24,7 @@ overview:
   - "  - file edits report the updated path and apply on the next step, subject to source precedence."
   - "  - restore and load update session overrides."
   - "  - ephemeral secrets: /config secret set updates in-memory process secrets only"
-  - "  - /config save writes the effective configuration to disk"
+  - "  - /config save [path] flushes the full effective config to disk (default .toas/config.toml) at step commit"
   - ""
   - "precedence stack (highest to lowest):"
   - "  transient > session > workspace > user > global > asset:defaults.toml > defaults"
@@ -77,6 +77,39 @@ topics:
         next_actions:
           - "/config show --sources"
           - "/config show <topic> --sources"
+  - id: values
+    aliases: [choices, allowed-values, enums]
+    summary: "Allowed categorical values for configuration keys live in the operator lane via /config values <key>."
+    facets:
+      plain:
+        summary: "Categorical config keys accept a fixed set of values. Inspect the authoritative allowed choices and current value for any key with /config values <key>."
+        next_actions:
+          - "/config values <key>  inspect allowed categorical values and current setting"
+          - "/config show --flat   list all valid configuration keys"
+      config:
+        summary: "Allowed categorical values are enforced by runtime config validation and surfaced in the operator lane via /config values <key>. For non-categorical keys, /config values <key> reports the current value and points to /config show and /config set."
+        next_actions:
+          - "/config values <key>"
+          - "/config show --flat"
+          - "/config show --sources"
+  - id: persistence
+    aliases: [scopes, scope, save, durability, flush, visibility, mutation]
+    summary: "Config mutations target either durable session overrides or scoped TOML files, and take effect on the next step."
+    facets:
+      plain:
+        summary: "/config set and /config unset default to session scope (durable transcript overrides in events.jsonl). Adding --scope workspace, user, or global edits that single TOML file directly. /config save [path] serializes the full effective config to disk (default .toas/config.toml) at step commit. /config load loads a file into session overrides; /config restore clears session overrides; /config secret set is in-memory only."
+        next_actions:
+          - "/help config persistence"
+          - "/config paths"
+          - "/config show --sources"
+      config:
+        summary: "Scope semantics: /config set and /config unset default to session overrides in events.jsonl; --scope workspace|user|global edits only that layer's TOML file (see /config paths). /config save [path] writes the full effective config (merged overrides, files, and defaults) to .toas/config.toml or the given path. Mutation visibility: file-scoped edits write immediately during command handling, while /config save flushes the step's resolved effective config at step commit; in both cases, newly written changes take effect on the next step, so same-turn reads or saves do not observe overrides mutated earlier in the same turn."
+        next_actions:
+          - "/config paths"
+          - "/config show --sources"
+          - "/config set <key> <value> [--scope <global|user|workspace|session>]"
+          - "/config save [path]"
+          - "/config restore"
   - id: extraction
     aliases: [intent, intents]
     summary: "Extraction identifies candidate operator, tool, and shell intent before later execution or authorization decisions."

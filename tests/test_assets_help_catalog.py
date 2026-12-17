@@ -346,3 +346,25 @@ def test_config_help_spill_topic_surfaces_bounded_profile_and_safety_brakes():
     assert "spill.safety_brake_bytes" in brake_search
     assert "Upper line-count ceiling" in brake_search
 
+
+def test_config_help_values_and_persistence_topics_cover_cross_lane_positions():
+    catalog = load_config_help_catalog()
+    values_topic = resolve_config_help_topic(catalog, "choices")
+    assert values_topic is not None
+    assert values_topic.topic_id == "values"
+    assert "/config values <key>" in (render_plain_help("values") or "")
+    assert "/config values <key>" in render_config_help("values", valid_keys=[])
+
+    persistence_topic = resolve_config_help_topic(catalog, "visibility")
+    assert persistence_topic is not None
+    assert persistence_topic.topic_id == "persistence"
+    assert resolve_config_help_topic(catalog, "save") == persistence_topic
+    assert resolve_config_help_topic(catalog, "scopes") == persistence_topic
+    plain_persistence = render_plain_help("persistence")
+    assert plain_persistence is not None
+    assert ".toas/config.toml" in plain_persistence
+    config_persistence = render_config_help("flush", valid_keys=[])
+    assert "config help: persistence" in config_persistence
+    assert "step commit" in config_persistence
+    assert "same-turn reads or saves" in config_persistence
+

@@ -223,6 +223,6 @@ def handle_shell_command(
 def get_shell_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
     """Return descriptors for shell execution and environment commands."""
     return (
-        OperatorCommandDescriptor("shell", "inspect or modify shell grants and execution policy", SHELL_USAGE, "execution", handle_shell_command),
-        OperatorCommandDescriptor("env", "set/unset transcript-scoped env modifiers", "/env [set <KEY> <VALUE> | unset <KEY>]", "execution", handle_env_command),
+        OperatorCommandDescriptor("shell", "inspect or modify shell grants and execution policy", f"usage: {SHELL_USAGE}", "execution", handle_shell_command),
+        OperatorCommandDescriptor("env", "set/unset transcript-scoped env modifiers", "usage: /env [set <KEY> <VALUE> | unset <KEY>]", "execution", handle_env_command),
     )

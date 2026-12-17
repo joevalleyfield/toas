@@ -76,39 +76,67 @@ missing axis is per position.
   descriptors suffice; model-lane sourcing goes through
   `CapabilityHelpDeps` injection, not a new catalog or the process-global
   registry singleton.
-- Proposed routing contract (first cut, from the same spike): a pointer
-  names the target lane and the exact command/topic, plus one blanket
-  user-only statement; per-command user-only markers are rejected because
-  all operator commands are direct user intent by construction.
-  Ratification and the disposition table remain open.
+- 261217 (probing positions 2-4): **registry decision confirmed -- not
+  needed**. Existing `OperatorCommandRegistry` descriptors (position 1)
+  plus packaged `src/toas/assets/help/config.yaml` and `capability_help`
+  config routing (positions 2-4) cover all four seed positions without a
+  universal help registry.
+- 261217 (**cross-lane routing contract ratified**):
+  1. Every model-reachable surface (`capability_help` topics,
+     `capability_help` error paths, config help projections) names the
+     target operator lane and exact operator command/topic (e.g.
+     `/help <topic>`, `/help config <topic>`, `/config values <key>`,
+     `/config paths`, `/config show --sources`) whenever live state or
+     authoritative execution lives in the operator lane.
+  2. Every model-lane surface that renders or routes to operator commands
+     carries one blanket user-only statement (`operator commands: the
+     user runs them, not the model. hand the exact command over; do not
+     attempt it.`); per-command user-only flags are rejected because all
+     operator commands are direct user intent by construction.
+  3. Conceptual guidance (scope semantics, persistence, mutation
+     visibility) lives in `src/toas/assets/help/config.yaml`, while live
+     state and callable schemas stay with runtime owners (preserving
+     round 1's asset vs runtime boundary).
+
+## Seed Position Probe & Disposition Table
+
+| # | Position | Reachable model-lane surfaces | Answer-holding surface | Missing pointer / gap | Disposition & owner seam |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Slash-command syntax (`/config endpoint\|target`, `/model select`) | `capability_help(topic="operator-commands")`, `capability_help(topic="config.models")`, unknown-topic error | `OperatorCommandRegistry` descriptors (`/help commands`, `/help config models`) | Previously no operator-command topic and no cross-lane error pointer; `shell`/`env` descriptors omitted `usage: ` prefix | **Closed** in `261205-model-help-operator-command-seam`; descriptor-prefix and nearest-candidate defects fixed in `src/toas/runtime/operator_command_shell.py` and `src/toas/tools_cluster/capability_help_ops.py` |
+| 2 | Config key allowed values | `capability_help(topic="config")`, `capability_help(topic="config.values")` (aliases `choices`, `allowed-values`, `enums`) | Operator lane `/config values <key>` (backed by `config_parsing.py` `_CHOICE_MAP`) | `config.values` returned no matches; `capability_help` config responses omitted the blanket user-only statement and `capability_help` detail omitted `config`/`config.<topic>` | **Route-only (implemented)**: `src/toas/assets/help/config.yaml` (`values` topic) + `src/toas/tools_cluster/capability_help_ops.py` (blanket user-only header + advertised `config`/`config.<topic>`). Direct model-lane categorical projection deferred unless an observed need justifies injecting `config_value_choices` via `CapabilityHelpDeps` |
+| 3 | Persistence-scope semantics (session vs workspace/user/global TOML; what `/config save` writes) | `capability_help(topic="config")`, `capability_help(topic="config.persistence")` (aliases `scopes`, `scope`, `save`, `durability`) | `src/toas/assets/help/config.yaml` (conceptual) + operator lane `/config paths`, `/config show --sources`, `/help config persistence` | `config.save`/`config.scopes`/`config.persistence` returned no matches; overview omitted default `.toas/config.toml` path and full-effective vs single-key `--scope` distinction | **Asset-documented + routed (implemented)**: `src/toas/assets/help/config.yaml` (`persistence` topic + overview) + `src/toas/tools_cluster/capability_help_ops.py` (verified against `scoped_config.py` and `operator_command_config_help.py`) |
+| 4 | Mutation visibility (`/config save` flush vs same-turn read ordering) | `capability_help(topic="config.persistence")` (aliases `flush`, `visibility`, `mutation`) | `src/toas/assets/help/config.yaml` (conceptual) + operator lane `/help config persistence`, `/config show --sources` | No model-lane documentation of step-commit flush or next-step effect ordering | **Asset-documented + routed (implemented)**: `src/toas/assets/help/config.yaml` (`persistence` topic) + `src/toas/tools_cluster/capability_help_ops.py` (verified against `session_step_edges.py:_apply_config_saves` and `operator_command_config_help.py`) |
 
 ## Unscheduled findings
 
-- `resolve_capability_topic` discards its computed nearest candidate below
-  the 0.72 ratio; the `unknown capability_help topic` error names no
-  candidate. Intra-lane error quality, independent of operator commands.
-  Not filed: a one-line fix, and positions 2-4 may open a config-knowledge
-  child where it belongs. Revisit if that child opens.
-- Operator-command descriptors `shell` and `env` omit the `usage: ` prefix
-  their peers carry; the rendered topic shows two formats. Descriptor-data
-  defect, not a routing concern.
+- **Resolved (261217)**: `resolve_capability_topic` in
+  `src/toas/tools_cluster/capability_help_ops.py` now includes
+  `operator-commands` in candidate matching and surfaces the computed
+  nearest candidate (`(did you mean '<candidate>'?)`) when non-empty on
+  unknown topics alongside the operator-lane pointer.
+- **Resolved (261217)**: Operator-command descriptors `shell` and `env`
+  in `src/toas/runtime/operator_command_shell.py` now include the
+  `usage: ` prefix matching all other 32 descriptors.
 - Category ordering is registration order, not sorted. Cosmetic; sorting
   is beyond the acceptance criterion but available.
 
 ## Acceptance Criteria (design parent)
 
-- [ ] Routing contract stated and agreed (what a pointer must contain:
+- [x] Routing contract stated and agreed (what a pointer must contain:
       target lane, exact command/topic, user-only marker).
-- [ ] Seed positions probed with recorded outcomes and a disposition
+- [x] Seed positions probed with recorded outcomes and a disposition
       table.
-- [ ] Each seed position dispositioned with a named owner seam; children
+- [x] Each seed position dispositioned with a named owner seam; children
       opened per cohesive feature area (first:
-      `261205-model-help-operator-command-seam`).
-- [ ] A recorded decision on the registry question (needed / not
+      `261205-model-help-operator-command-seam`; positions 2-4 settled
+      directly on `src/toas/assets/help/config.yaml` and
+      `src/toas/tools_cluster/capability_help_ops.py`).
+- [x] A recorded decision on the registry question (needed / not
       needed).
 
 ## Evidence to leave inception
 
-Routing contract agreed and at least three seed positions dispositioned,
-each with a named owner seam; where several positions share one feature
-area, a single child owns them.
+Routing contract agreed and all four seed positions dispositioned with
+named owner seams, backed by concrete model-lane pointers on
+`capability_help` and `src/toas/assets/help/config.yaml` plus resolution
+of both logged unscheduled findings.
