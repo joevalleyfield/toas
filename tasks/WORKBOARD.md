@@ -9,23 +9,22 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Closed four tasks from a parallel 5-task sprint:
-  [live-run time-limit keys](closed/261215-live-run-time-limit-keys.md)
-  (`<leader>t` / `<leader>T` in Vim for both shell lanes),
-  [pause for command decision](closed/261128-pause-for-command-decision.md)
-  (`allow` reply adoption with exact one-shot cwd/executable/replay checks),
-  [journal duplicate-sibling integrity](closed/261216-journal-duplicate-sibling-integrity.md)
-  (`duplicate_sibling` refusal at the graph/journal boundary with stopgap removal),
-  and [state context schema drift](closed/261208-normalize-state-context-schema-drift.md)
-  (verified live on local `Qwen 4 A3B Q8_K_XL` with 0 drift and 7/7 parity).
-  Also completed the live Gemini REST native-tool advertisement check (`gemini-4-hydrogen`,
-  JSON + SSE) under [tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
-  and captured the required `part.thoughtSignature` + `functionCall.id` wire evidence.
-- **Next queued slice:** Collapse the duplicated `_apply_live_config_update` +
-  `applied` branches in `_branch_config_from_direct_declarations` in
-  `src/toas/runtime/step_runtime.py` on the live `toas step` path, or scope the
-  Gemini REST native result correlation follow-on (`part.thoughtSignature` +
-  `functionCall.id` preservation in `GeminiRESTDriver`).
+- **Current triage:** Closed five tasks from batch 2 of parallel sprints:
+  [direct config declaration collapse](closed/261216-collapse-direct-config-declaration-branches.md)
+  (`step_runtime.py` -25 lines, 3 ceilings lowered),
+  [legacy Vim Vader suite rationalization](closed/261216-rationalize-and-wrap-legacy-vim-vader-test-suite.md)
+  (52 `.vader` files triaged, `vim/plugin/toas.vim` undo-checkpoint regression fixed, 37 retained fast specs wired into `pytest` + POSIX CI via `tests/vim/run_vader.py`),
+  [Gemini REST native result correlation](closed/261216-gemini-rest-native-result-correlation.md)
+  (`part.thoughtSignature`, provider `functionCall.id`, and `modelVersion` preserved; live `gemini-4-hydrogen` JSON + SSE verified),
+  [effort behavioral effect measurement](closed/261213-effort-behavioral-effect-unmeasured.md)
+  (live Qwen 4 A3B matrix across `unset`/`low`/`high`/`off`/`xhigh` recorded and linked), and
+  [state mixed-batch observation alignment](closed/261216-state-mixed-batch-observation-alignment.md)
+  (regression tests and CLI verification confirming `76a7418c` preserves exact slot alignment).
+  Opened [continuation ID and KV-cache affinity](open/261216-continuation-id-and-kv-cache-affinity.md) under `261126-opencode-go-subscription`.
+- **Next queued slice:** Pick from [continuation ID and KV-cache affinity](open/261216-continuation-id-and-kv-cache-affinity.md),
+  [settled claims and frontier-pinned invariants](open/261215-settled-claims-and-frontier-pinned-invariants.md)
+  (Stage 1 prompt trial), or [Windows CI parity](open/261216-windows-ci-parity-and-cross-platform-guidance.md)
+  closure once the `windows-2022` CI push confirms green.
 - **Design-metric debt burn-down (pre-release gate):** Cleared the `474.78`
   3.4% burn-down target for the next release review after `0.0.7.0`.
 - **Open operator decisions:** None blocking the active queue.
@@ -52,13 +51,12 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Gemini REST native result correlation (next bounded slice).** Live
-   `gemini-4-hydrogen` advertisement (JSON + SSE) is verified under the
-   [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02),
-   and live correlation probes confirmed that `part.thoughtSignature` is
-   required alongside `functionCall`/`functionResponse` pairs. Scope a bounded
-   follow-on to preserve `part.thoughtSignature` and `functionCall.id` in
-   `GeminiRESTDriver` and project native pairs on follow-up turns.
+1. **Gemini REST native ingress (advertisement + correlation complete).** Live
+   `gemini-4-hydrogen` advertisement and native `functionCall`/`functionResponse`
+   correlation (preserving `part.thoughtSignature`, provider `functionCall.id`,
+   and `modelVersion`) are verified in JSON and SSE under
+   [Gemini REST native result correlation](closed/261216-gemini-rest-native-result-correlation.md)
+   and the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02).
 2. **Workspace policy authority for state and source references (closed).**
    The [policy session follow-on](closed/261208-policy-hook-launch-and-session-context.md)
    and [rollover follow-on](closed/261208-carry-active-policy-on-journal-rollover.md)
@@ -113,7 +111,6 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
-  - 261216-gemini-rest-native-result-correlation Gemini REST native result correlation
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
@@ -166,16 +163,11 @@ Neither dated vote is a literal current queue.
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
-- **[T261213-effort-behavioral-effect-unmeasured]** Measure whether effort level changes model output
 - **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
-- **[T261216-collapse-direct-config-declaration-branches]** Collapse duplicated branches in `_branch_config_from_direct_declarations`
 - **[T261216-continuation-id-and-kv-cache-affinity]** Continuation ID and KV-cache affinity
-- **[T261216-gemini-rest-native-result-correlation]** Gemini REST native result correlation
-- **[T261216-rationalize-and-wrap-legacy-vim-vader-test-suite]** Rationalize and wrap legacy Vim Vader test suite
-- **[T261216-state-mixed-batch-observation-alignment]** Fix state-step mixed-batch observation alignment
 - **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 <!-- WORKBOARD:NOW:END -->
 
@@ -243,9 +235,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261216-thread-typed-frontier-context-in-step-runtime]** Thread typed frontier context in step_runtime
 - **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
+- **[T261216-state-mixed-batch-observation-alignment]** Fix state-step mixed-batch observation alignment
 - **[T261216-size-cycles-for-operator-outcomes]** Size PM-engineering cycles for operator outcomes
-- **[T261216-journal-duplicate-sibling-integrity]** Broken-Journal Duplicate-Sibling Integrity Refusal
-- **[T261216-continue-visible-transcript-turn-ids]** Continue Visible Transcript Turn IDs (Triage First)
+- **[T261216-rationalize-and-wrap-legacy-vim-vader-test-suite]** Rationalize and wrap legacy Vim Vader test suite
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
