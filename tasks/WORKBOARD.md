@@ -170,6 +170,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
+- **[T261216-rationalize-and-wrap-legacy-vim-vader-test-suite]** Rationalize and wrap legacy Vim Vader test suite
 - **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 <!-- WORKBOARD:NOW:END -->
 
