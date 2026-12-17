@@ -267,6 +267,20 @@ Async primary-surface ownership and cutover controls:
     - `TOAS_ASYNC_LOCAL_STRICT_GUARD=1` enforces explicit "local backend not implemented yet" exits when backend mode resolves to `local`
     - default unset/off allows the current local runtime path; explicit RPC opt-back remains available through backend mode selection
 
+### Vim live shell time limits
+
+During an async run over the persistent channel, both user and assistant
+shell commands support these normal-mode mappings and commands.
+
+| Default mapping | Vim command | Effect |
+| --- | --- | --- |
+| `<leader>t` | `:ToasDoubleTimeLimit [run_id]` | Doubles the time remaining when the action is accepted. Each press uses the latest deadline. |
+| `<leader>T` | `:ToasRemoveTimeLimit [run_id]` | Removes the time limit from the running shell command. It can finish on its own or be cancelled with `:ToasCancel` (`<leader>x`). |
+
+The commands use the active run when you omit `run_id`. Vim reports the updated
+time remaining, the absence of a time limit, or the run's terminal status. If
+the command already timed out, Vim reports that and preserves its timeout result.
+
 ## Prompt And Generation Surfaces
 
 Prompt system capabilities:

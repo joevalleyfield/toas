@@ -60,7 +60,11 @@ set runtimepath^=/path/to/toas/vim
 
 - `:ToasStep` — streams the next step in place over the local persistent host
   (falls back to sync RPC / CLI if needed).
-- `:ToasCancel` — cancels an active async run cleanly.
+- `:ToasCancel` (`<leader>x`) — cancels an active async run.
+- `<leader>t` — doubles the time remaining on the active shell command.
+- `<leader>T` — removes its time limit so the command can finish or be cancelled.
+  Vim shows the time remaining, confirms removal, or reports that the run
+  already timed out.
 - `:ToasContinue` — creates a successor transcript carrying your handoff and
   restoration reads.
 - `:ToasChannelFolds` — highlights and folds inline transcript subchannels

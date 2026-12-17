@@ -51,3 +51,22 @@ prompt for a new duration can take longer than the time left.
 - Unit & integration tests (`tests/test_shell_time_limit.py`): 100% statement coverage on `src/toas/runtime/shell_time_limit.py`; covers deterministic doubling (5s -> 10s -> 20s), limit removal, already-unlimited, already-timed-out with intact terminal result, already-finished, payload validation, captured/streaming paths, and live USER + ASSISTANT shell lanes with cancellation.
 - Real-host Vim PTY end-to-end tests (`tests/test_vim_plugin_real_host_time_limit.py` / `tests/vim/vim_plugin_real_host_time_limit.py`): exercises actual `<leader>t`, `<leader>T`, and `<leader>x` keystrokes against `toas host serve` for doubling past timeout, removing limit + cancelling, already-timed-out preservation, and unlimited `$ ...` user shell runs.
 - Full check suite: `./scripts/check.sh` (pytest + 100% coverage, acceptance tests, ruff, mypy, workboard check, pylint metrics ratchet).
+
+The documentation follow-through reran the real-host Vim probe directly.
+The command with a one-second limit completed its 1.2-second sleep after Vim
+reported 1.9 seconds remaining. Removing the limit let the second command run past its
+original one-second deadline and `<leader>x` cancelled it. An already-timed-out
+command retained identical transcript content after the key press. A separate
+real-host run removed the one-second limit from a workspace-granted assistant
+shell call, confirmed the notice in Vim’s message history, and completed the
+1.4-second sleep with `exit=0`.
+
+The [README](../../README.md#vim-persistent-channel-recommended-editor-flow)
+lists the keys and the [capability reference](../../docs/capabilities.md#vim-live-shell-time-limits)
+covers the Ex commands and statuses.
+
+## Release Note
+
+In Vim, press `<leader>t` to double the active shell command's remaining time
+or `<leader>T` to remove its limit. Vim shows the result immediately, and
+`<leader>x` still cancels the run.
