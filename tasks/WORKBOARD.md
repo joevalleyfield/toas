@@ -7,20 +7,23 @@
 
 ### Current focus — 2026-12-17
 
-- **Fence-shaped tool calls (verified, closed).** The
-  [mapping task](closed/261213-fence-shaped-tool-calls.md) is complete.
-  The rendered code-fences prompt now shows a bounded structured read
-  (`5e0ce670`). A live CLI check copied the example, obtained an import
-  ID, and used it for a replacement that left the rest of the file intact.
-  Decided (cycle) to keep YAML available for advertised tools without a
-  dedicated fence form, including reads that provide these import IDs.
-- **Next focus.** Review the [offline runner](open/261126-toas-offline-runner.md)
-  after the operator edits a paused transcript before replying from a fresh
-  process. Verify the effect on the exact blocked operation, the visible
-  reply, and durable resolution. Use that evidence to decide whether
-  existing resume behavior needs a bounded follow-on.
+- **Offline runner paused-transcript edit guard (verified).** Implemented
+  Slice 3 under [the offline runner](open/261126-toas-offline-runner.md)
+  (`kyznslsr`): `block` control records persist `transcript_sha256`,
+  `resume_offline` refuses edited paused transcripts atomically inside
+  `journal_write_lock` unless `--force` is passed (leaving the blocked
+  operation unexecuted, edited `session.md` untouched, and `events.jsonl` free
+  of `block_resolution`), `toas offline status` surfaces `transcript_edited`
+  with `--force` guidance, and deleted transcripts still replay from history.
+  Decided (cycle) to reuse `--force` on `resume` rather than adding a new
+  `dismiss` subcommand.
+- **Next focus.** Audit remaining open scope on
+  [the offline runner](open/261126-toas-offline-runner.md) (S1/S4 prose
+  deference suppression or live messaging integration) or
+  [settled claims and frontier-pinned invariants](open/261215-settled-claims-and-frontier-pinned-invariants.md)
+  for remaining unimplemented gaps before promoting the next bounded slice.
 - **Release review.** `0.0.8.0` is current. The release tripwire is below its
-  scheduling thresholds and the design-metric gate is ready.
+  scheduling thresholds and the design-metric gate is ready (`405.06 <= 437.97`).
 
 ### Queue reading
 
