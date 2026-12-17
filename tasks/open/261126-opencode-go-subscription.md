@@ -70,10 +70,11 @@ Unknowns:
 
 ## Transformations
 
-(None yet — inception. Candidate follow-on splits once the doc is read:
-a Go-subscription auth slice, a user-agent config slice, a session-id
-strategy slice. The latter two are general and may not depend on the Go
-work.)
+- Split out the general session-id / continuation-id strategy and KV-cache
+  affinity surface into [261216-continuation-id-and-kv-cache-affinity.md](261216-continuation-id-and-kv-cache-affinity.md)
+  (2026-12-16).
+- Remaining candidate splits once the OpenCode Go docs are read: a
+  Go-subscription auth slice and a general user-agent config slice.
 
 ## Evidence
 

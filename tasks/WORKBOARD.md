@@ -172,6 +172,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
 - **[T261216-collapse-direct-config-declaration-branches]** Collapse duplicated branches in `_branch_config_from_direct_declarations`
+- **[T261216-continuation-id-and-kv-cache-affinity]** Continuation ID and KV-cache affinity
 - **[T261216-gemini-rest-native-result-correlation]** Gemini REST native result correlation
 - **[T261216-rationalize-and-wrap-legacy-vim-vader-test-suite]** Rationalize and wrap legacy Vim Vader test suite
 - **[T261216-state-mixed-batch-observation-alignment]** Fix state-step mixed-batch observation alignment
