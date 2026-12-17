@@ -246,7 +246,7 @@ Transport/runtime surfaces:
 - daemon-backed async run/watch/cancel
 - Unix socket and Windows transport support
 - Vim persistent channel integration (`vim/plugin/toas.vim`: `:ToasStep`, `:ToasStepAsync`, `:ToasWatch`, `:ToasCancel`, `:ToasContinue`, `:ToasChannelFolds`) as transport optimization
-- bounded offline stepping (`toas step N --offline`) with `runtime.command_error_recovery` (`"offline"` default, `"enabled"`, `"disabled"`), permission-pause handoff via local decision inbox/waiter, and Layer-3 block-and-resume (`toas offline [run|resume|status]`) with durable block/resolution/notification records, `--notify-cmd` hooks, and `--expire-after` / `--force` expiry semantics
+- bounded offline stepping (`toas step N --offline`) with `runtime.command_error_recovery` (`"offline"` default, `"enabled"`, `"disabled"`), permission-pause handoff via local decision inbox/waiter, and Layer-3 block-and-resume (`toas offline [run|resume|status]`) with durable block/resolution/notification records, `--notify-cmd` hooks, `--expire-after` expiry, and `--force` override for expired blocks or edited paused transcripts
 - isolated read-only skill delegation (`delegate_skill`) with curated context packets, monotonic permission narrowing, turn/timeout budgets, optional `.toas/delegations/<run_id>.jsonl` worker traces, and compact structured handoff
 - configurable outbound HTTP `User-Agent` (`llm.wire.user_agent`, `llm.wire.user_agents`, `TOAS_LLM_USER_AGENT`, and opt-in provider profiles such as `opencode-go`)
 

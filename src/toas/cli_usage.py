@@ -200,7 +200,8 @@ OFFLINE_USAGE = (
     "                           [--notify-cmd <cmd>] [--notify-timeout <sec>]\n"
     "                           [--expire-after <sec>] [--quiet]\n"
     "       toas offline status\n\n"
-    "run unattended bounded steps with Layer-3 block notifications, expiry, and replay resume"
+    "run unattended bounded steps with Layer-3 block notifications, expiry, and replay resume\n"
+    "use --force on resume when a pending block has expired or its paused transcript was edited"
 )
 
 _SUBCOMMAND_HELP: dict[str, str] = {

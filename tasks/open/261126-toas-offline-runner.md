@@ -636,6 +636,38 @@ block expiry semantics, and CLI help integration:
     with `--force` hint), and expired `toas offline resume` refusal without
     `--force` (exit 1).
 
+## Slice 3: Paused Transcript Edit Guard (2026-12-17)
+
+Guarded `toas offline resume` against silent stale-transcript overwrites when the
+operator edits `session.md` while a run is paused on a Layer-3 block:
+
+- **Durable paused transcript digest (`src/toas/runtime/offline_runner.py`)**:
+  - `_record_and_emit_block` computes SHA-256 of `read_text_preserve_newlines(session)`
+    and persists `"transcript_sha256"` on the durable `kind="block"` record payload
+    (keeping `BlockPacket` at 10 attributes under Pylint `R0902`).
+  - `_block_entry_from_record` / `_pending_block_entries` / `_find_block_entry`
+    retrieve both `BlockPacket` and optional `transcript_sha256`, preserving
+    compatibility with legacy `block` records that omit `transcript_sha256`.
+- **Atomic stale-transcript guard on `resume_offline`**:
+  - Inside `journal_write_lock(session)`, if `session.exists()` and the block
+    record's `transcript_sha256` differs from the current file digest:
+    - Without `--force`, `resume_offline` raises `ValueError` before modifying
+      `session.md`, executing the blocked operation, or writing
+      `block_resolution` / `run(running)` records.
+    - With `--force`, `resume_offline` proceeds and records `"forced": true`
+      and `"transcript_edited": true` on `block_resolution`.
+  - When `session.md` was deleted (`not session.exists()`), replay-from-history
+    via `project_transcript(events, head_id=packet.head_id)` continues to work
+    for both `deny` and `allow` without requiring `--force`.
+- **Status, unblock guard, and usage alignment**:
+  - `toas offline status` surfaces `"transcript_edited": true` and appends
+    `--force` to `resume_hint` only when the paused transcript on disk differs
+    from `transcript_sha256` (omitted when unedited).
+  - `_ensure_session_unblocked` flags edited paused transcripts with
+    `--force` resume guidance.
+  - Updated `--force` help text in `offline_runner.py`, `OFFLINE_USAGE` in
+    `src/toas/cli_usage.py`, and `docs/capabilities.md`.
+
 ## Next Actions
 
 - Use the verified [stopped-plan result feedback](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)

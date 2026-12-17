@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import subprocess
@@ -108,12 +109,14 @@ class BlockPacket:
             data.pop("expires_at", None)
         return data
 
-    def notification_payload(self, *, now: float | None = None) -> dict[str, Any]:
+    def notification_payload(self, *, now: float | None = None, transcript_edited: bool = False) -> dict[str, Any]:
         payload = self.to_payload()
         expired = is_block_expired(self, now=now)
         payload["state"] = "expired" if expired else "pending"
+        if transcript_edited:
+            payload["transcript_edited"] = True
         reply_spec = "<allow|deny>" if self.response_shape == "allow_deny" else '"<reply>"'
-        payload["resume_hint"] = f"toas offline resume {self.block_id} --reply {reply_spec}{' --force' if expired else ''}"
+        payload["resume_hint"] = f"toas offline resume {self.block_id} --reply {reply_spec}{' --force' if expired or transcript_edited else ''}"
         return payload
 
 
@@ -127,6 +130,14 @@ class OfflineRunOutcome:
     block: BlockPacket | None = None
     sink_path: str | None = None
     notification: NotificationOutcome | None = None
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _is_transcript_edited(session: Path, transcript_sha256: str | None) -> bool:
+    return transcript_sha256 is not None and session.exists() and _sha256_text(read_text_preserve_newlines(session)) != transcript_sha256
 
 
 def is_block_expired(packet: BlockPacket, *, now: float | None = None) -> bool:
@@ -158,9 +169,12 @@ def classify_layer3_block(outcome: StepOutcome) -> tuple[str, str, dict[str, Any
     return None
 
 
-def write_block_record(events_path: str | Path, packet: BlockPacket) -> dict[str, Any]:
+def write_block_record(events_path: str | Path, packet: BlockPacket, *, transcript_sha256: str | None = None) -> dict[str, Any]:
     """Append a durable Layer-3 block control record and mark the run blocked."""
-    record = {"kind": "block", "payload": packet.to_payload()}
+    payload = packet.to_payload()
+    if transcript_sha256 is not None:
+        payload["transcript_sha256"] = transcript_sha256
+    record = {"kind": "block", "payload": payload}
     append_nodes(str(events_path), [record])
     write_run_record(str(events_path), run_id=packet.run_id, status="blocked", workdir=str(Path.cwd()), detail=f"{packet.block_id}: {packet.summary}")
     return record
@@ -175,21 +189,21 @@ def write_block_notification_record(events_path: str | Path, *, packet: BlockPac
 
 
 def write_block_resolution_record(
-    events_path: str | Path, *, run_id: str, block_id: str, answer: str,
-    head_id: str | None = None, forced: bool = False,
+    events_path: str | Path, *, packet: BlockPacket, answer: str, forced: bool = False, transcript_edited: bool = False,
 ) -> dict[str, Any]:
     """Append a durable block_resolution control record linked to block_id."""
-    payload: dict[str, Any] = {"run_id": run_id, "block_id": block_id, "answer": answer}
-    if head_id is not None:
-        payload["head_id"] = head_id
-    if forced:
-        payload["forced"] = True
-    record = {"kind": "block_resolution", "related_to": block_id, "payload": payload}
+    payload: dict[str, Any] = {
+        "run_id": packet.run_id, "block_id": packet.block_id, "answer": answer,
+        **({"head_id": packet.head_id} if packet.head_id is not None else {}),
+        **({"forced": True} if forced else {}),
+        **({"transcript_edited": True} if transcript_edited else {}),
+    }
+    record = {"kind": "block_resolution", "related_to": packet.block_id, "payload": payload}
     append_nodes(str(events_path), [record])
     return record
 
 
-def _packet_from_record(record: dict[str, Any]) -> BlockPacket | None:
+def _block_entry_from_record(record: dict[str, Any]) -> tuple[BlockPacket, str | None] | None:
     payload = record.get("payload")
     if record.get("kind") != "block" or not isinstance(payload, dict):
         return None
@@ -198,12 +212,12 @@ def _packet_from_record(record: dict[str, Any]) -> BlockPacket | None:
     context = tuple({"role": str(item["role"]), "content": str(item["content"])} for item in (payload.get("context") or []) if isinstance(item, dict) and "role" in item and "content" in item)
     raw_exp = payload.get("expires_at")
     expires_at = float(raw_exp) if isinstance(raw_exp, (int, float)) and not isinstance(raw_exp, bool) else None
+    raw_sha = payload.get("transcript_sha256")
+    transcript_sha256 = raw_sha if isinstance(raw_sha, str) and raw_sha else None
     return BlockPacket(
-        block_id=payload["block_id"], run_id=payload["run_id"], head_id=payload.get("head_id"),
-        block_kind=payload["block_kind"], response_shape=payload["response_shape"],
-        summary=payload["summary"], decision=dict(payload.get("decision") or {}),
-        context=context, session_path=payload["session_path"], expires_at=expires_at,
-    )
+        payload["block_id"], payload["run_id"], payload.get("head_id"), payload["block_kind"], payload["response_shape"],
+        payload["summary"], dict(payload.get("decision") or {}), context, payload["session_path"], expires_at,
+    ), transcript_sha256
 
 
 def _resolved_block_ids(events: list[dict[str, Any]]) -> set[str]:
@@ -219,35 +233,42 @@ def _resolved_block_ids(events: list[dict[str, Any]]) -> set[str]:
     return resolved
 
 
+def _pending_block_entries(events: list[dict[str, Any]]) -> list[tuple[BlockPacket, str | None]]:
+    resolved = _resolved_block_ids(events)
+    return [entry for record in events if (entry := _block_entry_from_record(record)) is not None and entry[0].block_id not in resolved]
+
+
 def list_pending_blocks(events: list[dict[str, Any]]) -> list[BlockPacket]:
     """Return unresolved Layer-3 block packets in durable append order."""
+    return [packet for packet, _sha in _pending_block_entries(events)]
+
+
+def _find_block_entry(events: list[dict[str, Any]], block_id: str | None = None) -> tuple[BlockPacket, bool, str | None]:
     resolved = _resolved_block_ids(events)
-    return [packet for record in events if (packet := _packet_from_record(record)) is not None and packet.block_id not in resolved]
+    if block_id is None:
+        pending = _pending_block_entries(events)
+        if not pending:
+            raise ValueError("no pending offline block to resume")
+        packet, sha = pending[-1]
+        return packet, False, sha
+    for record in reversed(events):
+        entry = _block_entry_from_record(record)
+        if entry is not None and entry[0].block_id == block_id:
+            return entry[0], block_id in resolved, entry[1]
+    raise ValueError(f"unknown offline block: {block_id}")
 
 
 def find_block_record(events: list[dict[str, Any]], block_id: str | None = None) -> tuple[BlockPacket, bool]:
     """Locate a block packet by ID (or latest pending block) and whether it is resolved."""
-    resolved = _resolved_block_ids(events)
-    if block_id is None:
-        pending = list_pending_blocks(events)
-        if not pending:
-            raise ValueError("no pending offline block to resume")
-        return pending[-1], False
-    for record in reversed(events):
-        packet = _packet_from_record(record)
-        if packet is not None and packet.block_id == block_id:
-            return packet, block_id in resolved
-    raise ValueError(f"unknown offline block: {block_id}")
+    packet, is_resolved, _sha = _find_block_entry(events, block_id)
+    return packet, is_resolved
 
 
 def _render_notification(packet: BlockPacket, *, now: float | None = None) -> str:
     return json.dumps(packet.notification_payload(now=now), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
-def emit_block_notification(
-    packet: BlockPacket, *, sink_path: Path | None = None, emit_stdout: bool = True,
-    stream: TextIO | None = None, now: float | None = None,
-) -> str | None:
+def emit_block_notification(packet: BlockPacket, *, sink_path: Path | None = None, emit_stdout: bool = True, stream: TextIO | None = None, now: float | None = None) -> str | None:
     """Emit a compact, actionable JSON block notification to stdout and/or a local file."""
     rendered = _render_notification(packet, now=now)
     written_path: str | None = None
@@ -291,22 +312,19 @@ def _append_transcript(path: Path, before: str, addition: str) -> None:
 
 
 def _map_non_block_status(outcome: StepOutcome) -> OfflineStatus:
-    mapping: dict[str | None, OfflineStatus] = {
-        "quiescent": "quiescent", "turn_limit": "turn_limit",
-        "generation_error": "generation_error", "interrupted": "interrupted",
-    }
-    if outcome.stop_reason in mapping:
-        return mapping[outcome.stop_reason]
-    return "quiescent" if outcome.completed and outcome.quiescent else "error"
+    mapping: dict[str | None, OfflineStatus] = {"quiescent": "quiescent", "turn_limit": "turn_limit", "generation_error": "generation_error", "interrupted": "interrupted"}
+    return mapping.get(outcome.stop_reason) or ("quiescent" if outcome.completed and outcome.quiescent else "error")
 
 
 def _ensure_session_unblocked(events_file: Path, session: Path, *, now: float) -> None:
     if not events_file.exists():
         return
-    for pending in list_pending_blocks(read_logical_history(str(events_file))):
+    for pending, transcript_sha256 in _pending_block_entries(read_logical_history(str(events_file))):
         if Path(pending.session_path).resolve() == session:
             if is_block_expired(pending, now=now):
                 raise ValueError(f"session has expired block {pending.block_id}; resume with --force before starting a new run")
+            if _is_transcript_edited(session, transcript_sha256):
+                raise ValueError(f"session is blocked on {pending.block_id} (paused transcript was edited); resume with --force before starting a new run")
             raise ValueError(f"session is blocked on {pending.block_id}; resume it before starting a new run")
 
 
@@ -328,15 +346,13 @@ def _record_and_emit_block(
     lineage = message_lineage(read_logical_history(str(events_file)) if events_file.exists() else [])
     now = (opts.clock or time.time)()
     expires_at = round(now + opts.expire_after_s, 6) if opts.expire_after_s is not None else None
+    transcript_text = read_text_preserve_newlines(session)
     packet = BlockPacket(
-        block_id=outcome.command_decision_id or f"blk_{uuid4().hex[:12]}",
-        run_id=run_id, head_id=str(lineage[-1]["id"]) if lineage else None,
-        block_kind=classification[0], response_shape=classification[1],
-        decision=classification[2], summary=classification[3],
-        context=_transcript_tail(read_text_preserve_newlines(session)),
-        session_path=str(session), expires_at=expires_at,
+        outcome.command_decision_id or f"blk_{uuid4().hex[:12]}", run_id, str(lineage[-1]["id"]) if lineage else None,
+        classification[0], classification[1], classification[3], classification[2],
+        _transcript_tail(transcript_text), str(session), expires_at,
     )
-    write_block_record(events_file, packet)
+    write_block_record(events_file, packet, transcript_sha256=_sha256_text(transcript_text))
     sink = emit_block_notification(packet, sink_path=opts.sink_path, emit_stdout=opts.emit_stdout, now=now)
     notification = _run_notify_hook(events_file, packet, opts, now=now)
     return OfflineRunOutcome(run_id, "blocked", outcome.turns_executed, outcome, packet, sink, notification)
@@ -355,23 +371,16 @@ def run_offline(*, session_path: Path, events_path: Path, options: OfflineRunOpt
         _ensure_session_unblocked(events_file, session, now=(opts.clock or time.time)())
         before = read_text_preserve_newlines(session)
         outcome = step_bounded(
-            max_turns=opts.max_turns, offline=True, pause_on_grant_denial=True,
-            session_path=str(session), session_text=before, generate=opts.generate,
-            is_cancelled=opts.is_cancelled, stream_stdout_enabled=False, on_projection_delta=lambda _delta: None,
+            max_turns=opts.max_turns, offline=True, pause_on_grant_denial=True, session_path=str(session), session_text=before,
+            generate=opts.generate, is_cancelled=opts.is_cancelled, stream_stdout_enabled=False, on_projection_delta=lambda _delta: None,
         )
         if outcome.rendered_text:
             _append_transcript(session, before, outcome.rendered_text)
         classification = classify_layer3_block(outcome)
         if classification is not None:
-            return _record_and_emit_block(
-                run_id=run_id, session=session, events_file=events_file,
-                outcome=outcome, opts=opts, classification=classification,
-            )
+            return _record_and_emit_block(run_id=run_id, session=session, events_file=events_file, outcome=outcome, opts=opts, classification=classification)
         status = _map_non_block_status(outcome)
-        write_run_record(
-            str(events_file), run_id=run_id, status="succeeded" if status == "quiescent" else status,
-            workdir=str(Path.cwd()), detail=str(outcome.error) if outcome.error is not None else status,
-        )
+        write_run_record(str(events_file), run_id=run_id, status="succeeded" if status == "quiescent" else status, workdir=str(Path.cwd()), detail=str(outcome.error) if outcome.error is not None else status)
         return OfflineRunOutcome(run_id, status, outcome.turns_executed, outcome)
 
 
@@ -389,22 +398,18 @@ def _format_reply_body(packet: BlockPacket, reply: str) -> str:
     return cleaned
 
 
-def _deliver_resolution(
-    *, session: Path, events_file: Path, events: list[dict[str, Any]],
-    packet: BlockPacket, reply: str, forced: bool = False,
-) -> None:
-    reply_body = _format_reply_body(packet, reply)
-    with journal_write_lock(session):
-        if not session.exists():
-            session.parent.mkdir(parents=True, exist_ok=True)
-            session.write_text(project_transcript(events, head_id=packet.head_id), encoding="utf-8", newline="\n")
+def _load_or_replay_session(
+    session: Path, events: list[dict[str, Any]], packet: BlockPacket, *, transcript_sha256: str | None, force: bool,
+) -> tuple[str, bool]:
+    if session.exists():
         before = read_text_preserve_newlines(session)
-        _append_transcript(session, before, render_transcript([{"role": "user", "content": reply_body}], spaced=True))
-        write_block_resolution_record(
-            events_file, run_id=packet.run_id, block_id=packet.block_id,
-            answer=reply.strip(), head_id=packet.head_id, forced=forced,
-        )
-        write_run_record(str(events_file), run_id=packet.run_id, status="running", workdir=str(Path.cwd()), detail=f"resumed {packet.block_id}")
+        edited = transcript_sha256 is not None and _sha256_text(before) != transcript_sha256
+        if edited and not force:
+            raise ValueError(f"paused transcript {session} was edited since block {packet.block_id}; pass --force to resume anyway")
+        return before, edited
+    session.parent.mkdir(parents=True, exist_ok=True)
+    session.write_text(project_transcript(events, head_id=packet.head_id), encoding="utf-8", newline="\n")
+    return read_text_preserve_newlines(session), False
 
 
 def resume_offline(
@@ -412,18 +417,23 @@ def resume_offline(
     session_path: Path | None = None, options: OfflineRunOptions | None = None, force: bool = False,
 ) -> OfflineRunOutcome:
     """Reconstruct a blocked run from durable history, deliver the reply, and continue stepping."""
-    events_file = events_path.resolve()
-    events = read_logical_history(str(events_file))
-    packet, is_resolved = find_block_record(events, block_id)
+    events_path = events_path.resolve()
+    events = read_logical_history(str(events_path))
+    packet, is_resolved, sha = _find_block_entry(events, block_id)
     if is_resolved:
         raise ValueError(f"offline block {packet.block_id} is already resolved")
-    base = options or OfflineRunOptions()
-    expired = is_block_expired(packet, now=(base.clock or time.time)())
+    options = options or OfflineRunOptions()
+    expired = is_block_expired(packet, now=(options.clock or time.time)())
     if expired and not force:
         raise ValueError(f"offline block {packet.block_id} has expired; pass --force to resume anyway")
-    session = (session_path or Path(packet.session_path)).resolve()
-    _deliver_resolution(session=session, events_file=events_file, events=events, packet=packet, reply=reply, forced=expired and force)
-    return run_offline(session_path=session, events_path=events_file, options=replace(base, run_id=packet.run_id))
+    reply_body = _format_reply_body(packet, reply)
+    session_path = (session_path or Path(packet.session_path)).resolve()
+    with journal_write_lock(session_path):
+        before, edited = _load_or_replay_session(session_path, events, packet, transcript_sha256=sha, force=force)
+        _append_transcript(session_path, before, render_transcript([{"role": "user", "content": reply_body}], spaced=True))
+        write_block_resolution_record(events_path, packet=packet, answer=reply.strip(), forced=(expired or edited) and force, transcript_edited=edited)
+        write_run_record(str(events_path), run_id=packet.run_id, status="running", workdir=str(Path.cwd()), detail=f"resumed {packet.block_id}")
+    return run_offline(session_path=session_path, events_path=events_path, options=replace(options, run_id=packet.run_id))
 
 
 def _add_run_args(subparser: argparse.ArgumentParser) -> None:
@@ -443,7 +453,7 @@ def _build_offline_parser() -> argparse.ArgumentParser:
     res_p = sub.add_parser("resume", help="deliver a reply for a blocked run and continue stepping")
     res_p.add_argument("block_id", nargs="?", help="block ID to resume (defaults to latest pending)")
     res_p.add_argument("--reply", required=True, help="operator decision (allow/deny or free text)")
-    res_p.add_argument("--force", action="store_true", help="resume even if the block has expired")
+    res_p.add_argument("--force", action="store_true", help="resume even if the block has expired or the paused transcript was edited")
     _add_run_args(res_p)
     sub.add_parser("status", help="show pending and expired offline blocks from durable history")
     return parser
@@ -464,26 +474,20 @@ def run_cli_offline(argv: list[str]) -> None:
     events = resolve_events_path()
     try:
         if args.action == "status":
-            pending = list_pending_blocks(read_logical_history(str(events))) if events.exists() else []
+            pending = _pending_block_entries(read_logical_history(str(events))) if events.exists() else []
             if not pending:
                 print("no pending blocks")
                 return
             now = time.time()
-            print(json.dumps([p.notification_payload(now=now) for p in pending], ensure_ascii=False, indent=2, sort_keys=True))
+            items = [p.notification_payload(now=now, transcript_edited=_is_transcript_edited(Path(p.session_path), sha)) for p, sha in pending]
+            print(json.dumps(items, ensure_ascii=False, indent=2, sort_keys=True))
             return
         sink = CommandNotificationSink(args.notify_cmd, timeout_s=args.notify_timeout) if args.notify_cmd else None
-        opts = OfflineRunOptions(
-            max_turns=args.max_turns, sink_path=args.sink, emit_stdout=not args.quiet,
-            notify_sink=sink, expire_after_s=args.expire_after,
-        )
+        opts = OfflineRunOptions(max_turns=args.max_turns, sink_path=args.sink, emit_stdout=not args.quiet, notify_sink=sink, expire_after_s=args.expire_after)
         if args.action == "run":
             session = args.session or resolve_session_path(read_log(str(events)))
             _finish_cli_outcome(run_offline(session_path=session, events_path=events, options=opts), quiet=args.quiet)
             return
-        outcome = resume_offline(
-            events_path=events, reply=args.reply, block_id=args.block_id,
-            session_path=args.session, options=opts, force=args.force,
-        )
-        _finish_cli_outcome(outcome, quiet=args.quiet)
+        _finish_cli_outcome(resume_offline(events_path=events, reply=args.reply, block_id=args.block_id, session_path=args.session, options=opts, force=args.force), quiet=args.quiet)
     except (OSError, RuntimeError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc

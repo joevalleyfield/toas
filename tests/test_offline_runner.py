@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import sys
@@ -392,6 +393,8 @@ def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypa
     )
     assert blocked.block is not None
     assert any(item["content"].endswith("...") for item in blocked.block.context)
+    found_pkt, found_resolved = find_block_record(read_logical_history(str(events)), blocked.block.block_id)
+    assert found_pkt.block_id == blocked.block.block_id and found_resolved is False
 
     # Empty or invalid allow_deny reply rejected
     with pytest.raises(ValueError, match="must not be empty"):
@@ -575,14 +578,138 @@ def test_block_expiry_status_and_resume_force_semantics(offline_env, monkeypatch
     )
 
 
-def test_cli_usage_exposes_offline_help(offline_env, monkeypatch):
-    _run_cli, _workspace, _transcript, _events = offline_env
+def test_cli_usage_exposes_offline_help(offline_env, monkeypatch, capsys):
+    run_cli, _workspace, _transcript, _events = offline_env
     assert get_subcommand_help("offline") == OFFLINE_USAGE
-    for token in ("toas offline run", "toas offline resume", "toas offline status", "--notify-cmd", "--expire-after", "--force"):
+    for token in ("toas offline run", "toas offline resume", "toas offline status", "--notify-cmd", "--expire-after", "--force", "edited"):
         assert token in OFFLINE_USAGE
+
+    with pytest.raises(SystemExit) as help_exc:
+        run_cli("resume", "--help")
+    assert help_exc.value.code == 0
+    assert "edited" in capsys.readouterr().out
 
     for argv in (["toas", "offline", "--help"], ["toas", "help", "offline"]):
         monkeypatch.setattr(sys, "argv", argv)
         with pytest.raises(SystemExit) as exc:
             cli.main()
         assert str(exc.value) == OFFLINE_USAGE
+
+
+def test_paused_transcript_edit_guard_status_refusal_and_force_resume(offline_env, monkeypatch, capsys):
+    run_cli, _workspace, transcript, events = offline_env
+
+    with pytest.raises(SystemExit) as blocked_exit:
+        run_cli("run", "--max-turns", "4")
+    assert blocked_exit.value.code == 2
+    emitted = json.loads(capsys.readouterr().out)
+    block_id = emitted["block_id"]
+    assert "transcript_sha256" not in emitted
+    assert "transcript_edited" not in emitted
+    assert "--force" not in emitted["resume_hint"]
+
+    expected_sha = hashlib.sha256(transcript.read_bytes()).hexdigest()
+    block_records = [r for r in read_logical_history(str(events)) if r.get("kind") == "block"]
+    assert len(block_records) == 1
+    assert block_records[0]["payload"]["transcript_sha256"] == expected_sha
+
+    # Unedited paused transcript omits transcript_edited in status.
+    status_unedited = json.loads(run_cli("status"))
+    assert len(status_unedited) == 1
+    assert "transcript_edited" not in status_unedited[0]
+    assert "--force" not in status_unedited[0]["resume_hint"]
+
+    # Operator edits session.md while paused (takeover USER turn).
+    edited_text = transcript.read_text(encoding="utf-8") + "\n## TOAS:USER\n\nTakeover edit instead.\n"
+    transcript.write_text(edited_text, encoding="utf-8", newline="\n")
+    events_before_refusal = events.read_bytes()
+
+    status_edited = json.loads(run_cli("status"))
+    assert status_edited[0]["state"] == "pending"
+    assert status_edited[0]["transcript_edited"] is True
+    assert status_edited[0]["resume_hint"].endswith(" --force")
+
+    with pytest.raises(ValueError, match=r"\(paused transcript was edited\); resume with --force before starting a new run"):
+        run_offline(session_path=transcript, events_path=events, options=OfflineRunOptions(emit_stdout=False))
+
+    # Refuses resume without --force (both allow and deny), without mutating session/events or executing denied op.
+    for reply in ("allow", "deny"):
+        with pytest.raises(SystemExit, match=f"paused transcript .* was edited since block {block_id}; pass --force to resume anyway"):
+            run_cli("resume", block_id, "--reply", reply)
+        assert not Path("denied-marker").exists()
+        assert transcript.read_text(encoding="utf-8") == edited_text
+        assert "Operator decision for request" not in transcript.read_text(encoding="utf-8")
+        assert events.read_bytes() == events_before_refusal
+
+    # Resuming with --force proceeds, records forced=True + transcript_edited=True, and continues stepping.
+    monkeypatch.setattr(
+        step_generation_runtime,
+        "generate_assistant_message",
+        lambda _messages, **_kwargs: {"role": "assistant", "content": "Adopted after forced resume."},
+    )
+    out = run_cli("resume", block_id, "--reply", "deny", "--force", "--max-turns", "4")
+    assert "quiescent" in out
+    assert not Path("denied-marker").exists()
+    assert "Adopted after forced resume." in transcript.read_text(encoding="utf-8")
+    after = read_logical_history(str(events))
+    assert list_pending_blocks(after) == []
+    resolutions = [r for r in after if r.get("kind") == "block_resolution" and r.get("related_to") == block_id]
+    assert len(resolutions) == 1
+    assert resolutions[0]["payload"]["forced"] is True
+    assert resolutions[0]["payload"]["transcript_edited"] is True
+
+
+def test_replay_allow_after_unlink_and_legacy_block_without_sha(offline_env):
+    _run_cli, workspace, transcript, events = offline_env
+
+    # 1. Deleting session.md while paused replays from history even for reply="allow" without --force.
+    blocked = run_offline(session_path=transcript, events_path=events, options=OfflineRunOptions(max_turns=4, emit_stdout=False))
+    assert blocked.status == "blocked" and blocked.block is not None
+    transcript.unlink()
+    assert not transcript.exists()
+
+    resumed = resume_offline(
+        events_path=events,
+        block_id=blocked.block.block_id,
+        reply="allow",
+        options=OfflineRunOptions(
+            max_turns=4,
+            emit_stdout=False,
+            generate=lambda _msgs: {"role": "assistant", "content": "Allowed after replay."},
+        ),
+    )
+    assert resumed.status == "quiescent"
+    assert Path("denied-marker").is_dir()
+    assert "Allowed after replay." in transcript.read_text(encoding="utf-8")
+
+    # 2. Legacy kind="block" record lacking transcript_sha256 still works without --force.
+    legacy_session = workspace / "legacy.md"
+    legacy_session.write_text("## TOAS:ASSISTANT\n\nLegacy prompt.\n", encoding="utf-8", newline="\n")
+    legacy_events = workspace / "legacy-events.jsonl"
+    append_nodes(str(legacy_events), [{
+        "kind": "block",
+        "payload": {
+            "block_id": "blk_legacy123",
+            "run_id": "offline_legacy",
+            "head_id": None,
+            "block_kind": "authorization",
+            "response_shape": "free_text",
+            "summary": "Legacy block",
+            "decision": {"error": "denied"},
+            "context": [],
+            "session_path": str(legacy_session),
+        },
+    }])
+    pending = list_pending_blocks(read_logical_history(str(legacy_events)))
+    assert len(pending) == 1 and pending[0].block_id == "blk_legacy123"
+    legacy_resumed = resume_offline(
+        events_path=legacy_events,
+        reply="Continue safely.",
+        options=OfflineRunOptions(
+            max_turns=2,
+            emit_stdout=False,
+            generate=lambda _msgs: {"role": "assistant", "content": "Legacy resumed."},
+        ),
+    )
+    assert legacy_resumed.status == "quiescent"
+    assert "Legacy resumed." in legacy_session.read_text(encoding="utf-8")
