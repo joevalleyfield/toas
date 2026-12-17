@@ -9,25 +9,25 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Closed [typed frontier context in step_runtime](closed/261216-thread-typed-frontier-context-in-step-runtime.md).
-  Live-caller inspection showed `state_step.py`'s `consolidate_user`
-  (`user_turn_digest` / `execute_user_call`) has no callers in `src/` (only
-  `pending_tool_calls` is live via `cli_state_step.py`), so this cycle rotated
-  to `src/toas/runtime/step_runtime.py` and `src/toas/runtime/channel_step.py`
-  on the live `toas step` path. `_collect_frontier_intents` now returns
-  `FrontierIntents` instead of an untyped 10-tuple, `CommandWorkspaceState`,
-  `FrontierRunEnv`, and `PlanCallContext` replace the 15–26 argument frontier
-  chain, and `_execute_plan_frontier_results` was removed.
-- **Next queued slice:** When a configured local endpoint is available, verify
-  comparable patch path retention for [state context schema drift](open/261208-normalize-state-context-schema-drift.md)
-  or Gemini REST acceptance under [tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02).
-  Otherwise collapse the duplicated `_apply_live_config_update` + `applied`
-  branches in `_branch_config_from_direct_declarations` in
-  `src/toas/runtime/step_runtime.py` on the live `toas step` path.
-- **Design-metric debt burn-down (pre-release gate):** This slice reduced total
-  debt from `484.99` to `467.27` (10 grandfathered entries removed, 3 lowered),
-  clearing the `474.78` 3.4% burn-down target for the next release review after
-  `0.0.7.0`.
+- **Current triage:** Closed four tasks from a parallel 5-task sprint:
+  [live-run time-limit keys](closed/261215-live-run-time-limit-keys.md)
+  (`<leader>t` / `<leader>T` in Vim for both shell lanes),
+  [pause for command decision](closed/261128-pause-for-command-decision.md)
+  (`allow` reply adoption with exact one-shot cwd/executable/replay checks),
+  [journal duplicate-sibling integrity](closed/261216-journal-duplicate-sibling-integrity.md)
+  (`duplicate_sibling` refusal at the graph/journal boundary with stopgap removal),
+  and [state context schema drift](closed/261208-normalize-state-context-schema-drift.md)
+  (verified live on local `Qwen 4 A3B Q8_K_XL` with 0 drift and 7/7 parity).
+  Also completed the live Gemini REST native-tool advertisement check (`gemini-4-hydrogen`,
+  JSON + SSE) under [tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
+  and captured the required `part.thoughtSignature` + `functionCall.id` wire evidence.
+- **Next queued slice:** Collapse the duplicated `_apply_live_config_update` +
+  `applied` branches in `_branch_config_from_direct_declarations` in
+  `src/toas/runtime/step_runtime.py` on the live `toas step` path, or scope the
+  Gemini REST native result correlation follow-on (`part.thoughtSignature` +
+  `functionCall.id` preservation in `GeminiRESTDriver`).
+- **Design-metric debt burn-down (pre-release gate):** Cleared the `474.78`
+  3.4% burn-down target for the next release review after `0.0.7.0`.
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
@@ -52,11 +52,13 @@ remaining-gap audit. The dated inventory and theme counts below come from the
 
 ### Practical sequence
 
-1. **Verify live Gemini REST acceptance when a configured endpoint is
-   available.** Use the [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02)
-   to record whether Gemini accepts the advertised declaration and stages an
-   editable call. Provider-native result correlation requires separate call
-   and response metadata evidence.
+1. **Gemini REST native result correlation (next bounded slice).** Live
+   `gemini-4-hydrogen` advertisement (JSON + SSE) is verified under the
+   [ingress parent](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02),
+   and live correlation probes confirmed that `part.thoughtSignature` is
+   required alongside `functionCall`/`functionResponse` pairs. Scope a bounded
+   follow-on to preserve `part.thoughtSignature` and `functionCall.id` in
+   `GeminiRESTDriver` and project native pairs on follow-up turns.
 2. **Workspace policy authority for state and source references (closed).**
    The [policy session follow-on](closed/261208-policy-hook-launch-and-session-context.md)
    and [rollover follow-on](closed/261208-carry-active-policy-on-journal-rollover.md)
@@ -160,18 +162,14 @@ Neither dated vote is a literal current queue.
 - **[T261126-toas-offline-runner]** One-line intent: TOAS needs an offline runner that runs without a human at the keyboard, messages the user when it blocks, and resumes when a response...
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
-- **[T261128-pause-for-command-decision]** Pause for a command decision
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
 - **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
-- **[T261208-normalize-state-context-schema-drift]** Preserve field paths in proposed state patches
 - **[T261213-effort-behavioral-effect-unmeasured]** Measure whether effort level changes model output
 - **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
-- **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
-- **[T261216-journal-duplicate-sibling-integrity]** Broken-Journal Duplicate-Sibling Integrity Refusal
 - **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 <!-- WORKBOARD:NOW:END -->
 
@@ -240,8 +238,8 @@ should return only with a current timing reproduction.
 - **[T261216-thread-typed-frontier-context-in-step-runtime]** Thread typed frontier context in step_runtime
 - **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
 - **[T261216-size-cycles-for-operator-outcomes]** Size PM-engineering cycles for operator outcomes
+- **[T261216-journal-duplicate-sibling-integrity]** Broken-Journal Duplicate-Sibling Integrity Refusal
 - **[T261216-continue-visible-transcript-turn-ids]** Continue Visible Transcript Turn IDs (Triage First)
-- **[T261215-vim-toas-reload-and-syntax-commands]** Add `:ToasReload` and `:ToasSyntax` commands in Vim
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
