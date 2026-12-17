@@ -165,6 +165,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
+- **[T261216-asset-backed-baseline-config-and-provider-profiles]** Asset-backed baseline config and provider profiles
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -233,7 +234,7 @@ should return only with a current timing reproduction.
 - **[T261216-thread-typed-frontier-context-in-step-runtime]** Thread typed frontier context in step_runtime
 - **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
 - **[T261216-state-mixed-batch-observation-alignment]** Fix state-step mixed-batch observation alignment
-- **[T261216-size-cycles-for-operator-outcomes]** Size PM-engineering cycles for operator outcomes
+- **[T261216-split-llm-policy-into-coherent-sub-policies]** Split `LLMPolicy` into coherent sub-policies and restore `[backend]` vs `[llm]` boundary
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

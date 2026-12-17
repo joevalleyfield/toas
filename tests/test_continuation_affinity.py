@@ -88,12 +88,12 @@ def test_continuation_strategy_and_carrier_validation():
         with pytest.raises(ValueError):
             parse_continuation_carriers(bad_carrier)
 
-    cfg = apply_dotted_override(OperatorConfig(), "backend.continuation_id_strategy", "session")
-    assert cfg.backend.continuation_id_strategy == "session"
-    cfg_lit = apply_dotted_override(OperatorConfig(), "backend.continuation_id_strategy", "literal:team-key")
-    assert cfg_lit.backend.continuation_id_strategy == "literal:team-key"
+    cfg = apply_dotted_override(OperatorConfig(), "llm.wire.continuation.strategy", "session")
+    assert cfg.llm.continuation.strategy == "session"
+    cfg_lit = apply_dotted_override(OperatorConfig(), "llm.wire.continuation.strategy", "literal:team-key")
+    assert cfg_lit.llm.continuation.strategy == "literal:team-key"
     with pytest.raises(ValueError, match="cannot be set via /config set"):
-        apply_dotted_override(OperatorConfig(), "backend.continuation_carriers", "x")
+        apply_dotted_override(OperatorConfig(), "llm.wire.continuation.carriers", "x")
 
 
 def test_continuation_id_derivation_session_branch_and_fallbacks(tmp_path: Path):
@@ -261,14 +261,14 @@ def test_step_e2e_openai_and_gemini_continuation_carriers_and_cached_tokens(tmp_
 [runtime]
 streaming_mode = "disabled"
 
-[backend]
-continuation_id_strategy = "session"
-
-[backend.continuation_carriers]
-gw = ["header:x-opencode-session", "body:prompt_cache_key"]
-
 [llm]
 target = "gw"
+
+[llm.continuation]
+strategy = "session"
+
+[llm.continuation.carriers]
+gw = ["header:x-opencode-session", "body:prompt_cache_key"]
 
 [[llm.endpoints]]
 id = "gw"
@@ -356,15 +356,15 @@ model = "gpt-test"
 [runtime]
 streaming_mode = "disabled"
 
-[backend]
-continuation_id_strategy = "literal:gem-pin-42"
-
-[backend.continuation_carriers]
-gem = ["header:x-session-affinity"]
-gem_bad = ["body:prompt_cache_key"]
-
 [llm]
 target = "gem"
+
+[llm.wire.continuation]
+strategy = "literal:gem-pin-42"
+
+[llm.wire.continuation.carriers]
+gem = ["header:x-session-affinity"]
+gem_bad = ["body:prompt_cache_key"]
 
 [[llm.endpoints]]
 id = "gem"
@@ -437,15 +437,17 @@ def test_config_overrides_accepts_endpoint_continuation_carriers():
     cfg = apply_overrides(
         OperatorConfig(),
         {
-            "backend": {
-                "continuation_id_strategy": "branch",
-                "continuation_carriers": {"ep1": "header:x-session-id", " ": "header:x-ignored"},
+            "llm": {
+                "continuation": {
+                    "strategy": "branch",
+                    "carriers": {"ep1": "header:x-session-id", " ": "header:x-ignored"},
+                }
             }
         },
     )
-    assert cfg.backend.continuation_id_strategy == "branch"
-    assert cfg.backend.continuation_carriers == {"ep1": ("header:x-session-id",)}
-    cfg2 = apply_overrides(cfg, {"backend": {"continuation_carriers": {"ep1": "off"}}})
-    assert cfg2.backend.continuation_carriers == {}
+    assert cfg.llm.continuation.strategy == "branch"
+    assert cfg.llm.continuation.carriers == {"ep1": ("header:x-session-id",)}
+    cfg2 = apply_overrides(cfg, {"llm": {"wire": {"continuation": {"carriers": {"ep1": "off"}}}}})
+    assert cfg2.llm.continuation.carriers == {}
     with pytest.raises(ValueError, match="expected a table keyed by endpoint id"):
-        apply_overrides(cfg, {"backend": {"continuation_carriers": ["header:x-session-id"]}})
+        apply_overrides(cfg, {"llm": {"continuation": {"carriers": ["header:x-session-id"]}}})

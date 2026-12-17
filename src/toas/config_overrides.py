@@ -53,23 +53,38 @@ def _merge_named_target_maps(base: object, override: object) -> object:
     return merged
 
 
-def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, llm_policy_cls):
-    llm_values["effort_mappings"] = merge_effort_mappings(
-        config.llm.effort_mappings,
-        (nested_llm_input if isinstance(nested_llm_input, dict) else {}).get("effort_mappings", {}),
-    )
-    roundtrip = llm_values.get("reasoning_roundtrip", "off")
-    if roundtrip not in REASONING_ROUNDTRIP_MODES:
-        raise ValueError(f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}")
-    return llm_policy_cls(**{key: value for key, value in llm_values.items() if key != "models"})
+def _as_dict(val: object) -> dict:
+    return val if isinstance(val, dict) else {}
 
 
-def _build_backend_policy(config, backend_values: dict, nested_backend: object, *, classes):
+def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, classes):
     from .runtime.continuation_affinity import (
         merge_continuation_carriers,
         validate_continuation_strategy,
     )
 
+    raw_in = _as_dict(nested_llm_input)
+    wire_in = _as_dict(raw_in.get("wire"))
+    efforts = merge_effort_mappings(
+        config.llm.effort_mappings,
+        wire_in.get("effort_mappings", raw_in.get("effort_mappings", {})),
+    )
+    cont_in = _as_dict(wire_in.get("continuation")) or _as_dict(raw_in.get("continuation"))
+    cont_merged = _as_dict(_as_dict(llm_values.get("wire")).get("continuation"))
+    strategy_raw = cont_in.get("strategy", cont_merged.get("strategy", config.llm.continuation.strategy))
+    continuation = classes["LLMContinuationPolicy"](
+        strategy=validate_continuation_strategy(strategy_raw, scope="llm.wire.continuation.strategy"),
+        carriers=merge_continuation_carriers(config.llm.continuation.carriers, cont_in.get("carriers")),
+    )
+    llm_values["wire"] = classes["LLMWirePolicy"](effort_mappings=efforts, continuation=continuation)
+    roundtrip = llm_values.get("reasoning_roundtrip", "off")
+    if roundtrip not in REASONING_ROUNDTRIP_MODES:
+        raise ValueError(f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}")
+    drop = {"models", "effort_mappings", "continuation"}
+    return classes["LLMPolicy"](**{key: value for key, value in llm_values.items() if key not in drop})
+
+
+def _build_backend_policy(backend_values: dict, *, classes):
     managed_values = dict(backend_values.get("managed_local", {}))
     command_raw = managed_values.get("command", ())
     if isinstance(command_raw, list):
@@ -79,16 +94,13 @@ def _build_backend_policy(config, backend_values: dict, nested_backend: object, 
     if isinstance(env_raw, dict):
         env_pairs = [(str(k).strip(), str(v)) for k, v in env_raw.items() if str(k).strip()]
     elif isinstance(env_raw, list):
-        env_pairs = [(str(item[0]).strip(), str(item[1])) for item in env_raw if isinstance(item, (tuple, list)) and len(item) == 2 and str(item[0]).strip()]
+        env_pairs = [
+            (str(item[0]).strip(), str(item[1]))
+            for item in env_raw
+            if isinstance(item, (tuple, list)) and len(item) == 2 and str(item[0]).strip()
+        ]
     managed_values["env"] = tuple(env_pairs)
     backend_values["managed_local"] = classes["BackendManagedLocalPolicy"](**managed_values)
-    backend_values["continuation_id_strategy"] = validate_continuation_strategy(
-        backend_values.get("continuation_id_strategy", "off"), scope="backend.continuation_id_strategy",
-    )
-    incoming_carriers = nested_backend.get("continuation_carriers") if isinstance(nested_backend, dict) else None
-    backend_values["continuation_carriers"] = merge_continuation_carriers(
-        config.backend.continuation_carriers, incoming_carriers,
-    )
     return classes["BackendPolicy"](**backend_values)
 
 
@@ -233,7 +245,7 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
             )
         )
     llm_values["targets"] = tuple(target_entries)
-    llm = _build_llm_policy(config, llm_values, nested_llm_input, llm_policy_cls=classes["LLMPolicy"])
+    llm = _build_llm_policy(config, llm_values, nested_llm_input, classes=classes)
     runtime = classes["RuntimePolicy"](**merged.get("runtime", {}))
     storage = classes["StoragePolicy"](**merged.get("storage", {}))
 
@@ -320,7 +332,7 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     session = classes["SessionPolicy"](**session_values)
     tool_writes = classes["ToolWritePolicy"](**merged.get("tool_writes", {}))
     backend_startup = classes["BackendStartupPolicy"](**merged.get("backend_startup", {}))
-    backend = _build_backend_policy(config, dict(merged.get("backend", {})), nested.get("backend"), classes=classes)
+    backend = _build_backend_policy(dict(merged.get("backend", {})), classes=classes)
     diagnostics = classes["DiagnosticsPolicy"](**merged.get("diagnostics", {}))
 
     spill_values = dict(merged.get("spill", {}))

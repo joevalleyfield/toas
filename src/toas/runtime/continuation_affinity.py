@@ -39,7 +39,7 @@ class ContinuationAffinity:
         return payload
 
 
-def validate_continuation_strategy(raw: object, *, scope: str = "backend.continuation_id_strategy") -> str:
+def validate_continuation_strategy(raw: object, *, scope: str = "llm.wire.continuation.strategy") -> str:
     if not isinstance(raw, str):
         raise ValueError(f"{scope}: expected off|session|branch|literal:<id>, got {raw!r}")
     text = raw.strip()
@@ -76,7 +76,7 @@ def _parse_single_carrier(item: object, *, scope: str) -> str | None:
     return f"body:{target_norm}"
 
 
-def parse_continuation_carriers(raw: object, *, scope: str = "backend.continuation_carriers") -> tuple[str, ...]:
+def parse_continuation_carriers(raw: object, *, scope: str = "llm.wire.continuation.carriers") -> tuple[str, ...]:
     if raw is None or raw == "":
         return ()
     if isinstance(raw, str):
@@ -101,12 +101,12 @@ def merge_continuation_carriers(
     if incoming is None:
         return merged
     if not isinstance(incoming, dict):
-        raise ValueError("backend.continuation_carriers: expected a table keyed by endpoint id")
+        raise ValueError("llm.wire.continuation.carriers: expected a table keyed by endpoint id")
     for endpoint_id, raw_carriers in incoming.items():
         key = str(endpoint_id).strip()
         if not key:
             continue
-        carriers = parse_continuation_carriers(raw_carriers, scope=f"backend.continuation_carriers.{key}")
+        carriers = parse_continuation_carriers(raw_carriers, scope=f"llm.wire.continuation.carriers.{key}")
         if carriers:
             merged[key] = carriers
         else:
@@ -218,11 +218,11 @@ def resolve_continuation_affinity(
 
 
 def apply_continuation_affinity(policy, *, config, route, working: list[dict], events: list[dict], events_path: Path):
-    backend = config.backend
+    continuation = config.llm.continuation
     endpoint_id = route.resolved_endpoint_id or ""
-    carriers = backend.continuation_carriers.get(endpoint_id) or backend.continuation_carriers.get("default", ())
+    carriers = continuation.carriers.get(endpoint_id) or continuation.carriers.get("default", ())
     affinity = resolve_continuation_affinity(
-        strategy=backend.continuation_id_strategy,
+        strategy=continuation.strategy,
         carriers=carriers,
         provider=route.selected_settings.llm_provider,
         working=working,

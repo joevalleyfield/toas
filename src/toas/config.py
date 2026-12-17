@@ -5,8 +5,16 @@ from pathlib import Path
 from typing import cast
 
 from . import config_parsing
+from .config_llm import (
+    EndpointModelObservation,
+    EndpointRateLimitPolicy,
+    LLMContinuationPolicy,
+    LLMPolicy,
+    LLMWirePolicy,
+    TargetCatalogEntry,
+    TargetGenerationOverrides,
+)
 from .config_overrides import apply_overrides as _apply_overrides_impl
-from .generation_effort import EffortMappings
 from .runtime.activity_health import HealthTimingProfile, resolve_health_timing_profile
 from .runtime.environment_policy import (
     EnvironmentPolicy,
@@ -40,44 +48,6 @@ class GenerationPolicy:
 
 
 @dataclass(frozen=True)
-class TargetGenerationOverrides:
-    """Sparse generation settings carried by a named model target."""
-
-    thinking_mode: str | None = None
-    thinking_budget_tokens: int | None = None
-    max_tokens: int | None = None
-    avoid_terms: tuple[str, ...] | None = None
-    max_retries: int | None = None
-    retry_delay_s: float | None = None
-    transport_mode: str | None = None
-    id_slot: int | None = None
-    cache_prompt: bool | None = None
-    effort: str | None = None
-
-
-@dataclass(frozen=True)
-class TargetCatalogEntry:
-    id: str
-    endpoint: str = ""
-    model: str = ""
-    generation: TargetGenerationOverrides = field(default_factory=TargetGenerationOverrides)
-    tags: tuple[str, ...] = ()
-    notes: str = ""
-
-
-@dataclass(frozen=True)
-class EndpointModelObservation:
-    id: str
-    last_seen: str = ""
-
-
-@dataclass(frozen=True)
-class EndpointRateLimitPolicy:
-    min_interval_s: float = 0.0
-    requests_per_minute: int | None = None
-
-
-@dataclass(frozen=True)
 class EndpointCatalogEntry:
     id: str
     base_url: str
@@ -92,19 +62,6 @@ class EndpointCatalogEntry:
     notes: str = ""
     models_last_refreshed_at: str = ""
     model_observations: tuple[EndpointModelObservation, ...] = ()
-
-@dataclass(frozen=True)
-class LLMPolicy:
-    base_url: str = ""
-    model: str = ""
-    target: str = ""
-    api_key_source: str = "env"
-    api_key_ref: str = "TOAS_LLM_API_KEY"
-    provider: str = ""
-    reasoning_roundtrip: str = "off"
-    endpoints: tuple[EndpointCatalogEntry, ...] = ()
-    targets: tuple[TargetCatalogEntry, ...] = ()
-    effort_mappings: EffortMappings = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -267,8 +224,6 @@ class BackendManagedLocalPolicy:
 class BackendPolicy:
     mode: str = "external"
     managed_local: BackendManagedLocalPolicy = field(default_factory=BackendManagedLocalPolicy)
-    continuation_id_strategy: str = "off"
-    continuation_carriers: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -419,14 +374,14 @@ class OperatorConfig:
 
 def flatten_config(config: OperatorConfig) -> dict[str, object]:
     """Return a flat dict of dotted-key -> value for display."""
-    result = {}
-    d = asdict(config)
-    for section, values in d.items():
+    result: dict[str, object] = {}
+    for section, values in asdict(config).items():
         if isinstance(values, dict):
             for key, value in values.items():
                 result[f"{section}.{key}"] = value
         else:
             result[section] = values
+    result.update({"llm.wire.effort_mappings": config.llm.effort_mappings, "llm.wire.continuation.strategy": config.llm.continuation.strategy, "llm.wire.continuation.carriers": config.llm.continuation.carriers})
     return result
 
 
@@ -438,7 +393,9 @@ def _nested_override(dotted_key: str, value: object) -> dict:
     return {parts[0]: _nested_override(parts[1], value)}
 
 
-_VALID_KEYS: frozenset[str] = config_parsing.build_valid_config_keys(OperatorConfig) | {"shell.allowed"}
+_VALID_KEYS: frozenset[str] = config_parsing.build_valid_config_keys(OperatorConfig) | {
+    "shell.allowed", "llm.wire.effort_mappings", "llm.wire.continuation.strategy", "llm.wire.continuation.carriers",
+}
 
 
 def valid_config_keys() -> list[str]:
@@ -469,6 +426,8 @@ def apply_overrides(config: OperatorConfig, nested: dict) -> "OperatorConfig":
                 "EndpointRateLimitPolicy": EndpointRateLimitPolicy,
                 "EndpointModelObservation": EndpointModelObservation,
                 "LLMPolicy": LLMPolicy,
+                "LLMWirePolicy": LLMWirePolicy,
+                "LLMContinuationPolicy": LLMContinuationPolicy,
                 "RuntimePolicy": RuntimePolicy,
                 "HealthTimingPolicy": HealthTimingPolicy,
                 "StoragePolicy": StoragePolicy,

@@ -76,15 +76,12 @@ def config_value_choices(
 
 def _field_default_for_key(dotted_key: str, *, operator_config_cls):
     canon = "shell.allowed_commands" if dotted_key == "shell.allowed" else dotted_key
-    section_name, field_name = canon.split(".", 1)
-    section_map = {f.name: f for f in fields(operator_config_cls)}
-    if section_name not in section_map:
-        raise ValueError(f"unknown config key: {dotted_key}")
-    sub_cls = section_map[section_name].default_factory()  # type: ignore[misc]
-    field_map = {f.name: f for f in fields(sub_cls)}
-    if field_name not in field_map:
-        raise ValueError(f"unknown config key: {dotted_key}")
-    return getattr(sub_cls, field_name)
+    obj: object = operator_config_cls()
+    for part in canon.split("."):
+        if not hasattr(obj, part):
+            raise ValueError(f"unknown config key: {dotted_key}")
+        obj = getattr(obj, part)
+    return obj
 
 
 def _parse_int_nonnegative(raw: str, *, dotted_key: str) -> int:
@@ -277,12 +274,14 @@ def parse_config_value(
     if dotted_key in {
         "llm.targets",
         "llm.effort_mappings",
+        "llm.wire",
+        "llm.wire.effort_mappings",
+        "llm.wire.continuation.carriers",
         "backend.managed_local",
-        "backend.continuation_carriers",
         "spill.profiles",
     }:
         raise ValueError(f"{dotted_key} cannot be set via /config set; edit toas.toml")
-    if dotted_key == "backend.continuation_id_strategy":
+    if dotted_key == "llm.wire.continuation.strategy":
         from .runtime.continuation_affinity import validate_continuation_strategy
 
         return validate_continuation_strategy(raw, scope=dotted_key)
