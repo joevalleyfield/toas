@@ -5,8 +5,6 @@ from __future__ import annotations
 import copy
 import json
 import re
-import traceback
-import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -17,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from ..graph import append_state_step_records, normalize_tool_plan, read_log, write_llm_call_record
+from ..graph import append_state_step_records, read_log
 from ..graph import state_step_records as _state_step_records
 from ..graph_message_edges import closed_state_episode_ranges, message_channel
 from ..transcript import (
@@ -26,7 +24,52 @@ from ..transcript import (
     STATE_DONE_DIRECTIVE_RE,
     transcript_directive_matches,
 )
-from .tool_stream_context import emit_tool_done, emit_tool_start, is_tool_done_emitted
+from .state_step_artifacts import (
+    ToolOutcomeError as ToolOutcomeError,
+)
+from .state_step_artifacts import (
+    _apply_captured_artifacts_from_records,
+)
+from .state_step_artifacts import (
+    _capture_fence_io_artifacts as _capture_fence_io_artifacts,
+)
+from .state_step_artifacts import (
+    _ensure_artifact_in_state as _ensure_artifact_in_state,
+)
+from .state_step_artifacts import (
+    _extract_tool_result_content as _extract_tool_result_content,
+)
+from .state_step_artifacts import (
+    _extract_tool_result_stderr as _extract_tool_result_stderr,
+)
+from .state_step_artifacts import (
+    _write_scratch_artifact as _write_scratch_artifact,
+)
+from .state_step_artifacts import (
+    inject_artifact_into_state as inject_artifact_into_state,
+)
+from .state_step_execution import _normalize_calls as _normalize_tool_call_aliases  # noqa: F401
+from .state_step_execution import run_state_step
+from .state_step_inference import (
+    BatchHooks,
+    InferenceHooks,
+    StepBatches,
+    StepContext,
+    StepInputs,
+    StepRunners,
+)
+from .state_step_response import (
+    StateProposalDecodeError as StateProposalDecodeError,
+)
+from .state_step_response import (
+    StateResponseError as StateResponseError,
+)
+from .state_step_response import (
+    _parse_state_response as _parse_state_response,
+)
+from .state_step_response import (
+    _parse_state_response_details as _parse_state_response_details,
+)
 
 STATE_MARKER = "## TOAS:STATE/1"
 STATE_DIFF_MARKER = "## TOAS:STATE-DIFF/1"
@@ -144,44 +187,8 @@ _StateYamlDumper.add_representer(
 )
 
 
-class StateProposalDecodeError(json.JSONDecodeError):
-    """JSONDecodeError surfacing the inner proposal syntax error without bogus l1 c1 offsets."""
-
-    def __init__(self, msg: str, doc: str = "", pos: int = 0, *, show_location: bool = True) -> None:
-        super().__init__(msg, doc, pos)
-        if not show_location:
-            self.args = (msg,)
-
-
 class StateTurnYamlError(ValueError):
     """Invalid YAML in an authored state or state-diff turn."""
-
-
-class StateResponseError(ValueError):
-    """A rejected proposal and the text that the operator can inspect."""
-
-    def __init__(self, message: str, response_content: str | None) -> None:
-        super().__init__(message)
-        self.response_content = response_content
-
-
-class ToolOutcomeError(RuntimeError):
-    """A TOAS execution result that did not complete successfully."""
-
-    def __init__(
-        self,
-        status: str,
-        message: str,
-        *,
-        tool_name: str | None = None,
-        traceback: str | None = None,
-    ) -> None:
-        super().__init__(message)
-        if status not in {"failed", "cancelled", "indeterminate"}:
-            raise ValueError("invalid tool outcome status")
-        self.status = status
-        self.tool_name = tool_name
-        self.traceback = traceback
 
 
 def _log_tool_failure(
@@ -215,421 +222,6 @@ def _log_tool_failure(
         )
     except Exception:
         pass
-
-
-def _extract_tool_result_content(result: Any) -> str:
-    """Extract textual content or body from a tool execution result."""
-    if isinstance(result, str):
-        return result
-    if isinstance(result, dict):
-        if "content" in result and isinstance(result["content"], str):
-            return result["content"]
-        if "stdout" in result and isinstance(result["stdout"], str):
-            return result["stdout"]
-        if "output" in result and isinstance(result["output"], str):
-            return result["output"]
-        if "summary" in result and isinstance(result["summary"], str):
-            return result["summary"]
-        if "payload" in result:
-            return _extract_tool_result_content(result["payload"])
-        if "text" in result and isinstance(result["text"], str):
-            return result["text"]
-    if isinstance(result, list):
-        parts = []
-        for item in result:
-            text = _extract_tool_result_content(item)
-            if text:
-                parts.append(text)
-        return "\n".join(parts)
-    return str(result)
-
-
-def _extract_tool_result_stderr(result: Any) -> str:
-    """Extract stderr content from a tool execution result."""
-    if isinstance(result, dict):
-        if "stderr" in result and isinstance(result["stderr"], str):
-            return result["stderr"]
-        if "payload" in result:
-            return _extract_tool_result_stderr(result["payload"])
-    if isinstance(result, list):
-        parts = []
-        for item in result:
-            text = _extract_tool_result_stderr(item)
-            if text:
-                parts.append(text)
-        return "\n".join(parts)
-    return ""
-
-
-def _write_scratch_artifact(workspace_root: Path | None, block_id: str, content: str) -> str:
-    """Persist artifact content to .toas/scratch/<block_id>.txt and return the relative path."""
-    scratch_dir = (workspace_root / ".toas" / "scratch") if workspace_root else (Path(".toas") / "scratch")
-    try:
-        scratch_dir.mkdir(parents=True, exist_ok=True)
-        (scratch_dir / f"{block_id}.txt").write_bytes(content.encode("utf-8"))
-    except OSError:
-        pass
-    return f".toas/scratch/{block_id}.txt"
-
-
-def inject_artifact_into_state(
-    state: dict[str, Any],
-    label: str,
-    target: str | None,
-    descriptor: dict[str, Any],
-) -> dict[str, Any]:
-    """Inject an artifact descriptor into state at target (defaulting to 'artifacts')."""
-    new_state = copy.deepcopy(state)
-    target_path = target.strip() if (target and target.strip()) else "artifacts"
-    parts = target_path.split(".")
-
-    curr = new_state
-    for part in parts[:-1]:
-        if part not in curr or not isinstance(curr[part], dict):
-            curr[part] = {}
-        curr = curr[part]
-
-    last_key = parts[-1]
-    if last_key in curr:
-        if isinstance(curr[last_key], list):
-            curr[last_key].append(descriptor)
-        elif isinstance(curr[last_key], dict):
-            curr[last_key][label] = descriptor
-        else:
-            curr[last_key] = [descriptor] if last_key == "artifacts" else {label: descriptor}
-    else:
-        if last_key == "artifacts":
-            curr[last_key] = [descriptor]
-        else:
-            curr[last_key] = {label: descriptor}
-
-    return new_state
-
-
-def _ensure_artifact_in_state(
-    state: dict[str, Any],
-    label: str,
-    target: str | None,
-    descriptor: dict[str, Any],
-) -> dict[str, Any]:
-    """Ensure that descriptor is present in state at target without duplicate insertion."""
-    target_path = target.strip() if (target and target.strip()) else "artifacts"
-    parts = target_path.split(".")
-    curr = state
-    found_target = True
-    for part in parts:
-        if isinstance(curr, dict) and part in curr:
-            curr = curr[part]
-        else:
-            found_target = False
-            break
-
-    if found_target:
-        if isinstance(curr, list):
-            for item in curr:
-                if isinstance(item, dict) and (item.get("id") == descriptor.get("id") or item.get("label") == label):
-                    return state
-        elif isinstance(curr, dict):
-            if label in curr:
-                return state
-
-    return inject_artifact_into_state(state, label, target, descriptor)
-
-
-def _apply_captured_artifacts_from_records(records: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, Any]:
-    """Ensure any artifacts captured in state_tool_result events are reflected in state."""
-    new_state = copy.deepcopy(state)
-    for record in records:
-        if record.get("kind") == "state_tool_result":
-            captured = record.get("captured_artifact")
-            if isinstance(captured, dict):
-                label = captured.get("label")
-                target = captured.get("target") or "artifacts"
-                descriptor = captured.get("descriptor")
-                if label and isinstance(descriptor, dict):
-                    new_state = _ensure_artifact_in_state(new_state, label, target, descriptor)
-            captured_list = record.get("captured_artifacts")
-            if isinstance(captured_list, list):
-                for item in captured_list:
-                    if isinstance(item, dict):
-                        item_label = item.get("label")
-                        item_target = item.get("target") or "artifacts"
-                        item_descriptor = item.get("descriptor")
-                        if item_label and isinstance(item_descriptor, dict):
-                            new_state = _ensure_artifact_in_state(new_state, item_label, item_target, item_descriptor)
-    return new_state
-
-
-def _redirect_state_tool_outputs(
-    result: Any, call: dict[str, Any], workspace_root: Path | None,
-) -> list[dict[str, Any]]:
-    """Resolve redirection on the execution payload of each result."""
-    from ..tools_cluster.execution import apply_io_redirection
-
-    outputs: list[dict[str, Any]] = []
-    for item in result if isinstance(result, list) else [result]:
-        if not isinstance(item, dict):
-            continue
-        payload = item.get("payload")
-        # An already redirected tool result can be wrapped in a transcript
-        # node. Carry the original stream data and redirect flags together.
-        output = (
-            payload
-            if isinstance(payload, dict) and (payload.get("out_redirected") or payload.get("err_redirected"))
-            else item
-        )
-        apply_io_redirection(output, call, workspace_root=workspace_root)
-        outputs.append(output)
-
-    return outputs
-
-
-def _capture_fence_io_artifacts(
-    *,
-    call: dict[str, Any],
-    result: Any,
-    state: dict[str, Any],
-    workspace_root: Path | None,
-) -> tuple[dict[str, Any], bool, list[dict[str, Any]]]:
-    from ..tools_cluster.execution import io_destinations
-
-    destinations = io_destinations(call)
-    if not destinations:
-        return state, False, []
-
-    outputs = _redirect_state_tool_outputs(result, call, workspace_root)
-    args = call.get("args")
-    args = args if isinstance(args, dict) else {}
-    captured: list[dict[str, Any]] = []
-    for stream, key, extract in (
-        ("stdout", "out", _extract_tool_result_content),
-        ("stderr", "err", _extract_tool_result_stderr),
-    ):
-        dest = destinations.get(stream)
-        if not dest:
-            continue
-        block_key, target_key = f"{key}_block_id", f"{key}_target"
-        redirected = next((output for output in outputs if output.get(block_key)), None)
-        if redirected is not None:
-            block_id, target_path = redirected[block_key], redirected[target_key]
-        else:
-            raw_text = result[stream] if isinstance(result, dict) and stream in result else extract(result)
-            content = raw_text if isinstance(raw_text, str) else str(raw_text or "")
-            block_id = f"ib_{sha256(content.encode('utf-8')).hexdigest()[:16]}"
-            target_path = f".toas/scratch/{block_id}.txt" if dest == "scratch" else dest
-            if not outputs:
-                if dest == "scratch":
-                    _write_scratch_artifact(workspace_root, block_id, content)
-                else:
-                    dest_path = Path(dest)
-                    if workspace_root and not dest_path.is_absolute():
-                        dest_path = workspace_root / dest_path
-                    append_key = f"append_{key}"
-                    mode = "a" if call.get(append_key) or args.get(append_key) else "w"
-                    dest_path.parent.mkdir(parents=True, exist_ok=True)
-                    with dest_path.open(mode, encoding="utf-8") as file:
-                        file.write(content)
-
-        if dest == "scratch":
-            label = stream
-        elif dest.startswith(("artifacts/", "artifacts.")):
-            label = dest[len("artifacts/"):]
-        else:
-            label = Path(dest).name
-        descriptor = {"id": block_id, "label": label, "path": target_path, "ref": target_path}
-        state = inject_artifact_into_state(state, label, "artifacts", descriptor)
-        captured.append({"label": label, "target": "artifacts", "descriptor": descriptor})
-
-    return state, bool(captured), captured
-
-
-def _coerce_tool_param(raw_val: str) -> Any:
-    stripped = raw_val.strip()
-    try:
-        return json.loads(stripped)
-    except json.JSONDecodeError:
-        return stripped
-
-
-def _parse_native_tool_calls(candidate: str) -> tuple[list[dict[str, Any]], int, int] | None:
-    """Extract `<tool_call>` blocks (`<function=...>` or JSON) from model text."""
-    calls: list[dict[str, Any]] = []
-    first_start: int | None = None
-    last_end = 0
-    for block in re.finditer(r"<tool_call>\s*([\s\S]*?)\s*</tool_call>", candidate):
-        inner = block.group(1).strip()
-        fn_match = re.fullmatch(r"<function=([^>\s]+)>([\s\S]*?)</function>", inner)
-        if fn_match is not None:
-            args = {
-                pm.group(1): _coerce_tool_param(pm.group(2))
-                for pm in re.finditer(r"<parameter=([^>\s]+)>([\s\S]*?)</parameter>", fn_match.group(2))
-            }
-            calls.append({"tool_name": fn_match.group(1), "args": args})
-        else:
-            try:
-                parsed = json.loads(inner)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(parsed, dict):
-                continue
-            name = parsed.get("tool_name") or parsed.get("name")
-            if not isinstance(name, str) or not name.strip():
-                continue
-            raw_args = parsed.get("args") if "args" in parsed else parsed.get("arguments")
-            calls.append({"tool_name": name.strip(), "args": raw_args if isinstance(raw_args, dict) else {}})
-        if first_start is None:
-            first_start = block.start()
-        last_end = block.end()
-    if not calls or first_start is None:
-        return None
-    return calls, first_start, last_end
-
-
-def _format_response_preview(content: str) -> str:
-    if len(content) <= 240:
-        return content.replace("\n", "\\n")
-    head = content[:120].replace("\n", "\\n")
-    tail = content[-120:].replace("\n", "\\n")
-    marker = " [contains <tool_call>]" if "<tool_call" in content else ""
-    return f"{head} ... {tail}{marker}"
-
-
-def _decode_error_snippet(doc: str, pos: int) -> str:
-    line_start = doc.rfind("\n", 0, pos) + 1
-    line_end = doc.find("\n", pos)
-    if line_end == -1:
-        line_end = len(doc)
-    line = doc[line_start:line_end].strip()
-    if len(line) <= 120:
-        return line
-    rel = max(0, pos - line_start)
-    start = max(0, rel - 60)
-    return line[start : start + 120]
-
-
-def _parse_state_response_details(content: str) -> tuple[Any, str, str]:
-    """Parse JSON proposal plus (leading_prose, trailing_text) from model response."""
-    candidate = content.strip()
-    best_error: tuple[int, int, json.JSONDecodeError] | None = None
-
-    def _note_decode_error(exc: json.JSONDecodeError, *, base_offset: int, priority: int) -> None:
-        nonlocal best_error
-        if not exc.doc.lstrip().startswith("{"):
-            return
-        abs_pos = min(len(candidate), max(0, base_offset + exc.pos))
-        key = (priority, abs_pos)
-        if best_error is None or key > (best_error[0], best_error[1]):
-            best_error = (priority, abs_pos, exc)
-
-    lines = candidate.splitlines()
-    if len(lines) >= 3 and lines[0].strip().lower() in {"```", "```json"} and lines[-1].strip() == "```":
-        inner_raw = "\n".join(lines[1:-1])
-        inner = inner_raw.strip()
-        try:
-            return json.loads(inner), "", ""
-        except json.JSONDecodeError as exc:
-            inner_offset = len(lines[0]) + 1 + (len(inner_raw) - len(inner_raw.lstrip()))
-            _note_decode_error(exc, base_offset=inner_offset, priority=2)
-
-    try:
-        return json.loads(candidate), "", ""
-    except json.JSONDecodeError as exc:
-        _note_decode_error(exc, base_offset=0, priority=1)
-
-    # Search for markdown fenced code blocks (```json ... ``` or ``` ... ```)
-    fences: list[tuple[int, int, dict[str, Any]]] = []
-    for m in re.finditer(r"```(?:[a-zA-Z0-9_-]+)?\s*([\s\S]*?)\s*```", candidate):
-        raw_group = m.group(1)
-        fence_text = raw_group.strip()
-        try:
-            parsed = json.loads(fence_text)
-            if isinstance(parsed, dict) and (
-                isinstance(parsed.get("state_patch"), dict) or isinstance(parsed.get("tool_calls"), list)
-            ):
-                fences.append((m.start(), m.end(), parsed))
-        except json.JSONDecodeError as exc:
-            leading_ws = len(raw_group) - len(raw_group.lstrip())
-            _note_decode_error(exc, base_offset=m.start(1) + leading_ws, priority=2)
-            continue
-
-    # Scan for raw JSON proposals outside fences
-    prose_text = candidate
-    if fences:
-        chars = list(candidate)
-        for start, end, _ in fences:
-            for i in range(start, end):
-                chars[i] = " "
-        prose_text = "".join(chars)
-
-    raw_proposals: list[tuple[int, int, dict[str, Any]]] = []
-    decoder = json.JSONDecoder()
-    idx = 0
-    length = len(prose_text)
-    while idx < length:
-        brace_pos = prose_text.find("{", idx)
-        if brace_pos == -1:
-            break
-        try:
-            parsed, end_idx = decoder.raw_decode(prose_text[brace_pos:])
-            if isinstance(parsed, dict) and (
-                isinstance(parsed.get("state_patch"), dict) or isinstance(parsed.get("tool_calls"), list)
-            ):
-                raw_proposals.append((brace_pos, brace_pos + end_idx, parsed))
-            idx = brace_pos + max(end_idx, 1)
-        except json.JSONDecodeError as exc:
-            _note_decode_error(exc, base_offset=brace_pos, priority=0)
-            idx = brace_pos + 1
-
-    native_calls = _parse_native_tool_calls(candidate)
-    candidates = fences + raw_proposals
-    if native_calls is not None:
-        extracted_calls, tc_start, tc_end = native_calls
-        state_patch: dict[str, Any] = {}
-        leading_end = tc_start
-        if len(candidates) == 1 and "tool_calls" not in candidates[0][2] and isinstance(candidates[0][2].get("state_patch"), dict):
-            c_start, _c_end, c_payload = candidates[0]
-            state_patch = c_payload["state_patch"]
-            leading_end = min(leading_end, c_start)
-        return (
-            {"state_patch": state_patch, "tool_calls": extracted_calls},
-            candidate[:leading_end].strip(),
-            candidate[tc_end:].strip(),
-        )
-
-    if len(candidates) == 1:
-        start, end, parsed = candidates[0]
-        return parsed, candidate[:start].strip(), candidate[end:].strip()
-    if len(candidates) > 1:
-        raise ValueError("multiple candidate state-step JSON proposals found in response")
-
-    if best_error is not None:
-        _priority, abs_pos, inner_exc = best_error
-        snippet = _decode_error_snippet(candidate, abs_pos)
-        raise StateProposalDecodeError(
-            f"invalid JSON in state-step proposal ({inner_exc.msg}) near {snippet!r}",
-            candidate,
-            abs_pos,
-        ) from inner_exc
-
-    raise StateProposalDecodeError(
-        "no valid state-step JSON proposal found in response",
-        candidate,
-        0,
-        show_location=False,
-    )
-
-
-def _parse_state_response(content: str) -> Any:
-    """Parse bare JSON or JSON inside conventional Markdown fences or following prose."""
-    return _parse_state_response_details(content)[0]
-
-
-def _normalize_tool_call_aliases(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Use TOAS's shared callable-plan normalization for model tool calls."""
-    normalized, error = normalize_tool_plan(calls)
-    if normalized is None:
-        raise ValueError(error or "invalid state-step tool call")
-    return normalized
 
 
 def partition_state_transcript(
@@ -2877,6 +2469,26 @@ def _preview_state_request_impl(
     }
 
 
+_BATCH_HOOKS = BatchHooks(
+    expand_report_references=_expand_report_references,
+    latest_pending=_latest_pending,
+    is_stale_pending=_is_stale_pending,
+    state_batch_operation_id=state_batch_operation_id,
+    state_delta=state_delta,
+    initial_state=initial_state,
+    compound_observation=_compound_observation,
+    operator_observation=_operator_observation,
+    user_observation_inputs=_user_observation_inputs,
+    log_tool_failure=_log_tool_failure,
+)
+_INFER_HOOKS = InferenceHooks(
+    find_state_turn_index_by_label=find_state_turn_index_by_label,
+    build_multi_state_sequence_packet=build_multi_state_sequence_packet,
+    build_state_step_packet=build_state_step_packet,
+    merge_patch=_merge_patch,
+)
+
+
 def step_state(  # noqa: PLR0913
     *,
     events_path: str | Path,
@@ -2906,862 +2518,46 @@ def step_state(  # noqa: PLR0913
     from ..tools_cluster.rendering import active_single_turn_ephemeral
 
     with active_single_turn_ephemeral(True):
-        return _step_state_impl(
-            events_path=events_path,
-            state=state,
-            observation=observation,
-            instructions=instructions,
-            protocol=protocol,
-            session_text=session_text,
-            user_tool_calls=user_tool_calls,
-            pending_tool_calls=pending_tool_calls,
-            user_turn_digest=user_turn_digest,
-            generate=generate,
-            execute_call=execute_call,
-            execute_user_call=execute_user_call,
-            message_id=message_id,
-            resolve_infer_message_id=resolve_infer_message_id,
-            state_message_id=state_message_id,
-            infer_from=infer_from,
-            transcript_turns=transcript_turns,
-            on_delta=on_delta,
-            on_reasoning_delta=on_reasoning_delta,
-            on_prompt_progress=on_prompt_progress,
-            continue_on_error=continue_on_error,
-            reopen_terminal=reopen_terminal,
-        )
-
-
-def _step_state_impl(  # noqa: PLR0913, PLR0915
-    *,
-    events_path: str | Path,
-    state: dict[str, Any],
-    observation: Any,
-    instructions: str | None = None,
-    protocol: dict[str, Any] | str | None = None,
-    session_text: str | None = None,
-    user_tool_calls: list[dict[str, Any]] | None = None,
-    pending_tool_calls: list[dict[str, Any]] | None = None,
-    user_turn_digest: str | None = None,
-    generate: Callable[[dict], Any],
-    execute_call: Callable[[dict], Any],
-    execute_user_call: Callable[[dict], Any] | None = None,
-    message_id: str | None = None,
-    resolve_infer_message_id: Callable[[dict[str, Any]], str | None] | None = None,
-    state_message_id: str | None = None,
-    infer_from: str | None = None,
-    transcript_turns: list[dict[str, Any]] | None = None,
-    on_delta: Callable[[str], None] | None = None,
-    on_reasoning_delta: Callable[[str], None] | None = None,
-    on_prompt_progress: Callable[[object], None] | None = None,
-    continue_on_error: bool = False,
-    reopen_terminal: bool = False,
-) -> dict[str, Any]:
-    path = str(events_path)
-    events_file = Path(events_path)
-    workspace_root = events_file.parent.parent if events_file.parent.name == ".toas" else events_file.parent
-    records = read_log(path)
-    transitions = [record for record in records if record.get("kind") == "state_transition"]
-    user_origin = next(
-        (
-            record for record in reversed(records)
-            if record.get("kind") == "state_transition"
-            and record.get("source") == "user"
-            and record.get("user_turn_digest") == user_turn_digest
-        ),
-        None,
-    ) if user_turn_digest is not None else None
-    if user_origin is not None:
-        transition_id = user_origin["transition_id"]
-        latest_status = next(
-            (
-                record for record in reversed(records)
-                if record.get("kind") == "state_transition"
-                and record.get("transition_id") == transition_id
-            ),
-            user_origin,
-        )
-        existing = {**user_origin, **latest_status}
-        outcomes = [
-            {key: value for key, value in record.items() if key not in {"kind", "transition_id"}}
-            for record in records
-            if record.get("kind") == "state_tool_result"
-            and record.get("transition_id") == transition_id
-        ]
-        if existing.get("status") == "running":
-            calls = existing.get("tool_calls", [])
-            if outcomes and outcomes[-1].get("status") != "completed":
-                existing["status"] = outcomes[-1].get("status", "failed")
-            elif len(outcomes) < len(calls):
-                outcome = {
-                    "index": len(outcomes),
-                    "status": "indeterminate",
-                    "error": "state-step stopped while executing this user-authored tool batch; it was not retried",
-                    "source": "user",
-                }
-                append_state_step_records(
-                    path,
-                    [{"kind": "state_tool_result", "transition_id": transition_id, **outcome}],
-                )
-                outcomes.append(outcome)
-                existing["status"] = "indeterminate"
-            else:
-                existing["status"] = (
-                    "completed" if all(item.get("status") == "completed" for item in outcomes)
-                    else next((item.get("status", "failed") for item in outcomes if item.get("status") != "completed"), "failed")
-                )
-            append_state_step_records(
-                path,
-                [{"kind": "state_transition", "transition_id": transition_id, "status": existing["status"]}],
+        return run_state_step(
+            StepContext(
+                path=str(events_path),
+                workspace_root=(
+                    Path(events_path).parent.parent
+                    if Path(events_path).parent.name == ".toas"
+                    else Path(events_path).parent
+                ),
+                inputs=StepInputs(
+                    events_path=events_path,
+                    state=state,
+                    observation=observation,
+                    instructions=instructions,
+                    protocol=protocol,
+                    session_text=session_text,
+                    user_turn_digest=user_turn_digest,
+                    state_message_id=state_message_id,
+                    infer_from=infer_from,
+                    transcript_turns=transcript_turns,
+                ),
+                batches=StepBatches(
+                    user_tool_calls=user_tool_calls,
+                    pending_tool_calls=pending_tool_calls,
+                    continue_on_error=continue_on_error,
+                    reopen_terminal=reopen_terminal,
+                    message_id=message_id,
+                ),
+                runners=StepRunners(
+                    generate=generate,
+                    execute_call=execute_call,
+                    execute_user_call=execute_user_call,
+                    resolve_infer_message_id=resolve_infer_message_id,
+                    on_delta=on_delta,
+                    on_reasoning_delta=on_reasoning_delta,
+                    on_prompt_progress=on_prompt_progress,
+                ),
+                batch_hooks=_BATCH_HOOKS,
+                infer_hooks=_INFER_HOOKS,
             )
-            carried = existing.get("observation", {})
-            compound: Any = {
-                "kind": "toas.compound-observation/1",
-                "operator_observation": carried.get("operator_observation") if isinstance(carried, dict) else observation,
-                "tool_outcomes": [
-                    *(carried.get("tool_outcomes", []) if isinstance(carried, dict) else []),
-                    *outcomes,
-                ],
-            }
-            append_state_step_records(
-                path,
-                [{"kind": "state_observation", "transition_id": transition_id, "observation": compound}],
-            )
-        observation_record = next(
-            (
-                record for record in reversed(state_records(path))
-                if record.get("kind") == "state_observation"
-                and record.get("transition_id") == transition_id
-            ),
-            None,
         )
-        if observation_record is None:
-            carried = existing.get("observation", {})
-            compound = {
-                "kind": "toas.compound-observation/1",
-                "operator_observation": carried.get("operator_observation") if isinstance(carried, dict) else observation,
-                "tool_outcomes": [
-                    *(carried.get("tool_outcomes", []) if isinstance(carried, dict) else []),
-                    *outcomes,
-                ],
-            }
-            append_state_step_records(
-                path,
-                [{"kind": "state_observation", "transition_id": transition_id, "observation": compound}],
-            )
-        else:
-            compound = observation_record.get("observation")
-        latest_snapshot = next(
-            (
-                record.get("state")
-                for record in reversed(records)
-                if record.get("kind") == "state_snapshot"
-                and record.get("transition_id") == transition_id
-            ),
-            None,
-        )
-        returned_state = latest_snapshot if latest_snapshot is not None else existing.get("state_after", state)
-        return {
-            "phase": "consolidate_user",
-            "transition_id": transition_id,
-            "state": returned_state,
-            "outcomes": outcomes,
-            "observation": compound,
-            "status": existing.get("status", "completed"),
-        }
-    if (
-        transitions
-        and transitions[-1].get("outcome") == "complete"
-        and transitions[-1].get("status") == "completed"
-        and state == transitions[-1].get("state_after")
-        and user_turn_digest is None
-        and not reopen_terminal
-    ):
-        term_res = {
-            "phase": "terminal",
-            "transition_id": transitions[-1]["transition_id"],
-            "state": state,
-            "outcomes": [],
-            "status": "completed",
-        }
-        if transitions[-1].get("report"):
-            term_res["report"] = _expand_report_references(
-                transitions[-1]["report"], records, Path(path)
-            )
-        return term_res
-    pending = _latest_pending(records)
-    if pending is not None and _is_stale_pending(
-        pending,
-        records,
-        session_text=session_text,
-        pending_tool_calls=pending_tool_calls,
-        infer_from=infer_from,
-    ):
-        append_state_step_records(
-            path,
-            [
-                {
-                    "kind": "state_transition",
-                    "transition_id": pending["transition_id"],
-                    "status": "cancelled",
-                }
-            ],
-        )
-        pending = None
-
-    if pending is None and pending_tool_calls and infer_from is None:
-        transition_id = f"st_{uuid.uuid4().hex}"
-        transition_record: dict[str, Any] = {
-            "kind": "state_transition",
-            "transition_id": transition_id,
-            "source": "operator",
-            "status": "pending",
-            "state_before": state,
-            "state_after": state,
-            "state_patch": {},
-            "observation": observation,
-            "tool_calls": pending_tool_calls,
-        }
-        if continue_on_error:
-            transition_record["continue_on_error"] = True
-        if state_message_id is not None:
-            transition_record["message_id"] = state_message_id
-        append_state_step_records(
-            path,
-            [transition_record],
-        )
-        pending = {
-            "transition_id": transition_id,
-            "status": "pending",
-            "source": "operator",
-            "tool_calls": pending_tool_calls,
-        }
-        if continue_on_error:
-            pending["continue_on_error"] = True
-
-    if pending is not None:
-        if pending.get("status") == "running":
-            append_state_step_records(
-                path,
-                [
-                    {
-                        "kind": "state_transition",
-                        "transition_id": pending["transition_id"],
-                        "status": "indeterminate",
-                    }
-                ],
-            )
-            return {
-                "phase": "execute_batch",
-                "transition_id": pending["transition_id"],
-                "state": state,
-                "outcomes": [],
-                "status": "indeterminate",
-            }
-        append_state_step_records(
-            path,
-            [
-                {
-                    "kind": "state_transition",
-                    "transition_id": pending["transition_id"],
-                    "status": "running",
-                    **({"message_id": state_message_id} if state_message_id is not None else {}),
-                }
-            ],
-        )
-        outcomes = []
-        current_state = copy.deepcopy(state)
-        state_modified = False
-        calls_to_execute = (
-            pending_tool_calls
-            if pending_tool_calls is not None
-            else pending["tool_calls"]
-        )
-        total = len(calls_to_execute)
-        batch_continue_on_error = bool(pending.get("continue_on_error", False) or continue_on_error)
-        for index, call in enumerate(calls_to_execute):
-            call_continue_on_error = bool(
-                call.get("continue_on_error")
-                if "continue_on_error" in call
-                else batch_continue_on_error
-            )
-            call_source = pending.get("source", "model")
-            tool_name = call.get("tool_name") or call.get("operation") or "unknown"
-            emit_tool_start(operation=str(tool_name), index=index + 1, total=total)
-            try:
-                normalized_call = _normalize_tool_call_aliases([call])[0]
-                tool_name = normalized_call.get("tool_name", tool_name)
-                if (
-                    isinstance(normalized_call.get("args"), dict)
-                    and "input" not in normalized_call["args"]
-                    and (normalized_call.get("stdin") or normalized_call["args"].get("stdin"))
-                ):
-                    from .executable_fence_lanes import _resolve_fence_stdin
-
-                    spec = normalized_call.get("stdin") or normalized_call["args"].get("stdin")
-                    resolved = _resolve_fence_stdin(spec, workspace_root=workspace_root)
-                    if resolved is None:
-                        raise ValueError(f"could not resolve stdin source: {spec}")
-                    normalized_call["args"]["input"] = resolved
-                result = execute_call(normalized_call)
-                outcome = {
-                    "index": index,
-                    "tool_name": tool_name,
-                    "status": "completed",
-                    "result": result,
-                    "source": call_source,
-                }
-                label = call.get("label") or normalized_call.get("label")
-                if label:
-                    target = call.get("target") or normalized_call.get("target") or "artifacts"
-                    artifact_content = _extract_tool_result_content(result)
-                    block_id = f"ib_{sha256(artifact_content.encode('utf-8')).hexdigest()[:16]}"
-                    rel_scratch = _write_scratch_artifact(workspace_root, block_id, artifact_content)
-                    descriptor = {
-                        "id": block_id,
-                        "label": label,
-                        "path": rel_scratch,
-                        "ref": rel_scratch,
-                    }
-                    current_state = inject_artifact_into_state(current_state, label, target, descriptor)
-                    state_modified = True
-                    outcome["captured_artifact"] = {
-                        "label": label,
-                        "target": target,
-                        "descriptor": descriptor,
-                    }
-                io_state, io_mod, io_captured = _capture_fence_io_artifacts(
-                    call=normalized_call,
-                    result=result,
-                    state=current_state,
-                    workspace_root=workspace_root,
-                )
-                if io_mod:
-                    current_state = io_state
-                    state_modified = True
-                    outcome["captured_artifacts"] = io_captured
-                    if not outcome.get("captured_artifact") and io_captured:
-                        outcome["captured_artifact"] = io_captured[0]
-            except ToolOutcomeError as exc:
-                tname = exc.tool_name or tool_name
-                tb = exc.traceback or traceback.format_exc().strip()
-                outcome = {
-                    "index": index,
-                    "tool_name": tname,
-                    "status": exc.status,
-                    "error": str(exc),
-                    "source": call_source,
-                }
-                if tb and tb != "NoneType: None":
-                    outcome["traceback"] = tb
-                _log_tool_failure(
-                    path=path,
-                    transition_id=pending["transition_id"],
-                    index=index,
-                    tool_name=tname,
-                    call=call,
-                    status=exc.status,
-                    error=str(exc),
-                    traceback=tb,
-                )
-            except Exception as exc:
-                tb = traceback.format_exc().strip()
-                outcome = {
-                    "index": index,
-                    "tool_name": tool_name,
-                    "status": "failed",
-                    "error": str(exc),
-                    "traceback": tb,
-                    "source": call_source,
-                }
-                _log_tool_failure(
-                    path=path,
-                    transition_id=pending["transition_id"],
-                    index=index,
-                    tool_name=tool_name,
-                    call=call,
-                    status="failed",
-                    error=str(exc),
-                    traceback=tb,
-                )
-            if not is_tool_done_emitted():
-                ok = outcome["status"] == "completed"
-                status_raw = outcome.get("status")
-                status = None if ok else (str(status_raw) if status_raw is not None else "error")
-                emit_tool_done(
-                    operation=str(outcome.get("tool_name") or tool_name),
-                    ok=ok,
-                    status=status,
-                    index=index + 1,
-                    total=total,
-                )
-            outcome["operation_id"] = state_batch_operation_id(call)
-            append_state_step_records(
-                path,
-                [
-                    {
-                        "kind": "state_tool_result",
-                        "transition_id": pending["transition_id"],
-                        **outcome,
-                    }
-                ],
-            )
-            outcomes.append(outcome)
-            if outcome["status"] != "completed" and not call_continue_on_error:
-                break
-
-        status = (
-            "completed"
-            if len(outcomes) == len(calls_to_execute)
-            and all(x["status"] == "completed" for x in outcomes)
-            else next((x["status"] for x in outcomes if x["status"] != "completed"), "failed")
-        )
-        append_state_step_records(
-            path,
-            [
-                {
-                    "kind": "state_transition",
-                    "transition_id": pending["transition_id"],
-                    "status": status,
-                }
-            ],
-        )
-        if state_modified:
-            patch = state_delta(state, current_state)
-            append_state_step_records(
-                path,
-                [
-                    {"kind": "state_diff", "transition_id": pending["transition_id"], "patch": patch},
-                    {"kind": "state_snapshot", "transition_id": pending["transition_id"], "state": current_state},
-                ],
-            )
-        return {
-            "phase": "execute_batch",
-            "transition_id": pending["transition_id"],
-            "state": current_state,
-            "outcomes": outcomes,
-            "status": status,
-        }
-
-    if user_turn_digest is not None:
-        calls = _normalize_tool_call_aliases(user_tool_calls or [])
-        snapshots = [record for record in records if record.get("kind") == "state_snapshot"]
-        before = snapshots[-1].get("state", initial_state()) if snapshots else initial_state()
-        accepted = state
-        patch = state_delta(before, accepted)
-        carried = _compound_observation(records, observation, session_text=session_text)
-        outcomes = []
-        transition_id = f"st_{uuid.uuid4().hex}"
-        status = "running" if calls else "completed"
-        transition = {
-            "kind": "state_transition",
-            "transition_id": transition_id,
-            "source": "user",
-            "user_turn_digest": user_turn_digest,
-            "status": status,
-            "state_before": before,
-            "state_after": accepted,
-            "state_patch": patch,
-            "observation": carried,
-            "tool_calls": calls,
-        }
-        append_state_step_records(
-            path,
-            [
-                transition,
-                {"kind": "state_diff", "transition_id": transition_id, "patch": patch},
-                {"kind": "state_snapshot", "transition_id": transition_id, "state": accepted},
-            ],
-        )
-        if calls:
-            append_state_step_records(
-                path,
-                [{"kind": "state_tool_request", "transition_id": transition_id, "source": "user", "tool_calls": calls}],
-            )
-        batch_continue_on_error = bool(continue_on_error)
-        user_state_modified = False
-        for index, call in enumerate(calls):
-            call_continue_on_error = bool(
-                call.get("continue_on_error")
-                if "continue_on_error" in call
-                else batch_continue_on_error
-            )
-            tool_name = call.get("tool_name") or call.get("operation") or "unknown"
-            try:
-                if execute_user_call is None:
-                    raise ValueError("user-intent tool execution is unavailable")
-                if (
-                    isinstance(call.get("args"), dict)
-                    and "input" not in call["args"]
-                    and (call.get("stdin") or call["args"].get("stdin"))
-                ):
-                    from .executable_fence_lanes import _resolve_fence_stdin
-
-                    spec = call.get("stdin") or call["args"].get("stdin")
-                    resolved = _resolve_fence_stdin(spec, workspace_root=workspace_root)
-                    if resolved is None:
-                        raise ValueError(f"could not resolve stdin source: {spec}")
-                    call["args"]["input"] = resolved
-                result = execute_user_call(call)
-                execution_outcome: dict[str, Any] = {
-                    "index": index,
-                    "tool_name": tool_name,
-                    "status": "completed",
-                    "result": result,
-                    "source": "user",
-                }
-                if isinstance(result, list) and any(
-                    isinstance(item, dict)
-                    and isinstance(item.get("payload"), dict)
-                    and item["payload"].get("ok") is False
-                    for item in result
-                ):
-                    failed_payload = next(
-                        item["payload"] for item in result
-                        if isinstance(item, dict)
-                        and isinstance(item.get("payload"), dict)
-                        and item["payload"].get("ok") is False
-                    )
-                    execution_outcome["status"] = str(failed_payload.get("outcome", "failed"))
-                    if execution_outcome["status"] not in {"failed", "cancelled", "indeterminate"}:
-                        execution_outcome["status"] = "failed"
-                    execution_outcome["error"] = str(failed_payload.get("summary", "tool call failed"))
-                    if failed_payload.get("tool_name"):
-                        execution_outcome["tool_name"] = failed_payload["tool_name"]
-                    if failed_payload.get("traceback"):
-                        execution_outcome["traceback"] = failed_payload["traceback"]
-                    _log_tool_failure(
-                        path=path,
-                        transition_id=transition_id,
-                        index=index,
-                        tool_name=execution_outcome["tool_name"],
-                        call=call,
-                        status=execution_outcome["status"],
-                        error=execution_outcome["error"],
-                        traceback=execution_outcome.get("traceback"),
-                    )
-                else:
-                    label = call.get("label")
-                    if label:
-                        target = call.get("target") or "artifacts"
-                        artifact_content = _extract_tool_result_content(result)
-                        block_id = f"ib_{sha256(artifact_content.encode('utf-8')).hexdigest()[:16]}"
-                        rel_scratch = _write_scratch_artifact(workspace_root, block_id, artifact_content)
-                        descriptor = {
-                            "id": block_id,
-                            "label": label,
-                            "path": rel_scratch,
-                            "ref": rel_scratch,
-                        }
-                        accepted = inject_artifact_into_state(accepted, label, target, descriptor)
-                        user_state_modified = True
-                        execution_outcome["captured_artifact"] = {
-                            "label": label,
-                            "target": target,
-                            "descriptor": descriptor,
-                        }
-                    io_state, io_mod, io_captured = _capture_fence_io_artifacts(
-                        call=call,
-                        result=result,
-                        state=accepted,
-                        workspace_root=workspace_root,
-                    )
-                    if io_mod:
-                        accepted = io_state
-                        user_state_modified = True
-                        execution_outcome["captured_artifacts"] = io_captured
-                        if not execution_outcome.get("captured_artifact") and io_captured:
-                            execution_outcome["captured_artifact"] = io_captured[0]
-            except ToolOutcomeError as exc:
-                tname = exc.tool_name or tool_name
-                tb = exc.traceback or traceback.format_exc().strip()
-                execution_outcome = {
-                    "index": index,
-                    "tool_name": tname,
-                    "status": exc.status,
-                    "error": str(exc),
-                    "source": "user",
-                }
-                if tb and tb != "NoneType: None":
-                    execution_outcome["traceback"] = tb
-                _log_tool_failure(
-                    path=path,
-                    transition_id=transition_id,
-                    index=index,
-                    tool_name=tname,
-                    call=call,
-                    status=exc.status,
-                    error=str(exc),
-                    traceback=tb,
-                )
-            except Exception as exc:
-                tb = traceback.format_exc().strip()
-                execution_outcome = {
-                    "index": index,
-                    "tool_name": tool_name,
-                    "status": "failed",
-                    "error": str(exc),
-                    "traceback": tb,
-                    "source": "user",
-                }
-                _log_tool_failure(
-                    path=path,
-                    transition_id=transition_id,
-                    index=index,
-                    tool_name=tool_name,
-                    call=call,
-                    status="failed",
-                    error=str(exc),
-                    traceback=tb,
-                )
-            append_state_step_records(
-                path,
-                [{"kind": "state_tool_result", "transition_id": transition_id, **execution_outcome}],
-            )
-            outcomes.append(execution_outcome)
-            if execution_outcome["status"] != "completed" and not call_continue_on_error:
-                break
-
-        if calls:
-            status = (
-                "completed" if len(outcomes) == len(calls) and all(x["status"] == "completed" for x in outcomes)
-                else next((x["status"] for x in outcomes if x["status"] != "completed"), "failed")
-            )
-            append_state_step_records(
-                path,
-                [{"kind": "state_transition", "transition_id": transition_id, "status": status}],
-            )
-        if user_state_modified:
-            patch = state_delta(before, accepted)
-            append_state_step_records(
-                path,
-                [
-                    {"kind": "state_diff", "transition_id": transition_id, "patch": patch},
-                    {"kind": "state_snapshot", "transition_id": transition_id, "state": accepted},
-                ],
-            )
-        compound = {
-            "kind": "toas.compound-observation/1",
-            "operator_observation": _operator_observation(observation),
-            "tool_outcomes": [*carried["tool_outcomes"], *outcomes],
-        }
-        user_inputs = _user_observation_inputs(observation)
-        if user_inputs:
-            compound["user_inputs"] = user_inputs
-        append_state_step_records(
-            path,
-            [{"kind": "state_observation", "transition_id": transition_id, "observation": compound}],
-        )
-        return {
-            "phase": "consolidate_user",
-            "transition_id": transition_id,
-            "state": accepted,
-            "outcomes": outcomes,
-            "observation": compound,
-            "status": status,
-        }
-
-    transition_id = f"st_{uuid.uuid4().hex}"
-    if infer_from is not None and transcript_turns:
-        start_idx = find_state_turn_index_by_label(transcript_turns, infer_from)
-        packet = build_multi_state_sequence_packet(
-            events_path=events_path,
-            state=state,
-            turns=transcript_turns,
-            start_index=start_idx,
-            instructions=instructions,
-            protocol=protocol,
-            session_text=session_text,
-        )
-        compound_observation = {"kind": "multi_state_sequence", "start_index": start_idx}
-    else:
-        packet = build_state_step_packet(
-            events_path=events_path, state=state, observation=observation,
-            instructions=instructions, protocol=protocol, session_text=session_text,
-            state_message_id=state_message_id,
-        )
-        compound_observation = packet["observation"]
-    gen_kwargs: dict[str, Any] = {}
-    if on_delta is not None:
-        gen_kwargs["on_delta"] = on_delta
-    if on_reasoning_delta is not None:
-        gen_kwargs["on_reasoning_delta"] = on_reasoning_delta
-    if on_prompt_progress is not None:
-        gen_kwargs["on_prompt_progress"] = on_prompt_progress
-
-    if gen_kwargs:
-        try:
-            answer = generate(packet, **gen_kwargs)
-        except TypeError:
-            answer = generate(packet)
-    else:
-        answer = generate(packet)
-    if isinstance(answer, dict) and isinstance(answer.get("_llm_call"), dict):
-        call_kwargs = dict(answer["_llm_call"])
-        call_kwargs.setdefault("request_messages", packet.get("request_messages", [{"role": "user", "content": json.dumps(packet)}]))
-        call_kwargs.setdefault("requested_model", "model")
-        res_content = answer.get("content")
-        if isinstance(res_content, str) and "response_content" not in call_kwargs:
-            call_kwargs["response_content"] = res_content
-        write_llm_call_record(path, transition_id=transition_id, **call_kwargs)
-    content = answer.get("content") if isinstance(answer, dict) else answer
-    if not isinstance(content, str):
-        error = "state-step model response must contain JSON text"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
-    try:
-        response, leading_prose, trailing_text = _parse_state_response_details(content)
-    except (json.JSONDecodeError, ValueError) as exc:
-        preview = _format_response_preview(content)
-        error = f"invalid state-step JSON response: {exc}; response preview={preview!r}"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id) from exc
-    if not isinstance(response, dict):
-        error = "state-step response must be a JSON object"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
-    raw_patch = response.get("state_patch")
-    raw_calls = response.get("tool_calls")
-    outcome = response.get("outcome", "continue")
-    report = response.get("report")
-    continue_on_error_val = response.get("continue_on_error")
-    if continue_on_error_val is not None and not isinstance(continue_on_error_val, bool):
-        error = "state-step response continue_on_error must be a boolean if provided"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
-    continue_on_error = bool(continue_on_error_val)
-    if (
-        raw_patch is None
-        or not isinstance(raw_patch, dict)
-        or raw_calls is None
-        or not isinstance(raw_calls, list)
-        or not all(isinstance(c, dict) for c in raw_calls)
-        or (report is not None and not isinstance(report, str))
-    ):
-        keys = sorted(str(k) for k in response.keys())
-        error = f"state-step response requires an object state_patch and an array of tool_calls (parsed keys={keys}"
-        if trailing_text:
-            error += f"; trailing={trailing_text[:120]!r}"
-        error += ")"
-        if report is not None and not isinstance(report, str):
-            error = "state-step response report must be a string if provided"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
-    patch = raw_patch
-    calls = raw_calls
-    if outcome not in {"continue", "complete"}:
-        error = "state-step outcome must be 'continue' or 'complete'"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
-    if outcome == "complete" and calls:
-        error = "terminal state-step response cannot request tool calls"
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id)
-    try:
-        calls = _normalize_tool_call_aliases(calls)
-    except ValueError as exc:
-        error = str(exc)
-        raise _record_invalid_response(path, transition_id, state, compound_observation, packet, answer, error, message_id=state_message_id) from exc
-    accepted = _merge_patch(state, patch)
-    status = "pending" if calls else "completed"
-    effective_message_id = message_id
-    if effective_message_id is None and resolve_infer_message_id is not None:
-        effective_message_id = resolve_infer_message_id({
-            "state": accepted,
-            "tool_calls": calls,
-            "outcome": outcome,
-            "report": report,
-            "continue_on_error": True if continue_on_error else None,
-            "prose": leading_prose,
-        })
-    transition = {
-        "kind": "state_transition",
-        "transition_id": transition_id,
-        "source": "model",
-        "status": status,
-        "state_before": state,
-        "state_after": accepted,
-        "state_patch": patch,
-        "observation": compound_observation,
-        "tool_calls": calls,
-        "outcome": outcome,
-    }
-    if continue_on_error:
-        transition["continue_on_error"] = True
-    if report is not None:
-        transition["report"] = report
-    if effective_message_id is not None:
-        transition["message_id"] = effective_message_id
-    if isinstance(answer, dict) and isinstance(answer.get("_llm_call"), dict):
-        transition["model_call"] = answer["_llm_call"]
-    append_state_step_records(path, [transition])
-    append_state_step_records(
-        path,
-        [{"kind": "state_diff", "transition_id": transition_id, "patch": patch}],
-    )
-    snapshot: dict[str, Any] = {"kind": "state_snapshot", "transition_id": transition_id, "state": accepted}
-    if effective_message_id is not None:
-        snapshot["message_id"] = effective_message_id
-    append_state_step_records(
-        path, [snapshot]
-    )
-    append_state_step_records(
-        path,
-        [{
-            "kind": "state_observation",
-            "transition_id": transition_id,
-            "observation": compound_observation,
-        }],
-    )
-    if calls:
-        append_state_step_records(
-            path,
-            [{"kind": "state_tool_request", "transition_id": transition_id, "source": "model", "tool_calls": calls}],
-        )
-    infer_result: dict[str, Any] = {
-        "phase": "infer",
-        "transition_id": transition_id,
-        "state": accepted,
-        "tool_calls": calls,
-        "status": status,
-        "outcome": outcome,
-        "report": report,
-    }
-    if continue_on_error:
-        infer_result["continue_on_error"] = True
-    if leading_prose:
-        infer_result["prose"] = leading_prose
-    return infer_result
-
-
-def _record_invalid_response(
-    path: str,
-    transition_id: str,
-    state: dict[str, Any],
-    observation: Any,
-    packet: dict[str, Any],
-    answer: Any,
-    error: str,
-    *,
-    message_id: str | None = None,
-) -> StateResponseError:
-    """Keep enough request and response evidence to diagnose rejected generations."""
-    record: dict[str, Any] = {
-        "kind": "state_transition",
-        "transition_id": transition_id,
-        "status": "failed",
-        "failure_phase": "response_validation",
-        "error": error,
-        "state_before": state,
-        "observation": observation,
-        "request_packet": packet,
-    }
-    if message_id is not None:
-        record["message_id"] = message_id
-    content = answer.get("content") if isinstance(answer, dict) else answer
-    response_content = content if isinstance(content, str) else None
-    if response_content is not None:
-        record["response_content"] = response_content
-    if isinstance(answer, dict):
-        model_call = answer.get("_llm_call")
-        if isinstance(model_call, dict):
-            record["model_call"] = model_call
-    append_state_step_records(path, [record])
-
-    return StateResponseError(error, response_content)
 
 
 def state_records(events_path: str | Path) -> list[dict]:
