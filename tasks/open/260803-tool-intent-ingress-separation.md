@@ -257,10 +257,61 @@ that accepts that pair. This loopback probe establishes TOAS wire behavior
 without a live Gemini selection or acceptance result.
 
 The [advertisement follow-on](../closed/261202-advertise-gemini-rest-native-tools.md)
-verified the implementation through JSON and SSE loopback. The next live
-check should capture which model accepted the declaration and whether its
-response staged an editable call. Provider-native result correlation still
-requires evidence for a valid call and response pair.
+verified the implementation through JSON and SSE loopback. The live check below
+establishes provider acceptance, staged execution, and the provider metadata
+required for native result correlation.
+
+#### Live Gemini REST advertisement and correlation probe (2026-12-17)
+
+Ran fresh `toas step` processes (`TOAS_RPC_MODE=off`) against live
+`https://generativelanguage.googleapis.com` (`provider = "gemini-rest"`,
+`transport_mode = "chat_messages"`, `profile = "full"`, `lane = "native"`,
+`native_tools = ["echo"]`) in disposable workspaces for both JSON
+(`streaming_mode = "disabled"`) and SSE (`streaming_mode = "enabled"`).
+
+- **Model availability**: `gemini-2.5-flash` and `gemini-2.5-flash-lite`
+  returned HTTP 404 (`no longer available to new users`). `gemini-3.5-flash-lite`
+  accepted the raw `tools`/`toolConfig` payload without `thinkingConfig`, but
+  returned HTTP 400 (`Request contains an invalid argument.`) under TOAS's
+  default `thinking_mode = "disabled"` (`generationConfig.thinkingConfig.thinkingBudget = 0`).
+  `gemini-4-hydrogen` accepted TOAS's default configuration directly in both
+  JSON and SSE.
+- **Live `toas step` verification (`gemini-4-hydrogen`, JSON and SSE)**:
+  1. Step 1 sent `tools[0].functionDeclarations[0]` (`echo` with
+     `parametersJsonSchema`) and `toolConfig.functionCallingConfig.mode = "AUTO"`,
+     recorded both outbound fields and config provenance in `llm_call`, and
+     received a native `functionCall` for `echo`. TOAS staged one editable YAML
+     plan (`[READY] native tool calls: 1 request(s) staged for the next step.`)
+     without executing it or writing tool records.
+  2. Step 2 executed the staged plan locally with zero HTTP requests, wrote one
+     `tool_request`/`tool_result` pair, and emitted `[OK] echo: ...`.
+  3. Step 3 adopted the result verbatim with a follow-up user turn, sent a
+     second `llm_call` (text-projected history with the same `echo`
+     declaration), and `gemini-4-hydrogen` returned the echoed value directly
+     in prose.
+- **Raw wire metadata and native correlation rules (`gemini-4-hydrogen`)**:
+  Direct JSON and SSE captures of the same payload showed each `functionCall`
+  part carries both a provider call ID (`part.functionCall.id`, e.g.
+  `call_<numeric>`) and a sibling opaque `part.thoughtSignature` string (even
+  with `thinkingBudget = 0`), alongside top-level `modelVersion` and
+  `responseId`. In SSE, chunk 0 carried the `functionCall` + `thoughtSignature`
+  part and chunk 1 carried an empty text part with `finishReason: "STOP"`.
+  `GeminiRESTDriver` currently drops `part.thoughtSignature`, replaces
+  `functionCall.id` with a synthetic local `call_<monotonic>_<idx>`, and leaves
+  `actual_model` unset.
+
+| Follow-up native correlation probe (`gemini-4-hydrogen`, JSON) | Result |
+| --- | --- |
+| Verbatim `model` part (`functionCall` with provider `id` + `thoughtSignature`) + `user` `functionResponse` (`name`, matching `id`, `response`) | HTTP 200; model answered from the tool result. |
+| `model` `functionCall` with provider `id` but `thoughtSignature` omitted + `user` `functionResponse` | HTTP 400 (`INVALID_ARGUMENT`): `Function call is missing a thought_signature in functionCall parts.` |
+| `model` `functionCall` with `thoughtSignature` preserved, `id` omitted on both sides (or matching synthetic `id` on both sides) | HTTP 200 in the single-call case. |
+
+For the next Gemini native result correlation slice, `GeminiRESTDriver` and
+durable `llm_call` evidence must preserve per-call provider metadata —
+specifically `part.thoughtSignature` (hard-required by Gemini to avoid HTTP 400
+on native `functionCall` replay) and `functionCall.id` (for multi-call
+correlation) — before projecting `functionCall`/`functionResponse` pairs on
+subsequent turns.
 
 ### Alternate ingress and shared execution already exist
 
