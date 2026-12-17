@@ -3349,7 +3349,7 @@ function! s:toas_request_payload(op, payload) abort
     endfor
   endif
   if s:toas_transport_mode() ==# 'rpc_local_backend' || s:toas_transport_mode() ==# 'local_host'
-    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'session_continue'
+    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'time_limit' || a:op ==# 'session_continue'
       let l:out.backend_mode = 'local'
     endif
   endif
@@ -3357,10 +3357,10 @@ function! s:toas_request_payload(op, payload) abort
 endfunction
 
 function! s:toas_request(op, payload, timeout_s) abort
-  " Routing contract: async lifecycle ops (`step_async*`, `watch`, `cancel`)
+  " Routing contract: async lifecycle ops (`step_async*`, `watch`, `cancel`, `time_limit`)
   " are primary-routed through local host when selected; other ops keep RPC path.
   if s:toas_transport_mode() ==# 'local_host'
-    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'session_continue'
+    if a:op ==# 'step_async' || a:op ==# 'step_async_warm' || a:op ==# 'step_async_cold' || a:op ==# 'watch' || a:op ==# 'cancel' || a:op ==# 'time_limit' || a:op ==# 'session_continue'
       return s:toas_local_host_request(a:op, s:toas_request_payload(a:op, a:payload), a:timeout_s)
     endif
   endif
@@ -4278,6 +4278,69 @@ function! ToasCancel(...) abort
   endtry
 endfunction
 
+function! s:toas_echo_feedback(msg) abort
+  let g:toas_last_time_limit_notice = a:msg
+  redraw
+  echohl ModeMsg
+  echomsg a:msg
+  echohl None
+endfunction
+
+function! s:toas_format_time_limit_feedback(run_id, data) abort
+  let l:outcome = get(a:data, 'outcome', '')
+  if l:outcome ==# 'doubled'
+    let l:remaining = str2float(string(get(a:data, 'remaining_s', 0)))
+    return printf('toas run %s: time limit doubled (%.1fs remaining)', a:run_id, l:remaining)
+  elseif l:outcome ==# 'removed'
+    return printf('toas run %s: time limit removed (no time limit)', a:run_id)
+  elseif l:outcome ==# 'no_time_limit'
+    return printf('toas run %s: run has no time limit', a:run_id)
+  elseif l:outcome ==# 'already_timed_out'
+    return printf('toas run %s: already timed out', a:run_id)
+  elseif l:outcome ==# 'already_finished'
+    let l:status = get(a:data, 'status', '')
+    return printf('toas run %s: already %s', a:run_id, l:status !=# '' ? l:status : 'finished')
+  elseif l:outcome ==# 'no_active_shell'
+    return printf('toas run %s: no active shell run', a:run_id)
+  endif
+  return printf('toas run %s: %s', a:run_id, l:outcome !=# '' ? l:outcome : 'time limit unchanged')
+endfunction
+
+function! s:toas_adjust_time_limit(action, cmd_name, args) abort
+  let l:run_id = get(g:, 'toas_active_run_id', '')
+  if len(a:args) >= 1 && a:args[0] !=# ''
+    let l:run_id = a:args[0]
+  endif
+  if l:run_id ==# ''
+    echoerr a:cmd_name . ' requires run_id or g:toas_active_run_id'
+    return
+  endif
+  let l:effective_workdir = s:toas_normalize_workdir_root(s:toas_workdir())
+  let l:payload = {'workdir': l:effective_workdir, 'run_id': l:run_id, 'action': a:action}
+  try
+    let l:resp = s:toas_request('time_limit', l:payload, 5.0)
+    let l:data = get(l:resp, 'payload', {})
+    let g:toas_last_time_limit_result = l:data
+    let l:message = s:toas_format_time_limit_feedback(l:run_id, l:data)
+    call s:toas_wire_log('TIME_LIMIT_RESPONSE run_id=' . l:run_id . ' action=' . a:action . ' payload=' . string(l:data))
+    call s:toas_wire_log_flush()
+    call s:toas_echo_feedback(l:message)
+  catch
+    let g:toas_last_error = v:exception
+    call s:toas_wire_log('TIME_LIMIT_ERROR run_id=' . l:run_id . ' action=' . a:action . ' error=' . substitute(g:toas_last_error, "\n", ' ', 'g'))
+    call s:toas_wire_log_flush()
+    echoerr a:cmd_name . ' failed: ' . g:toas_last_error
+  endtry
+endfunction
+
+function! ToasDoubleTimeLimit(...) abort
+  call s:toas_adjust_time_limit('double', 'ToasDoubleTimeLimit', a:000)
+endfunction
+
+function! ToasRemoveTimeLimit(...) abort
+  call s:toas_adjust_time_limit('remove', 'ToasRemoveTimeLimit', a:000)
+endfunction
+
 function! ToasStepHere(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
   if &modified
@@ -4866,6 +4929,8 @@ command! -nargs=* ToasContinue call ToasContinue(<f-args>)
 nnoremap <leader>r :ToasContinue<CR>
 command! -nargs=* ToasWatch call ToasWatch(<f-args>)
 command! -nargs=? ToasCancel call ToasCancel(<f-args>)
+command! -nargs=? ToasDoubleTimeLimit call ToasDoubleTimeLimit(<f-args>)
+command! -nargs=? ToasRemoveTimeLimit call ToasRemoveTimeLimit(<f-args>)
 command! -bang ToasReload
       \ let g:_toas_reload_ctx = <SID>toas_reload_begin(<bang>0)
       \ | unlet! g:loaded_toas_plugin
@@ -4876,6 +4941,8 @@ command! ToasHostDebug echo string(<SID>toas_host_debug_state())
 command! ToasHostStart call ToasHostStart()
 command! ToasHostPid echo <SID>toas_host_pid()
 nnoremap <leader>x :ToasCancel<CR>
+nnoremap <silent> <leader>t :ToasDoubleTimeLimit<CR>
+nnoremap <silent> <leader>T :ToasRemoveTimeLimit<CR>
 command! ToasTransport echo get(g:, 'toas_last_step_transport', '')
 command! ToasLastError echo get(g:, 'toas_last_error', '')
 command! ToasRpcLens echo 'raw=' . get(g:, 'toas_last_rpc_raw_len', -1) . ' stdout=' . get(g:, 'toas_last_rpc_stdout_len', -1)

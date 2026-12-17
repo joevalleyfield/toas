@@ -23,7 +23,10 @@ from .async_activity_store_api import (
     finalize_terminal_state,
     register_cancel_closer,
 )
+from .async_lifecycle_envelope_adapter import add_lifecycle_envelope
 from .model_invocation_contracts import GenerationCompletion
+from .shell_time_limit import ShellRunCancelled, active_shell_run
+from .tool_stream_context import tool_stream_emitter
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +34,6 @@ logger = logging.getLogger(__name__)
 def _debug_log(payload: dict) -> None:
     if logger.isEnabledFor(logging.DEBUG):
         logger.debug("%s", json.dumps(payload, default=str))
-from .async_lifecycle_envelope_adapter import add_lifecycle_envelope
-from .tool_stream_context import tool_stream_emitter
 
 
 class _RunCancelledBrokenPipe(BrokenPipeError):
@@ -229,7 +230,7 @@ def wait_for_process(run: AsyncRun, *, write_run_event_fn) -> None:
     assert process is not None, "wait_for_process requires a subprocess-backed run"
     try:
         code = process.wait()
-    except _RunCancelledBrokenPipe:
+    except (_RunCancelledBrokenPipe, ShellRunCancelled):
         with run.lock:
             run.returncode = 130
             run.status = "cancelled"
@@ -403,9 +404,7 @@ def _run_in_process_worker(
     process_state_lock,
 ) -> None:
     original = Path.cwd().resolve()
-    original_env = {
-        "TOAS_RPC_MODE": os.environ.get("TOAS_RPC_MODE"),
-    }
+    original_env = {"TOAS_RPC_MODE": os.environ.get("TOAS_RPC_MODE")}
     class _RunStdoutProxy:
         @property
         def buffer(self):
@@ -443,7 +442,7 @@ def _run_in_process_worker(
             os.chdir(Path(run.workdir))
             os.environ["TOAS_RPC_MODE"] = "off"
             proxy = _RunStdoutProxy()
-            with tool_stream_emitter(_emit_tool_stream_event):
+            with tool_stream_emitter(_emit_tool_stream_event), active_shell_run(run):
                 with redirect_stdout(proxy), redirect_stderr(proxy):
                     runtime_step_fn()
         with run.lock:
@@ -460,7 +459,7 @@ def _run_in_process_worker(
                 }
             )
             finalize_terminal_state(run, write_run_event_fn=write_run_event_fn)
-    except _RunCancelledBrokenPipe:
+    except (_RunCancelledBrokenPipe, ShellRunCancelled):
         with run.lock:
             run.returncode = 130
             run.status = "cancelled"

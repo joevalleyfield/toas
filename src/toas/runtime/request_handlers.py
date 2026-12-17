@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope, add_status_envelope
+from .shell_time_limit import adjust_async_step_time_limit
 
 
 def handle_status(payload: dict) -> dict:
@@ -74,6 +75,7 @@ def build_op_handlers(
         "stream_read": handle_stream_read_fn,
         "stream_subscribe": handle_stream_subscribe_fn,
         "cancel": handle_cancel_fn,
+        "time_limit": adjust_async_step_time_limit,
         "backend_status": handle_backend_status_fn,
         "backend_start": handle_backend_start_fn,
         "backend_stop": handle_backend_stop_fn,

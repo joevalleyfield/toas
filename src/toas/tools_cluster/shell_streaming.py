@@ -11,6 +11,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import BinaryIO
 
+from ..runtime.shell_time_limit import wait_for_process_with_time_limit
 from ..runtime.tool_stream_context import current_tool_stream_emitter
 
 
@@ -224,17 +225,16 @@ def _reader_should_exit(*, proc: subprocess.Popen, pending: bytearray, events) -
     return bool(proc.poll() is not None and not pending and not events)
 
 
-def shell_timeout_error_message(timeout_s: int | None) -> str:
+def shell_timeout_error_message(timeout_s: int | float | None) -> str:
     return f"tool shell timed out after {timeout_s}s; set timeout_s to allow more time"
 
 
 def _wait_for_process(*, proc: subprocess.Popen, timeout_s: int | None) -> int:
-    try:
-        return proc.wait(timeout=timeout_s)
-    except subprocess.TimeoutExpired as exc:
-        proc.kill()
-        proc.wait()
-        raise RuntimeError(shell_timeout_error_message(timeout_s)) from exc
+    return wait_for_process_with_time_limit(
+        proc=proc,
+        timeout_s=timeout_s,
+        error_message_fn=shell_timeout_error_message,
+    )
 
 
 def _drain_if_reader_alive(*, proc: subprocess.Popen, reader: threading.Thread, emit_chunk) -> None:
@@ -346,6 +346,47 @@ def run_streaming_subprocess(
     returncode = _wait_for_process(proc=proc, timeout_s=timeout_s)
     _drain_if_reader_alive(proc=proc, reader=reader, emit_chunk=emit_chunk)
     return _completed_process(argv=argv, returncode=returncode, chunks=chunks)
+
+
+def _collect_pipe(stream: BinaryIO | None, sink: list[bytes]) -> None:
+    if stream is None:
+        return
+    with suppress(OSError), stream:
+        sink.append(stream.read())
+
+
+def run_captured_subprocess_with_time_limit(
+    *,
+    argv: list[str],
+    cwd: Path,
+    timeout_s: int | None,
+    env: dict[str, str],
+    input: str | None = None,
+) -> subprocess.CompletedProcess:
+    data = input.encode("utf-8") if input is not None else None
+    proc = subprocess.Popen(
+        argv,
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
+        text=False,
+        env=env,
+    )
+    out_chunks: list[bytes] = []
+    err_chunks: list[bytes] = []
+    out_thread = threading.Thread(target=_collect_pipe, args=(proc.stdout, out_chunks), daemon=True)
+    err_thread = threading.Thread(target=_collect_pipe, args=(proc.stderr, err_chunks), daemon=True)
+    out_thread.start()
+    err_thread.start()
+    if data is not None and proc.stdin is not None:
+        threading.Thread(target=_feed_stdin, args=(proc.stdin, data), daemon=True).start()
+    returncode = _wait_for_process(proc=proc, timeout_s=timeout_s)
+    out_thread.join(timeout=1.0)
+    err_thread.join(timeout=1.0)
+    stdout = b"".join(out_chunks).decode("utf-8", errors="replace").replace("\r\n", "\n")
+    stderr = b"".join(err_chunks).decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return subprocess.CompletedProcess(argv, returncode, stdout=stdout, stderr=stderr)
 
 
 def _stream_debug_enabled() -> bool:

@@ -105,6 +105,7 @@ def test_build_op_handlers_contains_expected_keys():
         "stream_read",
         "stream_subscribe",
         "cancel",
+        "time_limit",
         "backend_status",
         "backend_start",
         "backend_stop",

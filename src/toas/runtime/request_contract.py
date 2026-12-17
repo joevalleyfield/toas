@@ -73,6 +73,16 @@ def validate_cancel_payload(payload: object) -> dict:
     return out
 
 
+def validate_time_limit_payload(payload: object) -> dict:
+    out = validate_payload_object(payload)
+    _validate_nonempty_str(out, "run_id")
+    action = out.get("action")
+    if not isinstance(action, str) or action not in {"double", "remove"}:
+        raise RuntimeError("action must be one of: double, remove")
+    _validate_optional_nonempty_str(out, "workdir")
+    return out
+
+
 def validate_backend_payload(payload: object) -> dict:
     out = validate_payload_object(payload)
     _validate_optional_nonempty_str(out, "mode")
@@ -126,6 +136,7 @@ def payload_validators(
         "stream_read": validate_stream_read,
         "stream_subscribe": validate_stream_read,
         "cancel": validate_cancel,
+        "time_limit": validate_time_limit_payload,
         "backend_status": validate_backend,
         "backend_start": validate_backend,
         "backend_stop": validate_backend,

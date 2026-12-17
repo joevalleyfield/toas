@@ -22,6 +22,7 @@ from ..runtime.environment_policy import (
     current_stream_stdout,
 )
 from ..runtime.shell_runtime import configured_shell_runtime
+from ..runtime.shell_time_limit import has_active_shell_run
 from ..runtime.tool_stream_context import emit_tool_done, redirected_tool_streams
 from ..shell_grants import (
     compound_shell_command_count,
@@ -33,7 +34,11 @@ from ..shell_grants import (
 )
 from .registry import apply_spill_controls, extract_spill_controls
 from .rendering import get_active_spill_policy
-from .shell_streaming import run_streaming_subprocess, shell_timeout_error_message
+from .shell_streaming import (
+    run_captured_subprocess_with_time_limit,
+    run_streaming_subprocess,
+    shell_timeout_error_message,
+)
 from .spill_ops import parse_spill_spec
 
 COMPOUND_SHELL_MAX_THRESHOLD_LINES = 500
@@ -269,22 +274,13 @@ def run_subprocess(
         stream_stdout = bool(stream_stdout_override)
     redirected = redirected_tool_streams()
     try:
-        if stream_stdout and not redirected:
-            completed = run_streaming_subprocess(
-                argv=list(launch.argv),
-                cwd=launch.cwd,
-                timeout_s=timeout_s,
-                env=launch.env,
-                input=input,
-            )
-        else:
-            completed = _run_subprocess_with_timeout_diagnostics(
-                argv=list(launch.argv),
-                cwd=launch.cwd,
-                timeout_s=timeout_s,
-                env=launch.env,
-                input=input,
-            )
+        completed = (
+            run_streaming_subprocess
+            if stream_stdout and not redirected
+            else run_captured_subprocess_with_time_limit
+            if has_active_shell_run()
+            else _run_subprocess_with_timeout_diagnostics
+        )(argv=list(launch.argv), cwd=launch.cwd, timeout_s=timeout_s, env=launch.env, input=input)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(shell_timeout_error_message(timeout_s)) from exc
 
