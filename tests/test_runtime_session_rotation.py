@@ -1464,7 +1464,7 @@ def test_ordinary_step_uses_only_unambiguous_better_prefix(
     tmp_path, monkeypatch, capsys, same_boundary,
 ):
     from toas import cli
-    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
+    from toas.graph import JournalIntegrityError
 
     monkeypatch.chdir(tmp_path)
     session = tmp_path / ".toas" / "session.md"
@@ -1496,7 +1496,7 @@ def test_ordinary_step_uses_only_unambiguous_better_prefix(
     session.write_text(authored, encoding="utf-8")
     before_journal = journal_path.read_bytes()
 
-    with pytest.raises(AmbiguousPrefixLineageError, match=r"n1.*n3"):
+    with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"):
         cli.run_step(session_path=str(session))
 
     assert capsys.readouterr().out == ""
@@ -1573,7 +1573,7 @@ def test_cli_main_and_async_step_refuse_unresolved_tie_before_effects(tmp_path, 
     before_journal = journal.read_bytes()
 
     monkeypatch.setattr(cli.sys, "argv", ["toas", "step"])
-    with pytest.raises(SystemExit, match=r"n1.*n3"):
+    with pytest.raises(SystemExit, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"):
         cli.main()
 
     assert capsys.readouterr().out == ""
@@ -1588,7 +1588,9 @@ def test_cli_main_and_async_step_refuse_unresolved_tie_before_effects(tmp_path, 
         run.reader_thread.join(timeout=5.0)
         assert run.status == "failed"
         assert run.error is not None
-        assert "n1, n3" in run.error
+        assert "duplicate_sibling" in run.error
+        assert "'n1' and 'n3'" in run.error
+        assert "rotate to a fresh journal or repair" in run.error
     finally:
         drs_impl._RUNS.pop(response["run_id"], None)
     assert not (tmp_path / "tie-effects.txt").exists()
@@ -1601,7 +1603,7 @@ def test_cli_main_and_async_step_refuse_unresolved_tie_before_effects(tmp_path, 
 @pytest.mark.parametrize("with_frontier", [True, False])
 def test_tie_refusal_catches_incumbent_branch_even_on_full_transcript_match(tmp_path, monkeypatch, with_frontier):
     from toas import cli
-    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
+    from toas.graph import JournalIntegrityError
 
     monkeypatch.chdir(tmp_path)
     session = tmp_path / ".toas" / "session.md"
@@ -1622,7 +1624,7 @@ def test_tie_refusal_catches_incumbent_branch_even_on_full_transcript_match(tmp_
     session.write_text(body, encoding="utf-8")
     before_journal = journal.read_bytes()
 
-    with pytest.raises(AmbiguousPrefixLineageError, match=r"n1.*n3"):
+    with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"):
         cli.run_step(session_path=str(session))
 
     assert not (tmp_path / "tie-effects.txt").exists()
@@ -1632,7 +1634,6 @@ def test_tie_refusal_catches_incumbent_branch_even_on_full_transcript_match(tmp_
 def test_successor_registration_breaks_equal_prefix_tie_without_overriding_content(tmp_path, monkeypatch, capsys):
     from toas import cli
     from toas.graph import write_session_successor_record
-    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
 
     monkeypatch.chdir(tmp_path)
     session_dir = tmp_path / ".toas"
@@ -1648,8 +1649,6 @@ def test_successor_registration_breaks_equal_prefix_tie_without_overriding_conte
             {"id": "n5", "parent": "n0", "role": "user", "content": "Shared prefix."},
             {"id": "n6", "parent": "n5", "role": "assistant", "content": "Longer content match."},
             {"id": "n7", "parent": "n6", "role": "assistant", "content": "Unrelated branch."},
-            {"id": "n8", "parent": "n0", "role": "user", "content": "Shared prefix."},
-            {"id": "n9", "parent": "n8", "role": "assistant", "content": "Other root branch."},
         ],
     )
     write_session_successor_record(
@@ -1669,11 +1668,14 @@ def test_successor_registration_breaks_equal_prefix_tie_without_overriding_conte
     assert frontier["parent"] == "n3"
     assert request["payload"]["target_head_id"] == "n3"
 
-    # 2. Unregistered copy with the same content cannot borrow registration and refuses.
+    # 2. Unregistered copy matches the unique root branch rather than borrowing successor registration.
     copy_path = session_dir / "session-copy.md"
     copy_path.write_text("## TOAS:USER\n\nShared prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
-    with pytest.raises(AmbiguousPrefixLineageError, match=r"n5.*n8"):
-        cli.run_step(session_path=str(copy_path))
+    cli.run_step(session_path=str(copy_path))
+    capsys.readouterr()
+    *_, frontier_copy, request_copy, _result_copy = read_log(str(journal))
+    assert frontier_copy["parent"] == "n5"
+    assert request_copy["payload"]["target_head_id"] == "n5"
 
     # 3. Longer content alignment beats successor registration path.
     successor.write_text(
@@ -1687,10 +1689,9 @@ def test_successor_registration_breaks_equal_prefix_tie_without_overriding_conte
     assert request2["payload"]["target_head_id"] == "n6"
 
 
-def test_path_disambiguation_edge_cases_predecessor_nonmatch_and_conflict(tmp_path, monkeypatch, capsys):
+def test_duplicate_sibling_journal_refused_regardless_of_successor_records(tmp_path, monkeypatch):
     from toas import cli
-    from toas.graph import write_session_successor_record
-    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
+    from toas.graph import JournalIntegrityError, write_session_successor_record
 
     monkeypatch.chdir(tmp_path)
     session_dir = tmp_path / ".toas"
@@ -1703,21 +1704,8 @@ def test_path_disambiguation_edge_cases_predecessor_nonmatch_and_conflict(tmp_pa
             {"id": "n2", "parent": "n1", "role": "assistant", "content": "Predecessor branch."},
             {"id": "n3", "parent": "n0", "role": "user", "content": "Returning prefix."},
             {"id": "n4", "parent": "n3", "role": "assistant", "content": "Other branch."},
-            {"id": "n5", "parent": "n2", "role": "user", "content": "Carry start."},
-            {"id": "n6", "parent": "n4", "role": "user", "content": "Carry start."},
         ],
     )
-    # Missing/sealed continuation_parent_id is ignored cleanly; valid predecessor_path breaks tie.
-    write_session_successor_record(
-        str(journal),
-        predecessor_path=".toas/session.md",
-        successor_path=".toas/session-missing.md",
-        continuation_parent_id="n999",
-        seed_prompt_ref="session/bootstrap_v1",
-    )
-    # Malformed payload is ignored cleanly by predecessor scan.
-    with journal.open("a", encoding="utf-8") as stream:
-        stream.write('{"kind": "session_successor", "payload": "bad"}\n')
     write_session_successor_record(
         str(journal),
         predecessor_path=".toas/session.md",
@@ -1725,44 +1713,13 @@ def test_path_disambiguation_edge_cases_predecessor_nonmatch_and_conflict(tmp_pa
         continuation_parent_id="n2",
         seed_prompt_ref="session/bootstrap_v1",
     )
-    # Conflicting registration for the same successor_path leaves both candidates tied.
-    write_session_successor_record(
-        str(journal),
-        predecessor_path=".toas/other.md",
-        successor_path=".toas/session-carry.md",
-        continuation_parent_id="n4",
-        seed_prompt_ref="session/bootstrap_v1",
-    )
+    before = journal.read_bytes()
 
-    carry = session_dir / "session-carry.md"
-    carry.write_text("## TOAS:USER\n\nCarry start.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
-    with pytest.raises(AmbiguousPrefixLineageError, match=r"n5.*n6"):
-        cli.run_step(session_path=str(carry))
-
-    # Registered successor with zero matching post-boundary content cannot override content match.
-    empty_post = session_dir / "session-empty-post.md"
-    write_session_successor_record(
-        str(journal),
-        predecessor_path=".toas/unused.md",
-        successor_path=".toas/session-empty-post.md",
-        continuation_parent_id="n5",
-        seed_prompt_ref="session/bootstrap_v1",
-    )
-    empty_post.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
-    cli.run_step(session_path=str(empty_post))
-    capsys.readouterr()
-    *_, frontier_ep, request_ep, _result_ep = read_log(str(journal))
-    assert frontier_ep["parent"] == "n3"
-    assert request_ep["payload"]["target_head_id"] == "n3"
-
-    # Predecessor path evidence breaks the n1/n3 tie for .toas/session.md.
-    predecessor = session_dir / "session.md"
-    predecessor.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\nPredecessor step.\n\n/pwd\n", encoding="utf-8")
-    cli.run_step(session_path=str(predecessor))
-    capsys.readouterr()
-    *_, frontier, request, _result = read_log(str(journal))
-    assert frontier["parent"] == "n1"
-    assert request["payload"]["target_head_id"] == "n1"
+    for path in (session_dir / "session.md", session_dir / "session-carry.md"):
+        path.write_text("## TOAS:USER\n\nReturning prefix.\n\n## TOAS:USER\n\n/pwd\n", encoding="utf-8")
+        with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n3'.*rotate.*repair"):
+            cli.run_step(session_path=str(path))
+    assert journal.read_bytes() == before
 
 
 def test_cli_historical_continuation_replays_selected_journal_and_isolates_successors(tmp_path, monkeypatch, capsys):

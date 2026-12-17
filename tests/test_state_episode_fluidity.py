@@ -717,13 +717,15 @@ def test_durable_episode_exit_retries_and_recovers_original_lineage(tmp_path, mo
 
 
 def test_ambiguous_done_does_not_choose_between_identical_state_parents(tmp_path, monkeypatch):
+    from toas.graph import JournalIntegrityError
+
     state = {"role": "state", "content": "state: {goal: Verify}"}
     events_path, session_path = _setup_session(tmp_path, monkeypatch, [
         {**state, "id": "n1", "parent": None},
         {**state, "id": "n2", "parent": None},
     ])
     before = events_path.read_bytes()
-    with pytest.raises(ValueError, match="ambiguous /done lineage"):
+    with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1'.*'n2'.*rotate.*repair"):
         run_step(
             session_path=str(session_path),
             session_text="## TOAS:STATE/1\n\nstate: {goal: Verify}\n\n## TOAS:USER\n\n/done\n",

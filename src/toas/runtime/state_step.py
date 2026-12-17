@@ -3851,7 +3851,6 @@ def reconcile_state_lineage(
     events: list[dict[str, Any]],
     transcript_turns: list[dict[str, Any]],
     state_index: int,
-    require_unique_prefix: bool = False,
 ) -> StateLineageReconciliation:
     """Reconcile parsed transcript turns against heads and message lineage."""
     from ..graph import list_heads, message_lineage
@@ -3867,26 +3866,16 @@ def reconcile_state_lineage(
     best_lcp = -1
     best_len = -1
     best_lineage: list[dict[str, Any]] = []
-    best_parents: set[str] = set()
 
     for head_id in candidates:
         lineage = message_lineage(events, head_id=head_id)
         log = [{"role": event["role"], "content": event["content"], "id": event.get("id")} for event in lineage]
         lcp = _lcp(transcript_turns, log)
-        if require_unique_prefix and lcp:
-            if lcp > best_lcp:
-                best_parents.clear()
-            if lcp >= best_lcp:
-                best_parents.add(lineage[lcp - 1]["id"])
         if lcp > best_lcp or (lcp == best_lcp and len(log) > best_len):
             best_head = head_id
             best_lcp = lcp
             best_len = len(log)
             best_lineage = lineage
-
-    if len(best_parents) > 1:
-        candidates_text = ", ".join(sorted(best_parents))
-        raise ValueError(f"ambiguous /done lineage ({candidates_text}); submit a transcript that distinguishes the branches")
 
     effective_lcp = max(0, best_lcp)
     if effective_lcp == 0 and 0 <= state_index < len(transcript_turns):
@@ -3989,7 +3978,6 @@ def close_state_episode(
         events = read_log(str(events_path))
         alignment = reconcile_state_lineage(
             events=events, transcript_turns=turns, state_index=len(turns) - 1,
-            require_unique_prefix=True,
         )
         remaining = alignment.unmaterialized_turns
         parent = alignment.parent_id

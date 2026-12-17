@@ -1567,7 +1567,7 @@ def test_derive_best_prefix_head_id(monkeypatch):
         normalized_transcript="## TOAS:USER\n\nunmatched",
     ) == "n2"
 
-    # 5. shorter head is skipped when a longer match exists, and distinct-parent ties refuse
+    # 5. shorter head is skipped when a longer match exists
     monkeypatch.setattr(mod, "list_heads", lambda evs: [{"id": "n2"}, {"id": "n4"}])
     def mixed_lineage(evs, head_id=None):
         if head_id == "n2":
@@ -1577,18 +1577,6 @@ def test_derive_best_prefix_head_id(monkeypatch):
         return []
     monkeypatch.setattr(mod, "message_lineage", mixed_lineage)
     assert _derive_best_prefix_head_id(events=events, normalized_transcript=transcript) == "n2"
-
-    def tied_lineage(evs, head_id=None):
-        if head_id == "n2":
-            return [{"id": "n1", "role": "user", "content": "hello"}, {"id": "n2", "role": "assistant", "content": "a"}]
-        if head_id == "n4":
-            return [{"id": "n3", "role": "user", "content": "hello"}, {"id": "n4", "role": "assistant", "content": "b"}]
-        return []
-    monkeypatch.setattr(mod, "message_lineage", tied_lineage)
-    from toas.runtime.step_context_runtime import AmbiguousPrefixLineageError
-
-    with pytest.raises(AmbiguousPrefixLineageError, match=r"n1.*n3"):
-        _derive_best_prefix_head_id(events=events, normalized_transcript="## TOAS:USER\n\nhello\n\n## TOAS:USER\n\nnext")
 
 
 def test_persist_step_outputs_trailing_newline(monkeypatch):

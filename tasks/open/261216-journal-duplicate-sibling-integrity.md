@@ -32,3 +32,24 @@ transcript-prefix alignment.
   broken-journal refusal cleanly, simplify or remove the prefix-tie cleverness
   in `step_context_runtime.py` and surface a clear "rotate / repair journal"
   diagnostic.
+
+## Design Decision
+
+- **Single integrity owner (`src/toas/graph_integrity_edges.py`, re-exported from `src/toas/graph.py`)**:
+  - Added `JournalIntegrityError(ValueError)` and `ensure_message_graph_integrity(events, source=...)` alongside `fsck_logical_history`.
+  - Duplicate siblings are keyed on `(normalized_parent, channel, role, content)` within a single journal source, matching `message_id_for`'s content-addressed sibling identity.
+  - Root parent normalization treats `None`, `""`, and `"n0"` identically when no real message has `id == "n0"`, while preserving legacy 0-indexed `n0 -> n1` chains when a real `"n0"` message event exists.
+  - Distinct side channels (`metadata.channel`) remain independent namespaces under `"n0"`.
+  - Refusal surfaces an actionable `fatal durable-history corruption: duplicate_sibling: ... rotate to a fresh journal or repair the duplicate entries before continuing` diagnostic naming the parent, role, source, and conflicting message IDs (plus line numbers in `fsck_logical_history`).
+- **Enforcement boundaries**:
+  - `src/toas/cli_session_commands.py:run_step` validates the loaded journal via `ensure_message_graph_integrity` before any transcript/tool/model effects, and `src/toas/cli.py:main` converts `JournalIntegrityError` into a clean `SystemExit`.
+  - `src/toas/projection_selection.py:ensure_events_have_source_local_message_integrity` delegates to `ensure_message_graph_integrity`, unifying `duplicate_message_id`, `duplicate_sibling`, and `missing_parent` refusal across graph/transcript/LLM-input projection surfaces.
+  - `fsck_logical_history` reports `duplicate_sibling` as a `fatal` `HistoryIntegrityIssue`.
+- **Stopgap removal**:
+  - Removed `AmbiguousPrefixLineageError`, `_predecessor_path_ancestors`, and `_resolve_tied_candidates` from `src/toas/runtime/step_context_runtime.py`. Prefix ranking now scores positive matches by `(length, boundary_offset is not None)` so longer content alignment always wins and legitimate equal-length successor continuations under a distinct parent still prefer their registered boundary.
+  - Removed the now-redundant `require_unique_prefix` / `ambiguous /done lineage` stopgap from `src/toas/runtime/state_step.py:reconcile_state_lineage`.
+
+## Verification
+
+- End-to-end CLI artifact inspection: ran `uv run toas step` against a temporary `.toas/events.jsonl` containing duplicate root siblings `n1` and `n2` (`role="user"`, identical content); confirmed exit code `1`, empty stdout, and actionable stderr diagnostic (`fatal durable-history corruption: duplicate_sibling: duplicate sibling message under parent 'n0' (role='user') within .toas/events.jsonl: 'n1' and 'n2' have identical content; rotate to a fresh journal or repair the duplicate entries before continuing`) with zero side effects.
+- Full verification gate: `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh` passes (100% coverage, acceptance tests, `ruff`, `mypy`, workboard invariants, and ratcheted Pylint design metrics).

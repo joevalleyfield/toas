@@ -18,7 +18,6 @@ from ..config import (
 )
 from ..graph import (
     _VIRTUAL_ROOT_SENTINEL_ID,
-    _message_id_sort_key,
     active_command_context,
     active_policy_state,
     active_workspace_scope,
@@ -133,23 +132,16 @@ def extract_frontier_step_directive(transcript: str) -> tuple[int | None, str]:
     return count, "".join(line for i, line in enumerate(lines) if i not in removed)
 
 
-class AmbiguousPrefixLineageError(ValueError):
-    """Multiple distinct durable parents tie for the best aligned transcript prefix."""
-
-
 @dataclass(frozen=True)
 class _PrefixCandidate:
     head_id: str | None
     lineage: list[dict]
     start: int
-    boundary_offset: int | None
-    parent_id: str | None
 
 
 @dataclass(frozen=True)
 class _PathEvidence:
     boundaries: list[tuple[str, int]]
-    predecessor_ancestors: set[str]
     historical_parent: str | None = None
 
 
@@ -189,29 +181,6 @@ def _session_boundaries(events: list[dict], requested_path: str | None) -> tuple
     return boundaries, historical_parent
 
 
-def _predecessor_path_ancestors(events: list[dict], requested_path: str | None) -> set[str]:
-    if not requested_path:
-        return set()
-    existing_ids = {
-        event["id"]
-        for event in events
-        if event.get("kind", "message") == "message" and isinstance(event.get("id"), str)
-    }
-    ancestors: set[str] = set()
-    for event in events:
-        if event.get("kind") != "session_successor":
-            continue
-        payload = event.get("payload")
-        if not isinstance(payload, dict) or payload.get("predecessor_path") != requested_path:
-            continue
-        parent_id = payload.get("continuation_parent_id")
-        if isinstance(parent_id, str) and parent_id in existing_ids:
-            ancestors.update(
-                str(node["id"]) for node in message_lineage(events, head_id=parent_id) if node.get("id")
-            )
-    return ancestors
-
-
 def _path_evidence(
     events: list[dict],
     *,
@@ -219,11 +188,11 @@ def _path_evidence(
     workdir: str | Path | None,
 ) -> _PathEvidence:
     if session_path is None:
-        return _PathEvidence([], set())
+        return _PathEvidence([])
     root = Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
     requested_path = _workspace_relative_path(session_path, workdir=root)
     boundaries, historical_parent = _session_boundaries(events, requested_path)
-    return _PathEvidence(boundaries, _predecessor_path_ancestors(events, requested_path), historical_parent)
+    return _PathEvidence(boundaries, historical_parent)
 
 
 def _bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tuple[int, int | None]:
@@ -231,33 +200,6 @@ def _bind_boundary(lineage: list[dict], boundaries: list[tuple[str, int]]) -> tu
     return next(
         ((positions[identity] + offset, offset) for identity, offset in boundaries if identity in positions),
         (0, None),
-    )
-
-
-def _resolve_tied_candidates(
-    best_candidates: list[_PrefixCandidate],
-    *,
-    predecessor_ancestors: set[str],
-) -> list[_PrefixCandidate]:
-    distinct_parents = {c.parent_id for c in best_candidates if c.parent_id is not None}
-    if len(distinct_parents) <= 1:
-        return best_candidates
-
-    for predicate in (
-        lambda c: c.boundary_offset is not None,
-        lambda c: c.parent_id in predecessor_ancestors,
-    ):
-        matched = [c for c in best_candidates if predicate(c)]
-        if matched:
-            best_candidates = matched
-            distinct_parents = {c.parent_id for c in best_candidates if c.parent_id is not None}
-            if len(distinct_parents) <= 1:
-                return best_candidates
-
-    candidates_text = ", ".join(sorted(distinct_parents, key=_message_id_sort_key))
-    raise AmbiguousPrefixLineageError(
-        f"ambiguous transcript prefix lineage ({candidates_text}); "
-        "multiple branches match equally — submit a transcript that distinguishes them"
     )
 
 
@@ -270,7 +212,7 @@ def _rank_prefix_candidates(
     evidence: _PathEvidence,
 ) -> tuple[int, list[_PrefixCandidate], str | None]:
     best_head = head_ids[0]
-    best_length = 0
+    best_score = (0, False)
     best_len = -1
     best_candidates: list[_PrefixCandidate] = []
     for head_id in head_ids:
@@ -280,18 +222,17 @@ def _rank_prefix_candidates(
             continue
         length = _lcp(turns, lineage[start:])
         if length == 0:
-            if best_length == 0 and len(lineage) > best_len:
+            if best_score[0] == 0 and len(lineage) > best_len:
                 best_head, best_len = head_id, len(lineage)
             continue
-        if length < best_length:
+        score = (length, offset is not None)
+        if score < best_score:
             continue
-        if length > best_length:
+        if score > best_score:
             best_candidates.clear()
-            best_length = length
-        best_candidates.append(
-            _PrefixCandidate(head_id, lineage, start, offset, lineage[start + length - 1].get("id"))
-        )
-    return best_length, best_candidates, best_head
+            best_score = score
+        best_candidates.append(_PrefixCandidate(head_id, lineage, start))
+    return best_score[0], best_candidates, best_head
 
 
 def _better_reconciled_prefix(
@@ -319,10 +260,9 @@ def _better_reconciled_prefix(
             return boundary, boundary, len(boundary), False
         return lineage, ([] if successor_view else lineage), bind_index, successor_view
 
-    survivors = _resolve_tied_candidates(best_candidates, predecessor_ancestors=evidence.predecessor_ancestors)
-    if any(candidate.head_id == incumbent_head for candidate in survivors):
+    if any(candidate.head_id == incumbent_head for candidate in best_candidates):
         return lineage, lineage[:bind_index + best_length], bind_index, False
-    winner = survivors[0]
+    winner = best_candidates[0]
     prefix = winner.lineage[:winner.start + best_length]
     return prefix, prefix, winner.start, False
 
@@ -336,7 +276,7 @@ def select_best_prefix_head_id(
     session_path: str | Path | None = None,
     workdir: str | Path | None = None,
 ) -> str | None:
-    """Select the head with the longest prefix match, refusing unresolved distinct-parent ties."""
+    """Select the head with the longest aligned transcript prefix."""
     evidence = _path_evidence(events, session_path=session_path, workdir=workdir)
     best_length, best_candidates, best_head = _rank_prefix_candidates(
         events=events,
@@ -347,8 +287,7 @@ def select_best_prefix_head_id(
     )
     if best_length == 0:
         return best_head
-    survivors = _resolve_tied_candidates(best_candidates, predecessor_ancestors=evidence.predecessor_ancestors)
-    return max(survivors, key=lambda c: len(c.lineage)).head_id
+    return max(best_candidates, key=lambda c: len(c.lineage)).head_id
 
 
 def build_runtime_context(

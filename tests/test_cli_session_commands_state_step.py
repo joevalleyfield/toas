@@ -2965,7 +2965,10 @@ def test_state_pending_transition_from_earlier_turn_does_not_execute_on_reseeded
 
     append_nodes(
         str(events_path),
-        [{"id": "n18", "parent": "n17", "role": "user", "content": "/prompt state"}],
+        [
+            {"id": "n17", "parent": "n0", "role": "state", "content": "state:\n  goal: earlier goal"},
+            {"id": "n18", "parent": "n17", "role": "user", "content": "/prompt state"},
+        ],
     )
 
     session.write_text(

@@ -1974,3 +1974,15 @@ def test_source_local_message_integrity_refuses_missing_parent():
 
     with pytest.raises(SystemExit, match="references missing parent"):
         ensure_events_have_source_local_message_integrity(corrupt_events)
+
+
+def test_source_local_message_integrity_refuses_duplicate_siblings():
+    from toas.projection_selection import ensure_events_have_source_local_message_integrity
+
+    corrupt_events = [
+        {"id": "n1", "parent": "n0", "role": "user", "content": "same"},
+        {"id": "n2", "parent": "n0", "role": "user", "content": "same"},
+    ]
+
+    with pytest.raises(SystemExit, match=r"fatal durable-history corruption: duplicate_sibling.*'n1' and 'n2'"):
+        ensure_events_have_source_local_message_integrity(corrupt_events)

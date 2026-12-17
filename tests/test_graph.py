@@ -418,6 +418,59 @@ def test_fsck_logical_history_reports_duplicate_message_ids(tmp_path):
     assert report.fatal_issues[0].line == 3
 
 
+def test_fsck_logical_history_reports_duplicate_siblings_with_actionable_hint(tmp_path):
+    hot_path = tmp_path / ".toas" / "events.jsonl"
+    hot_path.parent.mkdir(parents=True, exist_ok=True)
+    hot_path.write_text(
+        (
+            '{"id":"n1","parent":null,"role":"user","content":"same","metadata":{}}\n'
+            '{"id":"n2","parent":"n0","role":"user","content":"same","metadata":{}}\n'
+        ),
+        encoding="utf-8",
+    )
+
+    report = fsck_logical_history(str(hot_path))
+
+    assert report.ok is False
+    assert [issue.code for issue in report.fatal_issues] == ["duplicate_sibling"]
+    issue = report.fatal_issues[0]
+    assert issue.event_id == "n2"
+    assert issue.line == 2
+    assert "'n1' (line 1) and 'n2' (line 2)" in issue.message
+    assert "rotate to a fresh journal or repair" in issue.message
+
+
+def test_fsck_logical_history_allows_distinct_parents_channels_and_legacy_n0_chain(tmp_path):
+    hot_path = tmp_path / ".toas" / "events.jsonl"
+    hot_path.parent.mkdir(parents=True, exist_ok=True)
+    hot_path.write_text(
+        (
+            '{"id":"n0","parent":null,"role":"user","content":"same","metadata":{}}\n'
+            '{"id":"n1","parent":"n0","role":"user","content":"same","metadata":{}}\n'
+            '{"id":"n2","parent":"n1","role":"user","content":"same","metadata":{}}\n'
+            '{"id":"n3","parent":"n0","role":"user","content":"same","metadata":{"channel":"inline:1:help"}}\n'
+            '{"id":"n4","parent":"n0","role":"user","content":"same","metadata":{"channel":"inline:2:help"}}\n'
+        ),
+        encoding="utf-8",
+    )
+
+    report = fsck_logical_history(str(hot_path))
+
+    assert report.ok is True
+    assert report.issues == []
+
+
+def test_ensure_message_graph_integrity_refuses_duplicate_siblings():
+    from toas.graph import JournalIntegrityError, ensure_message_graph_integrity
+
+    events = [
+        {"id": "n1", "parent": "n0", "role": "user", "content": "same"},
+        {"id": "n2", "parent": "n0", "role": "user", "content": "same"},
+    ]
+    with pytest.raises(JournalIntegrityError, match=r"duplicate_sibling.*'n1' and 'n2'.*rotate.*repair"):
+        ensure_message_graph_integrity(events, source=".toas/events.jsonl")
+
+
 def test_fsck_logical_history_reports_missing_parent(tmp_path):
     hot_path = tmp_path / ".toas" / "events.jsonl"
     hot_path.parent.mkdir(parents=True, exist_ok=True)

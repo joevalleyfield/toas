@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .graph import (
+    JournalIntegrityError,
+    ensure_message_graph_integrity,
     list_heads,
     read_log,
     resolve_message_id_matches,
@@ -203,28 +205,10 @@ def ensure_single_source_message_integrity(events_path: Path) -> None:
 
 
 def ensure_events_have_source_local_message_integrity(events: list[dict]) -> None:
-    seen: set[str] = set()
-    for event in events:
-        if not ("role" in event or "content" in event):
-            continue
-        event_id = event.get("id")
-        if isinstance(event_id, str) and event_id:
-            if event_id in seen:
-                raise SystemExit(
-                    "fatal durable-history corruption: duplicate_message_id: "
-                    f"duplicate message id {event_id!r} within selected graph source"
-                )
-            seen.add(event_id)
-    for event in events:
-        if not ("role" in event or "content" in event):
-            continue
-        parent_id = event.get("parent")
-        if isinstance(parent_id, str) and parent_id and parent_id != "n0" and parent_id not in seen:
-            event_id = event.get("id")
-            raise SystemExit(
-                "fatal durable-history corruption: missing_parent: "
-                f"message id {event_id!r} references missing parent {parent_id!r}"
-            )
+    try:
+        ensure_message_graph_integrity(events)
+    except JournalIntegrityError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def exact_projection_anchor(

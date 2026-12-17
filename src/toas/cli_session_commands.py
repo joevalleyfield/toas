@@ -7,11 +7,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .graph import (
+from .graph import (  # noqa: F401
+    ensure_message_graph_integrity,
     list_heads,
     message_lineage,
     read_log,
-    write_llm_call_record,  # noqa: F401
+    write_llm_call_record,
 )
 from .graph_message_edges import closed_state_episode_ranges
 from .runtime.channel_step import ChannelStepRequest, run_active_channel_step
@@ -62,8 +63,7 @@ def _derive_best_prefix_head_id(
         return None
     import toas.step as step_mod
 
-    nodes = step_mod.parse_transcript(normalized_transcript)
-    if not nodes:
+    if not (nodes := step_mod.parse_transcript(normalized_transcript)):
         return None
     candidates: list[str | None] = [None]
     for head in list_heads(events):
@@ -213,7 +213,7 @@ def run_step(
     preview_mode = preview or preview_response
     if not preview_mode:
         deps.ensure_file(events_path)
-    events = read_log(str(events_path))
+    events = ensure_message_graph_integrity(read_log(str(events_path)), source=str(events_path))
     resolved_session_path, transcript, normalized_transcript, session_newline = _prepare_session_transcript(
         deps=deps,
         events=events,

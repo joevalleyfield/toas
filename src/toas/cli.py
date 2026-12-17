@@ -653,14 +653,14 @@ def _build_dispatch_deps() -> DispatchDeps:
 
 
 def main():
+    from .graph import JournalIntegrityError
     from .runtime.logging_bootstrap import configure_logging
     from .runtime.state_step import StateTurnYamlError
-    from .runtime.step_context_runtime import AmbiguousPrefixLineageError
 
     configure_logging(config_from_discovered_paths(workdir=Path.cwd()).diagnostics)
     try:
         dispatch_cli_main(sys.argv[1:], deps=_build_dispatch_deps())
-    except (StateTurnYamlError, AmbiguousPrefixLineageError) as exc:
+    except (StateTurnYamlError, JournalIntegrityError) as exc:
         raise SystemExit(str(exc)) from None
 
 
