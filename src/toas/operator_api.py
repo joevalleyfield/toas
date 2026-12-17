@@ -74,6 +74,18 @@ from .transcript import TranscriptChannelError, parse_transcript_document
 _GRAPH_FULL_RENDER_NODE_LIMIT = 5000
 
 
+class StepError(str):
+    """Structured error signal emitted by a step cycle (string-compatible)."""
+    kind: str
+    recoverable: bool
+    error_class: str | None
+
+    def __new__(cls, message: str, *, kind: str, recoverable: bool = False, error_class: str | None = None) -> StepError:
+        obj = super().__new__(cls, message)
+        obj.kind, obj.recoverable, obj.error_class = kind, recoverable, error_class
+        return obj
+
+
 @dataclass(frozen=True)
 class StepOutcome:
     """Structured operator-API outcome for one step cycle."""
@@ -82,7 +94,7 @@ class StepOutcome:
     has_executable_content: bool = False
     stop_reason: str | None = "quiescent"
     turns_executed: int = 1
-    error: str | None = None
+    error: StepError | str | None = None
     rendered_text: str | None = None
     transcript: str | None = None
     grant_denial: ExecutableGrantDenial | None = None
@@ -306,7 +318,10 @@ def step_once(
     except TerminalGenerationFailure as exc:
         if not offline:
             raise
-        return StepOutcome(completed=False, quiescent=False, stop_reason="generation_error", error=str(exc))
+        return StepOutcome(
+            completed=False, quiescent=False, stop_reason="generation_error",
+            error=StepError(str(exc), kind="generation_error", error_class=getattr(exc, "error_class", None)),
+        )
     if isinstance(result, StepOutcome):
         return result
     return StepOutcome(completed=True)
@@ -352,33 +367,17 @@ def step_bounded(
 
     if (max_turns is None or max_turns == 1) and is_cancelled is None:
         return step_once(
-            offline=offline,
-            generate=generate,
-            preview=preview,
-            preview_request_pretty=preview_request_pretty,
-            preview_response=preview_response,
-            stdin_mode=stdin_mode,
-            control=control,
-            session_path=session_path,
-            session_text=session_text,
-            max_turns=max_turns,
-            pause_on_grant_denial=pause_on_grant_denial,
-            stream_stdout_enabled=stream_stdout_enabled,
-            stream_thinking_enabled=stream_thinking_enabled,
-            stream_prompt_progress_enabled=stream_prompt_progress_enabled,
-            llm_stream_mode=llm_stream_mode,
-            debug_prompt_progress_enabled=debug_prompt_progress_enabled,
-            debug_prompt_progress_file=debug_prompt_progress_file,
-            on_llm_answer_delta=on_llm_answer_delta,
-            on_llm_reasoning_delta=on_llm_reasoning_delta,
-            on_llm_prompt_progress=on_llm_prompt_progress,
-            on_llm_stream_open=on_llm_stream_open,
-            on_llm_completion=on_llm_completion,
-            on_projection_nodes=on_projection_nodes,
-            on_projection_delta=on_projection_delta,
-            on_marker_decorations=on_marker_decorations,
-            infer_from=infer_from,
-            run_step_fn=run_step_fn,
+            offline=offline, generate=generate, preview=preview, preview_request_pretty=preview_request_pretty,
+            preview_response=preview_response, stdin_mode=stdin_mode, control=control, session_path=session_path,
+            session_text=session_text, max_turns=max_turns, pause_on_grant_denial=pause_on_grant_denial,
+            stream_stdout_enabled=stream_stdout_enabled, stream_thinking_enabled=stream_thinking_enabled,
+            stream_prompt_progress_enabled=stream_prompt_progress_enabled, llm_stream_mode=llm_stream_mode,
+            debug_prompt_progress_enabled=debug_prompt_progress_enabled, debug_prompt_progress_file=debug_prompt_progress_file,
+            on_llm_answer_delta=on_llm_answer_delta, on_llm_reasoning_delta=on_llm_reasoning_delta,
+            on_llm_prompt_progress=on_llm_prompt_progress, on_llm_stream_open=on_llm_stream_open,
+            on_llm_completion=on_llm_completion, on_projection_nodes=on_projection_nodes,
+            on_projection_delta=on_projection_delta, on_marker_decorations=on_marker_decorations,
+            infer_from=infer_from, run_step_fn=run_step_fn,
         )
 
     current_session_text = session_text
@@ -440,19 +439,14 @@ def step_bounded(
 
         if not outcome.completed or outcome.error is not None:
             return StepOutcome(
-                completed=False,
-                quiescent=outcome.quiescent,
-                has_executable_content=outcome.has_executable_content,
+                completed=False, quiescent=outcome.quiescent, has_executable_content=outcome.has_executable_content,
                 stop_reason=(
                     "blocked" if outcome.grant_denial is not None
                     else outcome.stop_reason if outcome.stop_reason == "generation_error"
                     else "error"
                 ),
-                turns_executed=turns_executed,
-                error=outcome.error,
-                rendered_text="".join(rendered_parts),
-                transcript=current_session_text,
-                grant_denial=outcome.grant_denial,
+                turns_executed=turns_executed, error=outcome.error, rendered_text="".join(rendered_parts),
+                transcript=current_session_text, grant_denial=outcome.grant_denial,
                 command_decision_id=outcome.command_decision_id,
             )
 

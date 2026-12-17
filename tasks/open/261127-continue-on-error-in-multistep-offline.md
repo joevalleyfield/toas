@@ -82,6 +82,38 @@ results enter the next model call. The full `scripts/check.sh` passed
 with 4,296 tests, 9 skips, 100% statement coverage, 17 acceptance
 scenarios, Ruff, and mypy.
 
+## Structured step error classification
+
+Replaced the substring error scan (`[ERROR]` / `error:` across rendered node
+content in `cli_session_commands.py`) with a string-compatible structured
+`StepError` signal (`kind`, `recoverable`, `error_class`) propagated into
+`StepOutcome.error` and `step_bounded`:
+
+- **Structured classification (`_classify_step_error`)**: only `role="result"`
+  nodes can signal step errors. Ordinary assistant prose and successful tool
+  results (`payload.ok != False`) containing literal `[ERROR]` or `error:` text
+  no longer halt bounded runs.
+- **Layer separation**: Layer-3 human blocks (`grant_denial`,
+  `failure_kind="authorization"`) and non-recoverable tool/slash errors produce
+  `recoverable=False`; Layer-2 completed assistant shell failures produce
+  `kind="command_error", recoverable=True` and continue to feed back in
+  bounded/offline runs under `runtime.command_error_recovery`.
+- **Generation failure seam (`StructuredGenerationFailure`)**:
+  `GenerationRunner.execute_with_retry` attaches `error_class`
+  (`"transient"` vs `"permanent"`), `attempt`, and `max_attempts` to its
+  `TerminalGenerationFailure` (`SystemExit` subclass). In offline mode,
+  `step_once` / `step_bounded` surface this as a structured
+  `StepError(kind="generation_error", error_class=...)` without collapsing
+  Layer-1 transport retries or adding loop-detection/retry-cutoff.
+
+Verified with public-seam tests in `tests/test_bounded_step.py` and
+`tests/test_operator_api.py`, targeted 100.00% statement coverage across
+`toas.operator_api`, `toas.cli_session_commands`, and
+`toas.runtime.step_generation_runtime` (5,100 passed, 9 skipped), `ruff`,
+`mypy`, `scripts/check_metrics.py` (0 violations, 7 metrics improved), and an
+end-to-end `python -m toas step 1 --offline` scratch run with literal `[ERROR]`
+in successful tool output.
+
 ## Original Behavior
 
 In the bounded multi-step loop (`operator_api.step_bounded`), an error ends

@@ -418,23 +418,7 @@ def run_step(
 
     has_executable = False
     quiescent = True
-    error_summary = None
-    grant_denial: ExecutableGrantDenial | None = None
-    command_decision_id: str | None = None
-
-    appended_results = [node for node in append_set if node.get("role") == "result"]
-    for node in [*stdout_set, *appended_results]:
-        content = node.get("content", "")
-        if isinstance(content, str) and ("[ERROR]" in content or content.startswith("error:")):
-            error_summary = content
-            break
-    for node in append_set:
-        payload = node.get("payload")
-        if isinstance(payload, dict) and "grant_denial" in payload:
-            grant_denial = payload["grant_denial"]
-            command_decision_id = node.get("_command_decision_id")
-            error_summary = payload["error"]
-            break
+    step_error, grant_denial, command_decision_id = _classify_step_error(append_set, stdout_set)
 
     if append_set:
         last_node = append_set[-1]
@@ -452,11 +436,11 @@ def run_step(
             has_executable = False
 
     if (
-        command_error_feedback is not None
+        step_error is not None and step_error.recoverable
+        and command_error_feedback is not None
         and operator_config.runtime.command_error_recovery in {"enabled", command_error_feedback}
-        and _can_feed_back_command_error(appended_results, stdout_set)
     ):
-        error_summary = None
+        step_error = None
 
     prefix = ""
     if normalized_transcript and not normalized_transcript.endswith(("\n", "\r")):
@@ -468,19 +452,34 @@ def run_step(
     from .operator_api import StepOutcome
 
     return StepOutcome(
-        completed=error_summary is None,
-        quiescent=quiescent,
-        has_executable_content=has_executable,
-        stop_reason="blocked" if grant_denial is not None else (
-            "error" if error_summary is not None else ("quiescent" if quiescent else None)
-        ),
-        turns_executed=1,
-        error=error_summary,
-        rendered_text=rendered,
-        transcript=updated_transcript,
-        grant_denial=grant_denial,
-        command_decision_id=command_decision_id,
+        completed=step_error is None, quiescent=quiescent, has_executable_content=has_executable,
+        stop_reason="blocked" if grant_denial is not None else ("error" if step_error is not None else ("quiescent" if quiescent else None)),
+        turns_executed=1, error=step_error, rendered_text=rendered, transcript=updated_transcript,
+        grant_denial=grant_denial, command_decision_id=command_decision_id,
     )
+
+
+def _classify_step_error(append_set: list[dict], stdout_set: list[dict]) -> tuple[Any, ExecutableGrantDenial | None, str | None]:
+    from .operator_api import StepError
+
+    for node in append_set:
+        if isinstance(payload := node.get("payload"), dict) and "grant_denial" in payload:
+            return StepError(payload["error"], kind="grant_denial"), payload["grant_denial"], node.get("_command_decision_id")
+    appended_results = [node for node in append_set if node.get("role") == "result"]
+    for node in (n for n in (*stdout_set, *appended_results) if n.get("role") == "result"):
+        payload, content = node.get("payload"), node.get("content", "")
+        if isinstance(payload, dict):
+            if payload.get("ok") is False:
+                message = content if isinstance(content, str) and content else str(payload.get("error") or "tool error")
+                if payload.get("failure_kind") == "authorization":
+                    return StepError(message, kind="authorization"), None, None
+                if _can_feed_back_command_error(appended_results, stdout_set):
+                    return StepError(message, kind="command_error", recoverable=True), None, None
+                return StepError(message, kind="tool_error"), None, None
+            continue
+        if isinstance(content, str) and content.startswith("[ERROR]"):
+            return StepError(content, kind="step_error"), None, None
+    return None, None, None
 
 
 def _can_feed_back_command_error(results: list[dict], stdout_set: list[dict]) -> bool:

@@ -7,6 +7,7 @@ import pytest
 import toas.operator_api as operator_api_mod
 from toas.decision_messages import LocalDecisionInbox
 from toas.operator_api import (
+    StepError,
     StepOutcome,
     ancestry_lines,
     bind_surface,
@@ -120,6 +121,12 @@ def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, 
     outcome = step_bounded(max_turns=count, offline=offline, session_text=transcript, generate=generate)
     assert outcome.stop_reason == ("quiescent" if recover else "error")
     assert outcome.turns_executed == (2 if recover else 1)
+    if recover:
+        assert outcome.error is None
+    else:
+        assert isinstance(outcome.error, StepError)
+        assert outcome.error.kind == "command_error"
+        assert outcome.error.recoverable is True
     assert "[ERROR] exec: exit=" in outcome.transcript
     assert "absent-feedback-fixture" in outcome.transcript
     assert len(requests) == int(recover)
@@ -174,6 +181,9 @@ def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_tu
         "matcher_index": 0,
     }
     assert outcome.stop_reason == "blocked"
+    assert isinstance(outcome.error, StepError)
+    assert outcome.error.kind == "grant_denial"
+    assert outcome.error.recoverable is False
     assert not outcome.completed
     assert not outcome.quiescent
     assert outcome.turns_executed == 1
@@ -306,6 +316,9 @@ def test_grant_denial_at_final_turn_wins_over_turn_limit(tmp_path, monkeypatch):
         generate=generate,
     )
     assert outcome.stop_reason == "blocked"
+    assert isinstance(outcome.error, StepError)
+    assert outcome.error.kind == "grant_denial"
+    assert outcome.error.recoverable is False
     assert outcome.turns_executed == 2
     assert outcome.grant_denial["argv"] == ["echo", "harmless"]
     assert len(requests) == 1
@@ -329,6 +342,9 @@ def test_grant_denial_stops_later_executable_fences_without_launching_compound_s
         pause_on_grant_denial=True,
     )
     assert outcome.stop_reason == "blocked"
+    assert isinstance(outcome.error, StepError)
+    assert outcome.error.kind == "grant_denial"
+    assert outcome.error.recoverable is False
     assert outcome.grant_denial["plan_index"] == 1
     assert outcome.grant_denial["operation_index"] == 0
     assert outcome.grant_denial["argv"] == ["pwd"]

@@ -331,3 +331,120 @@ def test_bounded_step_user_consequence_continues_to_assistant(monkeypatch, tmp_p
     assert outcome.turns_executed == 2
     assert outcome.quiescent is True
     assert outcome.stop_reason == "quiescent"
+
+
+def test_bounded_step_ignores_error_text_in_prose_and_successful_tool_output(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    _setup_workspace(tmp_path)
+
+    call_count = 0
+
+    def fake_generate(messages, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            content = (
+                "error: investigating [ERROR] markers in logs\n\n"
+                "```yaml\n"
+                "- tool_name: echo\n"
+                "  args:\n"
+                "    text: \"[ERROR] simulated log line\\nerror: benign output\"\n"
+                "```"
+            )
+            return {"role": "assistant", "content": content, "response": {"content": content, "model": "test-model"}}
+        final = "error: none found; [ERROR] was only log data."
+        return {"role": "assistant", "content": final, "response": {"content": final, "model": "test-model"}}
+
+    monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
+
+    outcome = cli.run_step(max_turns=4)
+    assert call_count == 2
+    assert outcome.completed is True
+    assert outcome.quiescent is True
+    assert outcome.stop_reason == "quiescent"
+    assert outcome.error is None
+    assert outcome.turns_executed == 3
+
+
+def test_bounded_step_classifies_structured_tool_auth_and_slash_errors(monkeypatch, tmp_path):
+    from toas.operator_api import StepError, step_bounded
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    _setup_workspace(tmp_path)
+
+    # Non-recoverable tool failure (missing file)
+    tool_err = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text="## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args: {path: does-not-exist.txt}\n```\n",
+        generate=lambda _m: pytest.fail("non-recoverable tool error must not invoke model"),
+    )
+    assert tool_err.completed is False
+    assert tool_err.stop_reason == "error"
+    assert isinstance(tool_err.error, StepError)
+    assert tool_err.error.kind == "tool_error"
+    assert tool_err.error.recoverable is False
+
+    # Layer-3 authorization block (disallowed shell command) is not recoverable even in offline mode
+    auth_err = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text="## TOAS:ASSISTANT\n\n```yaml\n- tool_name: shell\n  args: {argv: [rm, -rf, tmp]}\n```\n",
+        generate=lambda _m: pytest.fail("authorization block must not invoke model"),
+    )
+    assert auth_err.completed is False
+    assert auth_err.stop_reason == "error"
+    assert isinstance(auth_err.error, StepError)
+    assert auth_err.error.kind == "authorization"
+    assert auth_err.error.recoverable is False
+
+    # Payload-less slash command error
+    slash_err = step_bounded(
+        max_turns=2,
+        session_text="## TOAS:USER\n\n/shell invalid-subcommand\n",
+        generate=lambda _m: pytest.fail("slash command error must not invoke model"),
+    )
+    assert slash_err.completed is False
+    assert slash_err.stop_reason == "error"
+    assert isinstance(slash_err.error, StepError)
+    assert slash_err.error.kind == "step_error"
+    assert slash_err.error.recoverable is False
+    assert slash_err.error.startswith("[ERROR]")
+
+
+@pytest.mark.parametrize("error_class", ["permanent", "transient"])
+def test_bounded_step_offline_surfaces_structured_generation_failure(monkeypatch, tmp_path, error_class):
+    from toas.llm import PermanentGenerationError, TransientGenerationError
+    from toas.operator_api import StepError, step_bounded
+    from toas.runtime.model_invocation_contracts import TerminalGenerationFailure
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    _setup_workspace(tmp_path)
+    monkeypatch.setattr("toas.runtime.step_generation_runtime.time.sleep", lambda _s: None)
+
+    exc_type = PermanentGenerationError if error_class == "permanent" else TransientGenerationError
+
+    def failing_generate(messages, **kwargs):
+        raise exc_type(f"simulated {error_class} failure")
+
+    monkeypatch.setattr(sgr, "generate_assistant_message", failing_generate)
+
+    # Offline mode returns a structured StepOutcome instead of tearing down via SystemExit
+    outcome = step_bounded(max_turns=2, offline=True)
+    assert outcome.completed is False
+    assert outcome.quiescent is False
+    assert outcome.stop_reason == "generation_error"
+    assert isinstance(outcome.error, StepError)
+    assert outcome.error.kind == "generation_error"
+    assert outcome.error.recoverable is False
+    assert outcome.error.error_class == error_class
+
+    # Non-offline mode still raises TerminalGenerationFailure carrying structured fields
+    with pytest.raises(TerminalGenerationFailure) as exc_info:
+        step_bounded(max_turns=2, offline=False)
+    assert getattr(exc_info.value, "error_class", None) == error_class
+    assert getattr(exc_info.value, "attempt", 0) >= 1
+    assert getattr(exc_info.value, "max_attempts", 0) >= 1

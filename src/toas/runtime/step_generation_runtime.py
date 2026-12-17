@@ -38,6 +38,12 @@ from .native_tool_ingress import project_native_tool_calls
 from .yaml_healing import heal_assistant_completion
 
 
+class StructuredGenerationFailure(TerminalGenerationFailure):
+    def __init__(self, message: str, *, error_class: str | None = None, attempt: int | None = None, max_attempts: int | None = None) -> None:
+        super().__init__(message)
+        self.error_class, self.attempt, self.max_attempts = error_class, attempt, max_attempts
+
+
 def _env_flag_enabled(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -265,6 +271,7 @@ class GenerationRunner:
 
     def execute_with_retry(self, plan, *, record_failures: bool = True):
         last_error: Exception | None = None
+        last_error_class: str | None = None
         last_error_context = ""
         for attempt in range(1, plan.attempts + 1):
             try:
@@ -272,11 +279,10 @@ class GenerationRunner:
             except Exception as exc:
                 classified = self.invocation_port.classify_error(exc)
                 last_error = classified
+                last_error_class = "transient" if isinstance(classified, self.invocation_port.transient_error) else "permanent"
                 context_bits = [
-                    f"endpoint={plan.selected_settings.llm_base_url}",
-                    f"endpoint_source={plan.selected_endpoint_source}",
-                    f"model={self.invocation_port.model_name(plan.selected_settings)}",
-                    f"model_source={plan.selected_model_source}",
+                    f"endpoint={plan.selected_settings.llm_base_url}", f"endpoint_source={plan.selected_endpoint_source}",
+                    f"model={self.invocation_port.model_name(plan.selected_settings)}", f"model_source={plan.selected_model_source}",
                     f"api_key_source={plan.selected_api_key_source}",
                 ]
                 if plan.selected_settings.llm_transport_mode != "chat_messages":
@@ -284,23 +290,13 @@ class GenerationRunner:
                 context_bits.append(f"transport_source={self.settings_sources['transport']}")
                 last_error_context = ", ".join(context_bits)
                 if record_failures:
-                    error_with_context = f"{classified} ({last_error_context})"
-                    error_class = "transient" if isinstance(classified, self.invocation_port.transient_error) else "permanent"
                     self.invocation_port.write_audit(
-                        str(self.events_path),
-                        request_messages=plan.messages,
+                        str(self.events_path), request_messages=plan.messages,
                         native_tool_advertisement=getattr(plan, "native_tool_advertisement", None),
                         requested_model=self.invocation_port.model_name(plan.selected_settings),
-                        error=error_with_context,
-                        error_class=error_class,
-                        attempt=attempt,
-                        max_attempts=plan.attempts,
-                        trace_mode=plan.selected_settings.llm_trace,
-                        transport_mode=(
-                            plan.selected_settings.llm_transport_mode
-                            if plan.selected_settings.llm_transport_mode != "chat_messages"
-                            else None
-                        ),
+                        error=f"{classified} ({last_error_context})", error_class=last_error_class,
+                        attempt=attempt, max_attempts=plan.attempts, trace_mode=plan.selected_settings.llm_trace,
+                        transport_mode=(plan.selected_settings.llm_transport_mode if plan.selected_settings.llm_transport_mode != "chat_messages" else None),
                         **_plan_provenance_fields(plan),
                     )
                 if isinstance(classified, self.invocation_port.permanent_error) or attempt >= plan.attempts:
@@ -313,8 +309,9 @@ class GenerationRunner:
 
         assert last_error is not None
         suffix = f" ({last_error_context})" if last_error_context else ""
-        raise TerminalGenerationFailure(
-            f"llm generation failed after {attempt} attempt(s): {last_error}{suffix}"
+        raise StructuredGenerationFailure(
+            f"llm generation failed after {attempt} attempt(s): {last_error}{suffix}",
+            error_class=last_error_class, attempt=attempt, max_attempts=plan.attempts,
         )
 
     def build_artifacts(self, plan, result, *, telemetry_scope: tuple[list[dict], str | None] | None = None) -> dict:
