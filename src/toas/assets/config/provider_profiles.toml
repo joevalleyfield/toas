@@ -1,0 +1,69 @@
+# Packaged opt-in LLM provider wire profiles.
+#
+# Endpoints opt in explicitly via `profile = "<name>"` on `[[llm.endpoints]]`.
+# Endpoints without `profile` are never mutated, protecting strict or custom proxies.
+# Any field set explicitly on the endpoint or under `[llm.wire.*]` overrides the
+# corresponding profile value; profile-supplied values report
+# `[source=asset:provider_profiles.toml:<name>]` in `/config show --sources`.
+
+[profiles.openai]
+provider = "openai"
+continuation_carriers = ["body:prompt_cache_key"]
+notes = "OpenAI Chat Completions / Responses. Max 64 chars; hashed with initial prefix (~256-1024 tokens) for KV-cache replica routing."
+
+[profiles.azure-openai]
+provider = "openai"
+continuation_carriers = ["body:prompt_cache_key"]
+notes = "Azure OpenAI. Max 64 chars; hashed with initial prefix (~256-1024 tokens) for KV-cache replica routing."
+
+[profiles.opencode-go]
+provider = "openai"
+continuation_carriers = ["header:x-opencode-session"]
+notes = "OpenCode Go. Mandatory session header (missing returns HTTP 400 MissingSessionID); expects a stable opaque ID per conversation."
+
+[profiles.opencode-zen]
+provider = "openai"
+continuation_carriers = ["header:x-opencode-session"]
+notes = "OpenCode Zen. Mandatory session header (missing returns HTTP 400 MissingSessionID); expects a stable opaque ID per conversation."
+
+[profiles.openrouter]
+provider = "openai"
+continuation_carriers = ["header:x-session-id"]
+notes = "OpenRouter. Max 256 chars; pins downstream provider routing (Provider Sticky Routing). Also supports body:session_id or body:prompt_cache_key."
+
+[profiles.fireworks]
+provider = "openai"
+continuation_carriers = ["header:x-session-affinity"]
+notes = "Fireworks AI. Pins serverless replicas for automatic prefix caching. Also supports body:prompt_cache_key or body:user."
+
+[profiles.xai]
+provider = "openai"
+continuation_carriers = ["header:x-grok-conv-id"]
+notes = "xAI (Grok). Sticky routing for automatic prefix caching. Also supports body:prompt_cache_key."
+
+[profiles.vllm]
+provider = "openai"
+continuation_carriers = ["header:x-session-id"]
+notes = "vLLM (vllm-router). Consistent-hash worker routing for Automatic Prefix Caching (APC)."
+
+[profiles.sglang]
+provider = "openai"
+continuation_carriers = ["body:session_id"]
+notes = "SGLang. Session RadixAttention (--enable-session-radix-cache). Also supports header:X-SMG-Routing-Key."
+
+[profiles.llama-cpp]
+provider = "openai"
+notes = "llama.cpp (llama-server). Uses generation.id_slot and generation.cache_prompt; effort dialect ('xhigh','high','low','off') on local Qwen requires thinking_mode='enabled' for non-off levels."
+
+[profiles.llama-cpp.generation]
+cache_prompt = true
+
+[profiles.gemini-direct]
+provider = "gemini-rest"
+continuation_carriers = []
+notes = "Direct Google AI Studio & Vertex AI. Implicit prefix caching is automatic; direct Gemini REST rejects unknown JSON body fields with HTTP 400 INVALID_ARGUMENT."
+
+[profiles.gemini-proxy]
+provider = "gemini-rest"
+continuation_carriers = ["header:x-session-affinity"]
+notes = "Gemini-shaped proxies / gateways (Vercel AI Gateway, LiteLLM, custom routers). Header-only sticky routing (also header:x-session-id); Gemini REST rejects unknown JSON body fields."

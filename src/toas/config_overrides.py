@@ -1,5 +1,6 @@
 from dataclasses import asdict
 
+from .config_assets import apply_provider_profiles_to_llm
 from .config_parsing import (
     ADVERTISEMENT_LANES,
     REASONING_ROUNDTRIP_MODES,
@@ -64,24 +65,28 @@ def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, cla
     )
 
     raw_in = _as_dict(nested_llm_input)
+    endpoint_profiles, base_carriers = apply_provider_profiles_to_llm(config, llm_values, raw_in)
     wire_in = _as_dict(raw_in.get("wire"))
-    efforts = merge_effort_mappings(
-        config.llm.effort_mappings,
-        wire_in.get("effort_mappings", raw_in.get("effort_mappings", {})),
-    )
     cont_in = _as_dict(wire_in.get("continuation")) or _as_dict(raw_in.get("continuation"))
-    cont_merged = _as_dict(_as_dict(llm_values.get("wire")).get("continuation"))
-    strategy_raw = cont_in.get("strategy", cont_merged.get("strategy", config.llm.continuation.strategy))
-    continuation = classes["LLMContinuationPolicy"](
-        strategy=validate_continuation_strategy(strategy_raw, scope="llm.wire.continuation.strategy"),
-        carriers=merge_continuation_carriers(config.llm.continuation.carriers, cont_in.get("carriers")),
+    strategy_raw = cont_in.get(
+        "strategy",
+        _as_dict(_as_dict(llm_values.get("wire")).get("continuation")).get("strategy", config.llm.continuation.strategy),
     )
-    llm_values["wire"] = classes["LLMWirePolicy"](effort_mappings=efforts, continuation=continuation)
+    llm_values["wire"] = classes["LLMWirePolicy"](
+        effort_mappings=merge_effort_mappings(
+            config.llm.effort_mappings,
+            wire_in.get("effort_mappings", raw_in.get("effort_mappings", {})),
+        ),
+        continuation=classes["LLMContinuationPolicy"](
+            strategy=validate_continuation_strategy(strategy_raw, scope="llm.wire.continuation.strategy"),
+            carriers=merge_continuation_carriers(base_carriers, cont_in.get("carriers")),
+        ),
+        endpoint_profiles=endpoint_profiles,
+    )
     roundtrip = llm_values.get("reasoning_roundtrip", "off")
     if roundtrip not in REASONING_ROUNDTRIP_MODES:
         raise ValueError(f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}")
-    drop = {"models", "effort_mappings", "continuation"}
-    return classes["LLMPolicy"](**{key: value for key, value in llm_values.items() if key not in drop})
+    return classes["LLMPolicy"](**{k: v for k, v in llm_values.items() if k not in {"models", "effort_mappings", "continuation"}})
 
 
 def _build_backend_policy(backend_values: dict, *, classes):

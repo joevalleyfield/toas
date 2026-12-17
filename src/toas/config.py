@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import cast
 
 from . import config_parsing
-from .config_assets import load_default_config_nested
+from .config_assets import flatten_provider_profile_fields, load_default_config_nested
 from .config_llm import (
     EndpointModelObservation,
     EndpointRateLimitPolicy,
@@ -381,7 +381,7 @@ def flatten_config(config: OperatorConfig) -> dict[str, object]:
                 result[f"{section}.{key}"] = value
         else:
             result[section] = values
-    result.update({"llm.wire.effort_mappings": config.llm.effort_mappings, "llm.wire.continuation.strategy": config.llm.continuation.strategy, "llm.wire.continuation.carriers": config.llm.continuation.carriers})
+    result.update({"llm.wire.effort_mappings": config.llm.effort_mappings, "llm.wire.continuation.strategy": config.llm.continuation.strategy, "llm.wire.continuation.carriers": config.llm.continuation.carriers, **flatten_provider_profile_fields(config)})
     return result
 
 

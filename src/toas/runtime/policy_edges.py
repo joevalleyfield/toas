@@ -13,6 +13,7 @@ from ..config import (
 )
 from ..config_assets import (
     DEFAULT_CONFIG_ASSET_SOURCE,
+    apply_provider_profile_sources,
     default_asset_has_key,
     load_default_config_nested,
 )
@@ -182,6 +183,14 @@ def build_config_sources(
             sources[key] = DEFAULT_CONFIG_ASSET_SOURCE
         else:
             sources[key] = "default"
+    apply_provider_profile_sources(
+        sources,
+        operator_config=operator_config,
+        file_nested=file_nested,
+        session_overrides=session_overrides,
+        file_key_sources=file_key_sources,
+        policy_sources=policy_sources,
+    )
     if legacy_config_paths:
         sources["__migration__"] = "legacy llm.backends: " + ", ".join(legacy_config_paths)
     if config_diagnostics:

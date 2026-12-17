@@ -55,6 +55,7 @@ class LLMContinuationPolicy:
 class LLMWirePolicy:
     effort_mappings: EffortMappings = field(default_factory=dict)
     continuation: LLMContinuationPolicy = field(default_factory=LLMContinuationPolicy)
+    endpoint_profiles: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
