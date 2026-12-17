@@ -288,18 +288,19 @@ def _persist_channel_frontier_consequences(
     )
 
 
-def _has_channel_frontier_candidates(step_runtime, frontier: dict[str, Any], signals: tuple, config) -> bool:
+def _has_channel_frontier_candidates(step_runtime, frontier: dict[str, Any], intents: Any, config) -> bool:
     if frontier["role"] == "user":
         return bool(
             step_runtime._select_user_intent_candidates(
-                content=frontier["content"], plan=signals[1], operator_command=signals[2],
-                shell_command=signals[4], shell_argv=signals[5], yaml_position=config.extraction.yaml_position,
-                include_plan_candidates=not signals[0], operator_commands=signals[3],
+                content=frontier["content"], plan=intents.plan, operator_command=intents.operator_command,
+                shell_command=intents.shell_command, shell_argv=intents.shell_argv,
+                yaml_position=config.extraction.yaml_position, include_plan_candidates=not intents.turn_inert,
+                operator_commands=intents.operator_commands,
             )
         )
     return bool(
         step_runtime._select_assistant_plan_candidates(
-            content=frontier["content"], plan=signals[1], yaml_position=config.extraction.yaml_position,
+            content=frontier["content"], plan=intents.plan, yaml_position=config.extraction.yaml_position,
         )
     )
 
@@ -316,11 +317,11 @@ def _try_channel_frontier_intents(
     step_mod = importlib.import_module("toas.step")
     config = context.generation_runner.operator_config
     frontier = dict(projection.authored_turns[-1])
-    signals = step_runtime._collect_frontier_intents(
+    intents = step_runtime._collect_frontier_intents(
         step_mod=step_mod, frontier=frontier, working=projection.authored_turns,
         config=config, stream_stdout_enabled=request.stream.stream_stdout_enabled,
     )
-    if not _has_channel_frontier_candidates(step_runtime, frontier, signals, config):
+    if not _has_channel_frontier_candidates(step_runtime, frontier, intents, config):
         return None
     if request.preview.active:
         return _preview_no_inference(request)
@@ -331,20 +332,21 @@ def _try_channel_frontier_intents(
     _, execute_fn = step_runtime._resolve_execution_dependencies(
         step_mod=step_mod, command_cwd=cmd_ctx[0], workspace_mode=ws_ctx[0], workspace_roots=ws_ctx[1],
         config=config, generate=None, execute=None, events=request.events,
-        config_sources=context.config_sources, stream_stdout_enabled=signals[9],
+        config_sources=context.config_sources, stream_stdout_enabled=intents.stream_stdout_enabled,
     )
     consequences: list[dict] = []
     with active_shell_runtime(config.runtime.shell_runtime), active_spill_policy(config.spill):
         step_runtime._route_frontier_consequence_path(
-            step_mod=step_mod, frontier=frontier, consequences=consequences, plan=signals[1],
-            operator_command=signals[2], operator_commands=signals[3], shell_command=signals[4],
-            shell_argv=signals[5], loose_command=signals[6], loose_command_recovered=signals[7],
-            turn_inert=signals[0], execute=execute_fn, events=request.events,
-            working=projection.authored_turns, transcript=request.normalized_transcript,
-            command_cwd=cmd_ctx[0], previous_command_cwd=cmd_ctx[1], workspace_mode=ws_ctx[0],
-            workspace_roots=ws_ctx[1], config=config, config_sources=context.config_sources,
-            already_executed_indices=set(), env_modifiers=signals[8], stream_stdout_enabled=signals[9],
-            generate=None, preview=False,
+            step_runtime.FrontierRunEnv(
+                step_mod=step_mod, events=request.events, working=projection.authored_turns,
+                transcript=request.normalized_transcript, execute=execute_fn, generate=None, config=config,
+                config_sources=context.config_sources, already_executed_indices=set(),
+                workspace=step_runtime.CommandWorkspaceState(
+                    command_cwd=cmd_ctx[0], previous_command_cwd=cmd_ctx[1],
+                    workspace_mode=ws_ctx[0], workspace_roots=ws_ctx[1],
+                ),
+            ),
+            frontier=frontier, consequences=consequences, intents=intents, preview=False,
         )
     _persist_channel_frontier_consequences(
         request, projection=projection, consequences=consequences, operator_config=config,

@@ -11,6 +11,9 @@ import toas.step as real_step_mod
 from toas.config import OperatorConfig, SessionPolicy, ShellPolicy, apply_overrides
 from toas.runtime import frontier_resolution as frontier_mod
 from toas.runtime.step_runtime import (
+    FrontierIntents,
+    FrontierRunEnv,
+    PlanCallContext,
     _adjacent_config_load_resolution,
     _append_plan_frontier_results,
     _append_plan_recovery_consequence,
@@ -27,7 +30,6 @@ from toas.runtime.step_runtime import (
     _collect_frontier_intents,
     _decorate_step_telemetry,
     _execute_frontier_consequences,
-    _execute_plan_frontier_results,
     _failed_result_index,
     _frontier_callable_near_miss_error,
     _frontier_has_callable_intent,
@@ -39,6 +41,7 @@ from toas.runtime.step_runtime import (
     _repair_command_arg,
     _resolve_execution_dependencies,
     _route_frontier_consequence_path,
+    _run_user_intent_candidate,
     _should_auto_stage_assistant_shell_block,
     _should_project_assistant_single_shell,
     _should_return_after_user_or_control,
@@ -558,11 +561,11 @@ def test_step_runtime_helper_collect_frontier_intents_obeys_extraction_flags():
     frontier = {"role": "user", "content": "/config"}
     config = OperatorConfig()
     out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
-    assert out[0] is False
-    assert out[1] == [{"tool_name": "echo_block", "args": {"content": "x"}}]
-    assert out[2] == ("config", [])
-    assert out[3] == [("config", [])]
-    assert out[4] == "echo hi"
+    assert out.turn_inert is False
+    assert out.plan == [{"tool_name": "echo_block", "args": {"content": "x"}}]
+    assert out.operator_command == ("config", [])
+    assert out.operator_commands == [("config", [])]
+    assert out.shell_command == "echo hi"
 
 
 def test_step_runtime_helper_collect_frontier_intents_prefers_status_helper_when_available():
@@ -579,8 +582,8 @@ def test_step_runtime_helper_collect_frontier_intents_prefers_status_helper_when
     frontier = {"role": "user", "content": "$ echo hi"}
     config = OperatorConfig()
     out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
-    assert out[4] == "echo hi"
-    assert out[5] == ["echo", "hi"]
+    assert out.shell_command == "echo hi"
+    assert out.shell_argv == ["echo", "hi"]
 
 
 def test_step_runtime_helper_collect_frontier_intents_honors_turn_header_inert():
@@ -596,12 +599,12 @@ def test_step_runtime_helper_collect_frontier_intents_honors_turn_header_inert()
     frontier = {"role": "user", "content": "!inert\n/help"}
     config = OperatorConfig()
     out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
-    assert out[0] is True
-    assert out[1] is None
-    assert out[2] == ("help", [])
-    assert out[3] == [("help", [])]
-    assert out[4] is None
-    assert out[6] is None
+    assert out.turn_inert is True
+    assert out.plan is None
+    assert out.operator_command == ("help", [])
+    assert out.operator_commands == [("help", [])]
+    assert out.shell_command is None
+    assert out.loose_command is None
 
 
 def test_step_runtime_helper_collect_frontier_intents_falls_back_when_status_helper_missing():
@@ -617,8 +620,8 @@ def test_step_runtime_helper_collect_frontier_intents_falls_back_when_status_hel
     frontier = {"role": "user", "content": "$ echo hi"}
     config = OperatorConfig()
     out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
-    assert out[4] == "echo hi"
-    assert out[5] == ["echo", "hi"]
+    assert out.shell_command == "echo hi"
+    assert out.shell_argv == ["echo", "hi"]
 
 
 def test_step_runtime_helper_collect_frontier_intents_with_user_shell_disabled():
@@ -634,8 +637,8 @@ def test_step_runtime_helper_collect_frontier_intents_with_user_shell_disabled()
     frontier = {"role": "user", "content": "$ echo hi"}
     config = OperatorConfig(extraction=replace(OperatorConfig().extraction, user_shell=False))
     out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
-    assert out[4] is None
-    assert out[5] is None
+    assert out.shell_command is None
+    assert out.shell_argv is None
 
 
 def test_step_runtime_helper_build_new_transcript_nodes_smoke():
@@ -1583,53 +1586,41 @@ def test_step_runtime_helper_execute_frontier_consequences_flip_assistant():
         resolve_effective_env_modifiers=lambda _working: {},
     )
     consequences, should_return_early = _execute_frontier_consequences(
-        step_mod=step_mod,
-        events=[],
-        working=[{"role": "assistant", "content": "x"}],
-        transcript="",
-        execute=lambda _working, _plan: [],
-        generate=lambda _working: [],
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "x"}],
+            execute=lambda _working, _plan: [],
+            generate=lambda _working: [],
+        ),
     )
     assert should_return_early is False
     assert consequences == [{"role": "user", "content": "", "metadata": {"transient_projection": "frontier_flip"}}]
 
 
 def test_step_runtime_helper_run_user_intent_candidate_unknown_kind_raises():
-    from toas.runtime.step_runtime import _run_user_intent_candidate
-
     with pytest.raises(RuntimeError, match="unknown user intent candidate kind"):
         _run_user_intent_candidate(
+            FrontierRunEnv(
+                step_mod=SimpleNamespace(),
+                config=OperatorConfig(),
+                execute=lambda *_a, **_k: [],
+            ),
             candidate={"kind": "unknown", "value": None, "total": 1, "intent_id": "x", "order": 1},
-            frontier_role="user",
-            step_mod=SimpleNamespace(),
+            frontier={"role": "user", "content": ""},
             consequences=[],
-            execute=lambda *_a, **_k: [],
-            events=[],
-            working=[],
-            transcript="",
-            command_cwd=".",
-            previous_command_cwd=None,
-            workspace_mode="strict",
-            workspace_roots=["."],
-            config=OperatorConfig(),
-            config_sources=None,
-            already_executed_indices=None,
-            env_modifiers={},
+            intents=FrontierIntents(),
         )
 
 
 def test_step_runtime_helper_run_user_intent_candidate_reports_unsupported_exec():
-    from toas.runtime.step_runtime import _run_user_intent_candidate
-
     consequences: list[dict] = []
     _run_user_intent_candidate(
+        FrontierRunEnv(
+            step_mod=SimpleNamespace(),
+            config=OperatorConfig(),
+            execute=lambda *_a, **_k: [],
+        ),
         candidate={
             "kind": "unsupported_exec",
             "value": {"language": "python", "reason": "runtime unavailable"},
@@ -1637,52 +1628,32 @@ def test_step_runtime_helper_run_user_intent_candidate_reports_unsupported_exec(
             "intent_id": "x",
             "order": 1,
         },
-        frontier_role="user",
-        step_mod=SimpleNamespace(),
+        frontier={"role": "user", "content": ""},
         consequences=consequences,
-        execute=lambda *_a, **_k: [],
-        events=[],
-        working=[],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
-        env_modifiers={},
+        intents=FrontierIntents(),
     )
 
     assert "[ERROR] executable fence `python exec`: runtime unavailable" in consequences[0]["content"]
 
 
 def test_step_runtime_helper_run_user_intent_candidate_wraps_operator_errors():
-    from toas.runtime.step_runtime import _run_user_intent_candidate
-
     step_mod = SimpleNamespace(
         _execute_operator_command=lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad op")),
     )
     consequences: list[dict] = []
 
     _run_user_intent_candidate(
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            execute=lambda *_a, **_k: [],
+            config_sources={},
+            already_executed_indices=set(),
+        ),
         candidate={"kind": "operator", "value": ("demo", []), "total": 1, "intent_id": 1, "order": 1},
-        frontier_role="user",
-        step_mod=step_mod,
+        frontier={"role": "user", "content": ""},
         consequences=consequences,
-        execute=lambda *_a, **_k: [],
-        events=[],
-        working=[],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
+        intents=FrontierIntents(),
     )
 
     assert consequences[0]["role"] == "result"
@@ -1691,19 +1662,12 @@ def test_step_runtime_helper_run_user_intent_candidate_wraps_operator_errors():
 
 def test_step_runtime_helper_execute_frontier_consequences_empty_working():
     consequences, should_return_early = _execute_frontier_consequences(
-        step_mod=SimpleNamespace(),
-        events=[],
-        working=[],
-        transcript="",
-        execute=lambda *_a, **_k: [],
-        generate=lambda *_a, **_k: [],
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
+        FrontierRunEnv(
+            step_mod=SimpleNamespace(),
+            config=OperatorConfig(),
+            execute=lambda *_a, **_k: [],
+            generate=lambda *_a, **_k: [],
+        ),
     )
     assert consequences == []
     assert should_return_early is False
@@ -1724,19 +1688,13 @@ def test_step_runtime_helper_execute_frontier_consequences_user_respects_text_or
         _execute_operator_command=lambda *_args, **_kwargs: [_result("operator-branch", origin_kind="slash_command")],
     )
     consequences, should_return_early = _execute_frontier_consequences(
-        step_mod=step_mod,
-        events=[],
-        working=[{"role": "user", "content": "```yaml\n- tool_name: echo\n  args:\n    text: x\n```\n/help"}],
-        transcript="",
-        execute=lambda _working, _plan: [],
-        generate=lambda _working: [],
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "user", "content": "```yaml\n- tool_name: echo\n  args:\n    text: x\n```\n/help"}],
+            execute=lambda _working, _plan: [],
+            generate=lambda _working: [],
+        ),
     )
     assert should_return_early is False
     assert [{key: value for key, value in node.items() if key != "_executed_intent"} for node in consequences] == [
@@ -1787,19 +1745,13 @@ def test_source_reference_recovery_stops_later_in_order_commands():
         _execute_operator_command=execute_operator,
     )
     consequences, _ = _execute_frontier_consequences(
-        step_mod=step_mod,
-        events=[],
-        working=[{"role": "user", "content": "/run\n/help"}],
-        transcript="",
-        execute=lambda _working, _plan: [],
-        generate=lambda _working: [],
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "user", "content": "/run\n/help"}],
+            execute=lambda _working, _plan: [],
+            generate=lambda _working: [],
+        ),
     )
     assert calls == ["run"]
     assert consequences[0]["recovery_transition"] == "frontier"
@@ -1827,19 +1779,13 @@ def test_user_dollar_command_sequence_continues_after_nonzero_result():
     )
 
     consequences, should_return_early = _execute_frontier_consequences(
-        step_mod=step_mod,
-        events=[],
-        working=[{"role": "user", "content": "$ false\n$ echo later"}],
-        transcript="",
-        execute=lambda _working, _plan: [],
-        generate=lambda _working: [],
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "user", "content": "$ false\n$ echo later"}],
+            execute=lambda _working, _plan: [],
+            generate=lambda _working: [],
+        ),
     )
 
     assert should_return_early is False
@@ -1862,19 +1808,13 @@ def test_execute_frontier_consequences_control_operator_stamps_result_provenance
         _execute_operator_command=lambda *_args, **_kwargs: [_result("operator-branch", origin_role="control", origin_kind="slash_command")],
     )
     consequences, should_return_early = _execute_frontier_consequences(
-        step_mod=step_mod,
-        events=[],
-        working=[{"role": "control", "content": "/help"}],
-        transcript="",
-        execute=lambda _working, _plan: [],
-        generate=lambda _working: [],
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "control", "content": "/help"}],
+            execute=lambda _working, _plan: [],
+            generate=lambda _working: [],
+        ),
     )
     assert should_return_early is False
     assert consequences == [
@@ -1903,19 +1843,13 @@ def test_execute_frontier_consequences_user_shell_stamps_result_provenance():
         _execute_operator_command=lambda *_args, **_kwargs: [_result("operator-branch", origin_kind="slash_command")],
     )
     consequences, should_return_early = _execute_frontier_consequences(
-        step_mod=step_mod,
-        events=[],
-        working=[{"role": "user", "content": "show cwd\n$ pwd"}],
-        transcript="",
-        execute=lambda _working, _plan: [],
-        generate=lambda _working: [],
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "user", "content": "show cwd\n$ pwd"}],
+            execute=lambda _working, _plan: [],
+            generate=lambda _working: [],
+        ),
     )
     assert should_return_early is False
     assert consequences == [
@@ -1947,19 +1881,13 @@ def test_execute_frontier_consequences_user_shell_runtime_error_becomes_projecta
     )
 
     consequences, should_return_early = _execute_frontier_consequences(
-        step_mod=step_mod,
-        events=[],
-        working=[{"role": "user", "content": "$ sleep 99"}],
-        transcript="",
-        execute=lambda _working, _plan: [],
-        generate=lambda _working: [],
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=None,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "user", "content": "$ sleep 99"}],
+            execute=lambda _working, _plan: [],
+            generate=lambda _working: [],
+        ),
     )
 
     assert should_return_early is False
@@ -2018,23 +1946,10 @@ def test_step_runtime_helper_user_generation_fallback_guard_and_generate_paths()
 
 def test_step_runtime_helper_plan_frontier_phase_helpers():
     step_mod = SimpleNamespace(
-        _execute_plan_for_frontier=lambda *args, **kwargs: [{"role": "result", "content": "ok"}],
         _plan_contains_shell=lambda _plan: True,
         _assistant_results_include_shell_block=lambda _results: True,
     )
-    results = _execute_plan_frontier_results(
-        step_mod=step_mod,
-        working=[{"role": "user", "content": "x"}],
-        plan=[{"tool_name": "shell", "args": {"argv": ["echo", "hi"]}}],
-        frontier_role="assistant",
-        execute=lambda _working, _plan: [],
-        command_cwd=".",
-        workspace_mode="strict",
-        workspace_roots=["."],
-        env_modifiers={},
-        stream_stdout_enabled=True,
-    )
-    assert results == [{"role": "result", "content": "ok"}]
+    results = [{"role": "result", "content": "ok"}]
 
     consequences: list[dict] = []
     _append_plan_frontier_results(consequences=consequences, results=results)
@@ -2061,7 +1976,7 @@ def test_collect_frontier_intents_stream_stdout_override_beats_ambient_env(monke
         stream_stdout_enabled=False,
     )
 
-    assert collected[-1] is False
+    assert collected.stream_stdout_enabled is False
 
 
 def test_resolve_execution_dependencies_stream_stdout_override_beats_resolver():
@@ -2099,31 +2014,22 @@ def test_step_runtime_helper_route_frontier_consequence_path_assistant_shell_pro
     )
     consequences: list[dict] = []
     should_return_early = _route_frontier_consequence_path(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "x"}],
+            execute=lambda *_a, **_k: [],
+            generate=lambda _working: [],
+            config_sources={},
+            already_executed_indices=set(),
+        ),
         frontier={"role": "assistant", "content": "x"},
         consequences=consequences,
-        plan=[{"tool_name": "shell", "args": {"argv": ["echo", "hi"]}}],
-        operator_command=None,
-        operator_commands=[],
-        shell_command=None,
-        shell_argv=None,
-        loose_command="echo hi",
-        loose_command_recovered=True,
-        turn_inert=False,
-        execute=lambda *_a, **_k: [],
-        events=[],
-        working=[{"role": "assistant", "content": "x"}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda _working: [],
+        intents=FrontierIntents(
+            plan=[{"tool_name": "shell", "args": {"argv": ["echo", "hi"]}}],
+            loose_command="echo hi",
+            loose_command_recovered=True,
+        ),
     )
     assert should_return_early is False
     assert consequences == [{"role": "user", "content": "echo hi", "recovered": True}]
@@ -2138,31 +2044,18 @@ def test_step_runtime_helper_route_frontier_consequence_path_assistant_plan():
     consequences: list[dict] = []
 
     should_return_early = _route_frontier_consequence_path(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "x"}],
+            execute=lambda *_a, **_k: [],
+            generate=lambda *_a, **_k: [],
+            config_sources={},
+            already_executed_indices=set(),
+        ),
         frontier={"role": "assistant", "content": "x"},
         consequences=consequences,
-        plan=[{"tool_name": "echo"}],
-        operator_command=None,
-        operator_commands=[],
-        shell_command=None,
-        shell_argv=None,
-        loose_command=None,
-        loose_command_recovered=False,
-        turn_inert=False,
-        execute=lambda *_a, **_k: [],
-        events=[],
-        working=[{"role": "assistant", "content": "x"}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda *_a, **_k: [],
+        intents=FrontierIntents(plan=[{"tool_name": "echo"}]),
     )
 
     assert should_return_early is False
@@ -2173,31 +2066,17 @@ def test_step_runtime_helper_assistant_unsupported_exec_does_not_fall_through():
     consequences: list[dict] = []
 
     should_return_early = _route_frontier_consequence_path(
-        step_mod=SimpleNamespace(),
+        FrontierRunEnv(
+            step_mod=SimpleNamespace(),
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "x"}],
+            execute=lambda *_a, **_k: [],
+            generate=lambda *_a, **_k: [],
+            already_executed_indices=set(),
+        ),
         frontier={"role": "assistant", "content": "```ruby exec\nputs 'hi'\n```"},
         consequences=consequences,
-        plan=None,
-        operator_command=None,
-        operator_commands=[],
-        shell_command=None,
-        shell_argv=None,
-        loose_command=None,
-        loose_command_recovered=False,
-        turn_inert=False,
-        execute=lambda *_a, **_k: [],
-        events=[],
-        working=[{"role": "assistant", "content": "x"}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources=None,
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda *_a, **_k: [],
+        intents=FrontierIntents(),
     )
 
     assert should_return_early is False
@@ -2224,31 +2103,18 @@ def test_step_runtime_helper_assistant_frontier_resolves_multiple_yaml_plans_in_
     consequences: list[dict] = []
 
     should_return_early = _route_frontier_consequence_path(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": content}],
+            execute=lambda *_a, **_k: [],
+            generate=lambda *_a, **_k: [],
+            config_sources={},
+            already_executed_indices=set(),
+        ),
         frontier={"role": "assistant", "content": content},
         consequences=consequences,
-        plan=None,
-        operator_command=None,
-        operator_commands=[],
-        shell_command=None,
-        shell_argv=None,
-        loose_command=None,
-        loose_command_recovered=False,
-        turn_inert=False,
-        execute=lambda *_a, **_k: [],
-        events=[],
-        working=[{"role": "assistant", "content": content}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda *_a, **_k: [],
+        intents=FrontierIntents(),
     )
 
     assert should_return_early is False
@@ -2271,31 +2137,21 @@ def test_step_runtime_helper_assistant_frontier_turn_inert_uses_legacy_plan_bran
     consequences: list[dict] = []
 
     _route_frontier_consequence_path(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "inert"}],
+            execute=lambda *_a, **_k: [],
+            generate=lambda *_a, **_k: [],
+            config_sources={},
+            already_executed_indices=set(),
+        ),
         frontier={"role": "assistant", "content": "inert"},
         consequences=consequences,
-        plan=[{"tool_name": "echo", "args": {"text": "fallback"}}],
-        operator_command=None,
-        operator_commands=[],
-        shell_command=None,
-        shell_argv=None,
-        loose_command=None,
-        loose_command_recovered=False,
-        turn_inert=True,
-        execute=lambda *_a, **_k: [],
-        events=[],
-        working=[{"role": "assistant", "content": "inert"}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda *_a, **_k: [],
+        intents=FrontierIntents(
+            plan=[{"tool_name": "echo", "args": {"text": "fallback"}}],
+            turn_inert=True,
+        ),
     )
 
     assert executed == [[{"tool_name": "echo", "args": {"text": "fallback"}}]]
@@ -2337,32 +2193,24 @@ def test_handle_user_frontier_keeps_step_snapshot_for_later_operator():
     def execute(*_args, **_kwargs):
         return []
     _handle_user_or_control_frontier(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=config,
+            working=[{"role": "user", "content": "frontier"}],
+            execute=execute,
+            generate=lambda *_a, **_k: [],
+            config_sources={},
+            already_executed_indices=set(),
+        ),
         frontier={"role": "user", "content": "/config set extraction.yaml_position any\n/config show"},
         consequences=[],
-        plan=None,
-        operator_command=("config", ["show"]),
-        operator_commands=[
-            ("config", ["set", "extraction.yaml_position", "any"]),
-            ("config", ["show"]),
-        ],
-        shell_command=None,
-        shell_argv=None,
-        turn_inert=False,
-        execute=execute,
-        events=[],
-        working=[{"role": "user", "content": "frontier"}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=config,
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda *_a, **_k: [],
+        intents=FrontierIntents(
+            operator_command=("config", ["show"]),
+            operator_commands=[
+                ("config", ["set", "extraction.yaml_position", "any"]),
+                ("config", ["show"]),
+            ],
+        ),
     )
 
     assert len(seen_configs) == 2
@@ -2418,31 +2266,18 @@ def test_step_runtime_helper_route_frontier_consequence_path_control_without_can
     consequences: list[dict] = []
 
     should_return_early = _route_frontier_consequence_path(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "control", "content": ""}],
+            execute=lambda *_a, **_k: [],
+            generate=lambda *_a, **_k: [],
+            config_sources={},
+            already_executed_indices=set(),
+        ),
         frontier={"role": "control", "content": ""},
         consequences=consequences,
-        plan=None,
-        operator_command=None,
-        operator_commands=[],
-        shell_command=None,
-        shell_argv=None,
-        loose_command=None,
-        loose_command_recovered=False,
-        turn_inert=False,
-        execute=lambda *_a, **_k: [],
-        events=[],
-        working=[{"role": "control", "content": ""}],
-        transcript="",
-        command_cwd=".",
-        previous_command_cwd=None,
-        workspace_mode="strict",
-        workspace_roots=["."],
-        config=OperatorConfig(),
-        config_sources={},
-        already_executed_indices=set(),
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        generate=lambda *_a, **_k: [],
+        intents=FrontierIntents(),
     )
 
     assert should_return_early is False
@@ -2769,18 +2604,16 @@ def test_handle_plan_frontier_helper_auto_stages_assistant_shell_block():
     config = OperatorConfig()
     consequences: list[dict] = []
     _handle_plan_frontier(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=config,
+            working=[{"role": "assistant", "content": "x"}],
+            execute=lambda *_a, **_k: [],
+        ),
         frontier={"role": "assistant", "content": "x"},
         consequences=consequences,
-        working=[{"role": "assistant", "content": "x"}],
-        plan=[{"tool_name": "shell", "args": {"argv": ["echo", "hi"]}}],
-        execute=lambda *_a, **_k: [],
-        command_cwd=".",
-        workspace_mode="strict",
-        workspace_roots=["."],
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        config=config,
+        intents=FrontierIntents(),
+        plan_call=PlanCallContext(plan=[{"tool_name": "shell", "args": {"argv": ["echo", "hi"]}}]),
     )
     assert consequences[0]["role"] == "result"
     assert consequences[1]["role"] == "user"
@@ -2811,18 +2644,18 @@ def test_handle_plan_frontier_prefers_direct_retry_over_heal_reference():
     )
     consequences: list[dict] = []
     _handle_plan_frontier(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "x"}],
+            execute=lambda *_a, **_k: [],
+        ),
         frontier={"role": "assistant", "content": "x"},
         consequences=consequences,
-        working=[{"role": "assistant", "content": "x"}],
-        plan=[{"tool_name": "replace_block", "args": {"path": "x", "search_block": "a", "replacement_block": "b"}}],
-        execute=lambda *_a, **_k: [],
-        command_cwd=".",
-        workspace_mode="strict",
-        workspace_roots=["."],
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        config=OperatorConfig(),
+        intents=FrontierIntents(),
+        plan_call=PlanCallContext(
+            plan=[{"tool_name": "replace_block", "args": {"path": "x", "search_block": "a", "replacement_block": "b"}}],
+        ),
     )
     retry = consequences[-1]
     assert retry["role"] == "user"
@@ -2860,18 +2693,16 @@ def test_handle_plan_frontier_stages_suffix_without_accepting_later_results():
     consequences = []
 
     _handle_plan_frontier(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "x"}],
+            execute=lambda *_a, **_k: [],
+        ),
         frontier={"role": "assistant", "content": "x"},
         consequences=consequences,
-        working=[{"role": "assistant", "content": "x"}],
-        plan=plan,
-        execute=lambda *_a, **_k: [],
-        command_cwd=".",
-        workspace_mode="strict",
-        workspace_roots=["."],
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        config=OperatorConfig(),
+        intents=FrontierIntents(),
+        plan_call=PlanCallContext(plan=plan),
     )
 
     recovery = [node for node in consequences if node.get("role") == "user"]
@@ -2898,18 +2729,16 @@ def test_handle_plan_frontier_keeps_legacy_heal_fallback_for_unclassified_result
     consequences = []
 
     _handle_plan_frontier(
-        step_mod=step_mod,
+        FrontierRunEnv(
+            step_mod=step_mod,
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "x"}],
+            execute=lambda *_a, **_k: [],
+        ),
         frontier={"role": "assistant", "content": "x"},
         consequences=consequences,
-        working=[{"role": "assistant", "content": "x"}],
-        plan=[{"tool_name": "replace_block", "args": {}}],
-        execute=lambda *_a, **_k: [],
-        command_cwd=".",
-        workspace_mode="strict",
-        workspace_roots=["."],
-        env_modifiers={},
-        stream_stdout_enabled=True,
-        config=OperatorConfig(),
+        intents=FrontierIntents(),
+        plan_call=PlanCallContext(plan=[{"tool_name": "replace_block", "args": {}}]),
     )
 
     assert consequences[-1]["content"] == "/heal search_indent=4"

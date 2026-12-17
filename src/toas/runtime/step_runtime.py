@@ -3,8 +3,10 @@ from __future__ import annotations
 import importlib
 import json
 import logging
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import yaml
 
@@ -36,6 +38,71 @@ from .result_nodes import make_result_node, validate_result_node
 logger = logging.getLogger(__name__)
 
 _VIRTUAL_ROOT_SENTINEL_ID = "n0"
+
+
+@dataclass(frozen=True)
+class FrontierIntents:
+    """Extracted frontier directives and runtime execution flags."""
+
+    turn_inert: bool = False
+    plan: Any = None
+    operator_command: tuple[str, list[str]] | None = None
+    operator_commands: list[tuple[str, list[str]]] = field(default_factory=list)
+    shell_command: str | None = None
+    shell_argv: list[str] | None = None
+    loose_command: str | None = None
+    loose_command_recovered: bool = False
+    env_modifiers: dict[str, Any] = field(default_factory=dict)
+    stream_stdout_enabled: bool = True
+
+
+@dataclass(frozen=True)
+class CommandWorkspaceState:
+    """Current command working directory and workspace boundary state."""
+
+    command_cwd: str = "."
+    previous_command_cwd: str | None = None
+    workspace_mode: str = "strict"
+    workspace_roots: list[str] = field(default_factory=lambda: ["."])
+
+    def with_updates(
+        self,
+        *,
+        context_update: dict[str, Any] | None = None,
+        workspace_update: dict[str, Any] | None = None,
+    ) -> CommandWorkspaceState:
+        return CommandWorkspaceState(
+            command_cwd=context_update["cwd"] if context_update else self.command_cwd,
+            previous_command_cwd=context_update.get("previous_cwd") if context_update else self.previous_command_cwd,
+            workspace_mode=workspace_update["mode"] if workspace_update else self.workspace_mode,
+            workspace_roots=workspace_update["roots"] if workspace_update else self.workspace_roots,
+        )
+
+
+@dataclass(frozen=True)
+class FrontierRunEnv:
+    """Shared runtime dependencies and branch state for frontier execution."""
+
+    step_mod: Any
+    config: Any
+    events: list[dict] = field(default_factory=list)
+    working: list[dict] = field(default_factory=list)
+    transcript: str = ""
+    execute: Any = None
+    generate: Any = None
+    config_sources: dict[str, str] | None = None
+    already_executed_indices: Any = None
+    workspace: CommandWorkspaceState = field(default_factory=CommandWorkspaceState)
+
+
+@dataclass(frozen=True)
+class PlanCallContext:
+    """Per-plan execution metadata for assistant or staged plan blocks."""
+
+    plan: Any
+    action_plan: ActionPlan | None = None
+    plan_index: int = 0
+    following_candidates: list[dict] | None = None
 
 
 def _append_frontier_debug(record: dict) -> None:
@@ -153,7 +220,14 @@ def _apply_live_config_update(*, config, baseline_config, overrides: dict, updat
     return apply_overrides(config, update), merged
 
 
-def _collect_frontier_intents(*, step_mod, frontier, working, config, stream_stdout_enabled: bool | None = None):
+def _collect_frontier_intents(
+    *,
+    step_mod,
+    frontier,
+    working,
+    config,
+    stream_stdout_enabled: bool | None = None,
+) -> FrontierIntents:
     turn_inert = frontier.get("role") == "user" and step_mod._has_turn_header_inert_directive(frontier["content"])
     plan, _ = step_mod.extract_plan_with_status(
         frontier["content"],
@@ -199,17 +273,17 @@ def _collect_frontier_intents(*, step_mod, frontier, working, config, stream_std
         resolved_stream_stdout_enabled = resolve_stream(config, env_modifiers)
     else:
         resolved_stream_stdout_enabled = config.runtime.streaming_mode == "enabled"
-    return (
-        turn_inert,
-        plan,
-        operator_command,
-        operator_commands,
-        shell_command,
-        shell_argv,
-        loose_command,
-        loose_command_recovered,
-        env_modifiers,
-        resolved_stream_stdout_enabled,
+    return FrontierIntents(
+        turn_inert=turn_inert,
+        plan=plan,
+        operator_command=operator_command,
+        operator_commands=operator_commands,
+        shell_command=shell_command,
+        shell_argv=shell_argv,
+        loose_command=loose_command,
+        loose_command_recovered=loose_command_recovered,
+        env_modifiers=env_modifiers,
+        stream_stdout_enabled=resolved_stream_stdout_enabled,
     )
 
 
@@ -265,102 +339,95 @@ def _action_plan_from_candidate(*, candidate: dict, frontier: dict) -> ActionPla
     )
 
 
-def _run_user_intent_candidate(  # noqa: PLR0913
+def _append_candidate_nodes(
+    consequences: list[dict],
+    nodes: list[dict],
     *,
     candidate: dict,
-    frontier_role: str,
-    step_mod,
+    record_execution: bool,
+) -> None:
+    appended_nodes: list[dict] = []
+    for node in nodes:
+        if isinstance(node, dict) and node.get("role") == "result":
+            validate_result_node(node)
+        if isinstance(node, dict) and candidate["total"] > 1:
+            node["intent_execution"] = {
+                "id": candidate["intent_id"],
+                "kind": candidate["kind"],
+                "order": candidate["order"],
+                "total": candidate["total"],
+            }
+        if isinstance(node, dict) and node.get("role") == "result" and (
+            candidate["total"] > 1 or record_execution
+        ):
+            node["_executed_intent"] = candidate
+        appended_nodes.append(node)
+    consequences.extend(appended_nodes)
+
+
+def _run_user_intent_candidate(
+    env: FrontierRunEnv,
+    *,
+    candidate: dict,
+    frontier: dict,
     consequences: list[dict],
-    execute,
-    events: list[dict],
-    working: list[dict],
-    transcript: str,
-    command_cwd: str,
-    previous_command_cwd,
-    workspace_mode: str,
-    workspace_roots: list[str],
-    config,
-    config_sources: dict[str, str] | None,
-    already_executed_indices,
-    env_modifiers: dict,
-    stream_stdout_enabled: bool = True,
-    frontier_content: str = "",
-    generate=None,
+    intents: FrontierIntents,
     record_execution: bool = False,
 ) -> None:
     kind = candidate["kind"]
-    position = candidate.get("position")
-    if kind == "operator" and position is not None and any(
-        overlay.start() < position < overlay.end() for overlay in POLICY_OVERLAY_RE.finditer(frontier_content)
-    ):
-        candidate = {**candidate, "policy_overlay": True}
-        record_execution = True
-
-    def _append_nodes(nodes: list[dict]) -> None:
-        appended_nodes: list[dict] = []
-        for node in nodes:
-            if isinstance(node, dict) and node.get("role") == "result":
-                validate_result_node(node)
-            if isinstance(node, dict) and candidate["total"] > 1:
-                node["intent_execution"] = {
-                    "id": candidate["intent_id"],
-                    "kind": candidate["kind"],
-                    "order": candidate["order"],
-                    "total": candidate["total"],
-                }
-            if isinstance(node, dict) and node.get("role") == "result" and (
-                candidate["total"] > 1 or record_execution
-            ):
-                node["_executed_intent"] = candidate
-            appended_nodes.append(node)
-        consequences.extend(appended_nodes)
-
+    frontier_role = frontier["role"]
+    frontier_content = frontier.get("content", "")
     if kind == "operator":
+        position = candidate.get("position")
+        if position is not None and any(
+            overlay.start() < position < overlay.end() for overlay in POLICY_OVERLAY_RE.finditer(frontier_content)
+        ):
+            candidate = {**candidate, "policy_overlay": True}
+            record_execution = True
         command, args = candidate["value"]
         try:
-            _append_nodes(
-                step_mod._execute_operator_command(
-                    command,
-                    args,
-                    execute=execute,
-                    generate=generate,
-                    events=events,
-                    working=working,
-                    transcript=transcript,
-                    command_cwd=command_cwd,
-                    previous_command_cwd=previous_command_cwd,
-                    workspace_mode=workspace_mode,
-                    workspace_roots=workspace_roots,
-                    config=config,
-                    config_sources=config_sources,
-                    already_executed_indices=already_executed_indices,
-                )
+            nodes = env.step_mod._execute_operator_command(
+                command,
+                args,
+                execute=env.execute,
+                generate=env.generate,
+                events=env.events,
+                working=env.working,
+                transcript=env.transcript,
+                command_cwd=env.workspace.command_cwd,
+                previous_command_cwd=env.workspace.previous_command_cwd,
+                workspace_mode=env.workspace.workspace_mode,
+                workspace_roots=env.workspace.workspace_roots,
+                config=env.config,
+                config_sources=env.config_sources,
+                already_executed_indices=env.already_executed_indices,
             )
         except (RuntimeError, ValueError) as exc:
-            _append_nodes([
+            nodes = [
                 make_result_node(
                     f"[ERROR] /{command}: {exc}",
                     origin_role=frontier_role,
                     origin_kind="slash_command",
                 )
-            ])
+            ]
+        _append_candidate_nodes(consequences, nodes, candidate=candidate, record_execution=record_execution)
         return
     if kind == "plan":
         plan = candidate["value"]
-        results = step_mod._execute_plan_for_frontier(
-            working,
+        results = env.step_mod._execute_plan_for_frontier(
+            env.working,
             plan,
             frontier_role="user",
-            execute=execute,
-            command_cwd=command_cwd,
-            workspace_mode=workspace_mode,
-            workspace_roots=workspace_roots,
-            env_modifiers=env_modifiers,
-            stream_stdout_enabled=stream_stdout_enabled,
+            execute=env.execute,
+            command_cwd=env.workspace.command_cwd,
+            workspace_mode=env.workspace.workspace_mode,
+            workspace_roots=env.workspace.workspace_roots,
+            env_modifiers=intents.env_modifiers,
+            stream_stdout_enabled=intents.stream_stdout_enabled,
         )
-        _append_nodes(results)
+        _append_candidate_nodes(consequences, results, candidate=candidate, record_execution=record_execution)
         _append_plan_recovery_consequence(
-            step_mod=step_mod,
+            step_mod=env.step_mod,
             consequences=consequences,
             plan=plan,
             results=results,
@@ -370,48 +437,43 @@ def _run_user_intent_candidate(  # noqa: PLR0913
         return
     if kind == "shell":
         try:
-            _append_nodes(
-                step_mod._execute_user_shell(
-                    candidate["value"],
-                    shell_script=True,
-                    origin_role=frontier_role,
-                    base_cwd=command_cwd,
-                    env_modifiers=env_modifiers,
-                    stream_stdout_enabled=stream_stdout_enabled,
-                )
+            nodes = env.step_mod._execute_user_shell(
+                candidate["value"],
+                shell_script=True,
+                origin_role=frontier_role,
+                base_cwd=env.workspace.command_cwd,
+                env_modifiers=intents.env_modifiers,
+                stream_stdout_enabled=intents.stream_stdout_enabled,
             )
         except RuntimeError as exc:
             detail = str(exc)
-            payload = {
-                "tool_name": "exec",
-                "ok": False,
-                "summary": detail,
-                "error": detail,
-            }
-            _append_nodes(
-                [
-                    make_result_node(
-                        f"[ERROR] exec: {detail}",
-                        origin_role=frontier_role,
-                        origin_kind="user_shell",
-                        payload=payload,
-                    )
-                ]
-            )
+            nodes = [
+                make_result_node(
+                    f"[ERROR] exec: {detail}",
+                    origin_role=frontier_role,
+                    origin_kind="user_shell",
+                    payload={
+                        "tool_name": "exec",
+                        "ok": False,
+                        "summary": detail,
+                        "error": detail,
+                    },
+                )
+            ]
+        _append_candidate_nodes(consequences, nodes, candidate=candidate, record_execution=record_execution)
         return
     if kind == "unsupported_exec":
         language = candidate["value"].get("language") or "unknown"
         reason = candidate["value"].get("reason") or "unsupported executable fence"
-        _append_nodes(
-            [
-                make_result_node(
-                    f"[ERROR] executable fence `{language} exec`: {reason}",
-                    origin_role=frontier_role,
-                    origin_kind="tool_call",
-                    payload={"ok": False, "error": reason},
-                )
-            ]
-        )
+        nodes = [
+            make_result_node(
+                f"[ERROR] executable fence `{language} exec`: {reason}",
+                origin_role=frontier_role,
+                origin_kind="tool_call",
+                payload={"ok": False, "error": reason},
+            )
+        ]
+        _append_candidate_nodes(consequences, nodes, candidate=candidate, record_execution=record_execution)
         return
     raise RuntimeError(f"unknown user intent candidate kind: {kind}")
 
@@ -804,81 +866,37 @@ def _map_lcp_index_to_lineage_boundary_index(
     return lcp_index - 1
 
 
-def _execute_frontier_consequences(  # noqa: PLR0913
+def _execute_frontier_consequences(
+    env: FrontierRunEnv,
     *,
-    step_mod,
-    events: list[dict],
-    working: list[dict],
-    transcript: str,
-    execute,
-    generate,
-    command_cwd: str,
-    previous_command_cwd,
-    workspace_mode: str,
-    workspace_roots: list[str],
-    config,
-    config_sources: dict[str, str] | None,
-    already_executed_indices,
     stream_stdout_enabled: bool | None = None,
     preview: bool = False,
 ):
     consequences: list[dict] = []
     should_return_early = False
-    if not working:
+    if not env.working:
         return consequences, should_return_early
-    frontier = working[-1]
-    (
-        turn_inert,
-        plan,
-        operator_command,
-        operator_commands,
-        shell_command,
-        shell_argv,
-        loose_command,
-        loose_command_recovered,
-        env_modifiers,
-        stream_stdout_enabled,
-    ) = _collect_frontier_intents(
-        step_mod=step_mod,
+    frontier = env.working[-1]
+    intents = _collect_frontier_intents(
+        step_mod=env.step_mod,
         frontier=frontier,
-        working=working,
-        config=config,
+        working=env.working,
+        config=env.config,
         stream_stdout_enabled=stream_stdout_enabled,
     )
     from .shell_runtime import active_shell_runtime
 
-    with active_shell_runtime(config.runtime.shell_runtime), active_spill_policy(config.spill):
+    with active_shell_runtime(env.config.runtime.shell_runtime), active_spill_policy(env.config.spill):
         should_return_early = _route_frontier_consequence_path(
-            step_mod=step_mod,
+            env,
             frontier=frontier,
             consequences=consequences,
-            plan=plan,
-            operator_command=operator_command,
-            operator_commands=operator_commands,
-            shell_command=shell_command,
-            shell_argv=shell_argv,
-            loose_command=loose_command,
-            loose_command_recovered=loose_command_recovered,
-            turn_inert=turn_inert,
-            execute=execute,
-            events=events,
-            working=working,
-            transcript=transcript,
-            command_cwd=command_cwd,
-            previous_command_cwd=previous_command_cwd,
-            workspace_mode=workspace_mode,
-            workspace_roots=workspace_roots,
-            config=config,
-            config_sources=config_sources,
-            already_executed_indices=already_executed_indices,
-            env_modifiers=env_modifiers,
-            stream_stdout_enabled=stream_stdout_enabled,
-            generate=generate,
+            intents=intents,
             preview=preview,
         )
-    diagnostic_notice = (config_sources or {}).get("__diagnostics__")
+    diagnostic_notice = (env.config_sources or {}).get("__diagnostics__")
     if diagnostic_notice and not _has_config_diagnostic(
-        working=working, consequences=consequences, signature=diagnostic_notice
+        working=env.working, consequences=consequences, signature=diagnostic_notice
     ):
         consequences.append(
             _build_config_diagnostic_warning_node(diagnostic_notice, frontier=frontier)
@@ -943,65 +961,35 @@ def _working_with_transcript_tail_frontier(
     return reconstructed_working[:-1] + [transcript_tail]
 
 
-def _route_frontier_consequence_path(  # noqa: PLR0913
+def _route_frontier_consequence_path(
+    env: FrontierRunEnv,
     *,
-    step_mod,
     frontier: dict,
     consequences: list[dict],
-    plan,
-    operator_command,
-    operator_commands,
-    shell_command,
-    shell_argv,
-    loose_command,
-    loose_command_recovered: bool,
-    turn_inert: bool,
-    execute,
-    events: list[dict],
-    working: list[dict],
-    transcript: str,
-    command_cwd: str,
-    previous_command_cwd,
-    workspace_mode: str,
-    workspace_roots: list[str],
-    config,
-    config_sources: dict[str, str] | None,
-    already_executed_indices,
-    env_modifiers,
-    stream_stdout_enabled: bool,
-    generate,
+    intents: FrontierIntents,
     preview: bool = False,
 ) -> bool:
     if preview and frontier["role"] not in {"user", "control"}:
         return False
-    if _should_project_assistant_single_shell(step_mod=step_mod, frontier=frontier, loose_command=loose_command, plan=plan):
-        consequences.append(step_mod._assistant_loose_command_projection(loose_command, recovered=loose_command_recovered))
+    if _should_project_assistant_single_shell(
+        step_mod=env.step_mod,
+        frontier=frontier,
+        loose_command=intents.loose_command,
+        plan=intents.plan,
+    ):
+        consequences.append(
+            env.step_mod._assistant_loose_command_projection(
+                intents.loose_command,
+                recovered=intents.loose_command_recovered,
+            )
+        )
         return False
     if frontier["role"] in {"user", "control"}:
         should_return_early = _handle_user_or_control_frontier(
-            step_mod=step_mod,
+            env,
             frontier=frontier,
             consequences=consequences,
-            plan=plan,
-            operator_command=operator_command,
-            operator_commands=operator_commands,
-            shell_command=shell_command,
-            shell_argv=shell_argv,
-            turn_inert=turn_inert,
-            execute=execute,
-            events=events,
-            working=working,
-            transcript=transcript,
-            command_cwd=command_cwd,
-            previous_command_cwd=previous_command_cwd,
-            workspace_mode=workspace_mode,
-            workspace_roots=workspace_roots,
-            config=config,
-            config_sources=config_sources,
-            already_executed_indices=already_executed_indices,
-            env_modifiers=env_modifiers,
-            stream_stdout_enabled=stream_stdout_enabled,
-            generate=generate,
+            intents=intents,
             preview=preview,
         )
         if _should_return_after_user_or_control(consequences):
@@ -1009,9 +997,9 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
         return False
     assistant_candidates = _select_assistant_plan_candidates(
         content=frontier["content"],
-        plan=plan,
-        yaml_position=config.extraction.yaml_position,
-    ) if frontier["role"] == "assistant" and not turn_inert else []
+        plan=intents.plan,
+        yaml_position=env.config.extraction.yaml_position,
+    ) if frontier["role"] == "assistant" and not intents.turn_inert else []
     if assistant_candidates:
         unsupported = [candidate for candidate in assistant_candidates if candidate["kind"] == "unsupported_exec"]
         for candidate in unsupported:
@@ -1029,48 +1017,36 @@ def _route_frontier_consequence_path(  # noqa: PLR0913
             return False
         for plan_index, candidate in enumerate(assistant_candidates):
             if _handle_plan_frontier(
-                step_mod=step_mod,
+                env,
                 frontier=frontier,
                 consequences=consequences,
-                working=working,
-                plan=candidate["value"],
-                action_plan=_action_plan_from_candidate(candidate=candidate, frontier=frontier),
-                plan_index=plan_index,
-                following_candidates=(
-                    assistant_candidates[plan_index + 1 :] if candidate.get("toolset", "toas") is None else None
+                intents=intents,
+                plan_call=PlanCallContext(
+                    plan=candidate["value"],
+                    action_plan=_action_plan_from_candidate(candidate=candidate, frontier=frontier),
+                    plan_index=plan_index,
+                    following_candidates=(
+                        assistant_candidates[plan_index + 1 :] if candidate.get("toolset", "toas") is None else None
+                    ),
                 ),
-                execute=execute,
-                command_cwd=command_cwd,
-                workspace_mode=workspace_mode,
-                workspace_roots=workspace_roots,
-                env_modifiers=env_modifiers,
-                stream_stdout_enabled=stream_stdout_enabled,
-                config=config,
             ):
                 break
         return False
-    if plan is not None:
+    if intents.plan is not None:
         _handle_plan_frontier(
-            step_mod=step_mod,
+            env,
             frontier=frontier,
             consequences=consequences,
-            working=working,
-            plan=plan,
-            execute=execute,
-            command_cwd=command_cwd,
-            workspace_mode=workspace_mode,
-            workspace_roots=workspace_roots,
-            env_modifiers=env_modifiers,
-            stream_stdout_enabled=stream_stdout_enabled,
-            config=config,
+            intents=intents,
+            plan_call=PlanCallContext(plan=intents.plan),
         )
         return False
     if frontier["role"] == "assistant":
         consequences.append(
             _handle_assistant_non_plan_frontier(
-                step_mod=step_mod,
-                loose_command=loose_command,
-                loose_command_recovered=loose_command_recovered,
+                step_mod=env.step_mod,
+                loose_command=intents.loose_command,
+                loose_command_recovered=intents.loose_command_recovered,
             )
         )
     return False
@@ -1089,44 +1065,33 @@ def _should_return_after_user_or_control(consequences: list[dict]) -> bool:
     return bool(consequences)
 
 
-def _handle_plan_frontier(  # noqa: PLR0913
+def _handle_plan_frontier(
+    env: FrontierRunEnv,
     *,
-    step_mod,
     frontier: dict,
     consequences: list[dict],
-    working: list[dict],
-    plan,
-    execute,
-    command_cwd: str,
-    workspace_mode: str,
-    workspace_roots: list[str],
-    env_modifiers,
-    stream_stdout_enabled: bool,
-    config,
-    action_plan: ActionPlan | None = None,
-    plan_index: int = 0,
-    following_candidates: list[dict] | None = None,
+    intents: FrontierIntents,
+    plan_call: PlanCallContext,
 ) -> bool:
-    authored_plan = plan
-    if action_plan is not None:
-        plan = action_plan.as_normalized_plan()
-    results = _execute_plan_frontier_results(
-        step_mod=step_mod,
-        working=working,
-        plan=plan,
+    authored_plan = plan_call.plan
+    action_plan = plan_call.action_plan
+    plan = action_plan.as_normalized_plan() if action_plan is not None else authored_plan
+    results = env.step_mod._execute_plan_for_frontier(
+        env.working,
+        plan,
         frontier_role=frontier["role"],
-        execute=execute,
-        command_cwd=command_cwd,
-        workspace_mode=workspace_mode,
-        workspace_roots=workspace_roots,
-        env_modifiers=env_modifiers,
-        stream_stdout_enabled=stream_stdout_enabled,
+        execute=env.execute,
+        command_cwd=env.workspace.command_cwd,
+        workspace_mode=env.workspace.workspace_mode,
+        workspace_roots=env.workspace.workspace_roots,
+        env_modifiers=intents.env_modifiers,
+        stream_stdout_enabled=intents.stream_stdout_enabled,
     )
     _append_plan_frontier_results(consequences=consequences, results=results)
     for node in results:
         payload = node.get("payload")
         if isinstance(payload, dict) and "grant_denial" in payload:
-            payload["grant_denial"]["plan_index"] = plan_index
+            payload["grant_denial"]["plan_index"] = plan_call.plan_index
             return True
     failed_index = _failed_result_index(results)
     authorization_denied = (
@@ -1142,14 +1107,13 @@ def _handle_plan_frontier(  # noqa: PLR0913
     ):
         bash_denial = True
         retry_content = _authored_bash_retry(frontier_content, action_plan.source, authored_plan)
-    if following_candidates and authorization_denied:
+    if plan_call.following_candidates and authorization_denied:
         # Later candidates belong to the same authored turn. Give recovery
         # their requests without executing them or replaying a completed fence.
-        forward_plan = [call for candidate in following_candidates for call in candidate["value"]]
         _append_plan_recovery_consequence(
-            step_mod=step_mod,
+            step_mod=env.step_mod,
             consequences=consequences,
-            plan=[*plan, *forward_plan],
+            plan=[*plan, *(call for cand in plan_call.following_candidates for call in cand["value"])],
             results=results,
             frontier_content=frontier_content,
             retry_content=retry_content,
@@ -1158,13 +1122,13 @@ def _handle_plan_frontier(  # noqa: PLR0913
     assistant_shell_authorization = (
         frontier["role"] == "assistant"
         and len(plan) == 1
-        and step_mod._plan_contains_shell(plan)
-        and step_mod._assistant_results_include_shell_block(results)
+        and env.step_mod._plan_contains_shell(plan)
+        and env.step_mod._assistant_results_include_shell_block(results)
     )
     recovery_staged = False
-    if not assistant_shell_authorization or (bash_denial and config.extraction.shell_staging == "auto"):
+    if not assistant_shell_authorization or (bash_denial and env.config.extraction.shell_staging == "auto"):
         recovery_staged = _append_plan_recovery_consequence(
-            step_mod=step_mod,
+            step_mod=env.step_mod,
             consequences=consequences,
             plan=plan,
             results=results,
@@ -1178,47 +1142,21 @@ def _handle_plan_frontier(  # noqa: PLR0913
     if repair_frontier is not None:
         consequences.append(repair_frontier)
     if _should_auto_stage_assistant_shell_block(
-        step_mod=step_mod,
+        step_mod=env.step_mod,
         frontier_role=frontier["role"],
         plan=plan,
         results=results,
-        config=config,
+        config=env.config,
     ):
-        consequences.append(_build_assistant_auto_staged_plan(step_mod=step_mod, plan=plan, config=config))
+        consequences.append(_build_assistant_auto_staged_plan(step_mod=env.step_mod, plan=plan, config=env.config))
     # A language fence runs as its own plan. Carry a completed failure's
     # stop boundary across the later candidates in the same assistant turn.
     return bool(
-        following_candidates
+        plan_call.following_candidates
         and failed_index is not None
         and _is_completed_shell_result(results[failed_index])
         and results[failed_index]["payload"]["exit_code"] != 0
         and not authored_plan[failed_index].get("continue_on_error")
-    )
-
-
-def _execute_plan_frontier_results(  # noqa: PLR0913
-    *,
-    step_mod,
-    working: list[dict],
-    plan,
-    frontier_role: str,
-    execute,
-    command_cwd: str,
-    workspace_mode: str,
-    workspace_roots: list[str],
-    env_modifiers,
-    stream_stdout_enabled: bool,
-) -> list[dict]:
-    return step_mod._execute_plan_for_frontier(
-        working,
-        plan,
-        frontier_role=frontier_role,
-        execute=execute,
-        command_cwd=command_cwd,
-        workspace_mode=workspace_mode,
-        workspace_roots=workspace_roots,
-        env_modifiers=env_modifiers,
-        stream_stdout_enabled=stream_stdout_enabled,
     )
 
 
@@ -1456,73 +1394,39 @@ def _mixed_turn_retry_content(*, content: str, candidate: dict, failed_index: in
     return "\n\n".join(part for part in (remaining_plan, suffix) if part)
 
 
-def _handle_user_or_control_frontier(  # noqa: PLR0913
+def _handle_user_or_control_frontier(
+    env: FrontierRunEnv,
     *,
-    step_mod,
     frontier: dict,
     consequences: list[dict],
-    plan,
-    operator_command,
-    operator_commands,
-    shell_command,
-    shell_argv,
-    turn_inert: bool,
-    execute,
-    events: list[dict],
-    working: list[dict],
-    transcript: str,
-    command_cwd: str,
-    previous_command_cwd,
-    workspace_mode: str,
-    workspace_roots: list[str],
-    config,
-    config_sources: dict[str, str] | None,
-    already_executed_indices,
-    env_modifiers,
-    stream_stdout_enabled: bool,
-    generate,
+    intents: FrontierIntents,
     preview: bool = False,
 ) -> bool:
     candidates = _select_user_intent_candidates(
         content=frontier["content"],
-        plan=plan,
-        operator_command=operator_command,
-        shell_command=shell_command,
-        shell_argv=shell_argv,
-        yaml_position=config.extraction.yaml_position,
-        include_plan_candidates=not turn_inert,
-        operator_commands=operator_commands,
+        plan=intents.plan,
+        operator_command=intents.operator_command,
+        shell_command=intents.shell_command,
+        shell_argv=intents.shell_argv,
+        yaml_position=env.config.extraction.yaml_position,
+        include_plan_candidates=not intents.turn_inert,
+        operator_commands=intents.operator_commands,
     )
     if preview and not all(_allows_generation_preview(candidate) for candidate in candidates):
         return False
-    kinds = {candidate["kind"] for candidate in candidates}
     retry = (frontier.get("provenance") or {}).get("mixed_turn_retry")
-    recover_on_failure = retry or (len(candidates) > 1 and kinds != {"shell"})
+    recover_on_failure = retry or (len(candidates) > 1 and {c["kind"] for c in candidates} != {"shell"})
     if recover_on_failure and "id" not in frontier:
         frontier.setdefault("metadata", {})["execution_requires_evidence"] = True
     for candidate in candidates:
         consequence_start = len(consequences)
-        with active_spill_policy(config.spill):
+        with active_spill_policy(env.config.spill):
             _run_user_intent_candidate(
+                env,
                 candidate=candidate,
-                frontier_role=frontier["role"],
-                step_mod=step_mod,
+                frontier=frontier,
                 consequences=consequences,
-                execute=execute,
-                events=events,
-                working=working,
-                transcript=transcript,
-                command_cwd=command_cwd,
-                previous_command_cwd=previous_command_cwd,
-                workspace_mode=workspace_mode,
-                workspace_roots=workspace_roots,
-                config=config,
-                config_sources=config_sources,
-                already_executed_indices=already_executed_indices,
-                env_modifiers=env_modifiers,
-                stream_stdout_enabled=stream_stdout_enabled,
-                frontier_content=frontier["content"],
-                generate=generate,
+                intents=intents,
                 record_execution=bool(retry),
             )
         emitted = consequences[consequence_start:]
@@ -1548,21 +1452,22 @@ def _handle_user_or_control_frontier(  # noqa: PLR0913
             })
             break
         for node in emitted:
-            if isinstance(node, dict):
-                if context_update := node.get("context_update"):
-                    command_cwd = context_update["cwd"]
-                    previous_command_cwd = context_update.get("previous_cwd")
-                if workspace_update := node.get("workspace_update"):
-                    workspace_mode = workspace_update["mode"]
-                    workspace_roots = workspace_update["roots"]
+            if isinstance(node, dict) and (node.get("context_update") or node.get("workspace_update")):
+                env = replace(
+                    env,
+                    workspace=env.workspace.with_updates(
+                        context_update=node.get("context_update"),
+                        workspace_update=node.get("workspace_update"),
+                    ),
+                )
     return _handle_user_generation_fallback(
-        step_mod=step_mod,
+        step_mod=env.step_mod,
         frontier=frontier,
         consequences=consequences,
         candidates=candidates,
-        working=working,
-        config=config,
-        generate=generate,
+        working=env.working,
+        config=env.config,
+        generate=env.generate,
     )
 
 
@@ -1823,19 +1728,23 @@ def run_step(  # noqa: PLR0913
         _provenance_env_for_working(persisted_prefix, session_path=session_path, events_path=events_path)
     ):
         consequences, should_return_early = _execute_frontier_consequences(
-            step_mod=step_mod,
-            events=durable_events,
-            working=handoff.working_for_frontier,
-            transcript=transcript,
-            execute=execute,
-            generate=generate,
-            command_cwd=command_cwd,
-            previous_command_cwd=previous_command_cwd,
-            workspace_mode=workspace_mode,
-            workspace_roots=workspace_roots,
-            config=config,
-            config_sources=config_sources,
-            already_executed_indices=already_executed_indices,
+            FrontierRunEnv(
+                step_mod=step_mod,
+                events=durable_events,
+                working=handoff.working_for_frontier,
+                transcript=transcript,
+                execute=execute,
+                generate=generate,
+                config=config,
+                config_sources=config_sources,
+                already_executed_indices=already_executed_indices,
+                workspace=CommandWorkspaceState(
+                    command_cwd=command_cwd,
+                    previous_command_cwd=previous_command_cwd,
+                    workspace_mode=workspace_mode,
+                    workspace_roots=workspace_roots,
+                ),
+            ),
             stream_stdout_enabled=stream_stdout_enabled,
             preview=preview,
         )
@@ -2061,28 +1970,17 @@ def _decorate_step_telemetry(
 def _frontier_has_callable_intent(*, step_mod, frontier: dict | None, working: list[dict], config) -> bool:
     if not isinstance(frontier, dict):
         return False
-    (
-        turn_inert,
-        plan,
-        operator_command,
-        _operator_commands,
-        shell_command,
-        shell_argv,
-        loose_command,
-        _loose_command_recovered,
-        _env_modifiers,
-        _stream_stdout_enabled,
-    ) = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=working, config=config)
+    intents = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=working, config=config)
     return any(
         (
-            plan is not None,
-            operator_command is not None,
-            shell_command is not None,
-            shell_argv is not None,
-            loose_command is not None,
-            not turn_inert and frontier.get("role") == "assistant" and _select_assistant_plan_candidates(
+            intents.plan is not None,
+            intents.operator_command is not None,
+            intents.shell_command is not None,
+            intents.shell_argv is not None,
+            intents.loose_command is not None,
+            not intents.turn_inert and frontier.get("role") == "assistant" and _select_assistant_plan_candidates(
                 content=frontier["content"],
-                plan=plan,
+                plan=intents.plan,
                 yaml_position=config.extraction.yaml_position,
             ),
         )

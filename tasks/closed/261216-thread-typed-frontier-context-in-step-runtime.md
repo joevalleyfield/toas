@@ -33,17 +33,17 @@ call chain, ending in a 1:1 pass-through wrapper around
 
 ## In Scope
 
-- [ ] Replace `_collect_frontier_intents`'s 10-tuple return with a frozen
+- [x] Replace `_collect_frontier_intents`'s 10-tuple return with a frozen
   `FrontierIntents` dataclass and update callers (`step_runtime.py`,
   `channel_step.py`, and `tests/test_runtime_step_runtime.py`).
-- [ ] Introduce concern-grouped typed dataclasses (`CommandWorkspaceState` and
+- [x] Introduce concern-grouped typed dataclasses (`CommandWorkspaceState` and
   `FrontierRunEnv`, keeping each class `<= 10` attributes) and thread them across
   `_execute_frontier_consequences`, `_route_frontier_consequence_path`,
   `_handle_user_or_control_frontier`, `_run_user_intent_candidate`, and
   `_handle_plan_frontier`.
-- [ ] Delete the 1:1 `_execute_plan_frontier_results` pass-through wrapper and
+- [x] Delete the 1:1 `_execute_plan_frontier_results` pass-through wrapper and
   call `step_mod._execute_plan_for_frontier` directly.
-- [ ] Lower design-metric ceilings via `scripts/check_metrics.py --update-ratchet`.
+- [x] Lower design-metric ceilings via `scripts/check_metrics.py --update-ratchet`.
 
 ## Out of Scope
 
@@ -58,3 +58,15 @@ call chain, ending in a 1:1 pass-through wrapper around
    workboard check, and updated Pylint metric ratchet with reduced total debt).
 2. Real `toas step` CLI replay verifies `/cd` / `/workspace` context updates,
    callable plan execution, and durable `events.jsonl` records on the live path.
+
+## Resolution
+
+- Replaced `_collect_frontier_intents`'s untyped 10-tuple return with the frozen `FrontierIntents` dataclass and updated `src/toas/runtime/step_runtime.py`, `src/toas/runtime/channel_step.py` (removing `signals[0..9]` indexing), and `tests/test_runtime_step_runtime.py`.
+- Introduced `CommandWorkspaceState` (with `.with_updates(...)`), `FrontierRunEnv` (10 attributes), and `PlanCallContext` in `src/toas/runtime/step_runtime.py` and threaded them across `_execute_frontier_consequences`, `_route_frontier_consequence_path`, `_handle_user_or_control_frontier`, `_run_user_intent_candidate` (extracting `_append_candidate_nodes`), and `_handle_plan_frontier`, keeping all updated helpers `<= 6` arguments.
+- Deleted the 1:1 `_execute_plan_frontier_results` pass-through wrapper and called `env.step_mod._execute_plan_for_frontier` directly.
+- Updated `scripts/metrics_baseline.json` via `scripts/check_metrics.py --update-ratchet` (10 entries removed, 3 lowered, total debt reduced from `484.99` to `467.27`).
+- Verified live `toas step` CLI replay with `/workspace add`, `/cd`, and `read_file` plan execution and durable `.toas/events.jsonl` records (`command_request`/`command_result`, `tool_request`/`tool_result`, `command_context`, `workspace_scope`), followed by full `./scripts/check.sh`.
+
+## Release Note
+
+Threaded typed frontier context (`FrontierIntents`, `CommandWorkspaceState`, `FrontierRunEnv`, and `PlanCallContext`) across `step_runtime.py` and `channel_step.py` and removed `_execute_plan_frontier_results`, eliminating untyped tuple/argument plumbing and reducing codebase design-metric debt while preserving all `run_step` and operator semantics.
