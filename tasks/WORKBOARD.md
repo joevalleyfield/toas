@@ -9,21 +9,25 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Closed [state stream artifact capture](closed/261216-state-stream-artifact-capture.md).
-  State-step now records the artifacts written by the shell executor. Previously
-  an approved pending script could append a rendered summary to stdout and
-  point stderr at an empty spill. Fresh CLI replays verified both append
-  directions, file overwrite, durable descriptors, and artifact contents in
-  the next request preview.
-- **Next queued slice:** Check the live callers of pending-batch and
-  user-consolidation failure handling in `src/toas/runtime/state_step.py`.
-  Share error normalization and journaling where the callers need the same
-  contract. Preserve their execution authority, progress, and record order.
-  If the overlap is limited to inactive paths, choose a bounded slice in
-  `step_runtime.py` with a normal entry point.
-- **Design-metric debt burn-down (pre-release gate):** Release review is below
-  threshold since `0.0.7.0`. This slice reduced total debt from `487.95` to
-  `484.99`. The release gate needs `10.21` more points to reach `474.78`.
+- **Current triage:** Closed [typed frontier context in step_runtime](closed/261216-thread-typed-frontier-context-in-step-runtime.md).
+  Live-caller inspection showed `state_step.py`'s `consolidate_user`
+  (`user_turn_digest` / `execute_user_call`) has no callers in `src/` (only
+  `pending_tool_calls` is live via `cli_state_step.py`), so this cycle rotated
+  to `src/toas/runtime/step_runtime.py` and `src/toas/runtime/channel_step.py`
+  on the live `toas step` path. `_collect_frontier_intents` now returns
+  `FrontierIntents` instead of an untyped 10-tuple, `CommandWorkspaceState`,
+  `FrontierRunEnv`, and `PlanCallContext` replace the 15–26 argument frontier
+  chain, and `_execute_plan_frontier_results` was removed.
+- **Next queued slice:** When a configured local endpoint is available, verify
+  comparable patch path retention for [state context schema drift](open/261208-normalize-state-context-schema-drift.md)
+  or Gemini REST acceptance under [tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md#gemini-rest-advertisement-boundary-2026-12-02).
+  Otherwise collapse the duplicated `_apply_live_config_update` + `applied`
+  branches in `_branch_config_from_direct_declarations` in
+  `src/toas/runtime/step_runtime.py` on the live `toas step` path.
+- **Design-metric debt burn-down (pre-release gate):** This slice reduced total
+  debt from `484.99` to `467.27` (10 grandfathered entries removed, 3 lowered),
+  clearing the `474.78` 3.4% burn-down target for the next release review after
+  `0.0.7.0`.
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
