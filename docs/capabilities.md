@@ -232,7 +232,7 @@ Shell grant policy:
   shell execution. CONTROL declarations stay out of model input.
 - Standalone `--control` mutations use session history. Global, user, and
   workspace grants use their respective configuration files.
-- Layers apply from built-in defaults and packaged baseline defaults (`asset:defaults.toml`) through global, user, workspace, session, and
+- Layers apply from built-in defaults, packaged baseline defaults (`asset:defaults.toml`), and opt-in packaged endpoint provider profiles (`asset:provider_profiles.toml:<name>`) through global, user, workspace, session, and
   transient policy.
 
 ## Runtime Modes And Transport

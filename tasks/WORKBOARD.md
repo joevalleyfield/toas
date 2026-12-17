@@ -9,24 +9,39 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage (verified):** Slice 1 of
-  [asset-backed baseline config](open/261216-asset-backed-baseline-config-and-provider-profiles.md)
-  landed in `tywpqyuu` (`b348b848`). `src/toas/assets/config/defaults.toml`
-  provides the packaged lowest-precedence baseline beneath discovered config
-  files with full `OperatorConfig()` parity, `/config show --sources` attributes
-  packaged keys as `asset:defaults.toml` while leaving unset optional fields as
-  `default`, and precedence legends in `/config show`, `/help config`, and
-  [capabilities](docs/capabilities.md) reflect the new layer.
-- **Next queued slice (decided in cycle):** Finish
-  [asset-backed baseline config and provider profiles](open/261216-asset-backed-baseline-config-and-provider-profiles.md)
-  with explicit endpoint opt-in provider profiles (`provider_profiles.toml`)
-  without silently mutating custom endpoints (respecting `EndpointCatalogEntry`'s
-  `R0902` ceiling). Revisit durable model-proposed claims under
-  [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  only when ordinary transcript proposals impose a concrete review cost.
-- **Design-metric debt burn-down (pre-release gate):** Cleared the `474.78`
-  target (`459.72`, down `6.46%`) for the next review after `0.0.7.0`. The
-  release review remains below the scheduling trigger.
+- **Current triage (verified):** Completed a 7-lane parallel sprint across
+  isolated workspaces:
+  1. [asset-backed baseline config and provider profiles](closed/261216-asset-backed-baseline-config-and-provider-profiles.md)
+     (`vyuxswwy`): packaged `src/toas/assets/config/provider_profiles.toml` with
+     12 opt-in provider wire profiles and `asset:provider_profiles.toml:<name>`
+     source attribution (closed).
+  2. [model-lane help coverage](closed/261205-model-lane-help-coverage-parent.md)
+     (`qkpxmzlm`): ratified cross-lane routing, added `config.values` /
+     `config.persistence` topics, surfaced nearest-candidate unknown-topic hints,
+     and normalized `shell`/`env` `usage:` descriptors (closed).
+  3. [shell lane spawn semantics](closed/260530-shell-lane-spawn-semantics.md)
+     (`yuwqlwzt`) + [streamed tool stderr separation](open/261011-streaming-mode-env-leak-parent.md)
+     (`opzpvnlo`): unified subprocess spawning behind `ShellSpawnSpec` /
+     `spawn_shell_process` and preserved distinct `stdout`/`stderr` in streaming
+     mode via two-pipe multiplexing (spawn unification closed).
+  4. [continue-on-error Layer-2](open/261127-continue-on-error-in-multistep-offline.md)
+     (`omttvpkt`): replaced substring error scanning in `step_bounded` with
+     structured `StepError` / `StructuredGenerationFailure`.
+  5. [Vim transcript highlighting](open/260813-transcript-highlighting-design.md)
+     (`voytxyry`): added flat subregion body ownership and fence-aware safe
+     auto-activation in `vim/syntax/toas_transcript.vim` and `vim/plugin/toas.vim`.
+  6. [release helper tooling](closed/260627-release-helper-tooling.md)
+     (`kknoowrp`): added `scripts/validate_release.py` and
+     `scripts/scaffold_release_review.py` (closed).
+- **Next queued slices (Wave 2 unlocked):**
+  [OpenCode Go / User-Agent config](open/261126-opencode-go-subscription.md)
+  (building on `provider_profiles.toml`),
+  [offline runner Layer-3 block-and-resume](open/261126-toas-offline-runner.md)
+  (building on structured `StepError`), and
+  [skill-delegated isolated inference worker](open/261204-skill-delegated-isolated-inference.md).
+- **Design-metric debt burn-down (pre-release gate):** Ratcheted
+  `scripts/metrics_baseline.json` (`7 lowered, 1 removed, 649 remaining`),
+  keeping debt well below the `474.78` pre-release target.
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
@@ -133,26 +148,24 @@ Neither dated vote is a literal current queue.
 - **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
 - **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
 - **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior.
-- **[T260530-shell-lane-spawn-semantics]** Track and defer a focused cleanup to eliminate unintended behavior differences between assistant and user shell execution lanes by centralizing spawn ... ⚠️ Stale
 - **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more... ⚠️ Stale
 - **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination ⚠️ Stale
 - **[T260614-legacy-and-fidelity-adapter-precedence]** Legacy And Fidelity-Adapter Precedence ⚠️ Stale
 - **[T260626-events-jsonl-multiplicity-and-merge-provenance]** Events.jsonl Multiplicity And Merge Provenance ⚠️ Stale
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
 - **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
-- **[T260627-release-helper-tooling]** Release Helper Tooling ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260803-language-exec-fenced-block-lane]** Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ...
 - **[T260803-tool-intent-ingress-separation]** Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ...
 - **[T260806-assistance-provenance-trailers]** Capture a durable, truthful commit-provenance convention that distinguishes a Codex task UUID from TOAS's source-qualified event and familiar transcri... ⚠️ Stale
 - **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... ⚠️ Stale
-- **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading... ⚠️ Stale
+- **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading...
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
-- **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results.... ⚠️ Stale
+- **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results....
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
@@ -162,12 +175,10 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
-- **[T261205-model-lane-help-coverage-parent]** Model-lane help coverage (cross-lane routing parent)
 - **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
-- **[T261216-asset-backed-baseline-config-and-provider-profiles]** Asset-backed baseline config and provider profiles
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
