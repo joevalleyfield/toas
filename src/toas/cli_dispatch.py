@@ -324,6 +324,12 @@ def _handle_decision(argv: list[str], _deps: DispatchDeps) -> None:
     run_cli_decision(argv[1:])
 
 
+def _handle_offline(argv: list[str], _deps: DispatchDeps) -> None:
+    from .runtime.offline_runner import run_cli_offline
+
+    run_cli_offline(argv[1:])
+
+
 def _handle_spill(argv: list[str], deps: DispatchDeps) -> None:
     if deps.run_spill is None:
         raise SystemExit("spill telemetry command is not configured")
@@ -377,6 +383,7 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "policy": _handle_policy,
     "spill": _handle_spill,
     "decision": _handle_decision,
+    "offline": _handle_offline,
     "reasoning": _handle_reasoning,
 }
 

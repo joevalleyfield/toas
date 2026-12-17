@@ -555,6 +555,48 @@ used explicit declarations and evidence, and the messaging transport
 handles permission requests and replies. Keep this as evidence until
 a named caller needs a stable stop signal or a different recovery path.
 
+## Slice 1: Layer-3 Block-and-Resume Spine with Local Sink (2026-12-17)
+
+Implemented the offline Layer-3 block-and-resume spine on top of `step_bounded`
+and structured `StepError`:
+
+- **`src/toas/runtime/offline_runner.py`**:
+  - `classify_layer3_block` distinguishes Layer-3 human-authority blocks
+    (`grant_denial` / `command_decision_id` / `stop_reason="blocked"` as
+    `block_kind="permission"`, and `StepError(kind="authorization")` as
+    `block_kind="authorization"`) without double-handling Layer-2
+    model-recoverable errors (`StepError.recoverable == True`).
+  - Persists append-only control records (`kind="block"` and
+    `kind="block_resolution"` plus companion `kind="run"` status transitions)
+    in `events.jsonl` via `graph.append_nodes` and `graph.write_run_record`
+    without mutating prior history or allocating message-event IDs.
+  - Projects a compact, actionable JSON notification payload (`BlockPacket`)
+    with `block_id`, `run_id`, `head_id`, `block_kind`, `response_shape`,
+    `summary`, `decision`, bounded transcript `context`, `session_path`, and
+    `resume_hint` to a local sink (stdout and/or JSON file or directory path).
+  - `resume_offline` reconstructs state from `events.jsonl` (rebuilding the
+    working transcript from `project_transcript` if absent on disk), delivers
+    the operator's `allow`/`deny` (via one-shot `/decision allow <id>` or deny
+    reply) or free-text reply into the transcript, records `block_resolution`,
+    and re-enters `run_offline`.
+- **Thin CLI wiring (`src/toas/cli_dispatch.py`)**:
+  - `toas offline run [--max-turns N] [--session PATH] [--sink PATH] [--quiet]`
+    (exits `2` on Layer-3 block, `0` on quiescent/turn-limit, nonzero on error).
+  - `toas offline status` (lists pending blocks from `events.jsonl`).
+  - `toas offline resume [BLOCK_ID] --reply TEXT [--max-turns N] [--session PATH] [--sink PATH] [--quiet]`.
+- **Verification**:
+  - `tests/test_offline_runner.py`: 100.00% statement coverage on
+    `toas.runtime.offline_runner` (280/280 statements) covering permission-gate
+    `allow`/`deny` resume, replay-from-history when `session.md` is absent,
+    `authorization` free-text resume, non-double-handling of Layer-2
+    model-recoverable `command_error`, and full CLI `run` / `status` / `resume`.
+  - End-to-end CLI artifact inspection verified `toas offline run` (exit 2) ->
+    local JSON sink notification -> `toas offline status` ->
+    `toas offline resume <id> --reply allow` (exit 0, 2 turns to quiescence,
+    directory created, transcript adopted).
+  - `ruff check`, `mypy`, and `scripts/check_metrics.py` all pass with zero
+    new design-metric violations.
+
 ## Next Actions
 
 - Use the verified [stopped-plan result feedback](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)
