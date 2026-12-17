@@ -1,0 +1,119 @@
+Before:
+  set nocompatible
+  set hidden
+  source vim/plugin/toas.vim
+  let g:toas_step_nonblocking = 1
+  let g:toas_notice_enabled = 0
+  let g:toas_transport_mode = 'local_host'
+  let g:toas_step_lane_order = ['default']
+
+  redir => g:toas_stderr_sep_functions
+  silent function /toas_apply_watch_events
+  silent function /toas_insert_run_region
+  silent function /toas_run_display_text
+  silent function /toas_run_has_content
+  silent function /toas_replace_run_region
+  silent function /toas_finalize_terminal_run_region
+  redir END
+  let g:toas_apply_watch_events_fn = matchstr(g:toas_stderr_sep_functions, '<SNR>\d\+_toas_apply_watch_events')
+  let g:toas_insert_run_region_fn = matchstr(g:toas_stderr_sep_functions, '<SNR>\d\+_toas_insert_run_region')
+  let g:toas_run_display_text_fn = matchstr(g:toas_stderr_sep_functions, '<SNR>\d\+_toas_run_display_text')
+  let g:toas_run_has_content_fn = matchstr(g:toas_stderr_sep_functions, '<SNR>\d\+_toas_run_has_content')
+  let g:toas_replace_run_region_fn = matchstr(g:toas_stderr_sep_functions, '<SNR>\d\+_toas_replace_run_region')
+  let g:toas_finalize_terminal_run_region_fn = matchstr(g:toas_stderr_sep_functions, '<SNR>\d\+_toas_finalize_terminal_run_region')
+
+  function! g:ToasLocalHostStderrRequest(op, payload, timeout_s) abort
+    if a:op ==# 'step_async'
+      return {'ok': v:true, 'payload': {'run_id': 'rstderr1', 'status': 'running', 'stream_policy': {}}}
+    endif
+    if a:op ==# 'watch'
+      return {'ok': v:true, 'payload': {'status': 'running', 'chunk': '', 'next_offset': 0, 'next_seq': 0, 'events': []}}
+    endif
+    throw 'unexpected op=' . a:op
+  endfunction
+
+  function! g:ToasLocalHostStderrSubscribeFrames(run_id, timeout_s) abort
+    return [
+          \ {'ok': v:true, 'request_id': 'sub-err-1', 'payload': {'kind': 'push_ack', 'run_id': a:run_id}},
+          \ {'ok': v:true, 'request_id': 'sub-err-1', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 1, 'payload': {'text': "out line\n", 'stream': 'stdout'}}}},
+          \ {'ok': v:true, 'request_id': 'sub-err-1', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 2, 'payload': {'text': "warn line\n", 'stream': 'stderr'}}}},
+          \ {'ok': v:true, 'request_id': 'sub-err-1', 'payload': {'kind': 'push_event', 'run_id': a:run_id, 'event': {'type': 'run_done', 'lane': 'run', 'phase': 'end', 'seq': 3, 'payload': {'status': 'succeeded'}}}},
+          \ {'ok': v:true, 'request_id': 'sub-err-1', 'payload': {'kind': 'push_complete', 'run_id': a:run_id, 'complete': v:true, 'status': 'succeeded'}},
+          \ ]
+  endfunction
+
+  let g:ToasTestLocalHostRequestFn = function('g:ToasLocalHostStderrRequest')
+  let g:ToasTestLocalHostSubscribeFn = function('g:ToasLocalHostStderrSubscribeFrames')
+
+After:
+  unlet! g:ToasTestLocalHostRequestFn
+  unlet! g:ToasTestLocalHostSubscribeFn
+  unlet! g:ToasLocalHostStderrRequest
+  unlet! g:ToasLocalHostStderrSubscribeFrames
+  unlet! g:toas_stderr_sep_functions
+  unlet! g:toas_apply_watch_events_fn
+  unlet! g:toas_insert_run_region_fn
+  unlet! g:toas_run_display_text_fn
+  unlet! g:toas_run_has_content_fn
+  unlet! g:toas_replace_run_region_fn
+  unlet! g:toas_finalize_terminal_run_region_fn
+  unlet! g:toas_transport_mode
+  let g:toas_step_lane_order = ['default', 'warm', 'cold', 'synchronous']
+
+Execute (interleaved stdout and stderr keep stdout uncorrupted, isolate carriage returns, and finalize cleanly):
+  call setline(1, ['## TOAS:USER', '', '$ echo interleaved'])
+  call ToasStepAsync()
+  call call(function(g:toas_insert_run_region_fn), ['rstderr1', 'running', line('$')])
+
+  let g:events = [
+        \ {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 1, 'payload': {'text': 'building ', 'stream': 'stdout'}},
+        \ {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 2, 'payload': {'text': "warn: step 1\r", 'stream': 'stderr'}},
+        \ {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 3, 'payload': {'text': "module...\n", 'stream': 'stdout'}},
+        \ {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 4, 'payload': {'text': "warn: step 2\n", 'stream': 'stderr'}},
+        \ ]
+  let g:apply = call(function(g:toas_apply_watch_events_fn), ['rstderr1', g:events])
+  AssertEqual 1, g:apply.tool_changed
+
+  let g:display = call(function(g:toas_run_display_text_fn), ['rstderr1'])
+  AssertEqual "## TOAS:USER\n\n### RESULT\n\nbuilding module...\n\nstderr:\nwarn: step 2\n", g:display
+
+  call call(function(g:toas_replace_run_region_fn), ['rstderr1', 'running', g:display, 1])
+  let g:live_buf = join(getline(1, '$'), "\n")
+  Assert g:live_buf =~# 'building module\.\.\.'
+  Assert g:live_buf =~# "stderr:\nwarn: step 2"
+  Assert g:live_buf !~# 'warn: step 1'
+
+  let g:proj_events = [
+        \ {'type': 'projection_delta', 'lane': 'projection', 'phase': 'delta', 'seq': 5, 'payload': {'text': "## TOAS:USER\n\n### RESULT\n\nexit=0\nstdout:\nbuilding module...\nstderr:\nwarn: step 2\n"}},
+        \ {'type': 'run_done', 'lane': 'run', 'phase': 'end', 'seq': 6, 'payload': {'status': 'succeeded'}},
+        \ ]
+  call call(function(g:toas_apply_watch_events_fn), ['rstderr1', g:proj_events])
+  call call(function(g:toas_finalize_terminal_run_region_fn), ['rstderr1', 'succeeded', '', 0, 0.02, 0])
+  let g:final_lines = getline(1, '$')
+  AssertEqual '', g:final_lines[-1]
+  Assert g:final_lines[-2] ==# 'warn: step 2'
+
+Execute (stderr-only tool progress marks run as having content and renders stderr section):
+  let g:apply_err = call(function(g:toas_apply_watch_events_fn), ['rstderr_only', [
+        \ {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 1, 'payload': {'text': "fatal: boom\n", 'stream': 'stderr'}},
+        \ ]])
+  AssertEqual 1, g:apply_err.tool_changed
+  AssertEqual 1, call(function(g:toas_run_has_content_fn), ['rstderr_only'])
+  let g:err_display = call(function(g:toas_run_display_text_fn), ['rstderr_only'])
+  AssertEqual "## TOAS:USER\n\n### RESULT\n\nstderr:\nfatal: boom\n", g:err_display
+
+Execute (untagged tool progress remains 100 percent backward compatible without stderr header):
+  let g:apply_untagged = call(function(g:toas_apply_watch_events_fn), ['runtagged1', [
+        \ {'type': 'tool_progress', 'lane': 'tool', 'phase': 'delta', 'seq': 1, 'payload': {'text': "plain line\n"}},
+        \ ]])
+  AssertEqual 1, g:apply_untagged.tool_changed
+  let g:untagged_display = call(function(g:toas_run_display_text_fn), ['runtagged1'])
+  AssertEqual "## TOAS:USER\n\n### RESULT\n\nplain line\n", g:untagged_display
+  Assert g:untagged_display !~# 'stderr:'
+
+Execute (ToasWatch follow prefixes stderr lines without corrupting stdout):
+  call setline(1, ['## TOAS:USER', '', '$ watch test'])
+  call ToasWatch('rstderr_watch1', '--follow')
+  let g:watch_text = join(getline(1, '$'), "\n")
+  Assert g:watch_text =~# 'out line'
+  Assert g:watch_text =~# '\[stderr\] warn line'

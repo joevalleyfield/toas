@@ -29,6 +29,7 @@ let s:toas_run_projection_text = {}
 let s:toas_run_answer_projected = {}
 let s:toas_run_replacement_projection = {}
 let s:toas_run_tool_text = {}
+let s:toas_run_tool_stderr_text = {}
 let s:toas_run_progress = {}
 let s:toas_run_status = {}
 let s:toas_run_reasoning_open = {}
@@ -1083,6 +1084,34 @@ function! s:toas_collect_event_text(events) abort
   return l:accum
 endfunction
 
+function! s:toas_tool_event_stream(event) abort
+  if type(a:event) != type({})
+    return ''
+  endif
+  let l:payload = get(a:event, 'payload', {})
+  if type(l:payload) != type({})
+    return ''
+  endif
+  let l:stream = get(l:payload, 'stream', '')
+  if type(l:stream) != type('')
+    return ''
+  endif
+  return tolower(l:stream)
+endfunction
+
+function! s:toas_format_live_tool_text(run_id) abort
+  let l:stdout = get(s:toas_run_tool_text, a:run_id, '')
+  let l:stderr = get(s:toas_run_tool_stderr_text, a:run_id, '')
+  if l:stderr ==# ''
+    return l:stdout
+  endif
+  if l:stdout ==# ''
+    return "stderr:\n" . l:stderr
+  endif
+  let l:stdout_trimmed = substitute(l:stdout, '\n\+$', '', '')
+  return l:stdout_trimmed . "\n\nstderr:\n" . l:stderr
+endfunction
+
 function! s:toas_ensure_run_text_state(run_id) abort
   if !has_key(s:toas_run_text, a:run_id)
     let s:toas_run_text[a:run_id] = ''
@@ -1095,6 +1124,9 @@ function! s:toas_ensure_run_text_state(run_id) abort
   endif
   if !has_key(s:toas_run_tool_text, a:run_id)
     let s:toas_run_tool_text[a:run_id] = ''
+  endif
+  if !has_key(s:toas_run_tool_stderr_text, a:run_id)
+    let s:toas_run_tool_stderr_text[a:run_id] = ''
   endif
   if !has_key(s:toas_run_tool_meta, a:run_id)
     let s:toas_run_tool_meta[a:run_id] = {}
@@ -1116,7 +1148,8 @@ function! s:toas_apply_watch_events(run_id, events) abort
   let l:event_chunk = ''
   let l:projection_chunk = ''
   let l:assistant_projected = 0
-  let l:tool_chunk = ''
+  let l:tool_stdout_chunk = ''
+  let l:tool_stderr_chunk = ''
   let l:tool_meta_changed = 0
   if type(a:events) == type([])
     for l:event in a:events
@@ -1183,7 +1216,11 @@ function! s:toas_apply_watch_events(run_id, events) abort
             let l:event_chunk = ''
           endif
         elseif l:event_lane ==# 'tool'
-          let l:tool_chunk .= l:event_text
+          if s:toas_tool_event_stream(l:event) ==# 'stderr'
+            let l:tool_stderr_chunk .= l:event_text
+          else
+            let l:tool_stdout_chunk .= l:event_text
+          endif
         else
           let l:event_chunk .= l:event_text
         endif
@@ -1217,13 +1254,25 @@ function! s:toas_apply_watch_events(run_id, events) abort
     endif
   endif
   let l:tool_changed = 0
-  if l:tool_chunk !=# ''
+  if l:tool_stdout_chunk !=# ''
     let l:tool_before = get(s:toas_run_tool_text, a:run_id, '')
     let s:toas_run_tool_text[a:run_id] = s:toas_apply_chunk_with_carriage(
           \ l:tool_before,
-          \ l:tool_chunk,
+          \ l:tool_stdout_chunk,
           \ )
-    let l:tool_changed = s:toas_run_tool_text[a:run_id] !=# l:tool_before
+    if s:toas_run_tool_text[a:run_id] !=# l:tool_before
+      let l:tool_changed = 1
+    endif
+  endif
+  if l:tool_stderr_chunk !=# ''
+    let l:tool_stderr_before = get(s:toas_run_tool_stderr_text, a:run_id, '')
+    let s:toas_run_tool_stderr_text[a:run_id] = s:toas_apply_chunk_with_carriage(
+          \ l:tool_stderr_before,
+          \ l:tool_stderr_chunk,
+          \ )
+    if s:toas_run_tool_stderr_text[a:run_id] !=# l:tool_stderr_before
+      let l:tool_changed = 1
+    endif
   endif
   if l:tool_meta_changed
     let l:tool_changed = 1
@@ -1242,6 +1291,7 @@ function! s:toas_run_has_content(run_id) abort
   return get(s:toas_run_projection_text, a:run_id, '') !=# ''
         \ || get(s:toas_run_text, a:run_id, '') !=# ''
         \ || get(s:toas_run_tool_text, a:run_id, '') !=# ''
+        \ || get(s:toas_run_tool_stderr_text, a:run_id, '') !=# ''
 endfunction
 
 function! s:toas_run_display_text(run_id) abort
@@ -1253,7 +1303,7 @@ function! s:toas_run_display_text(run_id) abort
   let l:active = ''
 
   if l:kind ==# 'tool'
-    let l:tool_text = get(s:toas_run_tool_text, a:run_id, '')
+    let l:tool_text = s:toas_format_live_tool_text(a:run_id)
     if l:tool_text !=# '' || get(s:toas_run_text, a:run_id, '') ==# ''
       let l:active = l:tool_text
     else
@@ -1331,6 +1381,7 @@ function! s:toas_note_run_kind(run_id, lane) abort
   elseif l:kind ==# 'tool'
     if l:current !=# 'tool'
       let s:toas_run_tool_text[a:run_id] = ''
+      let s:toas_run_tool_stderr_text[a:run_id] = ''
     endif
   endif
   return 1
@@ -2195,6 +2246,9 @@ function! s:toas_stop_run_watcher(run_id) abort
   endif
   if has_key(s:toas_run_tool_text, a:run_id)
     call remove(s:toas_run_tool_text, a:run_id)
+  endif
+  if has_key(s:toas_run_tool_stderr_text, a:run_id)
+    call remove(s:toas_run_tool_stderr_text, a:run_id)
   endif
   if has_key(s:toas_run_tool_meta, a:run_id)
     call remove(s:toas_run_tool_meta, a:run_id)
@@ -3212,6 +3266,7 @@ function! s:toas_start_nonblocking_step(insert_after, op_name, lane_name, ...) a
   let s:toas_run_projection_text[l:run_id] = ''
   let s:toas_run_answer_projected[l:run_id] = 0
   let s:toas_run_tool_text[l:run_id] = ''
+  let s:toas_run_tool_stderr_text[l:run_id] = ''
   let s:toas_run_kind[l:run_id] = 'run'
   let s:toas_run_kind_source[l:run_id] = ''
   let s:toas_run_last_content_lane[l:run_id] = ''
@@ -3842,6 +3897,7 @@ function! ToasStepAsync(...) abort
     let s:toas_run_projection_text[l:run_id] = ''
     let s:toas_run_answer_projected[l:run_id] = 0
     let s:toas_run_tool_text[l:run_id] = ''
+    let s:toas_run_tool_stderr_text[l:run_id] = ''
     let s:toas_run_kind[l:run_id] = 'run'
     let s:toas_run_kind_source[l:run_id] = ''
     let s:toas_run_tool_meta[l:run_id] = {}
@@ -4034,6 +4090,9 @@ function! ToasWatch(...) abort
         if !has_key(s:toas_run_tool_text, l:run_id)
           let s:toas_run_tool_text[l:run_id] = ''
         endif
+        if !has_key(s:toas_run_tool_stderr_text, l:run_id)
+          let s:toas_run_tool_stderr_text[l:run_id] = ''
+        endif
         if !has_key(s:toas_run_tool_meta, l:run_id)
           let s:toas_run_tool_meta[l:run_id] = {}
         endif
@@ -4060,10 +4119,17 @@ function! ToasWatch(...) abort
                       \ l:render_text,
                       \ )
               elseif get(l:event, 'lane', '') ==# 'tool'
-                let s:toas_run_tool_text[l:run_id] = s:toas_apply_chunk_with_carriage(
-                      \ get(s:toas_run_tool_text, l:run_id, ''),
-                      \ l:render_text,
-                      \ )
+                if s:toas_tool_event_stream(l:event) ==# 'stderr'
+                  let s:toas_run_tool_stderr_text[l:run_id] = s:toas_apply_chunk_with_carriage(
+                        \ get(s:toas_run_tool_stderr_text, l:run_id, ''),
+                        \ l:render_text,
+                        \ )
+                else
+                  let s:toas_run_tool_text[l:run_id] = s:toas_apply_chunk_with_carriage(
+                        \ get(s:toas_run_tool_text, l:run_id, ''),
+                        \ l:render_text,
+                        \ )
+                endif
               else
                 let s:toas_run_text[l:run_id] = s:toas_apply_chunk_with_carriage(
                       \ get(s:toas_run_text, l:run_id, ''),
@@ -4091,6 +4157,9 @@ function! ToasWatch(...) abort
             endif
             if l:render_text !=# ''
               let l:lines = split(substitute(l:render_text, '\r', '', 'g'), "\n")
+              if l:lane ==# 'tool' && s:toas_tool_event_stream(l:event) ==# 'stderr'
+                call map(l:lines, '"[stderr] " . v:val')
+              endif
               let l:is_answer = l:lane ==# 'llm_answer' || l:lane ==# 'llm_reasoning'
               if l:is_answer || !empty(l:provisional)
                 call add(l:provisional, {'lines': l:lines, 'is_answer': l:is_answer})
@@ -4461,6 +4530,7 @@ function! s:toas_reset_runtime_state() abort
   let s:toas_run_answer_projected = {}
   let s:toas_run_replacement_projection = {}
   let s:toas_run_tool_text = {}
+  let s:toas_run_tool_stderr_text = {}
   let s:toas_run_progress = {}
   let s:toas_run_status = {}
   let s:toas_run_seen_event_keys = {}

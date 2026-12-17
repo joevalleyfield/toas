@@ -2340,3 +2340,143 @@ def test_append_frontier_debug_logs_when_debug_enabled(caplog):
     with caplog.at_level(logging.DEBUG, logger="toas.runtime.step_context_runtime"):
         sct.append_frontier_debug(record)
     assert any("test" in m for m in caplog.messages)
+
+
+def test_tool_progress_stream_tag_preserved_through_watch_envelopes_and_subscribe_bridge(tmp_path):
+    from toas.runtime import async_activity_store_impl as store
+    from toas.runtime.session_host_stream_bridge import bridge_stream_subscribe_request
+
+    run_id = "r-stream-tag-e2e"
+    run = AsyncRun(run_id=run_id, workdir=str(tmp_path), process=None, status="running")
+    with store._RUNS_LOCK:
+        store._RUNS[run_id] = run
+    try:
+        dar._emit_explicit_tool_stream_event(run, "tool_start", {"operation": "shell"})
+        dar._emit_explicit_tool_stream_event(run, "tool_progress", {"text": "out-1\n", "stream": "stdout"})
+        dar._emit_explicit_tool_stream_event(run, "tool_progress", {"text": "err-1\n", "stream": "stderr"})
+        dar._emit_explicit_tool_stream_event(run, "tool_progress", {"text": "untagged-1\n"})
+        dar._emit_explicit_tool_stream_event(run, "tool_done", {"operation": "shell", "ok": True})
+        with run.lock:
+            run.status = "succeeded"
+            store.emit_stream_event(run, "run_done", {"status": "succeeded"}, lane="run", phase="end")
+            run.terminal_event_emitted = True
+
+        watch_resp = store.watch_async_step(
+            {"run_id": run_id, "offset": 0, "since_seq": 0, "mode": "poll", "timeout_s": 0.1}
+        )
+        progress_events = [e for e in watch_resp["events"] if e["type"] == "tool_progress"]
+        assert [e["payload"] for e in progress_events] == [
+            {"text": "out-1\n", "stream": "stdout"},
+            {"text": "err-1\n", "stream": "stderr"},
+            {"text": "untagged-1\n"},
+        ]
+
+        progress_envelopes = [e for e in watch_resp["envelopes"] if e["kind"] == "tool_progress"]
+        assert [e["payload"].get("stream") for e in progress_envelopes] == ["stdout", "stderr", None]
+        assert [e["payload"].get("text") for e in progress_envelopes] == ["out-1\n", "err-1\n", "untagged-1\n"]
+
+        frames: list[dict] = []
+
+        def _handle_runtime(req: dict) -> dict:
+            assert req["op"] == "stream_subscribe"
+            return {
+                "protocol_version": 1,
+                "request_id": req["request_id"],
+                "ok": True,
+                "payload": store.watch_async_step(req["payload"]),
+            }
+
+        bridge_stream_subscribe_request(
+            {
+                "request_id": "sub-stream-tag-1",
+                "payload": {"run_id": run_id, "offset": 0, "since_seq": 0, "timeout_s": 1.0, "idle_timeout_s": 1.0},
+            },
+            _handle_runtime,
+            frames.append,
+            deadline_cap_s_fn=lambda: 5.0,
+            debug_log_fn=lambda *_args, **_kwargs: None,
+        )
+        push_progress = [
+            f["payload"]["event"]["payload"]
+            for f in frames
+            if f.get("payload", {}).get("kind") == "push_event"
+            and f["payload"]["event"].get("type") == "tool_progress"
+        ]
+        assert push_progress == [
+            {"text": "out-1\n", "stream": "stdout"},
+            {"text": "err-1\n", "stream": "stderr"},
+            {"text": "untagged-1\n"},
+        ]
+    finally:
+        with store._RUNS_LOCK:
+            store._RUNS.pop(run_id, None)
+
+
+def test_real_streaming_subprocess_emits_tagged_stdout_and_stderr_through_subscribe_bridge(tmp_path):
+    from toas.runtime import async_activity_store_impl as store
+    from toas.runtime.session_host_stream_bridge import bridge_stream_subscribe_request
+    from toas.runtime.tool_stream_context import tool_stream_emitter
+    from toas.tools_cluster.shell_streaming import run_streaming_subprocess
+
+    run_id = "r-real-stream-subproc"
+    run = AsyncRun(run_id=run_id, workdir=str(tmp_path), process=None, status="running")
+    with store._RUNS_LOCK:
+        store._RUNS[run_id] = run
+    try:
+        script = (
+            "import sys\n"
+            "sys.stdout.write('alpha-out\\n'); sys.stdout.flush()\n"
+            "sys.stderr.write('beta-err\\n'); sys.stderr.flush()\n"
+        )
+        with tool_stream_emitter(lambda event_type, payload: dar._emit_explicit_tool_stream_event(run, event_type, payload)):
+            completed = run_streaming_subprocess(
+                argv=[sys.executable, "-c", script],
+                cwd=tmp_path,
+                timeout_s=10,
+                env=None,
+            )
+        assert completed.returncode == 0
+        assert completed.stdout == "alpha-out\n"
+        assert completed.stderr == "beta-err\n"
+
+        with run.lock:
+            run.status = "succeeded"
+            store.emit_stream_event(run, "run_done", {"status": "succeeded"}, lane="run", phase="end")
+            run.terminal_event_emitted = True
+
+        frames: list[dict] = []
+
+        def _handle_runtime(req: dict) -> dict:
+            return {
+                "protocol_version": 1,
+                "request_id": req["request_id"],
+                "ok": True,
+                "payload": store.watch_async_step(req["payload"]),
+            }
+
+        bridge_stream_subscribe_request(
+            {
+                "request_id": "sub-real-1",
+                "payload": {"run_id": run_id, "offset": 0, "since_seq": 0, "timeout_s": 1.0, "idle_timeout_s": 1.0},
+            },
+            _handle_runtime,
+            frames.append,
+            deadline_cap_s_fn=lambda: 5.0,
+            debug_log_fn=lambda *_args, **_kwargs: None,
+        )
+        by_stream: dict[str, str] = {"stdout": "", "stderr": ""}
+        for frame in frames:
+            payload = frame.get("payload", {})
+            if payload.get("kind") != "push_event":
+                continue
+            event = payload.get("event", {})
+            if event.get("type") != "tool_progress":
+                continue
+            stream_name = event["payload"].get("stream")
+            assert stream_name in by_stream
+            by_stream[stream_name] += event["payload"].get("text", "")
+        assert by_stream["stdout"] == "alpha-out\n"
+        assert by_stream["stderr"] == "beta-err\n"
+    finally:
+        with store._RUNS_LOCK:
+            store._RUNS.pop(run_id, None)

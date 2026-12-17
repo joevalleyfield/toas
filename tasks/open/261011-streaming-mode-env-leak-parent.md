@@ -194,3 +194,22 @@ Verification:
 - `uv run ruff check src tests`: passed.
 - `uv run mypy`: `Success: no issues found in 208 source files`.
 - `uv run python scripts/check_metrics.py`: zero new/regressed violations; 1 grandfathered violation resolved in `shell_streaming.py` (ratchet update deferred to integration to avoid touching `scripts/`).
+
+### Daemon & Vim End-to-End Stderr Streaming — 2026-12-17
+
+Verified and completed the transport/editor half of two-pipe `stdout`/`stderr` streaming:
+
+- **Worker -> Daemon -> Host Subscribe transport**:
+  - Audited `src/toas/daemon/` and `src/toas/runtime/` (`async_step_runtime_worker.py`, `async_activity_store_impl.py`, `watch_envelope_adapter.py`, `session_host_stream_bridge.py`) and confirmed `tool_progress` payloads carrying `{"text": ..., "stream": "stdout"|"stderr"}` (as well as untagged `{"text": ...}`) are preserved end-to-end across `run.events`, `watch` responses, `envelopes`, and `stream_subscribe` `push_event` frames without altering any daemon/runtime code.
+  - Added end-to-end regression tests in `tests/test_daemon_async_runner.py` covering explicit `tool_progress` stream-tag propagation (`stdout`, `stderr`, untagged) and a real two-pipe `run_streaming_subprocess` piped through `tool_stream_emitter` -> `watch_async_step` -> `bridge_stream_subscribe_request`.
+- **Vim live stream consumer (`vim/plugin/toas.vim`)**:
+  - Added `s:toas_run_tool_stderr_text` alongside `s:toas_run_tool_text`, with `s:toas_tool_event_stream(event)` and `s:toas_format_live_tool_text(run_id)`.
+  - Routed `stream ==# 'stderr'` `tool_progress` chunks into the dedicated stderr buffer so interleaved stderr output and `\r` carriage returns never corrupt live `stdout` lines; live tool display separates stderr under a `stderr:` section matching canonical `shell` output, while `stdout`-only and untagged `tool_progress` payloads remain byte-for-byte backward compatible.
+  - Updated `s:toas_run_has_content` to recognize stderr-only runs, and updated `:ToasWatch --follow` to prefix live stderr lines with `[stderr] `.
+  - Added Vader regression suite `tests/vim/streaming_local_host_tool_stderr_separation.vader` covering interleaved `stdout`/`stderr` with partial lines and `\r`, stderr-only runs, untagged backward compatibility, canonical finalization/trailing-blank-line contract, and `:ToasWatch --follow`.
+
+Verification:
+- `env TOAS_VADER_DIR=... NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost uv run pytest tests/test_daemon_async_runner.py tests/test_vim_plugin_local_host_projection_cases.py tests/test_vim_vader_unit.py tests/vim -q --no-cov`: `98 passed, 1 skipped` (38/38 Vader suites passed).
+- `uv run ruff check src tests`: passed.
+- `uv run mypy`: `Success: no issues found in 210 source files`.
+- `uv run python scripts/check_metrics.py`: passed (`643 grandfathered entries, debt 453.39`).
