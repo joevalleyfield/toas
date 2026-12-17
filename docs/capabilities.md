@@ -235,6 +235,21 @@ Shell grant policy:
 - Layers apply from built-in defaults, packaged baseline defaults (`asset:defaults.toml`), and opt-in packaged endpoint provider profiles (`asset:provider_profiles.toml:<name>`) through global, user, workspace, session, and
   transient policy.
 
+## Offline Block and Resume
+
+`toas offline run` drives bounded steps and adopts the resulting transcript.
+When execution needs an operator decision, it records a block, emits a JSON
+packet to stdout unless `--quiet` is set, and exits 2. Use `--sink PATH` to
+save the packet locally or `--notify-cmd COMMAND` to deliver it on the
+command's stdin.
+
+`toas offline status` lists pending blocks. To deliver a reply from a fresh
+process, run `toas offline resume BLOCK_ID --reply allow` or use `deny`
+for an executable grant. The first accepted reply consumes that block.
+Subsequent replies naming that block exit 1 with an already-resolved error.
+`--expire-after SECONDS` sets an expiry at run time. Resuming an expired
+block or one with an edited paused transcript requires `--force`.
+
 ## Runtime Modes And Transport
 
 `TOAS_RPC_MODE` controls local vs daemon-routed behavior:

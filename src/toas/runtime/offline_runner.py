@@ -418,17 +418,19 @@ def resume_offline(
 ) -> OfflineRunOutcome:
     """Reconstruct a blocked run from durable history, deliver the reply, and continue stepping."""
     events_path = events_path.resolve()
-    events = read_logical_history(str(events_path))
-    packet, is_resolved, sha = _find_block_entry(events, block_id)
-    if is_resolved:
-        raise ValueError(f"offline block {packet.block_id} is already resolved")
-    options = options or OfflineRunOptions()
-    expired = is_block_expired(packet, now=(options.clock or time.time)())
-    if expired and not force:
-        raise ValueError(f"offline block {packet.block_id} has expired; pass --force to resume anyway")
-    reply_body = _format_reply_body(packet, reply)
+    packet, _, _ = _find_block_entry(read_logical_history(str(events_path)), block_id)
     session_path = (session_path or Path(packet.session_path)).resolve()
-    with journal_write_lock(session_path):
+    options = options or OfflineRunOptions()
+    # A session override can change the transcript lock, but the block belongs to the journal.
+    with journal_write_lock(session_path), journal_write_lock(events_path):
+        events = read_logical_history(str(events_path))
+        packet, is_resolved, sha = _find_block_entry(events, packet.block_id)
+        if is_resolved:
+            raise ValueError(f"offline block {packet.block_id} is already resolved")
+        expired = is_block_expired(packet, now=(options.clock or time.time)())
+        if expired and not force:
+            raise ValueError(f"offline block {packet.block_id} has expired; pass --force to resume anyway")
+        reply_body = _format_reply_body(packet, reply)
         before, edited = _load_or_replay_session(session_path, events, packet, transcript_sha256=sha, force=force)
         _append_transcript(session_path, before, render_transcript([{"role": "user", "content": reply_body}], spaced=True))
         write_block_resolution_record(events_path, packet=packet, answer=reply.strip(), forced=(expired or edited) and force, transcript_edited=edited)

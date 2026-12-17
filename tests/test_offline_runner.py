@@ -146,6 +146,41 @@ def test_permission_block_sink_and_allow_resume_loop(offline_env, capsys):
         resume_offline(events_path=events, block_id=blocked.block.block_id, reply="allow")
 
 
+def test_overlapping_offline_replies_resolve_block_once(offline_env, monkeypatch):
+    _run_cli, _workspace, transcript, events = offline_env
+    options = OfflineRunOptions(
+        emit_stdout=False,
+        generate=lambda _messages: {"role": "assistant", "content": "Decision delivered."},
+    )
+    blocked = run_offline(session_path=transcript, events_path=events, options=options)
+    assert blocked.block is not None
+    block_id = blocked.block.block_id
+    with transcript.open("a", encoding="utf-8") as handle:
+        handle.write("\n")
+    history_before = events.read_bytes()
+    original_lock = offline_runner.journal_write_lock
+    after_winner: dict[Path, bytes] = {}
+
+    def admit_winner_before_lock(path):
+        monkeypatch.setattr(offline_runner, "journal_write_lock", original_lock)
+        winner = resume_offline(events_path=events, block_id=block_id, reply="allow", options=options, force=True)
+        assert winner.status == "quiescent"
+        after_winner.update({artifact: artifact.read_bytes() for artifact in (transcript, events)})
+        return original_lock(path)
+
+    monkeypatch.setattr(offline_runner, "journal_write_lock", admit_winner_before_lock)
+    with pytest.raises(ValueError, match="already resolved"):
+        resume_offline(events_path=events, block_id=block_id, reply="deny", options=options, force=True)
+
+    assert after_winner == {artifact: artifact.read_bytes() for artifact in (transcript, events)}
+    assert events.read_bytes().startswith(history_before)
+    resolutions = [r for r in read_logical_history(str(events)) if r.get("kind") == "block_resolution"]
+    assert [record["payload"]["answer"] for record in resolutions] == ["allow"]
+    assert transcript.read_text(encoding="utf-8").count("Operator decision for request") == 1
+    assert Path("denied-marker").is_dir()
+    assert not Path("suffix-marker").exists()
+
+
 def test_permission_block_deny_resume_and_replay_from_history(offline_env):
     _run_cli, workspace, transcript, events = offline_env
     sink_dir = workspace / "sink-dir"

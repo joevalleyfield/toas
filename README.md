@@ -139,6 +139,19 @@ model (`runtime.command_error_recovery = "offline"` by default), stopping on
 quiescence, and pausing cleanly on executable grant denials for external
 decision handoff.
 
+For a durable pause you can answer from a fresh process, use the offline
+runner:
+
+```bash
+toas offline run --max-turns 5
+toas offline status
+toas offline resume BLOCK_ID --reply allow
+```
+
+Use the block ID from `status`. Reply `allow` or `deny` for an executable
+grant. The [offline capability reference](docs/capabilities.md#offline-block-and-resume)
+covers notification hooks and expired or edited pauses.
+
 ### Configuration Quick-Start
 
 `/config set <key> <value>` applies to the current session; add

@@ -7,23 +7,19 @@
 
 ### Current focus — 2026-12-17
 
-- **Offline runner paused-transcript edit guard (verified).** Implemented
-  Slice 3 under [the offline runner](open/261126-toas-offline-runner.md)
-  (`kyznslsr`): `block` control records persist `transcript_sha256`,
-  `resume_offline` refuses edited paused transcripts atomically inside
-  `journal_write_lock` unless `--force` is passed (leaving the blocked
-  operation unexecuted, edited `session.md` untouched, and `events.jsonl` free
-  of `block_resolution`), `toas offline status` surfaces `transcript_edited`
-  with `--force` guidance, and deleted transcripts still replay from history.
-  Decided (cycle) to reuse `--force` on `resume` rather than adding a new
-  `dismiss` subcommand.
-- **Next focus.** Audit remaining open scope on
-  [the offline runner](open/261126-toas-offline-runner.md) (S1/S4 prose
-  deference suppression or live messaging integration) or
-  [settled claims and frontier-pinned invariants](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  for remaining unimplemented gaps before promoting the next bounded slice.
-- **Release review.** `0.0.8.0` is current. The release tripwire is below its
-  scheduling thresholds and the design-metric gate is ready (`405.06 <= 437.97`).
+- **Offline reply delivery (verified).** Two fresh processes replying
+  to one edited pause previously wrote two transcript replies and two
+  durable resolutions. The [offline runner](open/261126-toas-offline-runner.md)
+  now accepts one reply. The second process reports that the block has
+  already been resolved.
+- **Next focus (decided in cycle).** Fix the
+  [single-turn resume status](open/261126-toas-offline-runner.md#single-turn-resume-status).
+  A verified approval with `--max-turns 1` executes once and records success,
+  then exits 1 and records the run as an error. The task has the reproduction
+  and expected bounded stop. External messaging and prose-based continuation
+  remain contingent on a named receiver or a concrete operator workload.
+- **Release review.** `0.0.8.0` is current. The review is below its scheduling
+  thresholds and design debt is below the next release ceiling.
 
 ### Queue reading
 
@@ -149,7 +145,7 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261126-toas-offline-runner]** One-line intent: TOAS needs an offline runner that runs without a human at the keyboard, messages the user when it blocks, and resumes when a response...
+- **[T261126-toas-offline-runner]** One-line intent: Let an unattended TOAS run reach an operator decision, publish enough context to answer it, and resume from durable history when the ...
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
