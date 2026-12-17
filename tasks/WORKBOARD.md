@@ -9,20 +9,22 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Verified the live Vim shell time-limit controls in real
-  user and assistant runs, then documented the keys and feedback in the
-  [operator guide](../README.md#vim-persistent-channel-recommended-editor-flow).
-  Restored the [Windows CI parity closure](closed/261216-windows-ci-parity-and-cross-platform-guidance.md)
-  with its recorded three-platform CI evidence after the sprint integration.
-  The batch-2 config, Vader, Gemini correlation, effort measurement, and
-  mixed-batch alignment tasks are closed.
-- **Next queued slice (decided in cycle):** Run the Stage 1
-  [settled claims prompt trial](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  on one dense analytical session. Check whether the model preserves an
-  operator-confirmed coordinate convention after tool output spills. Use any
-  observed drift to decide whether to scope a durable claim storage trial.
-  [Continuation ID and KV-cache affinity](open/261216-continuation-id-and-kv-cache-affinity.md)
-  remains queued pending a concrete endpoint and cache observation.
+- **Current triage:** Completed the Stage 1 live-model trial of
+  [settled claims and frontier-pinned invariants](open/261215-settled-claims-and-frontier-pinned-invariants.md)
+  on `Qwen 4 A3B Q8_K_XL` (`http://localhost:8081/v1`): expanding the trailer
+  with `settled:` kept the operator-confirmed coordinate convention verbatim
+  across 10 post-confirm turns with 8 auto-spills while the baseline trailer
+  dropped it by Turn 4, but the model self-promoted an unconfirmed row match into
+  `settled:` on Turn 1 and paid a `+17%` re-copy tax—promoting Stage 2.
+  Meanwhile, [continuation-ID KV-cache affinity](closed/261216-continuation-id-and-kv-cache-affinity.md)
+  and the [`LLMPolicy` wire sub-policy split](closed/261216-split-llm-policy-into-coherent-sub-policies.md)
+  closed, opening [asset-backed baseline config and provider profiles](open/261216-asset-backed-baseline-config-and-provider-profiles.md).
+- **Next queued slice (decided in cycle):** Implement Stage 2 of
+  [settled claims and frontier-pinned invariants](open/261215-settled-claims-and-frontier-pinned-invariants.md)
+  (durable `claim_delta` branch folding, `operator` vs. `model` authority
+  boundary, and near-frontier projection in `toas step` / `toas llm-input`), or
+  start the lowest-precedence asset config layer in
+  [asset-backed baseline config and provider profiles](open/261216-asset-backed-baseline-config-and-provider-profiles.md).
 - **Design-metric debt burn-down (pre-release gate):** Cleared the `474.78`
   3.4% burn-down target for the next release review after `0.0.7.0`.
 - **Open operator decisions:** None blocking the active queue.
