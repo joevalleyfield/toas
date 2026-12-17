@@ -359,9 +359,13 @@ def _project_invocation_messages(
             project_kwargs["reasoning_by_id"] = reasoning_by_id
     if project_kwargs:
         projection = partial(projection, **project_kwargs)
-    if advertised_names and selected_settings.llm_provider == "openai":
+    if advertised_names and selected_settings.llm_provider in {"openai", "gemini-rest"}:
         projection = partial(
-            project_native_tool_results, events=events, project_text=projection, advertised_names=set(advertised_names),
+            project_native_tool_results,
+            events=events,
+            project_text=projection,
+            advertised_names=set(advertised_names),
+            provider=selected_settings.llm_provider,
         )
     packet = build_context_packet(working=working, project_messages_fn=projection, events=events, config=operator_config)
     return shape_messages_for_packet(packet)

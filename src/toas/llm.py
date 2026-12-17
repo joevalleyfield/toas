@@ -12,6 +12,12 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol, cast
 from urllib import error
 
+from .llm_gemini_wire import (
+    convert_openai_to_gemini,
+    extract_gemini_function_call,
+    extract_gemini_model_version,
+)
+
 if TYPE_CHECKING:
     from openai import DefaultHttpxClient, OpenAI
 else:
@@ -1262,6 +1268,7 @@ class GeminiRESTDriver:
                     stream_reasoning_parts: list[str] = []
                     stream_tool_calls: list[dict[str, Any]] = []
                     final_usage: dict[str, Any] | None = None
+                    response_model: str | None = None
                     pending_content = ""
                     overrun_detected = False
 
@@ -1281,6 +1288,7 @@ class GeminiRESTDriver:
                             err = chunk_data["error"]
                             raise PermanentGenerationError(f"Gemini error: {err.get('message', 'Unknown error')}")
 
+                        response_model = extract_gemini_model_version(chunk_data, response_model)
                         candidates = chunk_data.get("candidates", [])
                         if not candidates:
                             # Might be a usage-only chunk at the end
@@ -1330,15 +1338,7 @@ class GeminiRESTDriver:
                                 if on_reasoning_delta:
                                     on_reasoning_delta(reasoning_delta)
                             elif "functionCall" in part:
-                                fc = part["functionCall"]
-                                stream_tool_calls.append({
-                                    "id": f"call_{int(time.monotonic())}_{len(stream_tool_calls)}",
-                                    "type": "function",
-                                    "function": {
-                                        "name": fc.get("name"),
-                                        "arguments": json.dumps(fc.get("args", {}))
-                                    }
-                                })
+                                stream_tool_calls.append(extract_gemini_function_call(part, len(stream_tool_calls)))
 
                         if overrun_detected:
                             break
@@ -1362,7 +1362,7 @@ class GeminiRESTDriver:
                     return BackendResponse(
                         content=content,
                         reasoning_content=reasoning_content,
-                        model=model,
+                        model=response_model or model,
                         usage=final_usage,
                         duration_ms=duration_ms,
                         tool_calls=stream_tool_calls or None,
@@ -1413,19 +1413,10 @@ class GeminiRESTDriver:
                     elif "thought" in part:
                         reasoning_parts.append(part["thought"])
                     elif "functionCall" in part:
-                        fc = part["functionCall"]
-                        tool_calls.append({
-                            "id": f"call_{int(time.monotonic())}_{len(tool_calls)}",
-                            "type": "function",
-                            "function": {
-                                "name": fc.get("name"),
-                                "arguments": json.dumps(fc.get("args", {}))
-                            }
-                        })
+                        tool_calls.append(extract_gemini_function_call(part, len(tool_calls)))
 
                 content = "".join(content_parts)
                 reasoning_content = "".join(reasoning_parts) if reasoning_parts else None
-
                 usage_metadata = resp_data.get("usageMetadata", {})
                 usage: dict[str, Any] | None = None
                 if usage_metadata:
@@ -1438,7 +1429,7 @@ class GeminiRESTDriver:
                 return BackendResponse(
                     content=content,
                     reasoning_content=reasoning_content,
-                    model=model,
+                    model=extract_gemini_model_version(resp_data, model),
                     usage=usage,
                     duration_ms=duration_ms,
                     tool_calls=tool_calls or None,
@@ -1452,36 +1443,7 @@ class GeminiRESTDriver:
                     raise exc
                 raise TransientGenerationError(str(exc)) from exc
 
-    def _convert_openai_to_gemini(self, messages: list[dict], max_tokens: int | None = None) -> dict:
-        system_parts: list[dict[str, Any]] = []
-        contents: list[dict[str, Any]] = []
-
-        for msg in messages:
-            role = msg.get("role", "user")
-            content = msg.get("content", "")
-            if not content:
-                continue
-
-            if role == "system":
-                system_parts.append({"text": content})
-            else:
-                gemini_role = "user" if role == "user" else "model"
-                if contents and contents[-1]["role"] == gemini_role:
-                    contents[-1]["parts"].append({"text": content})
-                else:
-                    contents.append({
-                        "role": gemini_role,
-                        "parts": [{"text": content}]
-                    })
-
-        payload: dict[str, Any] = {"contents": contents}
-        if system_parts:
-            payload["systemInstruction"] = {"parts": system_parts}
-
-        if max_tokens is not None:
-            payload["generationConfig"] = {"maxOutputTokens": max_tokens}
-
-        return payload
+    _convert_openai_to_gemini = staticmethod(convert_openai_to_gemini)
 
     def _handle_http_error(self, exc: error.HTTPError) -> NoReturn:
         try:

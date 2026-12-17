@@ -199,10 +199,16 @@ def test_gemini_native_advertisement_on_step_wire(
     def reply(req):
         requests.append((req.full_url, json.loads(req.data)))
         part = (
-            {"functionCall": {"name": "echo", "args": {"text": "gemini-echo-token"}}}
+            {
+                "functionCall": {"id": "call_gem_1", "name": "echo", "args": {"text": "gemini-echo-token"}},
+                "thoughtSignature": "sig_gem_1",
+            }
             if len(requests) == 1 else {"text": "Received the result."}
         )
-        body = json.dumps({"candidates": [{"content": {"parts": [part]}, "finishReason": "STOP"}]})
+        body = json.dumps({
+            "modelVersion": "gemini-4-hydrogen-001",
+            "candidates": [{"content": {"parts": [part]}, "finishReason": "STOP"}],
+        })
         return io.BytesIO((f"data: {body}\n\n" if stream else body).encode())
 
     monkeypatch.setattr(request, "urlopen", reply)
@@ -249,6 +255,13 @@ def test_gemini_native_advertisement_on_step_wire(
         "required": ["text"],
         "additionalProperties": False,
     }
+    assert first_call["response_model"] == "gemini-4-hydrogen-001"
+    assert first_call["response"]["tool_calls"] == [{
+        "id": "call_gem_1",
+        "type": "function",
+        "function": {"name": "echo", "arguments": '{"text": "gemini-echo-token"}'},
+        "thought_signature": "sig_gem_1",
+    }]
     staged = capsys.readouterr().out
     assert "[READY] native tool calls: 1" in staged
     session.write_text(initial + "\n" + staged, encoding="utf-8")
@@ -268,11 +281,143 @@ def test_gemini_native_advertisement_on_step_wire(
     assert len(requests) == 2
     followup = requests[1][1]
     assert {key: followup[key] for key in tool_fields} == tool_fields
-    assert all(set(part) == {"text"} for item in followup["contents"] for part in item["parts"])
-    assert any(
-        "### RESULT" in part["text"] and "gemini-echo-token" in part["text"]
-        for item in followup["contents"] for part in item["parts"]
+    assert followup["contents"][-2] == {
+        "role": "model",
+        "parts": [{
+            "functionCall": {"id": "call_gem_1", "name": "echo", "args": {"text": "gemini-echo-token"}},
+            "thoughtSignature": "sig_gem_1",
+        }],
+    }
+    assert followup["contents"][-1] == {
+        "role": "user",
+        "parts": [
+            {
+                "functionResponse": {
+                    "id": "call_gem_1",
+                    "name": "echo",
+                    "response": {"output": "[OK] echo: gemini-echo-token"},
+                },
+            },
+            {"text": "What did echo return?"},
+        ],
+    }
+
+
+@pytest.mark.parametrize("scenario", ["multi_call", "lane_switch", "edited_result", "openai_switch"])
+def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsys, scenario):
+    import io
+    from urllib import request
+
+    import httpx
+    from openai import OpenAI
+
+    from toas import cli, llm
+    from toas.graph import read_log
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setenv("TOAS_LLM_PROVIDER", "gemini-rest")
+    monkeypatch.setenv("TOAS_LLM_TRACE", "full")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    (tmp_path / "sample.txt").write_text("sample result", encoding="utf-8")
+    config = state / "config.toml"
+    config.write_text(
+        '[generation]\ntransport_mode = "chat_messages"\n'
+        '[runtime]\nstreaming_mode = "disabled"\n'
+        '[capability_advertisement]\nprofile = "full"\nlane = "native"\nnative_tools = ["echo", "read_file"]\n',
+        encoding="utf-8",
     )
+    session = state / "session.md"
+    initial = "## TOAS:USER\n\nUse both native tools.\n"
+    session.write_text(initial, encoding="utf-8")
+    gemini_requests = []
+
+    def gemini_reply(req):
+        gemini_requests.append(json.loads(req.data))
+        parts = (
+            [
+                {
+                    "functionCall": {"id": "call_g1", "name": "echo", "args": {"text": "first-token"}},
+                    "thoughtSignature": "sig_first",
+                },
+                {
+                    "functionCall": {"id": "call_g2", "name": "read_file", "args": {"path": "sample.txt", "start_line": 1}},
+                },
+            ]
+            if len(gemini_requests) == 1
+            else [{"text": "Done."}]
+        )
+        body = json.dumps({"modelVersion": "gemini-4-hydrogen-001", "candidates": [{"content": {"parts": parts}, "finishReason": "STOP"}]})
+        return io.BytesIO(body.encode("utf-8"))
+
+    monkeypatch.setattr(request, "urlopen", gemini_reply)
+    cli.run_step()
+    staged = capsys.readouterr().out
+    assert "[READY] native tool calls: 2" in staged
+    session.write_text(initial + "\n" + staged, encoding="utf-8")
+    cli.run_step()
+    result = capsys.readouterr().out
+    assert "[OK] echo: first-token" in result and "sample result" in result
+
+    if scenario == "edited_result":
+        result = result.replace("first-token", "edited-token")
+    if scenario == "lane_switch":
+        config.write_text(config.read_text().replace('lane = "native"', 'lane = "text-callable"'), encoding="utf-8")
+
+    openai_requests = []
+    if scenario == "openai_switch":
+        monkeypatch.setenv("TOAS_LLM_PROVIDER", "openai")
+
+        def openai_reply(req):
+            openai_requests.append(json.loads(req.content))
+            return httpx.Response(200, json={"model": "local", "choices": [{
+                "finish_reason": "stop", "message": {"role": "assistant", "content": "Switched."},
+            }]})
+
+        client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(openai_reply)))
+        monkeypatch.setattr(llm, "get_client", lambda _settings: client)
+
+    session.write_text(initial + "\n" + staged + "\n" + result + "\n## TOAS:USER\n\nSummarize.\n", encoding="utf-8")
+    cli.run_step()
+    out = capsys.readouterr().out
+
+    if scenario == "openai_switch":
+        assert "Switched." in out
+        messages = openai_requests[-1]["messages"]
+        assert [m["role"] for m in messages] == ["user", "assistant", "tool", "tool", "user"]
+        assert all("thought_signature" not in call for call in messages[1]["tool_calls"])
+        assert [call["id"] for call in messages[1]["tool_calls"]] == ["call_g1", "call_g2"]
+        return
+
+    assert "Done." in out
+    followup = gemini_requests[-1]
+    if scenario == "multi_call":
+        assert followup["contents"][-2] == {
+            "role": "model",
+            "parts": [
+                {
+                    "functionCall": {"id": "call_g1", "name": "echo", "args": {"text": "first-token"}},
+                    "thoughtSignature": "sig_first",
+                },
+                {
+                    "functionCall": {"id": "call_g2", "name": "read_file", "args": {"path": "sample.txt", "start_line": 1}},
+                },
+            ],
+        }
+        user_parts = followup["contents"][-1]["parts"]
+        assert len(user_parts) == 3
+        assert user_parts[0] == {"functionResponse": {"id": "call_g1", "name": "echo", "response": {"output": "[OK] echo: first-token"}}}
+        assert user_parts[1]["functionResponse"]["id"] == "call_g2"
+        assert user_parts[1]["functionResponse"]["name"] == "read_file"
+        assert "sample result" in user_parts[1]["functionResponse"]["response"]["output"]
+        assert user_parts[2] == {"text": "Summarize."}
+        audit = [row["payload"] for row in read_log(str(state / "events.jsonl")) if row.get("kind") == "llm_call"][-1]
+        assert [m["role"] for m in audit["messages"]] == ["user", "assistant", "tool", "tool", "user"]
+    else:
+        assert all(set(part) == {"text"} for item in followup["contents"] for part in item["parts"])
+        if scenario == "lane_switch":
+            assert "tools" not in followup and "toolConfig" not in followup
 
 
 @pytest.mark.parametrize("mode", [

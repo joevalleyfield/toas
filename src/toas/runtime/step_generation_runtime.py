@@ -422,7 +422,7 @@ class GenerationRunner:
         if native_calls:
             model_call["response_tool_calls"] = native_calls
             if (
-                plan.selected_settings.llm_provider == "openai"
+                plan.selected_settings.llm_provider in {"openai", "gemini-rest"}
                 and native_tool_advertisement
                 and native_tool_advertisement["request_fields"]
             ):

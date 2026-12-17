@@ -1,0 +1,86 @@
+"""Wire conversion and metadata extraction helpers for Gemini REST."""
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+
+def extract_gemini_model_version(payload: dict[str, Any], fallback: str | None = None) -> str | None:
+    raw = payload.get("modelVersion")
+    return raw if isinstance(raw, str) and raw else fallback
+
+
+def extract_gemini_function_call(part: dict[str, Any], index: int) -> dict[str, Any]:
+    fc = part["functionCall"]
+    raw_id = fc.get("id")
+    call_id = raw_id if isinstance(raw_id, str) and raw_id.strip() else f"call_{int(time.monotonic())}_{index}"
+    call: dict[str, Any] = {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": fc.get("name"), "arguments": json.dumps(fc.get("args", {}))},
+    }
+    thought_sig = part.get("thoughtSignature")
+    if isinstance(thought_sig, str) and thought_sig:
+        call["thought_signature"] = thought_sig
+    return call
+
+
+def _append_parts(contents: list[dict[str, Any]], role: str, parts: list[dict[str, Any]]) -> None:
+    if contents and contents[-1]["role"] == role:
+        contents[-1]["parts"].extend(parts)
+    else:
+        contents.append({"role": role, "parts": parts})
+
+
+def _function_call_part(call: dict[str, Any], call_names_by_id: dict[str, str]) -> dict[str, Any]:
+    fn = call["function"]
+    raw_args = fn.get("arguments", "{}")
+    fc: dict[str, Any] = {
+        "name": fn["name"],
+        "args": json.loads(raw_args) if isinstance(raw_args, str) else raw_args,
+    }
+    if call_id := call.get("id"):
+        fc["id"] = call_id
+        call_names_by_id[call_id] = fn["name"]
+    part: dict[str, Any] = {"functionCall": fc}
+    if thought_sig := call.get("thought_signature"):
+        part["thoughtSignature"] = thought_sig
+    return part
+
+
+def _function_response_part(msg: dict[str, Any], content: str, call_names_by_id: dict[str, str]) -> dict[str, Any]:
+    call_id = msg.get("tool_call_id")
+    fn_name = msg.get("name") or call_names_by_id.get(call_id or "", "")
+    fr: dict[str, Any] = {"name": fn_name, "response": {"output": content}}
+    if call_id:
+        fr["id"] = call_id
+    return {"functionResponse": fr}
+
+
+def convert_openai_to_gemini(messages: list[dict], max_tokens: int | None = None) -> dict:
+    system_parts: list[dict[str, Any]] = []
+    contents: list[dict[str, Any]] = []
+    call_names_by_id: dict[str, str] = {}
+
+    for msg in messages:
+        role = msg.get("role", "user")
+        content = msg.get("content") or ""
+        if role == "system":
+            if content:
+                system_parts.append({"text": content})
+            continue
+        if role == "tool":
+            _append_parts(contents, "user", [_function_response_part(msg, content, call_names_by_id)])
+            continue
+        parts: list[dict[str, Any]] = [{"text": content}] if content else []
+        parts.extend(_function_call_part(call, call_names_by_id) for call in (msg.get("tool_calls") or ()))
+        if parts:
+            _append_parts(contents, "user" if role == "user" else "model", parts)
+
+    payload: dict[str, Any] = {"contents": contents}
+    if system_parts:
+        payload["systemInstruction"] = {"parts": system_parts}
+    if max_tokens is not None:
+        payload["generationConfig"] = {"maxOutputTokens": max_tokens}
+    return payload

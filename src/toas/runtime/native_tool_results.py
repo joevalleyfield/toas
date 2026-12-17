@@ -25,7 +25,7 @@ def rendered_result_digest(node: dict) -> str | None:
 
 
 def _correlate_batch(
-    *, response: dict, records: list[dict], adopted: list[dict], advertised_names: set[str],
+    *, response: dict, records: list[dict], adopted: list[dict], advertised_names: set[str], provider: str = "openai",
 ) -> list[dict]:
     calls = response["tool_calls"]
     ids = [call.get("id") for call in calls]
@@ -41,10 +41,9 @@ def _correlate_batch(
     results = [record for record in records if record["kind"] == "tool_result"]
     if len(requests) != 1 or len(results) != len(plan) or len(adopted) != len(plan):
         return []
-    request, = requests
-    execution_id = request.get("metadata", {}).get("execution_id")
+    execution_id = requests[0].get("metadata", {}).get("execution_id")
     # The serialized form preserves scalar types that compare equal in Python.
-    if not execution_id or json.dumps(plan, sort_keys=True) != json.dumps(request["payload"], sort_keys=True):
+    if not execution_id or json.dumps(plan, sort_keys=True) != json.dumps(requests[0]["payload"], sort_keys=True):
         return []
     for index, (record, message) in enumerate(zip(results, adopted, strict=True)):
         metadata = record.get("metadata", {})
@@ -57,7 +56,15 @@ def _correlate_batch(
         ):
             return []
     return [
-        {"role": "assistant", "content": response["content"] or None, "tool_calls": calls},
+        {
+            "role": "assistant",
+            "content": response["content"] or None,
+            "tool_calls": (
+                calls
+                if provider == "gemini-rest"
+                else [{k: v for k, v in call.items() if k != "thought_signature"} for call in calls]
+            ),
+        },
         *[
             {"role": "tool", "tool_call_id": call_id, "content": message["content"].partition("\n\n")[2]}
             for call_id, message in zip(ids, adopted, strict=True)
@@ -71,6 +78,7 @@ def project_native_tool_results(
     events: list[dict],
     advertised_names: set[str],
     project_text: Callable[[list[dict]], list[dict]],
+    provider: str = "openai",
 ) -> list[dict]:
     native_sources = {
         message["id"] for message in working
@@ -81,10 +89,9 @@ def project_native_tool_results(
     by_source: dict[str, list[dict]] = defaultdict(list)
     responses: dict[str, dict] = {}
     for event in events:
-        kind = event.get("kind")
-        if kind in {"tool_request", "tool_result"} and event["related_to"] in native_sources:
+        if event.get("kind") in {"tool_request", "tool_result"} and event["related_to"] in native_sources:
             by_source[event["related_to"]].append(event)
-        if kind == "llm_call" and event["payload"].get("message_id") in native_sources:
+        elif event.get("kind") == "llm_call" and event["payload"].get("message_id") in native_sources:
             responses[event["payload"]["message_id"]] = event["payload"]["response"]
 
     projected = []
@@ -94,7 +101,7 @@ def project_native_tool_results(
             end = index + 1 + len(response["tool_calls"])
             batch = _correlate_batch(
                 response=response, records=by_source[message["id"]],
-                adopted=working[index + 1:end], advertised_names=advertised_names,
+                adopted=working[index + 1:end], advertised_names=advertised_names, provider=provider,
             )
             if batch:
                 projected.extend(project_text(working[start:index]))

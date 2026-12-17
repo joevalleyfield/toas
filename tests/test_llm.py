@@ -2291,20 +2291,91 @@ def test_gemini_rest_converter_branches():
     driver = GeminiRESTDriver()
     
     messages = [
+        {"role": "system", "content": ""}, # empty system content gets skipped
         {"role": "system", "content": "system instruction"},
         {"role": "user", "content": "hello"},
         {"role": "user", "content": ""}, # empty content gets skipped
         {"role": "user", "content": "world"}, # adjacent gets combined
-        {"role": "assistant", "content": "hi"}
+        {"role": "assistant", "content": "hi"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": "echo", "arguments": '{"text": "one"}'},
+                    "thought_signature": "sig_one",
+                },
+                {
+                    "type": "function",
+                    "function": {"name": "echo", "arguments": {"text": "two"}},
+                },
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_1", "content": "[OK] echo: one"},
+        {"role": "tool", "name": "echo", "content": "[OK] echo: two"},
+        {"role": "user", "content": "Summarize."},
     ]
     payload = driver._convert_openai_to_gemini(messages, max_tokens=150)
     assert payload["systemInstruction"]["parts"] == [{"text": "system instruction"}]
-    assert len(payload["contents"]) == 2
-    assert payload["contents"][0]["role"] == "user"
-    assert payload["contents"][0]["parts"] == [{"text": "hello"}, {"text": "world"}]
-    assert payload["contents"][1]["role"] == "model"
-    assert payload["contents"][1]["parts"] == [{"text": "hi"}]
+    assert len(payload["contents"]) == 3
+    assert payload["contents"][0] == {"role": "user", "parts": [{"text": "hello"}, {"text": "world"}]}
+    assert payload["contents"][1] == {
+        "role": "model",
+        "parts": [
+            {"text": "hi"},
+            {"functionCall": {"name": "echo", "args": {"text": "one"}, "id": "call_1"}, "thoughtSignature": "sig_one"},
+            {"functionCall": {"name": "echo", "args": {"text": "two"}}},
+        ],
+    }
+    assert payload["contents"][2] == {
+        "role": "user",
+        "parts": [
+            {"functionResponse": {"name": "echo", "id": "call_1", "response": {"output": "[OK] echo: one"}}},
+            {"functionResponse": {"name": "echo", "response": {"output": "[OK] echo: two"}}},
+            {"text": "Summarize."},
+        ],
+    }
     assert payload["generationConfig"]["maxOutputTokens"] == 150
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_gemini_rest_preserves_provider_metadata_json_and_sse(monkeypatch, stream):
+    import io
+    from urllib import request
+
+    from toas.llm import GeminiRESTDriver, Settings
+
+    body = json.dumps({
+        "modelVersion": "gemini-4-hydrogen-001",
+        "candidates": [{
+            "content": {
+                "parts": [{
+                    "functionCall": {"id": "call_provider_99", "name": "echo", "args": {"text": "hi"}},
+                    "thoughtSignature": "opaque_sig_xyz",
+                }],
+            },
+            "finishReason": "STOP",
+        }],
+    })
+    raw = (f"data: {body}\n\n" if stream else body).encode("utf-8")
+    monkeypatch.setattr(request, "urlopen", lambda req: io.BytesIO(raw))
+
+    driver = GeminiRESTDriver()
+    settings = Settings(
+        llm_provider="gemini-rest",
+        llm_stream_mode="enabled" if stream else "disabled",
+        llm_model="gemini-4-hydrogen",
+    )
+    resp = driver.call([{"role": "user", "content": "hi"}], settings=settings)
+    assert resp.model == "gemini-4-hydrogen-001"
+    assert resp.tool_calls == [{
+        "id": "call_provider_99",
+        "type": "function",
+        "function": {"name": "echo", "arguments": '{"text": "hi"}'},
+        "thought_signature": "opaque_sig_xyz",
+    }]
 
 
 def test_gemini_rest_http_error_read_failure(monkeypatch):

@@ -313,6 +313,13 @@ on native `functionCall` replay) and `functionCall.id` (for multi-call
 correlation) — before projecting `functionCall`/`functionResponse` pairs on
 subsequent turns.
 
+The [Gemini REST native result correlation follow-on](261216-gemini-rest-native-result-correlation.md)
+implemented `modelVersion`, provider `functionCall.id`, and `part.thoughtSignature`
+preservation in `GeminiRESTDriver` (JSON and SSE) and durable `llm_call` records,
+enabled native result correlation for explicit Gemini REST native lanes, and
+verified live HTTP 200 correlated follow-ups on `gemini-4-hydrogen` in both JSON
+and SSE modes alongside deterministic unit/wire tests.
+
 ### Alternate ingress and shared execution already exist
 
 - `src/toas/graph.py::normalize_tool_plan` owns canonical callable aliases,
