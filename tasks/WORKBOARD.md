@@ -1,32 +1,31 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-16
+> **Last Sync:** 2026-12-17
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-16
+### Current focus — 2026-12-17
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Completed the Stage 1 live-model trial of
-  [settled claims and frontier-pinned invariants](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  on `Qwen 4 A3B Q8_K_XL` (`http://localhost:8081/v1`): expanding the trailer
-  with `settled:` kept the operator-confirmed coordinate convention verbatim
-  across 10 post-confirm turns with 8 auto-spills while the baseline trailer
-  dropped it by Turn 4, but the model self-promoted an unconfirmed row match into
-  `settled:` on Turn 1 and paid a `+17%` re-copy tax—promoting Stage 2.
-  Meanwhile, [continuation-ID KV-cache affinity](closed/261216-continuation-id-and-kv-cache-affinity.md)
-  and the [`LLMPolicy` wire sub-policy split](closed/261216-split-llm-policy-into-coherent-sub-policies.md)
-  closed, opening [asset-backed baseline config and provider profiles](open/261216-asset-backed-baseline-config-and-provider-profiles.md).
-- **Next queued slice (decided in cycle):** Implement Stage 2 of
-  [settled claims and frontier-pinned invariants](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  (durable `claim_delta` branch folding, `operator` vs. `model` authority
-  boundary, and near-frontier projection in `toas step` / `toas llm-input`), or
-  start the lowest-precedence asset config layer in
-  [asset-backed baseline config and provider profiles](open/261216-asset-backed-baseline-config-and-provider-profiles.md).
+- **Current triage (verified):** Stage 2 of
+  [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md)
+  now pins, corrects, and retires claims through explicit `TOAS:CONTROL`
+  commands. Ordinary `toas step` and `toas llm-input --envelope` showed
+  the same active claim after a 400-line spill. Branch replay and rollover
+  preserved the original claim where it applied. The assistant's proposed
+  replacement stayed out of the settled-claims block. Live local Qwen
+  calculated 7 using the pinned convention and 1021 after the correction.
+- **Next queued slice (decided in cycle):** Start the lowest-precedence
+  [asset-backed baseline config](open/261216-asset-backed-baseline-config-and-provider-profiles.md)
+  with effective-default parity and explicit `/config show --sources`
+  attribution. Provider profiles remain explicit endpoint opt-ins. Revisit
+  durable model-proposed claims when ordinary transcript proposals impose a
+  concrete review cost.
 - **Design-metric debt burn-down (pre-release gate):** Cleared the `474.78`
-  3.4% burn-down target for the next release review after `0.0.7.0`.
+  target for the next review after `0.0.7.0`. The release review remains below
+  the scheduling trigger.
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
