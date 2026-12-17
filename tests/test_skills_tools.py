@@ -136,3 +136,15 @@ def test_execute_skill_tool_non_string_arguments():
     result = execute_call(call)
     assert result['ok'] is True
     assert '123' in result['content']
+
+
+def test_delegate_skill_registry_and_capability_prompts():
+    assert "delegate_skill" in REGISTRY
+    tool = get_tool("delegate_skill")
+    assert tool.required_args == ("name", "task")
+    assert "context_files" in tool.optional_args
+    assert "isolated skill inference worker" in tool_summary("delegate_skill")
+    assert "operation: delegate_skill" in _tool_shape_hint("delegate_skill")
+
+    defs = render_tool_definitions(profile="full")
+    assert "- delegate_skill (args: name, task, optional:" in defs

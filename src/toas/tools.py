@@ -134,6 +134,13 @@ def _run_skill(args: dict) -> dict:
     return activate_skill(name=name.strip(), workspace_root=workspace_root, arguments=arguments)
 
 
+def _run_delegate_skill(args: dict) -> dict:
+    from .runtime.delegated_skill_worker import run_delegate_skill_tool
+
+    workspace_root = (_WORKSPACE_BASE or Path.cwd()).resolve()
+    return run_delegate_skill_tool(args, workspace_root=workspace_root)
+
+
 def _run_capability_help(args: dict) -> dict:
     return run_cluster_capability_help(
         args,
@@ -200,43 +207,10 @@ def _run_procedure(args: dict) -> dict:
 
 
 SHELL_ALLOWED = {
-    "awk",
-    "basename",
-    "cat",
-    "command",
-    "cut",
-    "date",
-    "diff",
-    "dirname",
-    "echo",
-    "false",
-    "file",
-    "find",
-    "grep",
-    "head",
-    "id",
-    "ls",
-    "printenv",
-    "printf",
-    "pwd",
-    "readlink",
-    "realpath",
-    "rg",
-    "sed",
-    "set",
-    "sort",
-    "stat",
-    "tail",
-    "test",
-    "tr",
-    "tree",
-    "true",
-    "type",
-    "uname",
-    "uniq",
-    "wc",
-    "which",
-    "whoami",
+    "awk", "basename", "cat", "command", "cut", "date", "diff", "dirname", "echo", "false",
+    "file", "find", "grep", "head", "id", "ls", "printenv", "printf", "pwd", "readlink",
+    "realpath", "rg", "sed", "set", "sort", "stat", "tail", "test", "tr", "tree", "true",
+    "type", "uname", "uniq", "wc", "which", "whoami",
 }
 
 
@@ -965,6 +939,18 @@ REGISTRY = {
         arg_types={
             "name": "str",
             "arguments": "str",
+        },
+    ),
+    "delegate_skill": Tool(
+        name="delegate_skill",
+        required_args=("name", "task"),
+        runner=_run_delegate_skill,
+        optional_args=("inputs", "context_files", "allowed_tools", "max_turns", "timeout_s"),
+        default_args=("inputs={}", "context_files=[]", "max_turns=4", "timeout_s=60"),
+        arg_types={
+            "name": "str", "task": "str", "inputs": "dict[str, Any]",
+            "context_files": "list[Any]", "allowed_tools": "list[str]",
+            "max_turns": "int", "timeout_s": "float",
         },
     ),
 }

@@ -101,29 +101,30 @@ or exposing uncurated parent-thread context.
 - Model calls reuse `src/toas/llm.py` transport without duplicating provider
   shaping/audit logic.
 
-## Open Design Decisions
+## Settled Design Decisions (Slice 1)
 
-Before opening implementation follow-ons, settle:
+1. **D1. Invocation shape (`decided` — Slice 1)**:
+   - Expose a dedicated `delegate_skill` tool in `src/toas/tools.py` (`REGISTRY["delegate_skill"]`) while preserving `skill` / `activate_skill` untouched as synchronous in-thread guidance loaders.
+   - Extend `Skill` in `src/toas/skills/discovery.py` with `SkillDelegationMetadata(delegatable=True, allowed_tools=(), max_turns=None)` parsed from optional frontmatter keys (`delegatable`, `allowed_tools`, `max_turns`). Setting `delegatable: false` opts a skill out of delegation (returns terminal `blocked`).
+2. **D2. Context packet schema (`decided` — Slice 1)**:
+   - `delegate_skill` takes explicit `task` (required), optional `inputs` (JSON-sanitized mapping), and optional `context_files` (workspace-relative paths or `{path, start_line, end_line}` range selectors).
+   - Packet text is sanitized (control characters stripped, bounded length) and workspace-bounded; parent history files (`events.jsonl`, `session.md`) and out-of-workspace paths are rejected both at packet load and during worker tool execution.
+3. **D3. Worker trace persistence (`decided` — Slice 1)**:
+   - Ephemeral in-memory isolated message list with a unique `run_id` (`dsw_<12 hex>`) and a compact structured `tool_result` handoff (`status`, `summary`, `outputs`, `turns_used`, `allowed_tools`, `diagnostics`). Internal worker turns stay out of parent `events.jsonl` and `session.md`. Persistent worker sub-journals remain deferred to a follow-on slice.
+4. **D4. Write isolation (`decided` — Slice 1)**:
+   - Slice 1 is strictly read-only: the hard ceiling is `READ_ONLY_DELEGATION_TOOLS = {"read_file", "search", "find", "get_structure", "code_survey"}`, monotonically narrowed by `parent_allowed_tools`, `skill.delegation.allowed_tools`, and caller `allowed_tools`. Disallowed tools are stripped at policy resolution and rejected without execution if emitted by the worker model. Write-capable delegation (scoped path writes or `jj` scratch worktrees) is deferred to Slice 2.
 
-1. **D1. Invocation shape**: Separate tool (e.g. `delegate_skill`), an explicit
-   `skill(..., delegate=True)` parameter, or skill frontmatter-declared
-   `execution: isolated` / `delegatable: true`?
-2. **D2. Context packet schema**: How are selected inputs passed (inline
-   text/structured dict, workspace path/range selectors, or both) and what
-   sanitization/redaction hook applies?
-3. **D3. Worker trace persistence**: Ephemeral in-memory run with durable parent
-   `tool_result` summary vs. separate worker artifact/sub-journal referenced by
-   run ID?
-4. **D4. Write isolation**: Direct workspace writes under scoped path
-   permissions vs. isolated scratch/worktree (e.g. `jj` workspace) with
-   explicit merge/handoff?
-
-## In Scope (Requirements Parent)
+## Progress & Slice 1 Implementation (2026-12-17)
 
 - [x] Document current `skill` baseline and mismatch in codebase.
-- [x] Define R1–R7 requirements and open design decisions (D1–D4).
-- [ ] Settle D1–D4 with operator and split into bounded implementation
-  follow-on tasks.
+- [x] Define R1–R7 requirements and settle Slice 1 design decisions (D1–D4).
+- [x] Implement Slice 1 (explicit `delegate_skill` boundary + isolated read-only inference worker):
+  - `src/toas/skills/discovery.py`: added `SkillDelegationMetadata` (`delegatable`, `allowed_tools`, `max_turns`) and `_parse_delegation_metadata`.
+  - `src/toas/runtime/delegated_skill_worker.py`: implemented isolated worker (`run_delegated_skill`, `run_delegate_skill_tool`, `resolve_delegation_policy`, `parse_context_packet`, `build_worker_messages`, `delegated_model_runner`) reusing `toas.llm.call_backend`, `toas.graph.extract_plan`, and `toas.tools` read-only execution with explicit terminal states (`completed`, `blocked`, `failed`, `timed_out`).
+  - `src/toas/tools.py`: wired thin `REGISTRY["delegate_skill"]` dispatch.
+  - `src/toas/capability_prompts.py`: added `delegate_skill` summary/shape hint (and converted `tool_summary` / `_tool_shape_hint` to lookup tables, resolving 6 metric entries).
+  - Tests: `tests/test_delegated_skill_worker.py`, `tests/test_skills_discovery.py`, `tests/test_skills_tools.py` (100.00% coverage across touched modules; 310 tests passing across skill/tool/prompt suites; `ruff` and `mypy` clean; end-to-end rendered `tool_result` inspected).
+- [ ] Slice 2 follow-on: optional persistent worker sub-journal/trace artifacts, write-capable delegation isolation (scoped path writes or `jj` worktree handoff), and `config.py` policy reducer integration.
 
 ## Out of Scope
 

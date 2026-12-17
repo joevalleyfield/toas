@@ -18,39 +18,29 @@ _CORE_TOOLS = (
 )
 _DEBUG_TOOLS = ("capability_help", "echo_block", "get_structure", "code_survey", "replace_range")
 
+_TOOL_SUMMARIES: dict[str, str] = {
+    "echo": "echo back provided text",
+    "read_file": "read UTF-8 files inside the workspace, optionally by line range",
+    "search": "search workspace text with rg",
+    "find": "find workspace files or directories by glob pattern",
+    "write_file": "create, append, or overwrite a workspace file with explicit content; writes obey tool_writes.newline_style",
+    "echo_block": "echo multiline block payload for YAML/debug diagnostics",
+    "get_structure": "map Python def/class structure for a file or directory",
+    "code_survey": "report largest Python files/functions/classes for decomposition planning",
+    "replace_range": "replace an explicit line range in a workspace file; writes obey tool_writes.newline_style",
+    "exec": "run bounded direct subprocess commands inside the workspace (argv without shell interpretation)",
+    "shell_script": "run bounded shell scripts inside the workspace",
+    "replace_block": "replace a block of text in a workspace file; writes obey tool_writes.newline_style",
+    "apply_patch": "apply structured multi-file patches with strict context matching; add/update writes obey tool_writes.newline_style",
+    "capture_task_thread": "synchronously defer side threads, cleanup, risks, or blockers to the task tracker",
+    "skill": "activate an agent skill on-demand to load its instructions and companion scripts",
+    "activate_skill": "activate an agent skill on-demand to load its instructions and companion scripts",
+    "delegate_skill": "delegate a bounded read-only task to an isolated skill inference worker with a curated context packet",
+}
+
 
 def tool_summary(name: str) -> str:
-    if name == "echo":
-        return "echo back provided text"
-    if name == "read_file":
-        return "read UTF-8 files inside the workspace, optionally by line range"
-    if name == "search":
-        return "search workspace text with rg"
-    if name == "find":
-        return "find workspace files or directories by glob pattern"
-    if name == "write_file":
-        return "create, append, or overwrite a workspace file with explicit content; writes obey tool_writes.newline_style"
-    if name == "echo_block":
-        return "echo multiline block payload for YAML/debug diagnostics"
-    if name == "get_structure":
-        return "map Python def/class structure for a file or directory"
-    if name == "code_survey":
-        return "report largest Python files/functions/classes for decomposition planning"
-    if name == "replace_range":
-        return "replace an explicit line range in a workspace file; writes obey tool_writes.newline_style"
-    if name == "exec":
-        return "run bounded direct subprocess commands inside the workspace (argv without shell interpretation)"
-    if name == "shell_script":
-        return "run bounded shell scripts inside the workspace"
-    if name == "replace_block":
-        return "replace a block of text in a workspace file; writes obey tool_writes.newline_style"
-    if name == "apply_patch":
-        return "apply structured multi-file patches with strict context matching; add/update writes obey tool_writes.newline_style"
-    if name == "capture_task_thread":
-        return "synchronously defer side threads, cleanup, risks, or blockers to the task tracker"
-    if name in {"skill", "activate_skill"}:
-        return "activate an agent skill on-demand to load its instructions and companion scripts"
-    return name
+    return _TOOL_SUMMARIES.get(name, name)
 
 
 def _shell_limits(
@@ -74,100 +64,91 @@ def _load_template(name: str) -> str:
     return raw.strip()
 
 
+_TOOL_SHAPE_HINTS: dict[str, str] = {
+    "echo": "- operation: echo\n  arguments:\n    text: hello",
+    "read_file": (
+        "- operation: read_file\n"
+        "  arguments:\n"
+        "    path: src/toas/step.py\n"
+        "    start_line: 10\n"
+        "    end_line: 20\n"
+        "    show_line_numbers: true"
+    ),
+    "search": "- operation: search\n  arguments:\n    query: TODO\n    path: .",
+    "find": "- operation: find\n  arguments:\n    pattern: \"*.py\"\n    path: .",
+    "exec": "- operation: exec\n  arguments:\n    argv: [\"pwd\"]",
+    "shell_script": (
+        "- operation: shell_script\n"
+        "  arguments:\n"
+        "    script: |\n"
+        "      find tasks/open -maxdepth 1 -type f | head -20"
+    ),
+    "write_file": (
+        "- operation: write_file\n"
+        "  arguments:\n"
+        "    path: notes.txt\n"
+        "    content: hello\n"
+        "    append: false\n"
+        "    force: false"
+    ),
+    "echo_block": "- operation: echo_block\n  arguments:\n    block: |\n      line one\n      line two",
+    "get_structure": "- operation: get_structure\n  arguments:\n    path: src",
+    "code_survey": "- operation: code_survey\n  arguments:\n    path: src/toas\n    top_n: 15",
+    "replace_range": (
+        "- operation: replace_range\n"
+        "  arguments:\n"
+        "    path: src/app.py\n"
+        "    start_line: 10\n"
+        "    end_line: 14\n"
+        "    replacement_block: |\n"
+        "      def new_fn():\n"
+        "          return 1\n"
+    ),
+    "replace_block": (
+        "- operation: replace_block\n"
+        "  arguments:\n"
+        "    path: src/app.py\n"
+        "    search_block: old\n"
+        "    replacement_block: new\n"
+        "    match_mode: default"
+    ),
+    "apply_patch": (
+        "- operation: apply_patch\n"
+        "  arguments:\n"
+        "    patch: |\n"
+        "      *** Begin Patch\n"
+        "      *** Update File: src/app.py\n"
+        "      @@\n"
+        "      -old\n"
+        "      +new\n"
+        "      *** End Patch"
+    ),
+    "capture_task_thread": (
+        "- operation: capture_task_thread\n"
+        "  arguments:\n"
+        "    title: \"refactor session path resolution\"\n"
+        "    kind: \"cleanup\"\n"
+        "    evidence: \"duplicate logic in cli.py and operator_api.py\"\n"
+        "    active_task_id: 677\n"
+        "    scope_hint: \"micro\""
+    ),
+    "skill": "- operation: skill\n  arguments:\n    name: record-task",
+    "activate_skill": "- operation: skill\n  arguments:\n    name: record-task",
+    "delegate_skill": (
+        "- operation: delegate_skill\n"
+        "  arguments:\n"
+        "    name: code-review\n"
+        "    task: \"Review src/app.py for error-handling gaps\"\n"
+        "    context_files:\n"
+        "      - path: src/app.py\n"
+        "        start_line: 1\n"
+        "        end_line: 80"
+    ),
+}
+
+
 def _tool_shape_hint(name: str) -> str:
-    if name == "echo":
-        return "- operation: echo\n  arguments:\n    text: hello"
-    if name == "read_file":
-        return (
-            "- operation: read_file\n"
-            "  arguments:\n"
-            "    path: src/toas/step.py\n"
-            "    start_line: 10\n"
-            "    end_line: 20\n"
-            "    show_line_numbers: true"
-        )
-    if name == "search":
-        return "- operation: search\n  arguments:\n    query: TODO\n    path: ."
-    if name == "find":
-        return "- operation: find\n  arguments:\n    pattern: \"*.py\"\n    path: ."
-    if name == "exec":
-        return "- operation: exec\n  arguments:\n    argv: [\"pwd\"]"
-    if name == "shell_script":
-        return (
-            "- operation: shell_script\n"
-            "  arguments:\n"
-            "    script: |\n"
-            "      find tasks/open -maxdepth 1 -type f | head -20"
-        )
-    if name == "write_file":
-        return (
-            "- operation: write_file\n"
-            "  arguments:\n"
-            "    path: notes.txt\n"
-            "    content: hello\n"
-            "    append: false\n"
-            "    force: false"
-        )
-    if name == "echo_block":
-        return "- operation: echo_block\n  arguments:\n    block: |\n      line one\n      line two"
-    if name == "get_structure":
-        return "- operation: get_structure\n  arguments:\n    path: src"
-    if name == "code_survey":
-        return (
-            "- operation: code_survey\n"
-            "  arguments:\n"
-            "    path: src/toas\n"
-            "    top_n: 15"
-        )
-    if name == "replace_range":
-        return (
-            "- operation: replace_range\n"
-            "  arguments:\n"
-            "    path: src/app.py\n"
-            "    start_line: 10\n"
-            "    end_line: 14\n"
-            "    replacement_block: |\n"
-            "      def new_fn():\n"
-            "          return 1\n"
-        )
-    if name == "replace_block":
-        return (
-            "- operation: replace_block\n"
-            "  arguments:\n"
-            "    path: src/app.py\n"
-            "    search_block: old\n"
-            "    replacement_block: new\n"
-            "    match_mode: default"
-        )
-    if name == "apply_patch":
-        return (
-            "- operation: apply_patch\n"
-            "  arguments:\n"
-            "    patch: |\n"
-            "      *** Begin Patch\n"
-            "      *** Update File: src/app.py\n"
-            "      @@\n"
-            "      -old\n"
-            "      +new\n"
-            "      *** End Patch"
-        )
-    if name == "capture_task_thread":
-        return (
-            "- operation: capture_task_thread\n"
-            "  arguments:\n"
-            "    title: \"refactor session path resolution\"\n"
-            "    kind: \"cleanup\"\n"
-            "    evidence: \"duplicate logic in cli.py and operator_api.py\"\n"
-            "    active_task_id: 677\n"
-            "    scope_hint: \"micro\""
-        )
-    if name in {"skill", "activate_skill"}:
-        return (
-            "- operation: skill\n"
-            "  arguments:\n"
-            "    name: record-task"
-        )
-    return f"- operation: {name}\n  arguments: {{}}"
+    return _TOOL_SHAPE_HINTS.get(name, f"- operation: {name}\n  arguments: {{}}")
 
 
 def _profile_tool_names(profile: str) -> list[str]:

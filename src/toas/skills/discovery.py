@@ -31,6 +31,13 @@ _BUILTIN_SLASH_COMMANDS = {
 
 
 @dataclass(frozen=True)
+class SkillDelegationMetadata:
+    delegatable: bool = True
+    allowed_tools: tuple[str, ...] = ()
+    max_turns: int | None = None
+
+
+@dataclass(frozen=True)
 class Skill:
     name: str
     description: str
@@ -41,6 +48,7 @@ class Skill:
     aliases: tuple[str, ...] = ()
     metadata: dict[str, Any] = field(default_factory=dict)
     scripts: tuple[Path, ...] = ()
+    delegation: SkillDelegationMetadata = field(default_factory=SkillDelegationMetadata)
 
 
 @dataclass(frozen=True)
@@ -95,6 +103,19 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     if not isinstance(data, dict):
         return {}, body
     return data, body
+
+
+def _parse_delegation_metadata(metadata: dict[str, Any]) -> SkillDelegationMetadata:
+    raw_delegatable = metadata.get("delegatable")
+    delegatable = raw_delegatable if isinstance(raw_delegatable, bool) else True
+
+    raw_tools = metadata.get("allowed_tools")
+    tools_seq = (raw_tools,) if isinstance(raw_tools, str) else raw_tools if isinstance(raw_tools, (list, tuple)) else ()
+    allowed_tools = tuple(dict.fromkeys(item.strip() for item in tools_seq if isinstance(item, str) and item.strip()))
+
+    raw_turns = metadata.get("max_turns")
+    max_turns = raw_turns if isinstance(raw_turns, int) and not isinstance(raw_turns, bool) and raw_turns > 0 else None
+    return SkillDelegationMetadata(delegatable=delegatable, allowed_tools=allowed_tools, max_turns=max_turns)
 
 
 def _parse_skill_file(skill_file: Path, skill_dir: Path, scope: str) -> Skill | None:
@@ -160,6 +181,7 @@ def _parse_skill_file(skill_file: Path, skill_dir: Path, scope: str) -> Skill | 
         aliases=tuple(alias_set),
         metadata=metadata,
         scripts=tuple(scripts),
+        delegation=_parse_delegation_metadata(metadata),
     )
 
 
