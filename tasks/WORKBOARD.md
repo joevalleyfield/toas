@@ -9,12 +9,15 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage (verified):** Completed a 7-lane parallel sprint across
-  isolated workspaces:
+- **Current triage (verified):** Completed Waves 1 and 2 (10 independent lanes
+  integrated cleanly across isolated workspaces):
   1. [asset-backed baseline config and provider profiles](closed/261216-asset-backed-baseline-config-and-provider-profiles.md)
-     (`vyuxswwy`): packaged `src/toas/assets/config/provider_profiles.toml` with
-     12 opt-in provider wire profiles and `asset:provider_profiles.toml:<name>`
-     source attribution (closed).
+     (`vyuxswwy`) + [OpenCode Go & User-Agent config](closed/261126-opencode-go-subscription.md)
+     (`ztyrqyzx`): packaged `src/toas/assets/config/provider_profiles.toml` with
+     12 opt-in provider wire profiles, transport-wide configurable `user_agent`
+     headers (`OpenAIDriver` & `GeminiRESTDriver`), `opencode-go` profile
+     (`user_agent = "toas/0.1.0"` + `header:x-opencode-session`), and
+     `asset:provider_profiles.toml:<name>` source attribution (both closed).
   2. [model-lane help coverage](closed/261205-model-lane-help-coverage-parent.md)
      (`qkpxmzlm`): ratified cross-lane routing, added `config.values` /
      `config.persistence` topics, surfaced nearest-candidate unknown-topic hints,
@@ -25,22 +28,22 @@ Active work and immediate next steps (rolling window).
      `spawn_shell_process` and preserved distinct `stdout`/`stderr` in streaming
      mode via two-pipe multiplexing (spawn unification closed).
   4. [continue-on-error Layer-2](open/261127-continue-on-error-in-multistep-offline.md)
-     (`omttvpkt`): replaced substring error scanning in `step_bounded` with
-     structured `StepError` / `StructuredGenerationFailure`.
-  5. [Vim transcript highlighting](open/260813-transcript-highlighting-design.md)
+     (`omttvpkt`) + [offline runner Layer-3 block-and-resume](open/261126-toas-offline-runner.md)
+     (`ztnzmzmr`): replaced substring error scanning with structured `StepError`
+     / `StructuredGenerationFailure`, and added `toas offline [run|resume|status]`
+     with durable block/resolution records and local-sink notifications.
+  5. [skill-delegated isolated inference worker](open/261204-skill-delegated-isolated-inference.md)
+     (`qroswytz`): added explicit `delegate_skill` tool, optional skill
+     delegation frontmatter, isolated read-only worker loop with narrowed
+     permissions and turn/timeout budgets, and compact structured handoff.
+  6. [Vim transcript highlighting](open/260813-transcript-highlighting-design.md)
      (`voytxyry`): added flat subregion body ownership and fence-aware safe
      auto-activation in `vim/syntax/toas_transcript.vim` and `vim/plugin/toas.vim`.
-  6. [release helper tooling](closed/260627-release-helper-tooling.md)
+  7. [release helper tooling](closed/260627-release-helper-tooling.md)
      (`kknoowrp`): added `scripts/validate_release.py` and
      `scripts/scaffold_release_review.py` (closed).
-- **Next queued slices (Wave 2 unlocked):**
-  [OpenCode Go / User-Agent config](open/261126-opencode-go-subscription.md)
-  (building on `provider_profiles.toml`),
-  [offline runner Layer-3 block-and-resume](open/261126-toas-offline-runner.md)
-  (building on structured `StepError`), and
-  [skill-delegated isolated inference worker](open/261204-skill-delegated-isolated-inference.md).
 - **Design-metric debt burn-down (pre-release gate):** Ratcheted
-  `scripts/metrics_baseline.json` (`7 lowered, 1 removed, 649 remaining`),
+  `scripts/metrics_baseline.json` (`4 lowered, 6 removed, 643 remaining`),
   keeping debt well below the `474.78` pre-release target.
 - **Open operator decisions:** None blocking the active queue.
 
@@ -169,7 +172,6 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261126-opencode-go-subscription]** One-line intent: update TOAS so it can use an OpenCode Go subscription as a good citizen, which also opens a config interface for spoofing user agents...
 - **[T261126-toas-offline-runner]** One-line intent: TOAS needs an offline runner that runs without a human at the keyboard, messages the user when it blocks, and resumes when a response...
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names

@@ -97,7 +97,7 @@ Projection behavior:
 
 Primary CLI surfaces include:
 - session creation: `toas new [slug] [--edit] [--lf]`
-- stepping: `toas step [--session <path>]`, `toas step N --offline`, `toas step --async`, `toas watch <run_id> [--offset <n>] [--follow]`, `toas cancel <run_id>`
+- stepping: `toas step [--session <path>]`, `toas step N --offline`, `toas offline [run|resume|status]`, `toas step --async`, `toas watch <run_id> [--offset <n>] [--follow]`, `toas cancel <run_id>`
 - replay harness: `toas replay-script <script_path> [--output <path>] [--dry-run]`
 - lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas graph`, `toas reasoning [message_ref]`, `toas spill telemetry [events_path] [--json]`, `toas index rebuild`
   `toas history` is the bounded root-to-head lineage view; `toas heads` is the compact leaf-set view over the selected history graph.
@@ -246,7 +246,9 @@ Transport/runtime surfaces:
 - daemon-backed async run/watch/cancel
 - Unix socket and Windows transport support
 - Vim persistent channel integration (`vim/plugin/toas.vim`: `:ToasStep`, `:ToasStepAsync`, `:ToasWatch`, `:ToasCancel`, `:ToasContinue`, `:ToasChannelFolds`) as transport optimization
-- bounded offline stepping (`toas step N --offline`) with `runtime.command_error_recovery` (`"offline"` default, `"enabled"`, `"disabled"`) and permission-pause handoff via local decision inbox/waiter
+- bounded offline stepping (`toas step N --offline`) with `runtime.command_error_recovery` (`"offline"` default, `"enabled"`, `"disabled"`), permission-pause handoff via local decision inbox/waiter, and Layer-3 block-and-resume (`toas offline [run|resume|status]`) with durable block/resolution records and local-sink notifications
+- isolated read-only skill delegation (`delegate_skill`) with curated context packets, monotonic permission narrowing, turn/timeout budgets, and compact structured handoff
+- configurable outbound HTTP `User-Agent` (`llm.wire.user_agent`, `llm.wire.user_agents`, `TOAS_LLM_USER_AGENT`, and opt-in provider profiles such as `opencode-go`)
 
 Async primary-surface ownership and cutover controls:
 - `step` (sync):
