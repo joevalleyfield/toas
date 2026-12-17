@@ -5,8 +5,10 @@ import os
 import os as _os
 import selectors
 import subprocess
+import sys
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +16,14 @@ from typing import Any, BinaryIO
 
 from ..runtime.shell_time_limit import wait_for_process_with_time_limit
 from ..runtime.tool_stream_context import current_tool_stream_emitter
+
+_STREAM_NAMES: tuple[str, str] = ("stdout", "stderr")
+
+
+@dataclass(frozen=True)
+class _StreamConfig:
+    max_bytes: int = 512
+    max_latency_s: float = 0.12
 
 
 def _is_windows() -> bool:
@@ -67,10 +77,11 @@ def spawn_shell_process(spec: ShellSpawnSpec) -> subprocess.Popen:
     return subprocess.Popen(list(spec.argv), **build_popen_kwargs(spec))
 
 
-def _emit_stdout_chunk(
+def _emit_stream_chunk(
     *,
+    stream_name: str,
     chunk_b: bytes,
-    chunks: list[bytes],
+    chunks_by_stream: dict[str, list[bytes]],
     chunks_lock: threading.Lock,
     tool_stream_emitter,
 ) -> None:
@@ -78,127 +89,135 @@ def _emit_stdout_chunk(
     _stream_debug(
         "shell_stream_emit",
         {
+            "stream": stream_name,
             "chunk_len": len(chunk),
             "chunk_preview": chunk[:40],
         },
     )
     with chunks_lock:
-        chunks.append(chunk_b)
-    if tool_stream_emitter is not None:
-        tool_stream_emitter("tool_progress", {"text": chunk})
-    else:
-        print(chunk, end="", flush=True)
+        chunks_by_stream[stream_name].append(chunk_b)
+        if tool_stream_emitter is not None:
+            tool_stream_emitter("tool_progress", {"text": chunk, "stream": stream_name})
+        else:
+            target = sys.stderr if stream_name == "stderr" else sys.stdout
+            print(chunk, end="", file=target, flush=True)
+
+
+def _active_process_streams(proc: subprocess.Popen) -> list[tuple[str, Any]]:
+    return [
+        (name, stream)
+        for name in _STREAM_NAMES
+        if (stream := getattr(proc, name, None)) is not None
+    ]
 
 
 def _reader_thread_target(
     *,
     proc: subprocess.Popen,
-    stream_max_bytes: int,
-    stream_max_latency_s: float,
-    emit_chunk,
+    streams: list[tuple[str, Any]],
+    config: _StreamConfig,
+    emit_chunk: Callable[[str, bytes], None],
 ) -> None:
-    stream = proc.stdout
-    if stream is None:
-        return
-    if _is_windows() and hasattr(stream, "read"):
-        _reader_event_loop_windows(
-            stream=stream,
-            stream_max_bytes=stream_max_bytes,
-            stream_max_latency_s=stream_max_latency_s,
-            emit_chunk=emit_chunk,
-        )
-        stream.close()
-        return
-    with _reader_selector(stream=stream) as (fd, sel):
-        _reader_event_loop(
-            proc=proc,
-            fd=fd,
-            sel=sel,
-            stream_max_bytes=stream_max_bytes,
-            stream_max_latency_s=stream_max_latency_s,
-            emit_chunk=emit_chunk,
-        )
-    stream.close()
+    try:
+        with _reader_selector(streams=streams) as (registered, sel):
+            _reader_event_loop(
+                proc=proc,
+                registered=registered,
+                sel=sel,
+                config=config,
+                emit_chunk=emit_chunk,
+            )
+    finally:
+        for _, stream in streams:
+            with suppress(Exception):
+                stream.close()
 
 
 def _reader_event_loop_windows(
     *,
+    stream_name: str,
     stream,
-    stream_max_bytes: int,
-    stream_max_latency_s: float,
-    emit_chunk,
+    config: _StreamConfig,
+    emit_chunk: Callable[[str, bytes], None],
 ) -> None:
     pending = bytearray()
     last_emit = time.monotonic()
-    while True:
-        # Windows pipe reads can block until a large requested size or EOF.
-        # Read incrementally so tool output can advance and the worker can
-        # converge promptly when the child exits.
-        data = stream.read(1)
-        if not data:
-            break
-        pending.extend(data)
-        now = time.monotonic()
-        last_emit = _flush_pending_if_needed(
-            pending=pending,
-            last_emit=last_emit,
-            now=now,
-            stream_max_bytes=stream_max_bytes,
-            stream_max_latency_s=stream_max_latency_s,
-            emit_chunk=emit_chunk,
-        )
-    if pending:
-        emit_chunk(bytes(pending))
+    try:
+        while True:
+            # Windows pipe reads can block until a large requested size or EOF.
+            # Read incrementally so tool output can advance and the worker can
+            # converge promptly when the child exits.
+            data = stream.read(1)
+            if not data:
+                break
+            pending.extend(data)
+            last_emit = _flush_pending_if_needed(
+                stream_name=stream_name,
+                pending=pending,
+                last_emit=last_emit,
+                now=time.monotonic(),
+                config=config,
+                emit_chunk=emit_chunk,
+            )
+        if pending:
+            emit_chunk(stream_name, bytes(pending))
+    finally:
+        with suppress(Exception):
+            stream.close()
 
 
 @contextmanager
-def _reader_selector(*, stream):
-    fd = stream.fileno()
-    try:
-        _os.set_blocking(fd, False)
-    except Exception:
-        pass
+def _reader_selector(*, streams: list[tuple[str, Any]]):
     sel = selectors.DefaultSelector()
-    sel.register(fd, selectors.EVENT_READ)
+    registered: dict[str, int] = {}
+    for name, stream in streams:
+        fd = stream.fileno()
+        with suppress(Exception):
+            _os.set_blocking(fd, False)
+        sel.register(fd, selectors.EVENT_READ, data=name)
+        registered[name] = fd
     try:
-        yield fd, sel
+        yield registered, sel
     finally:
-        try:
-            sel.unregister(fd)
-        except Exception:
-            pass
+        for fd in registered.values():
+            with suppress(Exception):
+                sel.unregister(fd)
         sel.close()
 
 
 def _reader_event_loop(
     *,
     proc: subprocess.Popen,
-    fd: int,
+    registered: dict[str, int],
     sel: selectors.BaseSelector,
-    stream_max_bytes: int,
-    stream_max_latency_s: float,
-    emit_chunk,
+    config: _StreamConfig,
+    emit_chunk: Callable[[str, bytes], None],
 ) -> None:
-    pending = bytearray()
-    last_emit = time.monotonic()
-    while True:
-        events = _select_stream_events(sel=sel, stream_max_latency_s=stream_max_latency_s)
+    active = dict(registered)
+    pending: dict[str, bytearray] = {name: bytearray() for name in active}
+    last_emit: dict[str, float] = {name: time.monotonic() for name in active}
+    while active:
+        events = _select_stream_events(sel=sel, stream_max_latency_s=config.max_latency_s)
         now = time.monotonic()
-        eof = _read_into_pending(fd=fd, events=events, pending=pending)
-        if eof:
-            if pending:
-                emit_chunk(bytes(pending))
-                pending.clear()
-            break
-        last_emit = _flush_pending_if_needed(
-            pending=pending,
-            last_emit=last_emit,
-            now=now,
-            stream_max_bytes=stream_max_bytes,
-            stream_max_latency_s=stream_max_latency_s,
-            emit_chunk=emit_chunk,
-        )
-        if _reader_should_exit(proc=proc, pending=pending, events=events):
+        for key, _mask in events:
+            name = key.data
+            if _read_into_pending(fd=active[name], pending=pending[name]):
+                if pending[name]:
+                    emit_chunk(name, bytes(pending[name]))
+                    pending[name].clear()
+                with suppress(Exception):
+                    sel.unregister(active[name])
+                del active[name]
+        for name in list(active):
+            last_emit[name] = _flush_pending_if_needed(
+                stream_name=name,
+                pending=pending[name],
+                last_emit=last_emit[name],
+                now=now,
+                config=config,
+                emit_chunk=emit_chunk,
+            )
+        if active and _reader_should_exit(proc=proc, pending_any=any(pending.values()), events=events):
             break
 
 
@@ -206,14 +225,12 @@ def _select_stream_events(*, sel: selectors.BaseSelector, stream_max_latency_s: 
     return sel.select(timeout=stream_max_latency_s)
 
 
-def _read_into_pending(*, fd: int, events, pending: bytearray) -> bool:
+def _read_into_pending(*, fd: int, pending: bytearray) -> bool:
     """Read available data into pending buffer.
 
     Returns True if EOF was reached (read returned b"" on an active event),
     False otherwise.
     """
-    if not events:
-        return False
     try:
         data = _os.read(fd, 4096)
     except BlockingIOError:
@@ -227,31 +244,31 @@ def _read_into_pending(*, fd: int, events, pending: bytearray) -> bool:
 
 def _flush_pending_if_needed(
     *,
+    stream_name: str,
     pending: bytearray,
     last_emit: float,
     now: float,
-    stream_max_bytes: int,
-    stream_max_latency_s: float,
-    emit_chunk,
+    config: _StreamConfig,
+    emit_chunk: Callable[[str, bytes], None],
 ) -> float:
     should_flush = bool(
         pending
         and (
             b"\n" in pending
-            or len(pending) >= stream_max_bytes
-            or (now - last_emit) >= stream_max_latency_s
+            or len(pending) >= config.max_bytes
+            or (now - last_emit) >= config.max_latency_s
         )
     )
     if not should_flush:
         return last_emit
     chunk_b = bytes(pending)
     pending.clear()
-    emit_chunk(chunk_b)
+    emit_chunk(stream_name, chunk_b)
     return now
 
 
-def _reader_should_exit(*, proc: subprocess.Popen, pending: bytearray, events) -> bool:
-    return bool(proc.poll() is not None and not pending and not events)
+def _reader_should_exit(*, proc: subprocess.Popen, pending_any: bool, events) -> bool:
+    return bool(proc.poll() is not None and not pending_any and not events)
 
 
 def shell_timeout_error_message(timeout_s: int | float | None) -> str:
@@ -266,54 +283,55 @@ def _wait_for_process(*, proc: subprocess.Popen, timeout_s: int | None) -> int:
     )
 
 
-def _drain_if_reader_alive(*, proc: subprocess.Popen, reader: threading.Thread, emit_chunk) -> None:
-    reader.join(timeout=1.0)
-    if not reader.is_alive():
-        return
-    if _is_windows():
-        _stream_debug(
-            "shell_stream_reader_still_alive",
-            {
-                "platform": "windows",
-                "pid": getattr(proc, "pid", None),
-            },
-        )
-        return
-    stream = proc.stdout
-    if stream is None:
-        return
+def _drain_stream_tail(*, stream_name: str, stream, emit_chunk: Callable[[str, bytes], None]) -> None:
     try:
         fd = stream.fileno()
-    except Exception:
-        return
-    try:
         _os.set_blocking(fd, False)
-    except Exception:
-        return
-    try:
         remainder = _os.read(fd, 65536)
-    except BlockingIOError:
-        return
     except Exception:
         return
     if not remainder:
         return
     remainder_b = remainder if isinstance(remainder, bytes) else remainder.encode("utf-8", errors="replace")
-    emit_chunk(remainder_b)
+    emit_chunk(stream_name, remainder_b)
 
 
-def _completed_process(*, argv: list[str], returncode: int, chunks: list[bytes]) -> subprocess.CompletedProcess:
-    stdout = b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-    return subprocess.CompletedProcess(argv, returncode, stdout=stdout, stderr="")
+def _drain_if_readers_alive(
+    *, proc: subprocess.Popen, readers: list[threading.Thread], emit_chunk: Callable[[str, bytes], None],
+) -> None:
+    for reader in readers:
+        reader.join(timeout=1.0)
+    if not any(reader.is_alive() for reader in readers):
+        return
+    if _is_windows():
+        _stream_debug("shell_stream_reader_still_alive", {"platform": "windows", "pid": getattr(proc, "pid", None)})
+        return
+    for stream_name, stream in _active_process_streams(proc):
+        _drain_stream_tail(stream_name=stream_name, stream=stream, emit_chunk=emit_chunk)
 
 
-def _make_emit_chunk(*, chunks: list[bytes], chunks_lock: threading.Lock):
+def _decode_stream_chunks(chunks: list[bytes]) -> str:
+    return b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _completed_process(
+    *, argv: list[str], returncode: int, stdout_chunks: list[bytes], stderr_chunks: list[bytes],
+) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(
+        argv, returncode, stdout=_decode_stream_chunks(stdout_chunks), stderr=_decode_stream_chunks(stderr_chunks),
+    )
+
+
+def _make_emit_chunk(
+    *, chunks_by_stream: dict[str, list[bytes]], chunks_lock: threading.Lock,
+) -> Callable[[str, bytes], None]:
     tool_stream_emitter = current_tool_stream_emitter()
 
-    def _emit(chunk_b: bytes) -> None:
-        _emit_stdout_chunk(
+    def _emit(stream_name: str, chunk_b: bytes) -> None:
+        _emit_stream_chunk(
+            stream_name=stream_name,
             chunk_b=chunk_b,
-            chunks=chunks,
+            chunks_by_stream=chunks_by_stream,
             chunks_lock=chunks_lock,
             tool_stream_emitter=tool_stream_emitter,
         )
@@ -321,24 +339,41 @@ def _make_emit_chunk(*, chunks: list[bytes], chunks_lock: threading.Lock):
     return _emit
 
 
-def _start_reader_thread(
+def _start_reader_threads(
     *,
     proc: subprocess.Popen,
-    stream_max_bytes: int,
-    stream_max_latency_s: float,
-    emit_chunk,
-) -> threading.Thread:
+    config: _StreamConfig,
+    emit_chunk: Callable[[str, bytes], None],
+) -> list[threading.Thread]:
+    streams = _active_process_streams(proc)
+    if not streams:
+        return []
+    if _is_windows():
+        readers: list[threading.Thread] = []
+        for name, stream in streams:
+            reader = threading.Thread(
+                target=lambda s_name=name, s=stream: _reader_event_loop_windows(
+                    stream_name=s_name,
+                    stream=s,
+                    config=config,
+                    emit_chunk=emit_chunk,
+                ),
+                daemon=True,
+            )
+            reader.start()
+            readers.append(reader)
+        return readers
     reader = threading.Thread(
         target=lambda: _reader_thread_target(
             proc=proc,
-            stream_max_bytes=stream_max_bytes,
-            stream_max_latency_s=stream_max_latency_s,
+            streams=streams,
+            config=config,
             emit_chunk=emit_chunk,
         ),
         daemon=True,
     )
     reader.start()
-    return reader
+    return [reader]
 
 
 def _feed_stdin(stream: BinaryIO, data: bytes) -> None:
@@ -357,33 +392,36 @@ def run_streaming_subprocess(
     env: dict[str, str],
     input: str | None = None,
 ) -> subprocess.CompletedProcess:
-    stream_max_bytes = 512
-    stream_max_latency_s = 0.12
     data = input.encode("utf-8") if input is not None else None
-    spec = ShellSpawnSpec(
-        argv=tuple(argv),
-        cwd=cwd,
-        env=env,
-        timeout_s=timeout_s,
-        input_bytes=data,
-        merge_stderr=True,
-        unbuffered=True,
+    proc = spawn_shell_process(
+        ShellSpawnSpec(
+            argv=tuple(argv),
+            cwd=cwd,
+            env=env,
+            timeout_s=timeout_s,
+            input_bytes=data,
+            merge_stderr=False,
+            unbuffered=True,
+        )
     )
-    proc = spawn_shell_process(spec)
-    chunks: list[bytes] = []
-    chunks_lock = threading.Lock()
-    emit_chunk = _make_emit_chunk(chunks=chunks, chunks_lock=chunks_lock)
-    reader = _start_reader_thread(
-        proc=proc,
-        stream_max_bytes=stream_max_bytes,
-        stream_max_latency_s=stream_max_latency_s,
-        emit_chunk=emit_chunk,
-    )
+    chunks_by_stream: dict[str, list[bytes]] = {"stdout": [], "stderr": []}
+    emit_chunk = _make_emit_chunk(chunks_by_stream=chunks_by_stream, chunks_lock=threading.Lock())
+    readers = _start_reader_threads(proc=proc, config=_StreamConfig(), emit_chunk=emit_chunk)
     if data is not None and proc.stdin is not None:
         threading.Thread(target=_feed_stdin, args=(proc.stdin, data), daemon=True).start()
-    returncode = _wait_for_process(proc=proc, timeout_s=timeout_s)
-    _drain_if_reader_alive(proc=proc, reader=reader, emit_chunk=emit_chunk)
-    return _completed_process(argv=argv, returncode=returncode, chunks=chunks)
+    try:
+        returncode = _wait_for_process(proc=proc, timeout_s=timeout_s)
+    except BaseException:
+        for reader in readers:
+            reader.join(timeout=0.5)
+        raise
+    _drain_if_readers_alive(proc=proc, readers=readers, emit_chunk=emit_chunk)
+    return _completed_process(
+        argv=argv,
+        returncode=returncode,
+        stdout_chunks=chunks_by_stream["stdout"],
+        stderr_chunks=chunks_by_stream["stderr"],
+    )
 
 
 def _collect_pipe(stream: BinaryIO | None, sink: list[bytes]) -> None:

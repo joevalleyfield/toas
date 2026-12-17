@@ -7,7 +7,7 @@ keywords: runtime, tooling, investigation, inception, contract, stream, transpor
 
 # Streaming Mode: Env Var Leak and Capture Strategy Design
 
-Status: INCEPTION; environment leak fixed; separate stderr streaming remains a design question
+Status: IMPLEMENTED (env leak fixed; two-pipe stderr separation landed in `shell_streaming.py`)
 
 ## Objective
 
@@ -171,6 +171,26 @@ Both pass when `TOAS_STREAM_STDOUT` is not set in the environment.
 
 The leak and environment re-introduction defects are fixed by the now-closed
 `261011-streaming-mode-minimal-fix`. Root-cause descriptions above document
-the pre-fix implementation. Only separately tagged stdout/stderr streaming
-remains prospective; do not treat this parent as an unfixed environment leak.
-Promote that extension when a concrete operator need justifies it.
+the pre-fix implementation.
+
+## Implementation & Verification — 2026-12-17
+
+Two-pipe stdout/stderr separation in streaming mode is now implemented on top of
+the unified `ShellSpawnSpec` / `spawn_shell_process` seam:
+
+- `src/toas/tools_cluster/shell_streaming.py`:
+  - `run_streaming_subprocess` now spawns with `merge_stderr=False` (`stdout=PIPE`, `stderr=PIPE`).
+  - POSIX uses a single `selectors.DefaultSelector` reader thread multiplexing both `stdout` and `stderr` fds with per-stream pending buffers, EOF unregistration, and `finally:` stream cleanup.
+  - Windows spawns one incremental reader thread per active stream (`stdout`, `stderr`) so neither pipe buffer can deadlock, serializing chunk collection and live emission under a shared lock.
+  - Live `tool_progress` events remain backward-compatible (`{"text": chunk, "stream": "stdout"|"stderr"}`); fallback console output writes to `sys.stdout` or `sys.stderr` by stream.
+  - Timeout/cancellation unwinds cleanly by joining active reader threads before re-raising.
+  - `_completed_process` decodes and normalizes line endings (`\r\n`/`\r` -> `\n`) for both `stdout` and `stderr`, achieving parity with captured mode.
+- `tests/test_shell_streaming.py`:
+  - Added regression tests for distinct `stdout`/`stderr`, captured-vs-streamed parity on interleaved streams, stream-tagged `tool_progress` events, large-output non-deadlock (256 x 2KB per stream), partial-EOF draining (`stderr` after `stdout` closes), Windows two-pipe reader path, CRLF/CR normalization on both streams, and timeout reader cleanup.
+
+Verification:
+- Targeted 100% coverage (`toas.tools_cluster.shell_streaming`): `41 passed`, `233 stmts, 0 missed (100.00%)`.
+- Broader shell/tools/daemon suite (`test_shell_*`, `test_tools_shell_ops`, `test_tools_execution`, `test_tools_interpreter_ops`, `test_daemon_async_runner`): `336 passed, 8 skipped`.
+- `uv run ruff check src tests`: passed.
+- `uv run mypy`: `Success: no issues found in 208 source files`.
+- `uv run python scripts/check_metrics.py`: zero new/regressed violations; 1 grandfathered violation resolved in `shell_streaming.py` (ratchet update deferred to integration to avoid touching `scripts/`).
