@@ -30,18 +30,32 @@ Execute (TOAS role and flat subregion identities are visible to Vim):
   syntax sync fromstart
   redraw!
   Assert SyntaxAt(1, 4) ==# 'toasRoleSystem'
+  Assert SyntaxAt(2, 2) !~# 'toasResult\|toasSubregionAssistant'
   Assert SyntaxAt(3, 4) ==# 'toasRoleUser'
+  Assert SyntaxAt(4, 2) !~# 'toasResult\|toasSubregionAssistant'
   Assert SyntaxAt(5, 4) ==# 'toasResultHeading'
+  Assert SyntaxAt(6, 2) ==# 'toasResultRegion'
   Assert SyntaxAt(7, 4) ==# 'toasSubregionAssistantHeading'
+  Assert SyntaxAt(8, 2) ==# 'toasSubregionAssistantRegion'
+  Assert index(map(synstack(8, 2), 'synIDattr(v:val, "name")'), 'toasResultRegion') == -1
   Assert SyntaxAt(9, 4) ==# 'toasResultHeading'
+  Assert SyntaxAt(10, 2) ==# 'toasResultRegion'
+  Assert index(map(synstack(10, 2), 'synIDattr(v:val, "name")'), 'toasSubregionAssistantRegion') == -1
   Assert SyntaxAt(11, 4) ==# 'toasRoleAssistant'
+  Assert SyntaxAt(12, 2) !~# 'toasResult\|toasSubregionAssistant'
   Assert SyntaxAt(13, 4) ==# 'toasRoleControl'
+  Assert SyntaxAt(14, 2) !~# 'toasResult\|toasSubregionAssistant'
   Assert SyntaxAt(15, 4) ==# 'toasRoleState'
+  Assert SyntaxAt(16, 2) !~# 'toasResult\|toasSubregionAssistant'
   Assert SyntaxAt(17, 4) ==# 'toasRoleStateDiff'
+  Assert SyntaxAt(18, 2) !~# 'toasResult\|toasSubregionAssistant'
 
 Execute (recognized fences delegate and unknown fences remain ordinary):
   call setline(1, [
         \ '## TOAS:USER',
+        \ '```unknown',
+        \ 'plain fence outside result',
+        \ '```',
         \ '## RESULT',
         \ '```yaml',
         \ 'path: toas.toml',
@@ -58,11 +72,13 @@ Execute (recognized fences delegate and unknown fences remain ordinary):
   execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
   syntax sync fromstart
   redraw!
-  Assert SyntaxAt(3, 4) ==# 'toasFenceDelimiter'
-  Assert SyntaxAt(4, 2) =~# '\cyaml'
+  Assert SyntaxAt(2, 4) !~# 'toas'
   Assert SyntaxAt(6, 4) ==# 'toasFenceDelimiter'
-  Assert SyntaxAt(7, 2) =~# '\ctoml'
-  Assert SyntaxAt(9, 4) !~# 'toas'
+  Assert SyntaxAt(7, 2) =~# '\cyaml'
+  Assert SyntaxAt(9, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(10, 2) =~# '\ctoml'
+  Assert SyntaxAt(12, 4) ==# 'toasResultRegion'
+  Assert SyntaxAt(13, 2) ==# 'toasResultRegion'
 
 Execute (role synchronization does not inherit prior semantic state):
   call setline(1, [
@@ -144,4 +160,115 @@ Execute (telemetry comment and decorated headings are recognized):
   Assert SyntaxAt(3, 26) =~# 'toasProseReference'
   Assert SyntaxAt(3, 41) =~# 'toasProseReference'
   Assert SyntaxAt(4, 4) =~# 'toasResultHeading'
+
+Execute (flat subregion ownership handles fences, escaped less-than, consecutive user turns, and non-user turns):
+  call setline(1, [
+        \ '## TOAS:USER',
+        \ '## RESULT',
+        \ 'literal \\<div> inside result',
+        \ '```text',
+        \ '## ASSISTANT',
+        \ '```',
+        \ 'still in result body',
+        \ '## ASSISTANT',
+        \ 'nested assistant body',
+        \ '## RESULT [ok 12ms]',
+        \ 'second result body',
+        \ '## TOAS:USER',
+        \ 'fresh user prose',
+        \ '## RESULT',
+        \ '```yaml',
+        \ 'unclosed: true',
+        \ '## TOAS:STATE/2',
+        \ 'state body',
+        \ '## TOAS:ASSISTANT',
+        \ '## RESULT',
+        \ 'result outside user turn',
+        \ '## ASSISTANT',
+        \ 'assistant outside user turn'])
+  set syntax=markdown
+  syntax on
+  unlet! b:toas_transcript_syntax_loaded
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(3, 10) =~# 'toasEscapedLessThan'
+  Assert SyntaxAt(3, 12) ==# 'toasResultRegion'
+  Assert SyntaxAt(5, 4) ==# 'toasResultRegion'
+  Assert SyntaxAt(7, 2) ==# 'toasResultRegion'
+  Assert SyntaxAt(8, 4) ==# 'toasSubregionAssistantHeading'
+  Assert SyntaxAt(9, 2) ==# 'toasSubregionAssistantRegion'
+  Assert SyntaxAt(10, 4) ==# 'toasResultHeading'
+  Assert SyntaxAt(11, 2) ==# 'toasResultRegion'
+  Assert SyntaxAt(12, 4) ==# 'toasRoleUser'
+  Assert count(map(synstack(13, 2), 'synIDattr(v:val, "name")'), 'toasUserTurn') == 1
+  Assert SyntaxAt(13, 2) !~# 'toasResult\|toasSubregionAssistant'
+  Assert SyntaxAt(16, 2) =~# '\cyaml'
+  Assert SyntaxAt(17, 4) ==# 'toasRoleState'
+  Assert SyntaxAt(18, 2) !~# 'toasResult\|toasSubregionAssistant\|yaml'
+  Assert SyntaxAt(20, 4) ==# 'toasResultHeading'
+  Assert SyntaxAt(21, 2) !~# 'toasResult\|toasSubregionAssistant'
+  Assert SyntaxAt(22, 4) ==# 'toasSubregionAssistantHeading'
+  Assert SyntaxAt(23, 2) !~# 'toasResult\|toasSubregionAssistant'
+
+Execute (subchannel inside user turn resets active subregion and resumes cleanly afterward):
+  call setline(1, [
+        \ '## TOAS:USER',
+        \ '## RESULT',
+        \ 'before channel',
+        \ '## TOAS:CHANNEL helper',
+        \ '### TOAS:USER',
+        \ '### RESULT',
+        \ 'inside channel result',
+        \ '## /TOAS:CHANNEL',
+        \ '## RESULT',
+        \ 'after channel'])
+  set syntax=markdown
+  syntax on
+  unlet! b:toas_transcript_syntax_loaded
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(3, 2) ==# 'toasResultRegion'
+  Assert SyntaxAt(4, 4) ==# 'toasChannelStart'
+  Assert index(map(synstack(4, 4), 'synIDattr(v:val, "name")'), 'toasResultRegion') == -1
+  Assert SyntaxAt(5, 5) ==# 'toasChannelUser'
+  Assert SyntaxAt(6, 5) ==# 'toasResultHeading'
+  Assert SyntaxAt(7, 2) !~# 'toasResultRegion'
+  Assert SyntaxAt(8, 4) ==# 'toasChannelEnd'
+  Assert SyntaxAt(9, 4) ==# 'toasResultHeading'
+  Assert SyntaxAt(10, 2) ==# 'toasResultRegion'
+
+Execute (automatic activation applies only to transcript buffers and honors g:toas_auto_syntax):
+  enew!
+  call setline(1, [
+        \ '# Ordinary Markdown',
+        \ '```markdown',
+        \ '## TOAS:USER',
+        \ '```',
+        \ 'Just normal prose.'])
+  setlocal filetype=markdown syntax=markdown
+  Assert get(b:, 'current_syntax', '') !=# 'toas_transcript'
+
+  enew!
+  call setline(1, [
+        \ '## TOAS:USER',
+        \ '## RESULT',
+        \ 'auto-activated body'])
+  setlocal filetype=markdown syntax=markdown
+  Assert get(b:, 'current_syntax', '') ==# 'toas_transcript'
+  Assert SyntaxAt(1, 4) ==# 'toasRoleUser'
+  Assert SyntaxAt(3, 2) ==# 'toasResultRegion'
+
+  let g:toas_auto_syntax = 0
+  try
+    enew!
+    call setline(1, [
+          \ '## TOAS:USER',
+          \ 'opt-out body'])
+    setlocal filetype=markdown syntax=markdown
+    Assert get(b:, 'current_syntax', '') !=# 'toas_transcript'
+  finally
+    unlet! g:toas_auto_syntax
+  endtry
 

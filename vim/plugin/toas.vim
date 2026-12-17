@@ -4897,17 +4897,61 @@ endfunction
 let s:toas_plugin_path = expand('<sfile>:p')
 let s:toas_transcript_syntax = expand('<sfile>:p:h:h') . '/syntax/toas_transcript.vim'
 
-function! s:toas_apply_syntax() abort
-  if get(b:, 'current_syntax', '') ==# 'toas_transcript'
-    if &l:syntax !=# '' && &l:syntax !=# 'toas_transcript'
-      let &l:syntax = &l:syntax
-    else
-      syntax clear
-      unlet! b:current_syntax
+function! s:toas_is_transcript_buffer() abort
+  let l:fence_char = ''
+  let l:fence_len = 0
+  for l:line in getline(1, 50)
+    let l:m = matchlist(l:line, '^ \{0,3}\(`\{3,}\|\~\{3,}\)')
+    if !empty(l:m)
+      let l:ch = l:m[1][0]
+      let l:len = strlen(l:m[1])
+      if l:fence_char ==# ''
+        let l:fence_char = l:ch
+        let l:fence_len = l:len
+      elseif l:ch ==# l:fence_char && l:len >= l:fence_len && l:line =~# '^ \{0,3}' . l:ch . '\{' . l:fence_len . ',}[ \t]*$'
+        let l:fence_char = ''
+        let l:fence_len = 0
+      endif
+      continue
     endif
+    if l:fence_char ==# '' && l:line =~# '^## TOAS:\%(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE-DIFF\|STATE\|CHANNEL\)\%([ \t/]\|$\)'
+      return 1
+    endif
+  endfor
+  return 0
+endfunction
+
+function! s:toas_apply_syntax() abort
+  let g:_toas_applying_syntax = 1
+  try
+    if get(b:, 'current_syntax', '') ==# 'toas_transcript'
+      if &l:syntax !=# '' && &l:syntax !=# 'toas_transcript'
+        let &l:syntax = &l:syntax
+      else
+        syntax clear
+        unlet! b:current_syntax
+      endif
+    endif
+    execute 'source ' . fnameescape(s:toas_transcript_syntax)
+    unlet! b:toas_channel_folds
+  finally
+    unlet! g:_toas_applying_syntax
+  endtry
+endfunction
+
+function! s:toas_maybe_apply_syntax() abort
+  if get(g:, '_toas_applying_syntax', 0) || !get(g:, 'toas_auto_syntax', 1)
+    return
   endif
-  execute 'source ' . fnameescape(s:toas_transcript_syntax)
-  unlet! b:toas_channel_folds
+  if !exists('g:syntax_on') || get(b:, 'current_syntax', '') ==# 'toas_transcript'
+    return
+  endif
+  if &l:syntax !=# 'markdown' && &l:filetype !=# 'markdown'
+    return
+  endif
+  if s:toas_is_transcript_buffer()
+    call s:toas_apply_syntax()
+  endif
 endfunction
 
 function! s:toas_channel_fold(lnum) abort
@@ -4981,11 +5025,21 @@ command! -nargs=? ToasWatchHealth call ToasWatchHealth(<f-args>)
 command! ToasDebug echo 'workdir=' . s:toas_workdir() . ' raw_g_toas_workdir=' . string(get(g:, 'toas_workdir', '')) . ' cwd=' . getcwd() . ' port_file=' . s:toas_vim_port_path() . ' readable=' . filereadable(s:toas_vim_port_path())
 command! ToasProbe call <SID>ToasProbe()
 
+function! s:toas_register_syntax_autocmds() abort
+  augroup toas_transcript_syntax
+    autocmd!
+    autocmd BufReadPost,Syntax * call <SID>toas_maybe_apply_syntax()
+  augroup END
+endfunction
+
 call s:toas_set_owner_env()
 augroup toas_owner_lifecycle
   autocmd!
   autocmd VimLeavePre * call <SID>toas_host_stop_on_exit()
+  autocmd SourcePost *synload.vim call <SID>toas_register_syntax_autocmds()
 augroup END
+
+call s:toas_register_syntax_autocmds()
 
 function! s:ToasProbe() abort
   let l:ok = s:toas_channel_open()

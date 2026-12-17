@@ -54,6 +54,7 @@ syn region toasTranscriptChannel transparent
 
 " Preserve the main-turn recovery anchor for the existing delegated fences.
 " Within a channel, only the actual fence delimiter can end the fence.
+let s:role_reset = '## TOAS:\%(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE-DIFF\|STATE\)\%([ \t/]\|$\)'
 for [s:language, s:group, s:contents] in [
       \ ['yaml', 'Yaml', '@toasYaml'],
       \ ['toml', 'Toml', '@toasToml'],
@@ -61,14 +62,36 @@ for [s:language, s:group, s:contents] in [
       \ ]
   let s:opening = '^ \{0,3}\`\`\`' . s:language . '[ \t]*$'
   let s:closing = '^ \{0,3}\`\{3,}[ \t]*$'
-  let s:outer_recovery = '^\ze## TOAS:\(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE\|STATE-DIFF\)\>'
+  let s:outer_recovery = '^\ze' . s:role_reset
   execute 'syn region toas' . s:group . 'Fence matchgroup=toasFenceDelimiter'
-        \ . ' start=/' . s:opening . '/ end=/' . s:closing . '\|' . s:outer_recovery . '/ keepend contains=' . s:contents
+        \ . ' start=+' . s:opening . '+ end=+' . s:closing . '\|' . s:outer_recovery . '+ keepend contains=' . s:contents
   execute 'syn region toasChannel' . s:group . 'Fence matchgroup=toasFenceDelimiter'
-        \ . ' start=/' . s:opening . '/ end=/' . s:closing . '/ keepend contains=' . s:contents
+        \ . ' start=+' . s:opening . '+ end=+' . s:closing . '+ keepend contains=' . s:contents
         \ . ' contained containedin=toasTranscriptChannel'
 endfor
 unlet s:language s:group s:contents s:opening s:closing s:outer_recovery
+
+" Flat body-wide subregion ownership inside ## TOAS:USER turns.
+" RESULT and nested ASSISTANT subregions own their bodies and reset flatly
+" at the next subregion heading or any valid unescaped ## TOAS:<ROLE> /
+" ## TOAS:CHANNEL marker; subregions do not nest.
+let s:subregion_end = '^\ze\%(#\{2,3\} RESULT\%(\s\+.*\)\?$\|## ASSISTANT$\|' . s:role_reset . '\|## TOAS:CHANNEL\%([ \t]\|$\)\)'
+execute 'syn region toasUserTurn transparent'
+      \ . ' matchgroup=toasRoleUser'
+      \ . ' start=+^## TOAS:USER\%(/[^[:space:]]\+\)\?\%(\s\+.*\)\?$+'
+      \ . ' matchgroup=NONE end=+^\ze' . s:role_reset . '+'
+      \ . ' contains=TOP'
+execute 'syn region toasResultRegion contained containedin=toasUserTurn'
+      \ . ' matchgroup=toasResultHeading'
+      \ . ' start=+^#\{2,3\} RESULT\%(\s\+.*\)\?$+'
+      \ . ' matchgroup=NONE end=+' . s:subregion_end . '+'
+      \ . ' contains=TOP'
+execute 'syn region toasSubregionAssistantRegion contained containedin=toasUserTurn'
+      \ . ' matchgroup=toasSubregionAssistantHeading'
+      \ . ' start=+^## ASSISTANT$+'
+      \ . ' matchgroup=NONE end=+' . s:subregion_end . '+'
+      \ . ' contains=TOP'
+unlet s:role_reset s:subregion_end
 
 " Channel and fence scope can span arbitrary distances between markers.
 syn sync fromstart

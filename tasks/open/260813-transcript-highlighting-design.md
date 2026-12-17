@@ -122,3 +122,48 @@ syntax.
   following characters for inherited HTML/autolink state.
 - Verified with both the local vim-markdown runtime and Vim's bundled Markdown
   syntax: 6/6 cases, 28/28 assertions.
+
+## Body-Wide Flat Subregion Ownership and Auto-Activation Evidence: 2026-12-17
+
+- Added flat body-wide subregion ownership in `vim/syntax/toas_transcript.vim`:
+  - `toasUserTurn` (transparent, `matchgroup=toasRoleUser`) scopes `## TOAS:USER`
+    turns and resets flatly at any valid unescaped `## TOAS:<ROLE>` marker
+    (`SYSTEM`, `USER`, `ASSISTANT`, `CONTROL`, `STATE`, `STATE-DIFF`).
+  - `toasResultRegion` (`matchgroup=toasResultHeading`) and
+    `toasSubregionAssistantRegion` (`matchgroup=toasSubregionAssistantHeading`)
+    are `contained containedin=toasUserTurn`, own their bodies cleanly without
+    nesting, and reset flatly at the next subregion heading (`## RESULT`,
+    `### RESULT`, `## ASSISTANT`), `## TOAS:CHANNEL`, or any valid unescaped
+    `## TOAS:<ROLE>` marker.
+  - Preserved delegated `yaml`/`toml`/`inert` fences, unclosed-fence recovery
+    at `## TOAS:<ROLE>`, inline subchannel syntax/folding (`toasTranscriptChannel`),
+    and `toasEscapedLessThan` (`\\<`) handling inside and outside subregions.
+  - Left `toasResultRegion` and `toasSubregionAssistantRegion` unlinked to
+    colors by default so they provide semantic identity without prescribing
+    body colors.
+- Wired safe, content-gated automatic activation while keeping `&filetype` as
+  `markdown` and leaving ordinary Markdown files untouched:
+  - `vim/plugin/toas.vim`: added fence-aware `s:toas_is_transcript_buffer()`,
+    re-entrancy-safe `s:toas_apply_syntax()`, `s:toas_maybe_apply_syntax()`, and
+    `augroup toas_transcript_syntax` (`BufReadPost,Syntax *`) plus a
+    `SourcePost *synload.vim` hook so layering stays after Vim's built-in
+    `syntaxset` even when `plugin/toas.vim` is sourced before `syntax on`.
+  - `vim/after/syntax/markdown.vim`: runtimepath overlay using the same
+    fence-aware detector so `set rtp^=vim` + `syntax on` works even without
+    loading `plugin/toas.vim`.
+  - Both paths honor `g:toas_auto_syntax = 0` as an explicit opt-out.
+- Expanded `tests/vim/transcript_syntax_probe.vader` to 10 cases (79 assertions)
+  covering flat subregion body ownership, non-nesting resets, fences and
+  escaped `\\<` inside subregions, consecutive `## TOAS:USER` resets,
+  non-`USER` turns, subchannels inside `## TOAS:USER`, and automatic activation
+  / ordinary-Markdown non-interference / `g:toas_auto_syntax = 0` opt-out.
+- Verification:
+  - `tests/vim/run_vader.py tests/vim/transcript_syntax_probe.vader`: PASS (10/10
+    cases).
+  - `pytest tests/vim tests/test_vim_vader_unit.py tests/test_vim_reload_and_syntax.py tests/test_vim_channel_folds.py -q --no-cov`:
+    7 passed, 1 skipped.
+  - End-to-end live Vim inspection on `README.md`, `tests/vim/_session_callable_lane.md`,
+    and `docs/acceptance/spikes/transcripts/operator-spike8-session.md` confirmed
+    `README.md` remains `markdown`, real transcripts auto-activate `toas_transcript`
+    with `&filetype=markdown`, and flat `toasUserTurn` / `toasResultRegion`
+    stacks reset cleanly across turns.
