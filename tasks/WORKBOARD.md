@@ -154,6 +154,7 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
 - **[T261205-inline-transcript-subchannels]** Inline transcript subchannels
+- **[T261213-fence-shaped-tool-calls]** Fence-shaped tool calls
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
