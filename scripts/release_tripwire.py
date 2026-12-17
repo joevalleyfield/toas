@@ -30,10 +30,10 @@ DAYS_THRESHOLD = 7
 CLOSED_TASKS_THRESHOLD = 20
 
 
-def _git(*args: str) -> str:
+def _git(*args: str, repo_root: Path = REPO_ROOT) -> str:
     return subprocess.check_output(
         ["git", *args],
-        cwd=REPO_ROOT,
+        cwd=repo_root,
         text=True,
     ).strip()
 
@@ -42,8 +42,9 @@ def evaluate_tripwire(
     *,
     days_threshold: int = DAYS_THRESHOLD,
     closed_threshold: int = CLOSED_TASKS_THRESHOLD,
+    repo_root: Path = REPO_ROOT,
 ) -> dict[str, object]:
-    tags = [t for t in _git("tag", "--sort=creatordate").splitlines() if t]
+    tags = [t for t in _git("tag", "--sort=creatordate", repo_root=repo_root).splitlines() if t]
     if not tags:
         return {
             "due": True,
@@ -57,17 +58,26 @@ def evaluate_tripwire(
         }
 
     last_tag = tags[-1]
-    tag_date_str = _git("log", "-1", "--format=%cs", last_tag)
+    tag_date_str = _git("log", "-1", "--format=%cs", last_tag, repo_root=repo_root)
     tag_date = datetime.date.fromisoformat(tag_date_str)
     today = datetime.date.today()
     days_since = (today - tag_date).days
 
     rev_range = f"{last_tag}..HEAD"
-    total_commits = int(_git("rev-list", "--count", rev_range))
-    subjects = [s for s in _git("log", "--format=%s", rev_range).splitlines() if s.strip()]
+    total_commits = int(_git("rev-list", "--count", rev_range, repo_root=repo_root))
+    subjects = [
+        s for s in _git("log", "--format=%s", rev_range, repo_root=repo_root).splitlines() if s.strip()
+    ]
     feat_fix_commits = sum(1 for s in subjects if s.startswith(("feat", "fix")))
     closed_raw = _git(
-        "log", "--diff-filter=A", "--name-only", "--pretty=format:", rev_range, "--", "tasks/closed/"
+        "log",
+        "--diff-filter=A",
+        "--name-only",
+        "--pretty=format:",
+        rev_range,
+        "--",
+        "tasks/closed/",
+        repo_root=repo_root,
     )
     closed_tasks = len({line.strip() for line in closed_raw.splitlines() if line.strip()})
 
@@ -78,14 +88,15 @@ def evaluate_tripwire(
         reasons.append(f"{closed_tasks} closed tasks >= {closed_threshold}")
 
     burndown: dict[str, object] | None = None
-    try:
-        burndown = evaluate_release_burndown(
-            _load_baseline(),
-            since_tag=last_tag,
-            min_reduction_pct=RELEASE_BURNDOWN_PCT,
-        )
-    except FileNotFoundError:
-        burndown = None
+    if repo_root.resolve() == REPO_ROOT.resolve():
+        try:
+            burndown = evaluate_release_burndown(
+                _load_baseline(),
+                since_tag=last_tag,
+                min_reduction_pct=RELEASE_BURNDOWN_PCT,
+            )
+        except FileNotFoundError:
+            burndown = None
 
     return {
         "due": bool(reasons),
