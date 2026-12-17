@@ -52,8 +52,14 @@ resolves to exactly one outcome), and the evidence for the authoring surface. Re
 that section before designing; it exists so this task starts from reasoning rather
 than rediscovery.
 
-Related: [261213-effort-behavioral-effect-unmeasured](../open/261213-effort-behavioral-effect-unmeasured.md)
-supplies the per-target value evidence this table holds.
+Related: [261213-effort-behavioral-effect-unmeasured](../open/261213-effort-behavioral-effect-unmeasured.md#findings--evidence-2026-12-17)
+supplies the per-target behavioral evidence this table holds (measured on
+`http://localhost:8081/v1` / `Qwen 4 A3B Q8_K_XL` on 2026-12-17: `llama.cpp`
+forwards `reasoning_effort` to the Qwen 4 template; `off` deterministically
+eliminates reasoning traces, `low` modestly reduces mean trace volume with
+single-turn overlap, `high` is identical to `unset` because the template
+defaults `none` to `'high'`, `xhigh` separates mainly on heavier prompts, and
+non-`off` levels require `thinking_mode = "enabled"`).
 
 ## Delivered Scope
 
