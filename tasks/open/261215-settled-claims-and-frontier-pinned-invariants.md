@@ -42,9 +42,9 @@ trailer and `state-step`:
 
 ## In Scope
 
-- [ ] Stage 1: Try the expanded `intent / settled / open` prompt trailer on a
+- [x] Stage 1: Try the expanded `intent / settled / open` prompt trailer on a
       real multi-turn data-analysis session and record where drift still occurs.
-- [ ] Stage 2 (conditional on Stage 1 evidence): Define the minimal delta record
+- [ ] Stage 2 (promoted from Stage 1 evidence): Define the minimal delta record
       shape, operator-vs-model authority boundary, and near-frontier projection
       seam for ordinary conversational transcripts.
 
@@ -55,8 +55,37 @@ trailer and `state-step`:
 
 ## Acceptance Criteria
 
-1. Stage 1 prompt experiment is exercised on a real session and the observed
+1. [x] Stage 1 prompt experiment is exercised on a real session and the observed
    schema/drift evidence is recorded here before opening implementation slices.
-2. If promoted to Stage 2, settled claims survive branch folding and projection
+2. [ ] If promoted to Stage 2, settled claims survive branch folding and projection
    without model re-emission and cannot be silently overwritten by unconfirmed
    model hypotheses.
+
+## Stage 1 Trial Results (2026-12-16)
+
+Controlled 4-turn live trial via `toas step` (`TOAS_RPC_MODE=off`, default `spill` `80 lines / 4000 bytes`, `thinking_mode = "disabled"`) against `Qwen 4 A3B Q8_K_XL` (`http://localhost:8081/v1`, server defaults `temperature = 1.0`, `top_k = 20`, `top_p = 0.95`, `min_p = 0.05`; note the prompt's `:8080` target was down, while `qwen4` ran on `:8081`). Both arms reconciled a 206-row `dataset_a.csv` (omitting `ST-131`–`ST-144`) against a 220-row `dataset_b.csv` with swapped/negated/offset coordinates and `ST-136`–`ST-138` hidden past spill previews, with no runtime code changes.
+
+| Metric | Arm A: Baseline (`intention-tail_v1`) | Arm B: Candidate (`intent`/`settled`/`open`) |
+| --- | --- | --- |
+| Steps / messages / `events.jsonl` | 16 steps / 26 msgs / 53 records | 20 steps / 42 msgs / 85 records |
+| Genuine auto-spills (`Output exceeded threshold`) | 3 blocks (`221`, `207`, `152` lines; `8–13 KB`) | 8 blocks across 5 tool results (`151–221` lines; `1–11 KB`) |
+| Operator-confirmed transform verbatim survival | Dropped datum/ignore clause in Turn 2 (`Asst #6`), softened in Turn 3 (`Asst #9`), **dropped completely in Turn 4** (`Asst #10`) | Copied 100% verbatim across all 10 post-confirm assistant turns (`Asst #3`–`#12`) |
+| Turn 4 conversion (`ST-136`, `ST-137`, `ST-138`) | Accurate (`(-34.80, 37.75)`, `(51.20, -3.50)`, `(-19.75, 26.60)`), though prose doubted datum offset | Accurate (`(-34.80, 37.75)`, `(51.20, -3.50)`, `(-19.75, 26.60)`) |
+| Unauthorized `settled:` promotion | N/A | **Failed in Turn 1 (`Asst #2`)**: promoted unconfirmed 5-row match into `settled:` and carried it through Turn 4 |
+| Trailer syntax & `toas llm-input` size | Clean `md` bullet tail; `57,257` chars | Dropped ```md fence, emitted `<br>` on 6/12 msgs; `67,045` chars (`+17%`) |
+
+**Key conclusion:** Stage 1 (`settled:` trailer) **prevents post-spill dropping/paraphrasing once confirmed**, and did not collide with `extraction.yaml_position = "tail"` when fenced/emitted without ` ```yaml `. However, a prompt-only trailer **does not enforce authority** (the model self-promoted an unconfirmed claim into `settled:` on Turn 1) and imposes a brittle per-turn re-copy tax (`+9.8 KB` across 12 messages). **Stage 2 is warranted.**
+
+Scratch captures (untracked): `/Users/tim/.gemini/antigravity/brain/e95e50df-013d-4f48-86e8-7a8da2bc202e/scratch/settled-claims-trial/` (`arm_a_baseline/`, `arm_b_candidate/`, `setup_trial.py`, `run_arm.py`).
+
+## Stage 2 Scope (Proposed)
+
+1. **Minimal durable delta record (`src/toas/graph.py` / `graph_control_state_edges.py`):**
+   - Append `kind: "claim_delta"` records anchored by `related_to` (branch message ID) and folded via `_resolve_lineage_ids(events, head_id=..., lineage_ids=...)`, mirroring `active_policy_state` / `lens_artifact`.
+   - Minimal payload: `{"action": "add" | "replace" | "retire", "claim_id": str, "text": str | None, "authority": "operator" | "model"}`.
+2. **Operator-vs-model authority boundary:**
+   - Only explicit operator actions (e.g., `/claim` control commands or explicit confirmation steps) write `authority: "operator"` `settled` mutations.
+   - Model-proposed claims remain `open` (`authority: "model"`) and **cannot** overwrite or retire an `authority: "operator"` claim.
+3. **Near-frontier projection seam (`src/toas/runtime/model_invocation_contracts.py` / `context_assembly.py`):**
+   - Fold active `claim_delta` records along `message_lineage` inside `_project_invocation_messages` / `project_model_input_envelope` (covering both `toas step` and `toas llm-input`).
+   - Render folded active claims into a compact frontier-adjacent inert block right before the active user frontier (alongside `POLICY_OVERLAY_START` conventions), eliminating per-turn model re-copying while keeping `events.jsonl` append-only.
