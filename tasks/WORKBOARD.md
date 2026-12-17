@@ -9,23 +9,24 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage (verified):** Stage 2 of
-  [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  now pins, corrects, and retires claims through explicit `TOAS:CONTROL`
-  commands. Ordinary `toas step` and `toas llm-input --envelope` showed
-  the same active claim after a 400-line spill. Branch replay and rollover
-  preserved the original claim where it applied. The assistant's proposed
-  replacement stayed out of the settled-claims block. Live local Qwen
-  calculated 7 using the pinned convention and 1021 after the correction.
-- **Next queued slice (decided in cycle):** Start the lowest-precedence
+- **Current triage (verified):** Slice 1 of
   [asset-backed baseline config](open/261216-asset-backed-baseline-config-and-provider-profiles.md)
-  with effective-default parity and explicit `/config show --sources`
-  attribution. Provider profiles remain explicit endpoint opt-ins. Revisit
-  durable model-proposed claims when ordinary transcript proposals impose a
-  concrete review cost.
+  landed in `tywpqyuu` (`b348b848`). `src/toas/assets/config/defaults.toml`
+  provides the packaged lowest-precedence baseline beneath discovered config
+  files with full `OperatorConfig()` parity, `/config show --sources` attributes
+  packaged keys as `asset:defaults.toml` while leaving unset optional fields as
+  `default`, and precedence legends in `/config show`, `/help config`, and
+  [capabilities](docs/capabilities.md) reflect the new layer.
+- **Next queued slice (decided in cycle):** Finish
+  [asset-backed baseline config and provider profiles](open/261216-asset-backed-baseline-config-and-provider-profiles.md)
+  with explicit endpoint opt-in provider profiles (`provider_profiles.toml`)
+  without silently mutating custom endpoints (respecting `EndpointCatalogEntry`'s
+  `R0902` ceiling). Revisit durable model-proposed claims under
+  [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md)
+  only when ordinary transcript proposals impose a concrete review cost.
 - **Design-metric debt burn-down (pre-release gate):** Cleared the `474.78`
-  target for the next review after `0.0.7.0`. The release review remains below
-  the scheduling trigger.
+  target (`459.72`, down `6.46%`) for the next review after `0.0.7.0`. The
+  release review remains below the scheduling trigger.
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
