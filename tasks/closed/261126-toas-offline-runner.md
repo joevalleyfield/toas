@@ -3,7 +3,7 @@ FKA:
 AKA: offline runner; non-interactive runner; block-and-message runner; background TOAS run
 Legacy index:
 
-keywords: runtime, transport, tooling, config, active, research, policy, ipc
+keywords: runtime, transport, tooling, config, historical, contract, policy, ipc
 
 Related: `261127-continue-on-error-in-multistep-offline`; `261128-pause-for-command-decision`; `261010-rolling-tool-failure-memory`
 
@@ -54,13 +54,13 @@ Keep the authored transcript authoritative and the journal append-only.
 A reply is an operator action. Delivery hooks surface a question, and
 the receiver may submit a reply through the documented CLI.
 
-## Remaining obligations
+## Contingent future follow-ons
 
-- Keep external messaging integration contingent on a named receiver
-  and an observed delivery requirement. The existing hook and resume
-  command are the integration points. The original request asked for
-  out-of-band messaging and requested a local transport for CI.
-- Keep ordinary prose quiescent pending an observed unattended workflow
+- External messaging integration remains contingent on a named receiver
+  and an observed delivery requirement; the existing `--notify-cmd` hook and
+  `offline resume` command are the integration points, and any concrete
+  transport requirement should open a focused follow-on.
+- Ordinary prose remains quiescent pending an observed unattended workflow
   that needs a way to distinguish completion from a request for operator
   input. The old S1/S4 deference catalogue is investigation history.
   Retry behavior remains with command-error feedback.
@@ -107,7 +107,11 @@ policy = ExecutableGrantPolicy(default=False)
 ## Evidence and provenance
 
 The [capability reference](../../docs/capabilities.md#offline-block-and-resume)
-describes the live surface. See `0654f072`, `a2fd916e`, and `52378024`
-for the shipped slices, and `489a4494` for the earlier investigations of
-timeout, stop observability, and deference. Original intake
+describes the live surface. See `0654f072`, `a2fd916e`, `52378024`, `451efa76`,
+and `cc6fc0d9` for the shipped slices, and `489a4494` for the earlier
+investigations of timeout, stop observability, and deference. Original intake
 `Journal/inbox.md#2026-11-26` recorded “TOAS offline runner.”
+
+## Release Note
+
+Single-turn bounded `toas offline run` and `toas offline resume` runs (`--max-turns 1`) now report `turn_limit` and exit `0` when the step succeeds without quiescing, while preserving non-zero exits for true errors and permission blocks.

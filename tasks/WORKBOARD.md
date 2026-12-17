@@ -7,19 +7,24 @@
 
 ### Current focus — 2026-12-17
 
-- **Offline reply delivery (verified).** Two fresh processes replying
-  to one edited pause previously wrote two transcript replies and two
-  durable resolutions. The [offline runner](open/261126-toas-offline-runner.md)
-  now accepts one reply. The second process reports that the block has
-  already been resolved.
-- **Next focus (decided in cycle).** Fix the
-  [single-turn resume status](open/261126-toas-offline-runner.md#single-turn-resume-status).
-  A verified approval with `--max-turns 1` executes once and records success,
-  then exits 1 and records the run as an error. The task has the reproduction
-  and expected bounded stop. External messaging and prose-based continuation
-  remain contingent on a named receiver or a concrete operator workload.
-- **Release review.** `0.0.8.0` is current. The review is below its scheduling
-  thresholds and design debt is below the next release ceiling.
+- **Single-turn offline resume status (verified & closed).** Fixed
+  `step_bounded` in `src/toas/operator_api.py` so `--max-turns 1` enters the
+  bounded loop instead of bypassing via `step_once`, returning
+  `stop_reason="turn_limit"` instead of `None`. `toas offline run --max-turns 1`
+  and `toas offline resume BLOCK_ID --reply allow --max-turns 1` now exit `0`
+  with `turn_limit` while preserving error (`1`) and permission block (`2`)
+  exits. Closed [the offline runner](closed/261126-toas-offline-runner.md);
+  external messaging and prose-based continuation remain contingent on a named
+  receiver or a concrete operator workload.
+- **Next focus.** Audit partially shipped open arcs for remaining concrete
+  gaps or closure—starting with
+  [inline transcript subchannels](open/261205-inline-transcript-subchannels.md),
+  [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md),
+  and [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md)—before
+  promoting the next bounded slice.
+- **Release review.** `0.0.8.0` is current (`0d` since tag). Below scheduling
+  thresholds; design debt (`405.06`) is below the next release ceiling
+  (`437.97`).
 
 ### Queue reading
 
@@ -145,7 +150,6 @@ Neither dated vote is a literal current queue.
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261126-toas-offline-runner]** One-line intent: Let an unattended TOAS run reach an operator decision, publish enough context to answer it, and resume from durable history when the ...
 - **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261204-skill-delegated-isolated-inference]** Skill-delegated isolated inference worker
