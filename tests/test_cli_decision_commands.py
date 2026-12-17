@@ -172,8 +172,8 @@ def test_live_cli_retries_same_id_and_rejects_stale_or_unsafe_replies(decision_c
     before = transcript.read_bytes()
     journal = (workspace / "events.jsonl").read_bytes()
     assert "pending" in run(*options, "adopt", decision_id)
-    poll_output = '{"choice":"allow"}'
-    with pytest.raises(SystemExit, match="cannot adopt 'allow'"):
+    poll_output = '{"choice":"defer"}'
+    with pytest.raises(SystemExit, match="cannot adopt 'defer'"):
         run(*options, "adopt", decision_id)
     with pytest.raises(SystemExit, match="answer live requests"):
         run(*options, "reply", decision_id, "deny")
@@ -284,3 +284,226 @@ def test_wait_stops_if_operator_takes_over(decision_cli, monkeypatch):
     assert transcript.read_text().endswith("Operator took over.\n")
     assert "Operator decision for request" not in transcript.read_text()
     assert (workspace / "events.jsonl").read_bytes() == journal
+
+
+def test_local_cli_adopts_allow_and_executes_exact_operation_once(decision_cli):
+    run, workspace, transcript = decision_cli
+    decision_id = run("start", "2").split(":", 1)[0]
+    journal = workspace / "events.jsonl"
+    before_adopt = journal.read_bytes()
+    marker_time = Path("prefix-marker").stat().st_mtime_ns
+
+    assert f"{decision_id}: replied allow" in run("reply", decision_id, "allow")
+    assert f"{decision_id}: adopted" in run("adopt", decision_id)
+    assert f"{decision_id}: already adopted" in run("adopt", decision_id)
+    assert journal.read_bytes() == before_adopt
+    assert f"/decision allow {decision_id}" in transcript.read_text()
+    assert not Path("denied-marker").exists() and not Path("suffix-marker").exists()
+
+    calls = []
+
+    def fail_if_called(messages):
+        calls.append(messages)
+        raise AssertionError("ordinary step after adopted allow should not call the model")
+
+    outcome = step_bounded(max_turns=1, generate=fail_if_called)
+    assert outcome.completed
+    assert not calls
+    assert "[OK] exec" in (outcome.rendered_text or "")
+    assert Path("denied-marker").is_dir()
+    assert Path("prefix-marker").stat().st_mtime_ns == marker_time
+    assert not Path("suffix-marker").exists()
+
+    # Applying the same decision ID a second time is rejected.
+    replay = step_bounded(
+        max_turns=1,
+        session_text=f"## TOAS:USER\n\n/decision allow {decision_id}\n",
+    )
+    assert "already applied" in (replay.rendered_text or "")
+
+    # Approval does not carry over to any later assistant operation.
+    later = step_bounded(
+        max_turns=1,
+        pause_on_grant_denial=True,
+        session_text=(
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: shell\n  args: {argv: [mkdir, second-denied]}\n"
+            "- tool_name: shell\n  args: {argv: [touch, suffix-marker]}\n"
+            "```\n"
+        ),
+    )
+    assert later.stop_reason == "blocked"
+    assert not Path("second-denied").exists() and not Path("suffix-marker").exists()
+
+
+def test_wait_adopts_allow_reply_without_executing_until_ordinary_step(decision_cli, monkeypatch):
+    run, workspace, transcript = decision_cli
+    decision_id = run("start", "2").split(":", 1)[0]
+    journal = (workspace / "events.jsonl").read_bytes()
+    marker_time = Path("prefix-marker").stat().st_mtime_ns
+
+    def receive_allow(_delay):
+        assert run("reply", decision_id, "allow").strip().endswith("replied allow")
+
+    monkeypatch.setattr("toas.runtime.command_decision_handoff.sleep", receive_allow)
+    assert run("wait", decision_id).strip().endswith(": adopted")
+    assert run("wait", decision_id).strip().endswith(": already adopted")
+    assert (workspace / "events.jsonl").read_bytes() == journal
+    assert not Path("denied-marker").exists()
+
+    outcome = step_bounded(max_turns=1)
+    assert "[OK] exec" in (outcome.rendered_text or "")
+    assert Path("denied-marker").is_dir()
+    assert Path("prefix-marker").stat().st_mtime_ns == marker_time
+    assert not Path("suffix-marker").exists()
+
+
+def _install_shadow_mkdir(directory: Path) -> None:
+    directory.mkdir(exist_ok=True)
+    if sys.platform.startswith("win"):
+        (directory / "mkdir.cmd").write_text("@echo shadowed\r\n", encoding="utf-8")
+    else:
+        script = directory / "mkdir"
+        script.write_text("#!/bin/sh\necho shadowed\n", encoding="utf-8")
+        script.chmod(0o755)
+
+
+def _block_mkdir(transcript: Path, run, *, name: str = "denied-marker") -> str:
+    transcript.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        f"- tool_name: shell\n  args: {{argv: [mkdir, {name}]}}\n"
+        "```\n"
+    )
+    decision_id = run("start", "1").strip().splitlines()[-1].split(":", 1)[0]
+    assert f"{decision_id}: replied allow" in run("reply", decision_id, "allow")
+    assert f"{decision_id}: adopted" in run("adopt", decision_id)
+    return decision_id
+
+
+def test_allow_preserves_cwd_path_grant_and_workspace_checks(decision_cli, tmp_path):
+    run, _workspace, transcript = decision_cli
+
+    # Usage and unknown ID checks.
+    bad_usage = step_bounded(max_turns=1, session_text="## TOAS:USER\n\n/decision deny nope\n")
+    assert "usage: /decision allow <id>" in (bad_usage.rendered_text or "")
+    unknown = step_bounded(max_turns=1, session_text="## TOAS:USER\n\n/decision allow missing-id\n")
+    assert "no recorded command decision: missing-id" in (unknown.rendered_text or "")
+
+    # Changing PATH to shadow mkdir refuses execution.
+    path_id = _block_mkdir(transcript, run)
+    shadow_bin = tmp_path / "shadow-bin"
+    _install_shadow_mkdir(shadow_bin)
+    path_changed = step_bounded(
+        max_turns=1,
+        session_text=(
+            f"## TOAS:USER\n\n/env set PATH {shadow_bin}\n\n"
+            f"## TOAS:USER\n\n/decision allow {path_id}\n"
+        ),
+    )
+    assert "executable changed since denial" in (path_changed.rendered_text or "")
+    assert not Path("denied-marker").exists()
+
+    # Changing cwd via /cd refuses execution.
+    cwd_id = _block_mkdir(transcript, run)
+    subdir = tmp_path / "sub"
+    subdir.mkdir()
+    cwd_changed = step_bounded(
+        max_turns=1,
+        session_text=(
+            "## TOAS:USER\n\n/cd sub\n\n"
+            f"## TOAS:USER\n\n/decision allow {cwd_id}\n"
+        ),
+    )
+    assert "working directory changed since denial" in (cwd_changed.rendered_text or "")
+    assert not (subdir / "denied-marker").exists() and not Path("denied-marker").exists()
+
+    # Tightening workspace scope so cwd is outside workspace still blocks execution.
+    ws_id = _block_mkdir(transcript, run)
+    other_root = tmp_path / "other-root"
+    other_root.mkdir()
+    outside_ws = step_bounded(
+        max_turns=1,
+        session_text=(
+            f"## TOAS:USER\n\n/workspace add {other_root}\n\n"
+            f"## TOAS:USER\n\n/workspace remove {tmp_path}\n\n"
+            f"## TOAS:USER\n\n/decision allow {ws_id}\n"
+        ),
+    )
+    assert "disallows cwd outside workspace" in (outside_ws.rendered_text or "")
+    assert not Path("denied-marker").exists()
+
+
+def test_allow_rejects_missing_denial_metadata(decision_cli, tmp_path):
+    _, workspace, _ = decision_cli
+    (workspace / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n'
+        '[shell]\nallowed_commands = ["missing-fixture-bin", "mkdir"]\n'
+    )
+    # Unresolvable executable at denial time cannot be approved later.
+    missing_exe = step_bounded(
+        max_turns=1,
+        pause_on_grant_denial=True,
+        session_text=(
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: shell\n  args: {argv: [missing-fixture-bin, arg]}\n```\n"
+        ),
+    )
+    assert missing_exe.command_decision_id is not None
+    res_no_exe = step_bounded(
+        max_turns=1,
+        session_text=f"## TOAS:USER\n\n/decision allow {missing_exe.command_decision_id}\n",
+    )
+    assert "missing recorded executable" in (res_no_exe.rendered_text or "")
+
+    # Legacy denial record without grant_denial_cwd is also refused.
+    missing_cwd = step_bounded(
+        max_turns=1,
+        pause_on_grant_denial=True,
+        session_text=(
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: shell\n  args: {argv: [mkdir, legacy-dir]}\n```\n"
+        ),
+    )
+    assert missing_cwd.command_decision_id is not None
+    journal = workspace / "events.jsonl"
+    records = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+    for rec in records:
+        if rec.get("kind") == "tool_result" and rec.get("metadata", {}).get("execution_id") == missing_cwd.command_decision_id:
+            rec["payload"].pop("grant_denial_cwd", None)
+    journal.write_text("\n".join(json.dumps(rec) for rec in records) + "\n", encoding="utf-8")
+    res_no_cwd = step_bounded(
+        max_turns=1,
+        session_text=f"## TOAS:USER\n\n/decision allow {missing_cwd.command_decision_id}\n",
+    )
+    assert "missing recorded working directory" in (res_no_cwd.rendered_text or "")
+    assert not Path("legacy-dir").exists()
+
+
+def test_allow_rejects_retargeted_working_directory_symlink(decision_cli, tmp_path):
+    run, _, transcript = decision_cli
+    original = tmp_path / "original"
+    replacement = tmp_path / "replacement"
+    original.mkdir()
+    replacement.mkdir()
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(original, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip("creating directory symlinks requires Windows developer mode or privileges")
+
+    transcript.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: shell\n  args: {argv: [mkdir, target-dir], cwd: alias}\n```\n"
+    )
+    decision_id = run("start", "1").split(":", 1)[0]
+    alias.unlink()
+    alias.symlink_to(replacement, target_is_directory=True)
+    assert f"{decision_id}: replied allow" in run("reply", decision_id, "allow")
+    assert f"{decision_id}: adopted" in run("adopt", decision_id)
+
+    outcome = step_bounded(max_turns=1)
+    assert "working directory changed since denial" in (outcome.rendered_text or "")
+    assert not (original / "target-dir").exists()
+    assert not (replacement / "target-dir").exists()

@@ -1,17 +1,26 @@
 """Adopt an offline pause and its reply into the working transcript."""
+from __future__ import annotations
 
+import os
 import re
 from math import isfinite
 from pathlib import Path
 from time import monotonic, sleep
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from ..decision_messages import DecisionMessage, DecisionTransport
 from ..graph import journal_write_lock
 from ..operator_api import StepOutcome, publish_command_decision, step_bounded
 from ..transcript import parse_transcript, render_transcript
+from .executable_grants import ExecutableGrantPolicy, ExecutionRequest
+from .operator_command_registry import OperatorCommandDescriptor
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .session_file_edges import read_text_preserve_newlines
+
+if TYPE_CHECKING:
+    from .operator_command_context import OperatorCommandContext
+
+_DECISION_USAGE = "usage: /decision allow <id>"
 
 
 def _pause_marker(decision_id: str) -> str:
@@ -77,26 +86,121 @@ def publish_transcript_decision(
     return publish_command_decision(events_path=events, decision_id=decision_id, transport=transport)
 
 
+def _decision_reply_bodies(decision_id: str) -> dict[str, str]:
+    return {
+        "deny": f"Operator decision for request {decision_id}: deny. Stop the current plan.",
+        "allow": f"Operator decision for request {decision_id}: allow.\n/decision allow {decision_id}",
+    }
+
+
 def adopt_decision_reply(
     *, session: Path, decision_id: str, transport: DecisionTransport,
 ) -> Literal["pending", "adopted", "already adopted"]:
-    """Append the selected deny as ordinary user text without launching an operation."""
+    """Append the selected allow or deny reply as ordinary user text without launching an operation."""
     session = session.resolve()
-    body = f"Operator decision for request {decision_id}: deny. Stop the current plan."
+    bodies = _decision_reply_bodies(decision_id)
+    accepted_bodies = set(bodies.values())
     with journal_write_lock(session):
         before = read_text_preserve_newlines(session)
         turns = parse_transcript(before)
-        if any(turn["role"] == "user" and turn["content"] == body for turn in turns):
+        if any(turn["role"] == "user" and turn["content"] in accepted_bodies for turn in turns):
             return "already adopted"
         if not _at_pause(turns, decision_id):
             raise ValueError(f"transcript is not awaiting command decision {decision_id}")
         choice = transport.poll(decision_id)
         if choice is None:
             return "pending"
-        if choice != "deny":
+        body = bodies.get(choice)
+        if body is None:
             raise ValueError(f"cannot adopt {choice!r} for {decision_id}; take over in the transcript")
         _append(session, before, render_transcript([{"role": "user", "content": body}], spaced=True))
     return "adopted"
+
+
+def _find_recorded_command_decision(events: list[dict], decision_id: str) -> tuple[dict, dict]:
+    for record in events:
+        if record.get("kind") != "tool_result":
+            continue
+        metadata = record.get("metadata", {})
+        operation = metadata.get("command_decision")
+        if metadata.get("execution_id") == decision_id and isinstance(operation, dict):
+            return operation, record.get("payload", {})
+    raise ValueError(f"no recorded command decision: {decision_id}")
+
+
+def _decision_already_applied(events: list[dict], decision_id: str) -> bool:
+    return any(
+        record.get("kind") == "command_request"
+        and record.get("payload", {}).get("command") == "decision"
+        and record.get("payload", {}).get("args") == ["allow", decision_id]
+        for record in events
+    )
+
+
+def _one_shot_grant_policy(*, decision_id: str, payload: dict) -> ExecutableGrantPolicy:
+    recorded_cwd = payload.get("grant_denial_cwd")
+    if not isinstance(recorded_cwd, str) or not recorded_cwd:
+        raise ValueError(f"command decision {decision_id} is missing recorded working directory")
+    recorded_executable = payload.get("grant_denial_executable")
+    if not isinstance(recorded_executable, str) or not recorded_executable:
+        raise ValueError(f"command decision {decision_id} is missing recorded executable")
+    expected_cwd = os.path.normcase(str(Path(recorded_cwd).resolve()))
+    expected_executable = os.path.normcase(str(Path(recorded_executable).resolve()))
+    expected_argv = tuple(payload["grant_denial"]["argv"])
+
+    def _authorize(request: ExecutionRequest) -> bool:
+        if os.path.normcase(str(request.cwd.resolve())) != expected_cwd:
+            raise RuntimeError(f"command decision {decision_id} working directory changed since denial")
+        if (
+            request.resolved_executable is None
+            or os.path.normcase(str(Path(request.resolved_executable).resolve())) != expected_executable
+        ):
+            raise RuntimeError(f"command decision {decision_id} executable changed since denial")
+        return request.tool_name == "exec" and request.argv == expected_argv
+
+    return ExecutableGrantPolicy(default=False, payload_hook=_authorize)
+
+
+def handle_decision_command(
+    args: list[str],
+    context: OperatorCommandContext,
+    step_mod: Any,
+) -> list[dict]:
+    """Execute one previously blocked assistant shell operation after explicit approval."""
+    if len(args) != 2 or args[0] != "allow" or not args[1].strip():
+        raise ValueError(_DECISION_USAGE)
+    decision_id = args[1].strip()
+    operation, payload = _find_recorded_command_decision(context.events, decision_id)
+    if _decision_already_applied(context.events, decision_id):
+        raise ValueError(f"command decision {decision_id} was already applied")
+    one_shot_policy = _one_shot_grant_policy(decision_id=decision_id, payload=payload)
+    return step_mod._execute_plan(
+        [operation],
+        origin_role="assistant",
+        command_cwd=context.command_cwd,
+        workspace_mode=context.workspace_mode,
+        workspace_roots=context.workspace_roots,
+        env_modifiers=step_mod.resolve_effective_env_modifiers(context.working),
+        shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
+            context.working, context.config, context.events,
+        ),
+        executable_grant_policy=one_shot_policy,
+        assistant_timeout_s=context.config.shell.assistant_timeout_s,
+        assistant_timeout_source=(context.config_sources or {}).get("shell.assistant_timeout_s", "default"),
+    )
+
+
+def get_decision_command_descriptors() -> tuple[OperatorCommandDescriptor, ...]:
+    """Return descriptors for explicit command-decision execution."""
+    return (
+        OperatorCommandDescriptor(
+            "decision",
+            "apply an approved command decision once",
+            _DECISION_USAGE,
+            "execution",
+            handle_decision_command,
+        ),
+    )
 
 
 def wait_for_decision_reply(

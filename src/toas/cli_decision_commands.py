@@ -26,8 +26,8 @@ def run_cli_decision(argv: list[str]) -> None:
         "count", type=int,
     )
     actions.add_parser("publish", help="retry delivery for the adopted pause").add_argument("id")
-    actions.add_parser("adopt", help="poll and append a deny reply to the working transcript").add_argument("id")
-    wait = actions.add_parser("wait", help="wait for and adopt a deny reply, then return control")
+    actions.add_parser("adopt", help="poll and append a decision reply to the working transcript").add_argument("id")
+    wait = actions.add_parser("wait", help="wait for and adopt a decision reply, then return control")
     wait.add_argument("id")
     wait.add_argument("--poll-interval", type=float, default=2.0, metavar="SECONDS")
     wait.add_argument("--timeout", type=float, metavar="SECONDS")

@@ -100,8 +100,8 @@ def publish_command_decision(
         operation = metadata.get("command_decision")
         if metadata.get("execution_id") != decision_id or operation is None:
             continue
-        cwd = record.get("payload", {}).get("grant_denial_cwd")
-        context = f"\nWorking directory at denial: {json.dumps(cwd)}" if cwd is not None else ""
+        payload = record.get("payload", {})
+        context = "".join(f"\n{label}: {json.dumps(payload[key])}" for key, label in (("grant_denial_cwd", "Working directory at denial"), ("grant_denial_executable", "Executable at denial")) if payload.get(key) is not None)
         message = DecisionMessage(
             id=decision_id,
             subject="Executable grant decision",

@@ -263,14 +263,17 @@ def test_command_decision_publishes_the_working_directory_at_denial(tmp_path, mo
     events = [json.loads(line) for line in journal.read_text().splitlines()]
     denial = events[-1]
     assert denial["payload"]["grant_denial_cwd"] == str(original.resolve())
+    assert denial["payload"]["grant_denial_executable"]
     assert denial["metadata"]["command_decision"]["args"]["cwd"] == "alias"
     inbox = LocalDecisionInbox(workspace / "inbox")
     message = publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox)
     assert json.dumps(str(original.resolve())) in message.what_happened
+    assert json.dumps(denial["payload"]["grant_denial_executable"]) in message.what_happened
     assert json.dumps(str(replacement.resolve())) not in message.what_happened
     assert publish_command_decision(events_path=journal, decision_id=decision_id, transport=inbox) == message
 
     del denial["payload"]["grant_denial_cwd"]
+    del denial["payload"]["grant_denial_executable"]
     legacy = workspace / "legacy.jsonl"
     _write_events(legacy, [json.dumps(event) for event in events])
     legacy_inbox = LocalDecisionInbox(workspace / "legacy-inbox")

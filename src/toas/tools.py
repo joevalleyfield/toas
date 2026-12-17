@@ -612,7 +612,7 @@ def execute_shell_call(
         request = _build_execution_request(launch, tool_name="exec")
         decision = policy.evaluate_request(request)
         if not decision.allowed:
-            raise ExecutableGrantDenied("exec", request.argv, decision)
+            raise ExecutableGrantDenied("exec", request.argv, decision, resolved_executable=request.resolved_executable)
 
     return execute_shell_call_cluster(
         args,

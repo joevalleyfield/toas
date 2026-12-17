@@ -34,7 +34,7 @@ operator context and choices, and links back to its source.
 - [x] Persist one unambiguous direct-shell block before publishing it.
 - [x] Bring a deny reply into the working transcript after adopting the
   denial, then verify the next ordinary step in a fresh process.
-- [ ] Verify allowed and denied paths with harmless fixture commands.
+- [x] Verify allowed and denied paths with harmless fixture commands.
   Approval must apply only to the exact blocked operation. Preserve other
   grant and workspace checks and avoid rerunning completed operations.
 
@@ -286,8 +286,37 @@ ordinary `/pwd` step preserved the prior entry and the completed prefix.
 `scripts/check.sh` passed with 4,308 tests, 9 skips, 100% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
 
-### Next slice
+### Allow reply path and exact-operation enforcement
 
-Consider allow separately with exact visible intent and ordinary
-policy checks. Earlier probes established that a working-directory
-symlink and PATH can change what would launch.
+`ExecutableGrantDenied` now carries `resolved_executable`, and direct-shell
+denials record `grant_denial_executable` (canonicalized via `Path.resolve()`)
+alongside `grant_denial_cwd` in the journaled `tool_result` payload.
+`publish_command_decision` includes `Executable at denial:` in newly published
+requests while keeping legacy records without those fields publishable.
+
+`adopt_decision_reply` (and `wait_for_decision_reply`) now accepts `"allow"`
+alongside `"deny"`, appending a visible `## TOAS:USER` turn with
+`Operator decision for request <id>: allow.` and `/decision allow <id>` while
+leaving `events.jsonl` byte-identical until the next ordinary `toas step`.
+The `/decision allow <id>` operator command (registered in
+`OperatorCommandRegistry` from `toas.runtime.command_decision_handoff`) looks
+up the recorded `command_decision` operation, enforces single-use against prior
+`command_request` history, requires both recorded `grant_denial_cwd` and
+`grant_denial_executable`, and executes only that single operation through the
+assistant `execute_plan` seam with a narrow one-shot `ExecutableGrantPolicy`
+that refuses execution if the resolved working directory (e.g. `/cd` or a
+retargeted symlink) or resolved executable (e.g. shadowed `PATH`) changed
+since denial. Workspace bounds, IO redirection protection, and normal grant
+policies for all other operations remain intact.
+
+Verified end-to-end in fresh scratch workspaces via separate `toas` CLI
+processes for both `allow` and `deny` paths against a 3-operation fixture plan
+(`touch prefix-marker`, blocked `mkdir blocked-dir`, `touch suffix-marker`).
+Inspected the published inbox JSON (showing both working directory and
+executable at denial), `session.md`, and `toas step` output: `allow` executed
+only `mkdir blocked-dir` once without rerunning `prefix-marker` or running
+`suffix-marker`, and `deny` kept both `blocked-dir` and `suffix-marker` absent.
+Automated tests additionally cover `wait` with `allow`, single-use replay
+rejection, subsequent operations still being blocked by normal grant policy,
+`/cd` and symlink working-directory retargeting, `PATH` shadowing, workspace
+scope tightening, and missing denial metadata.

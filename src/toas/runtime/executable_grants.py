@@ -81,11 +81,19 @@ class ExecutableGrantDenial(TypedDict):
 
 
 class ExecutableGrantDenied(RuntimeError):
-    def __init__(self, tool_name: str, argv: Sequence[str], decision: ExecutableGrantDecision):
+    def __init__(
+        self,
+        tool_name: str,
+        argv: Sequence[str],
+        decision: ExecutableGrantDecision,
+        *,
+        resolved_executable: str | None = None,
+    ):
         super().__init__(f"tool {tool_name} disallows runtime: {' '.join(argv)} (grant policy {decision.source})")
         self.tool_name = tool_name
         self.argv = tuple(argv)
         self.decision = decision
+        self.resolved_executable = resolved_executable
 
     def details(self, operation_index: int) -> ExecutableGrantDenial:
         return {

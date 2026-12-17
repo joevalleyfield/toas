@@ -6,7 +6,11 @@ from time import monotonic
 
 from ..runtime.action_plan import attach_call_warnings
 from ..runtime.environment_policy import active_environment_overrides, active_stream_stdout
-from ..runtime.executable_grants import ExecutableGrantDenied, pauses_on_executable_grant_denial
+from ..runtime.executable_grants import (
+    ExecutableGrantDenial,
+    ExecutableGrantDenied,
+    pauses_on_executable_grant_denial,
+)
 from ..runtime.tool_stream_context import (
     emit_tool_done,
     emit_tool_start,
@@ -195,6 +199,20 @@ def _raised_failure_result(
     return result
 
 
+def _attach_grant_denial_metadata(
+    error_result: dict, *, call: dict, exc: RuntimeError, grant_denial: ExecutableGrantDenial | None, default_shell_cwd: str | None,
+) -> None:
+    if not grant_denial:
+        return
+    error_result["grant_denial"] = grant_denial
+    if call.get("tool_name") in {"exec", "shell"}:
+        if default_shell_cwd is not None:
+            # The adapter resolved the path before the policy check.
+            error_result["grant_denial_cwd"] = call["args"]["cwd"]
+        if isinstance(exc, ExecutableGrantDenied) and exc.resolved_executable is not None:
+            error_result["grant_denial_executable"] = str(Path(exc.resolved_executable).resolve())
+
+
 def execute_plan_calls(
     plan: list[dict],
     *,
@@ -324,11 +342,9 @@ def execute_plan_calls(
                     val = getattr(exc, attr, None)
                     if val is not None:
                         error_result[attr] = val
-                if grant_denial:
-                    error_result["grant_denial"] = grant_denial
-                    if call.get("tool_name") in {"exec", "shell"} and default_shell_cwd is not None:
-                        # The adapter resolved the path before the policy check.
-                        error_result["grant_denial_cwd"] = call["args"]["cwd"]
+                _attach_grant_denial_metadata(
+                    error_result, call=call, exc=exc, grant_denial=grant_denial, default_shell_cwd=default_shell_cwd,
+                )
                 results.append(timed(_apply_intention(error_result, raw_call)))
                 if not is_tool_done_emitted():
                     emit_tool_done(operation=tool_name, ok=False, status=outcome, index=idx, total=total)

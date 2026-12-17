@@ -162,14 +162,8 @@ def _handle_step_command(args: list[str], context: OperatorCommandContext, step_
     return f"[STEP] budget: {count}"
 
 
-def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
-    """Register core built-in operator commands."""
-    from ..skills import handle_skills_commands
-    from .operator_command_config_help import (
-        _CONFIG_USAGE,
-        _handle_config_command,
-        _handle_help_command,
-    )
+def _builtin_descriptor_providers() -> tuple[Callable[[], tuple[OperatorCommandDescriptor, ...]], ...]:
+    from .command_decision_handoff import get_decision_command_descriptors
     from .operator_command_coordination import get_coordination_command_descriptors
     from .operator_command_lens import get_lens_command_descriptors
     from .operator_command_models import get_models_command_descriptors
@@ -178,6 +172,28 @@ def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
     from .operator_command_shell import get_shell_command_descriptors
     from .operator_command_transcript import get_transcript_command_descriptors
     from .operator_command_workspace import get_workspace_command_descriptors
+
+    return (
+        get_models_command_descriptors,
+        get_shell_command_descriptors,
+        get_workspace_command_descriptors,
+        get_prompts_command_descriptors,
+        get_coordination_command_descriptors,
+        get_lens_command_descriptors,
+        get_transcript_command_descriptors,
+        get_replay_command_descriptors,
+        get_decision_command_descriptors,
+    )
+
+
+def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
+    """Register core built-in operator commands."""
+    from ..skills import handle_skills_commands
+    from .operator_command_config_help import (
+        _CONFIG_USAGE,
+        _handle_config_command,
+        _handle_help_command,
+    )
     from .source_reference_operations import handle_source_reference_commands
 
     core_descriptors = (
@@ -190,18 +206,9 @@ def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
         OperatorCommandDescriptor("specialize", "Specialize a skill for current workspace", "usage: /specialize <name>", "skills", lambda args, context, step_mod: handle_skills_commands("specialize", args, step_mod=step_mod, context=context)),
         OperatorCommandDescriptor("step", "Advance execution budget", "usage: /step [N]", "execution", _handle_step_command),
     )
-    providers = (
-        lambda: core_descriptors,
-        get_models_command_descriptors,
-        get_shell_command_descriptors,
-        get_workspace_command_descriptors,
-        get_prompts_command_descriptors,
-        get_coordination_command_descriptors,
-        get_lens_command_descriptors,
-        get_transcript_command_descriptors,
-        get_replay_command_descriptors,
-    )
-    for provider in providers:
+    for descriptor in core_descriptors:
+        registry.register(descriptor)
+    for provider in _builtin_descriptor_providers():
         for descriptor in provider():
             registry.register(descriptor)
 
