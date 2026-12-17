@@ -1170,9 +1170,10 @@ def test_shape_result_content_shell_stdout_spills_oversized(tmp_path, monkeypatc
     assert "lines=1..10,52..81 of 81" in rendered
     assert "stdout_line_10\n" in rendered
     assert "stdout_line_52\n" in rendered
-    assert "--- [41 lines omitted] ---" in rendered
-    assert "41 lines remaining in:\n.toas/scratch/ib_" in rendered
-    assert rendered.splitlines()[-1].startswith(".toas/scratch/ib_")
+    scratch_rel_path = rendered.splitlines()[-1]
+    assert scratch_rel_path.startswith(".toas/scratch/ib_")
+    assert f"--- [lines 11..51 omitted: 41 lines; full output: {scratch_rel_path}] ---" in rendered
+    assert f"41 lines remaining in:\n{scratch_rel_path}" in rendered
     assert "under single-turn ephemerality" not in rendered
 
     with active_single_turn_ephemeral(True):

@@ -110,7 +110,7 @@ def test_extract_spill_preview_tail_mode():
     raw = [f"line_{i}" for i in range(1, 101)]
     res = extract_spill_preview(raw, mode="tail", preview_lines=30)
     assert len(res.lines) == 31  # 1 omission divider + 30 tail lines
-    assert res.lines[0] == "--- [70 lines omitted] ---"
+    assert res.lines[0] == "--- [lines 1..70 omitted: 70 lines] ---"
     assert res.lines[1] == "line_71"
     assert res.lines[-1] == "line_100"
     assert res.range_summary == "lines=71..100 of 100"
@@ -127,11 +127,12 @@ def test_extract_spill_preview_head_tail_acceptance_criterion_1():
         preview_lines=30,
         head_lines=10,
         tail_lines=20,
+        scratch_rel_path=".toas/scratch/ib_demo.txt",
     )
     assert len(res.lines) == 31  # 10 head + 1 divider + 20 tail
     assert res.lines[0] == "line_1"
     assert res.lines[9] == "line_10"
-    assert res.lines[10] == "--- [170 lines omitted] ---"
+    assert res.lines[10] == "--- [lines 11..180 omitted: 170 lines; full output: .toas/scratch/ib_demo.txt] ---"
     assert res.lines[11] == "line_181"
     assert res.lines[-1] == "line_200"
     assert res.range_summary == "lines=1..10,181..200 of 200"
@@ -161,11 +162,21 @@ def test_extract_spill_preview_head_tail_small_omitted_boundary():
     )
     assert res.lines[0] == "line_1"
     assert res.lines[9] == "line_10"
-    assert res.lines[10] == "--- [4 lines omitted] ---"
+    assert res.lines[10] == "--- [lines 11..14 omitted: 4 lines] ---"
     assert res.lines[11] == "line_15"
     assert res.lines[-1] == "line_34"
     assert res.range_summary == "lines=1..10,15..34 of 34"
     assert res.omitted_lines == 4
+
+    single_omitted = extract_spill_preview(
+        [f"line_{i}" for i in range(1, 32)],
+        mode="head_tail",
+        preview_lines=30,
+        head_lines=10,
+        tail_lines=20,
+        scratch_rel_path=".toas/scratch/ib_one.txt",
+    )
+    assert single_omitted.lines[10] == "--- [lines 11..11 omitted: 1 line; full output: .toas/scratch/ib_one.txt] ---"
 
 
 def test_extract_spill_preview_error_focus_with_traceback():
@@ -188,7 +199,8 @@ def test_extract_spill_preview_error_focus_with_traceback():
     # 30 preview lines -> lines 96..125.
     assert "Traceback (most recent call last):" in res.lines
     assert "AssertionError: mismatch" in res.lines
-    assert any("lines omitted" in line for line in res.lines)
+    assert "--- [lines 1..95 omitted: 95 lines] ---" in res.lines
+    assert "--- [lines 126..154 omitted: 29 lines] ---" in res.lines
     assert res.range_summary.startswith("lines=96..125 of")
 
 

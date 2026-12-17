@@ -119,8 +119,11 @@ def find_error_anchor_index(items: list[LineMeta], anchors: tuple[str, ...] = DE
     return None
 
 
-def _omission_divider(count: int) -> str:
-    return f"--- [{count} lines omitted] ---"
+def _omission_divider(start_line: int, end_line: int, *, scratch_rel_path: str | None = None) -> str:
+    count = end_line - start_line + 1
+    unit = "line" if count == 1 else "lines"
+    span = f"lines {start_line}..{end_line} omitted: {count} {unit}"
+    return f"--- [{span}; full output: {scratch_rel_path}] ---" if scratch_rel_path else f"--- [{span}] ---"
 
 
 def _extract_head(items: list[LineMeta], total_lines: int, preview_lines: int) -> PreviewExtractionResult:
@@ -137,7 +140,9 @@ def _extract_head(items: list[LineMeta], total_lines: int, preview_lines: int) -
     )
 
 
-def _extract_tail(items: list[LineMeta], total_lines: int, preview_lines: int) -> PreviewExtractionResult:
+def _extract_tail(
+    items: list[LineMeta], total_lines: int, preview_lines: int, *, scratch_rel_path: str | None = None
+) -> PreviewExtractionResult:
     slice_items = items[-preview_lines:]
     if not slice_items:
         return PreviewExtractionResult(lines=[], range_summary="lines=0..0 of 0", omitted_lines=total_lines)
@@ -145,7 +150,7 @@ def _extract_tail(items: list[LineMeta], total_lines: int, preview_lines: int) -
     omitted = max(0, first_start - 1)
     out_lines: list[str] = []
     if omitted > 0:
-        out_lines.append(_omission_divider(omitted))
+        out_lines.append(_omission_divider(1, first_start - 1, scratch_rel_path=scratch_rel_path))
     out_lines.extend(item.text for item in slice_items)
     return PreviewExtractionResult(
         lines=out_lines,
@@ -155,11 +160,8 @@ def _extract_tail(items: list[LineMeta], total_lines: int, preview_lines: int) -
 
 
 def _extract_head_tail(
-    items: list[LineMeta],
-    total_lines: int,
-    preview_lines: int,
-    head_lines: int,
-    tail_lines: int,
+    items: list[LineMeta], total_lines: int, preview_lines: int, head_lines: int, tail_lines: int,
+    *, scratch_rel_path: str | None = None,
 ) -> PreviewExtractionResult:
     effective_head = min(head_lines, preview_lines)
     effective_tail = min(tail_lines, max(0, preview_lines - effective_head))
@@ -167,7 +169,7 @@ def _extract_head_tail(
     if effective_tail == 0:
         return _extract_head(items, total_lines, preview_lines)
     if effective_head == 0:
-        return _extract_tail(items, total_lines, effective_tail)
+        return _extract_tail(items, total_lines, effective_tail, scratch_rel_path=scratch_rel_path)
 
     head_items = items[:effective_head]
     tail_items = items[-effective_tail:]
@@ -177,7 +179,7 @@ def _extract_head_tail(
 
     out_lines = [item.text for item in head_items]
     if omitted > 0:
-        out_lines.append(_omission_divider(omitted))
+        out_lines.append(_omission_divider(head_end + 1, tail_start - 1, scratch_rel_path=scratch_rel_path))
     out_lines.extend(item.text for item in tail_items)
 
     range_summary = (
@@ -193,16 +195,12 @@ def _extract_head_tail(
 
 
 def _extract_error_focus(
-    items: list[LineMeta],
-    total_lines: int,
-    preview_lines: int,
-    head_lines: int,
-    tail_lines: int,
-    anchors: tuple[str, ...] = DEFAULT_ERROR_ANCHORS,
+    items: list[LineMeta], total_lines: int, preview_lines: int, head_lines: int, tail_lines: int,
+    *, scratch_rel_path: str | None = None,
 ) -> PreviewExtractionResult:
-    anchor_idx = find_error_anchor_index(items, anchors)
+    anchor_idx = find_error_anchor_index(items)
     if anchor_idx is None:
-        return _extract_head_tail(items, total_lines, preview_lines, head_lines, tail_lines)
+        return _extract_head_tail(items, total_lines, preview_lines, head_lines, tail_lines, scratch_rel_path=scratch_rel_path)
 
     lead_lines = 5
     start_idx = max(0, anchor_idx - lead_lines)
@@ -217,11 +215,11 @@ def _extract_error_focus(
     out_lines: list[str] = []
     omitted_before = max(0, slice_start - 1)
     if omitted_before > 0:
-        out_lines.append(_omission_divider(omitted_before))
+        out_lines.append(_omission_divider(1, slice_start - 1, scratch_rel_path=scratch_rel_path))
     out_lines.extend(item.text for item in slice_items)
     omitted_after = max(0, total_lines - slice_end)
     if omitted_after > 0:
-        out_lines.append(_omission_divider(omitted_after))
+        out_lines.append(_omission_divider(slice_end + 1, total_lines, scratch_rel_path=scratch_rel_path))
 
     return PreviewExtractionResult(
         lines=out_lines,
@@ -231,9 +229,7 @@ def _extract_error_focus(
 
 
 def _extract_head_shuf_tail(
-    items: list[LineMeta],
-    total_lines: int,
-    preview_lines: int,
+    items: list[LineMeta], total_lines: int, preview_lines: int, *, scratch_rel_path: str | None = None
 ) -> PreviewExtractionResult:
     n_items = len(items)
     head_budget = min(5, preview_lines // 3)
@@ -276,9 +272,8 @@ def _extract_head_shuf_tail(
 
     first_start = segments[0][0].orig_start
     if first_start > 1:
-        omitted = first_start - 1
-        out_lines.append(_omission_divider(omitted))
-        total_omitted += omitted
+        out_lines.append(_omission_divider(1, first_start - 1, scratch_rel_path=scratch_rel_path))
+        total_omitted += first_start - 1
 
     for i, seg in enumerate(segments):
         seg_start = seg[0].orig_start
@@ -290,14 +285,13 @@ def _extract_head_shuf_tail(
             next_start = segments[i + 1][0].orig_start
             gap = next_start - seg_end - 1
             if gap > 0:
-                out_lines.append(_omission_divider(gap))
+                out_lines.append(_omission_divider(seg_end + 1, next_start - 1, scratch_rel_path=scratch_rel_path))
                 total_omitted += gap
 
     last_end = segments[-1][-1].orig_end
     if last_end < total_lines:
-        omitted = total_lines - last_end
-        out_lines.append(_omission_divider(omitted))
-        total_omitted += omitted
+        out_lines.append(_omission_divider(last_end + 1, total_lines, scratch_rel_path=scratch_rel_path))
+        total_omitted += total_lines - last_end
 
     range_summary = f"lines={','.join(range_parts)} of {total_lines}"
     return PreviewExtractionResult(
@@ -377,9 +371,9 @@ def extract_spill_preview(
     head_lines: int = 10,
     tail_lines: int = 20,
     elide_duplicates: bool = True,
-    min_repeat: int = 3,
     max_line_width: int = 0,
     max_preview_bytes: int = 4000,
+    scratch_rel_path: str | None = None,
 ) -> PreviewExtractionResult:
     """Extract an in-transcript preview according to the requested strategy."""
     total_lines = len(raw_lines)
@@ -393,7 +387,7 @@ def extract_spill_preview(
     items = [LineMeta(text=line, orig_start=i + 1, orig_end=i + 1) for i, line in enumerate(raw_lines)]
 
     if elide_duplicates:
-        items = elide_duplicate_lines(items, min_repeat=min_repeat)
+        items = elide_duplicate_lines(items)
 
     if len(items) <= preview_lines:
         out_lines = [item.text for item in items]
@@ -408,13 +402,13 @@ def extract_spill_preview(
         if mode_normalized == "head":
             base_res = _extract_head(items, total_lines, preview_lines)
         elif mode_normalized == "tail":
-            base_res = _extract_tail(items, total_lines, preview_lines)
+            base_res = _extract_tail(items, total_lines, preview_lines, scratch_rel_path=scratch_rel_path)
         elif mode_normalized == "error_focus":
-            base_res = _extract_error_focus(items, total_lines, preview_lines, head_lines, tail_lines)
+            base_res = _extract_error_focus(items, total_lines, preview_lines, head_lines, tail_lines, scratch_rel_path=scratch_rel_path)
         elif mode_normalized == "head_shuf_tail":
-            base_res = _extract_head_shuf_tail(items, total_lines, preview_lines)
+            base_res = _extract_head_shuf_tail(items, total_lines, preview_lines, scratch_rel_path=scratch_rel_path)
         else:
-            base_res = _extract_head_tail(items, total_lines, preview_lines, head_lines, tail_lines)
+            base_res = _extract_head_tail(items, total_lines, preview_lines, head_lines, tail_lines, scratch_rel_path=scratch_rel_path)
 
     return _apply_preview_caps(
         base_res,

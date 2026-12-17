@@ -444,9 +444,9 @@ def spill_inert_block(  # noqa: PLR0913
         elide_duplicates=settings.elide_duplicates,
         max_line_width=settings.max_line_width,
         max_preview_bytes=settings.max_preview_bytes,
+        scratch_rel_path=scratch_rel_path,
     )
     preview_body = "\n".join(preview_res.lines) + "\n" if preview_res.lines else ""
-
     remaining_lines = preview_res.omitted_lines
 
     banner = f"Output exceeded threshold ({size_str}, {total_lines} lines). {settings.describe()}."

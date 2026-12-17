@@ -221,11 +221,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261217-include-omitted-line-range-and-scratch-path-in-spill-omission-dividers]** Status: CLOSED (2026-12-17)
 - **[T261217-decompose-state-step-hotspots]** Filed as: `tasks/open/261217-decompose-state-step-hotspots.md` - Status: done (ready for ratchet update at integration) - Goal: Burn down normalized e...
 - **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 - **[T261216-thread-typed-frontier-context-in-step-runtime]** Thread typed frontier context in step_runtime
 - **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
-- **[T261216-state-mixed-batch-observation-alignment]** Fix state-step mixed-batch observation alignment
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

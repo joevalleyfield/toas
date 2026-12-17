@@ -617,7 +617,7 @@
     "src/toas/tools_cluster/shell_ops.py:shell_launcher_argv:R0911": 7,
     "src/toas/tools_cluster/spill_ops.py:_apply_preview_caps:R0914": 16,
     "src/toas/tools_cluster/spill_ops.py:_extract_error_focus:R0914": 16,
-    "src/toas/tools_cluster/spill_ops.py:_extract_error_focus:R0917": 6,
+    "src/toas/tools_cluster/spill_ops.py:_extract_error_focus:R0917": 5,
     "src/toas/tools_cluster/spill_ops.py:_extract_head_shuf_tail:R0914": 31,
     "src/toas/tools_cluster/spill_ops.py:_extract_head_tail:R0917": 5,
     "src/toas/tools_cluster/spill_ops.py:extract_spill_preview:R0913": 9,
