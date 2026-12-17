@@ -7,35 +7,20 @@
 
 ### Current focus — 2026-12-17
 
-Active work and immediate next steps (rolling window).
-
-- **Current triage (verified):** Tagged and pushed `0.0.8.0` (`pvtmtosm`), then
-  completed Wave 3 (5 independent lanes integrated cleanly on top of `0.0.8.0`):
-  1. [offline runner Slice 2](open/261126-toas-offline-runner.md) (`pynmzwmz`):
-     added pluggable `--notify-cmd` hook (`NotificationSink` + durable
-     `block_notification` records), `--expire-after` / `--force` block expiry
-     semantics, and `cli_usage.py` wiring.
-  2. [delegated skills Slice 2](open/261204-skill-delegated-isolated-inference.md)
-     (`rsnopmtv`): added append-only LF `.toas/delegations/<run_id>.jsonl`
-     worker trace persistence (`trace_path` + `run_id`) and packaged
-     `delegate_skill` `capability_help` asset.
-  3. [fence-shaped tool calls](open/261213-fence-shaped-tool-calls.md)
-     (`oozzprpv`): unified active Markdown fence small-args + raw body payloads
-     behind declarative `FENCE_TOOL_SPECS` and single-pass extraction.
-  4. [streamed tool stderr separation](closed/261011-streaming-mode-env-leak-parent.md)
-     (`qwmuouyv`): verified end-to-end `"stream"` propagation through daemon
-     `push_event` frames and separated live `stderr` from `stdout` in Vim
-     (closed).
-  5. [state_step hotspot decomposition](closed/261217-decompose-state-step-hotspots.md)
-     (`wormnsqs`): decomposed `state_step.py` (4,072 → 2,868 lines) into four
-     acyclic, zero-violation helper modules (`state_step_response.py`,
-     `state_step_artifacts.py`, `state_step_inference.py`,
-     `state_step_execution.py`) (closed).
-- **Design-metric debt burn-down (pre-release gate):** Ratcheted
-  `scripts/metrics_baseline.json` (`7 lowered, 29 removed, 614 remaining`,
-  debt `405.06`, down `10.66%` vs `0.0.8.0` — already clearing the `0.0.9.0`
-  `<= 437.97` release gate by `32.91` points).
-- **Open operator decisions:** None blocking the active queue.
+- **Fence-shaped tool calls (verified, closed).** The
+  [mapping task](closed/261213-fence-shaped-tool-calls.md) is complete.
+  The rendered code-fences prompt now shows a bounded structured read
+  (`5e0ce670`). A live CLI check copied the example, obtained an import
+  ID, and used it for a replacement that left the rest of the file intact.
+  Decided (cycle) to keep YAML available for advertised tools without a
+  dedicated fence form, including reads that provide these import IDs.
+- **Next focus.** Review the [offline runner](open/261126-toas-offline-runner.md)
+  after the operator edits a paused transcript before replying from a fresh
+  process. Verify the effect on the exact blocked operation, the visible
+  reply, and durable resolution. Use that evidence to decide whether
+  existing resume behavior needs a bounded follow-on.
+- **Release review.** `0.0.8.0` is current. The release tripwire is below its
+  scheduling thresholds and the design-metric gate is ready.
 
 ### Queue reading
 
