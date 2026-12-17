@@ -17,6 +17,7 @@ CARRYOVER_RECORD_KINDS = frozenset({
     "command_context",
     "workspace_scope",
     "state_snapshot",
+    "claim_delta",
 })
 
 

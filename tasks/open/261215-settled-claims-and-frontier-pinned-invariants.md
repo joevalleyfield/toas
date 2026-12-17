@@ -44,9 +44,11 @@ trailer and `state-step`:
 
 - [x] Stage 1: Try the expanded `intent / settled / open` prompt trailer on a
       real multi-turn data-analysis session and record where drift still occurs.
-- [ ] Stage 2 (promoted from Stage 1 evidence): Define the minimal delta record
-      shape, operator-vs-model authority boundary, and near-frontier projection
-      seam for ordinary conversational transcripts.
+- [x] Stage 2 operator slice: Step explicit controls to pin, correct, and retire
+      operator-confirmed claims in ordinary conversations.
+- [ ] Evaluate whether the operator needs to preserve model-proposed hypotheses
+      as durable open claims. Require a concrete workflow where ordinary
+      assistant prose loses a hypothesis that the operator still needs.
 
 ## Out of Scope
 
@@ -57,9 +59,8 @@ trailer and `state-step`:
 
 1. [x] Stage 1 prompt experiment is exercised on a real session and the observed
    schema/drift evidence is recorded here before opening implementation slices.
-2. [ ] If promoted to Stage 2, settled claims survive branch folding and projection
-   without model re-emission and cannot be silently overwritten by unconfirmed
-   model hypotheses.
+2. [x] Settled claims survive branch folding and projection without model
+   re-emission, and model hypotheses cannot overwrite them.
 
 ## Stage 1 Trial Results (2026-12-16)
 
@@ -78,14 +79,32 @@ Controlled 4-turn live trial via `toas step` (`TOAS_RPC_MODE=off`, default `spil
 
 Scratch captures (untracked): `/Users/tim/.gemini/antigravity/brain/e95e50df-013d-4f48-86e8-7a8da2bc202e/scratch/settled-claims-trial/` (`arm_a_baseline/`, `arm_b_candidate/`, `setup_trial.py`, `run_arm.py`).
 
-## Stage 2 Scope (Proposed)
+## Stage 2 Operator Controls
 
-1. **Minimal durable delta record (`src/toas/graph.py` / `graph_control_state_edges.py`):**
-   - Append `kind: "claim_delta"` records anchored by `related_to` (branch message ID) and folded via `_resolve_lineage_ids(events, head_id=..., lineage_ids=...)`, mirroring `active_policy_state` / `lens_artifact`.
-   - Minimal payload: `{"action": "add" | "replace" | "retire", "claim_id": str, "text": str | None, "authority": "operator" | "model"}`.
-2. **Operator-vs-model authority boundary:**
-   - Only explicit operator actions (e.g., `/claim` control commands or explicit confirmation steps) write `authority: "operator"` `settled` mutations.
-   - Model-proposed claims remain `open` (`authority: "model"`) and **cannot** overwrite or retire an `authority: "operator"` claim.
-3. **Near-frontier projection seam (`src/toas/runtime/model_invocation_contracts.py` / `context_assembly.py`):**
-   - Fold active `claim_delta` records along `message_lineage` inside `_project_invocation_messages` / `project_model_input_envelope` (covering both `toas step` and `toas llm-input`).
-   - Render folded active claims into a compact frontier-adjacent inert block right before the active user frontier (alongside `POLICY_OVERLAY_START` conventions), eliminating per-turn model re-copying while keeping `events.jsonl` append-only.
+`/claim set <id> "<text>"` and `/claim retire <id>`, stepped from a
+`TOAS:CONTROL` turn, append operator-authority `claim_delta` records tied to
+the exact adopted control message. A repeated set with the same ID replaces
+the active text. The branch fold replays its adopted controls in lineage order.
+Earlier history retains its original bytes, and automatic rotation carries
+the active branch's deltas into the next hot journal.
+
+Live ordinary generation and `toas llm-input --envelope` place a single
+operator-confirmed block after the final user message's content, where
+coalesced shell and spill output cannot bury it. Native tool responses retain
+their correlation and project claims immediately after the response batch.
+Assistant prose and USER slash commands cannot write the durable record.
+
+Verified through ordinary CLI steps against a loopback request capture. A
+400-line shell result spilled, and the following request and read-only
+envelope showed the active claim after the question. Correction, retirement,
+and two sibling branches each produced the expected claim state without
+editing earlier journal bytes. A separate 1 MB automatic rollover preserved
+the original sealed bytes and carried the selected branch's delta into a
+fresh-process request. In a live Qwen 4 A3B Q8_K_XL smoke, the model answered
+`7` under the confirmed `E - 1000` rule and `1021` after the operator changed
+the rule to `W + 1000`. A native tool round-trip regression test verifies
+that both tool results and their call IDs precede the claim block.
+
+The operator workflow is implemented. Durable model proposals remain contingent
+on an observed need. Successor-session handoff and structured state episodes
+have their own projection contracts and are outside this slice.

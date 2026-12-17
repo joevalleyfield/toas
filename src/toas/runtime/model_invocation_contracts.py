@@ -37,6 +37,7 @@ from .model_targets import (
 )
 from .native_tool_results import project_native_tool_results
 from .reasoning_roundtrip import resolve_same_route_reasoning_by_message_id
+from .settled_claims import project_settled_claims
 
 
 def _direct_target_selection(working: list[dict], *, config: OperatorConfig | None = None) -> str | None:
@@ -369,7 +370,7 @@ def _project_invocation_messages(
             provider=selected_settings.llm_provider,
         )
     packet = build_context_packet(working=working, project_messages_fn=projection, events=events, config=operator_config)
-    return shape_messages_for_packet(packet)
+    return project_settled_claims(shape_messages_for_packet(packet), working=working, events=events)
 
 
 def project_model_input_envelope(

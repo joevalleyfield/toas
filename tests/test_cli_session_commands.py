@@ -424,7 +424,7 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
     "json", "sse", "identical_calls", "edited_plan", "copied_plan", "omitted", "edited_result", "short_result",
     "reordered_results", "repeated", "duplicate_ids", "partial", "lane_switch",
     "not_advertised", "legacy", "wrong_occurrence", "wrong_operation", "wrong_types", "malformed",
-    "invalid_result_marker", "wrong_tool",
+    "invalid_result_marker", "wrong_tool", "settled_claims",
 ])
 def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsys, mode):
     import httpx
@@ -449,6 +449,12 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     )
     user_turn = "## TOAS:USER\n\nUse the native tools.\n\n"
     session = state / "session.md"
+    if mode == "settled_claims":
+        control = '## TOAS:CONTROL\n\n/claim set coords "Use longitude first."\n\n'
+        session.write_text(control, encoding="utf-8")
+        cli.run_step()
+        assert "Settled claim pinned: coords" in capsys.readouterr().out
+        user_turn = control + user_turn
     session.write_text(user_turn, encoding="utf-8")
     events = state / "events.jsonl"
     requests = []
@@ -517,7 +523,7 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     if mode == "invalid_result_marker":
         assert recorded_results[0]["metadata"]["transcript_digest"] is None
         output = output.replace("## TOAS:UNKNOWN", "## UNKNOWN")
-    if mode in {"json", "sse", "identical_calls"}:
+    if mode in {"json", "sse", "identical_calls", "settled_claims"}:
         request, = [record for record in records if record.get("kind") == "tool_request"]
         execution_id = request["metadata"]["execution_id"]
         assert [result["metadata"]["execution_id"] for result in recorded_results] == [execution_id] * 2
@@ -549,19 +555,23 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         config.write_text(config.read_text().replace('lane = "native"', 'lane = "text-callable"'), encoding="utf-8")
     if mode == "not_advertised":
         config.write_text(config.read_text().replace('["echo", "read_file"]', '["echo"]'), encoding="utf-8")
-    session.write_text(user_turn + staged + output + "\n## TOAS:USER\n\nSummarize.\n", encoding="utf-8")
+    continuation = "" if mode == "settled_claims" else "\n## TOAS:USER\n\nSummarize.\n"
+    session.write_text(user_turn + staged + output + continuation, encoding="utf-8")
     cli.run_step()
     assert "Done." in capsys.readouterr().out
     assert len(requests) == 2
     messages = requests[-1]["messages"]
     audit = [event for event in read_log(str(events)) if event.get("kind") == "llm_call"][-1]
     assert audit["payload"]["messages"] == messages
-    if mode in {"json", "sse", "identical_calls"}:
+    if mode in {"json", "sse", "identical_calls", "settled_claims"}:
         assert [message["role"] for message in messages] == ["user", "assistant", "tool", "tool", "user"]
         assert messages[1] == {"role": "assistant", "content": None, "tool_calls": calls}
         assert messages[2] == {"role": "tool", "tool_call_id": "first", "content": "[OK] echo: native result"}
         assert messages[3]["tool_call_id"] == "second"
         assert ("native result" if mode == "identical_calls" else "sample result") in messages[3]["content"]
+        if mode == "settled_claims":
+            assert "Operator-confirmed claims" in messages[-1]["content"]
+            assert "Use longitude first." in messages[-1]["content"]
     else:
         assert [message["role"] for message in messages] == ["user", "assistant", "user"]
         assert "tool_calls" not in messages[1]

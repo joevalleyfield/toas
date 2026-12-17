@@ -111,6 +111,12 @@ To continue from a recorded `/compact` handoff, run
 from the workspace journal. See the
 [continuation guide](docs/compaction-projections.md#continue-from-a-recorded-handoff).
 
+To keep a confirmed convention visible after long tool results, put
+`/claim set coordinates "A uses longitude, latitude"` in a
+`## TOAS:CONTROL` turn and step it. Use `/claim set` with the same ID to
+correct the text or `/claim retire coordinates` to remove it from the branch.
+Inspect the projected claims on a user frontier with `toas llm-input --envelope`.
+
 In-transcript operator commands: `/prompt <ref>` (shortcuts: `default`,
 `code-fences`, `state-swe`, `state-triage`), `/compact [--verbose]`,
 `/concept-graph`, `/replay`, `/extract`, `/lens`, and `/help`. See

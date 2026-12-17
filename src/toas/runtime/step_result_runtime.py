@@ -4,7 +4,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..graph import maybe_seal_hot_journal, read_log, write_staged_recovery_record
+from ..graph import append_nodes, maybe_seal_hot_journal, read_log, write_staged_recovery_record
 from ..graph_journal_lock_edges import journal_write_lock
 from .policy import SHELL_DECLARATION_PREFIX, session_shell_grant_edit
 from .step_generation_runtime import StepCliDeps
@@ -28,6 +28,7 @@ _DURABLE_SIDE_EFFECT_KEYS = {
     "session_update",
     "queue_update",
     "lens_update",
+    "claim_delta",
     "intent_update",
     "coordination_state_update",
     "extract_execution",
@@ -163,6 +164,11 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
             lineage=materialized_lineage,
             frontier=frontier,
         )
+        append_nodes(str(events_path), [
+            {"kind": "claim_delta", "related_to": source_message_id, "payload": node["claim_delta"]}
+            for node in result_nodes
+            if "claim_delta" in node
+        ])
         deps.apply_result_side_effects(
             events_path=events_path,
             result_nodes=result_nodes,
