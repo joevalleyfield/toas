@@ -3521,3 +3521,145 @@ def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
         assert commands["parent"] == seed["id"]
         assert sum(row.get("kind") == "tool_request" for row in rows) == 2
         assert sum(row.get("kind") == "tool_result" for row in rows) == 2
+
+
+@pytest.mark.parametrize(
+    "expected_statuses",
+    [
+        ("failed", "completed", "completed"),
+        ("completed", "failed", "completed"),
+        ("failed", "failed", "completed"),
+    ],
+)
+def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_packet(
+    monkeypatch, tmp_path, capsys, expected_statuses,
+):
+    monkeypatch.chdir(tmp_path)
+    events_dir = tmp_path / ".toas"
+    events_dir.mkdir()
+    events = events_dir / "events.jsonl"
+    session = events_dir / "session.md"
+
+    specs = []
+    for idx, status in enumerate(expected_statuses):
+        filename = f"missing-{idx}.txt" if status == "failed" else f"report-{idx}.txt"
+        token = f"PAYLOAD_TOKEN_{idx}"
+        if status == "completed":
+            (tmp_path / filename).write_text(f"{token}\n", encoding="utf-8", newline="\n")
+        specs.append({
+            "index": idx,
+            "status": status,
+            "path": filename,
+            "label": f"slot_{idx}",
+            "token": token,
+        })
+
+    initial = (
+        "## TOAS:STATE/1\n\n"
+        "```yaml\n"
+        "state:\n"
+        "  goal: compare reports\n"
+        "```\n\n"
+        "## TOAS:USER\n\n"
+        "Read all three report slots in one batch.\n"
+    )
+    session.write_text(initial, encoding="utf-8", newline="\n")
+
+    captured_packets = []
+    batch_proposal = json.dumps({
+        "state_patch": {"progress": ["reading three slots"]},
+        "continue_on_error": True,
+        "tool_calls": [
+            {"tool_name": "read_file", "args": {"path": spec["path"]}, "label": spec["label"]}
+            for spec in specs
+        ],
+    })
+    final_proposal = json.dumps({
+        "state_patch": {"progress": ["done"]},
+        "tool_calls": [],
+        "outcome": "complete",
+        "report": "Compared available reports.",
+    })
+
+    # Step 1: infer STATE/2 containing the 3-operation mixed batch.
+    cli_session_commands.run_step(
+        session_path=str(session),
+        generate_override=lambda packet: captured_packets.append(packet) or {"content": batch_proposal},
+    )
+    step1_out = capsys.readouterr().out
+    assert "## TOAS:STATE/2" in step1_out
+    transcript_after_infer = initial + step1_out
+    session.write_text(transcript_after_infer, encoding="utf-8", newline="\n")
+
+    # Step 2: execute the batch and inspect emitted stdout + durable journal rows.
+    cli_session_commands.run_step(session_path=str(session))
+    step2_out = capsys.readouterr().out
+    stdout_blocks = ["## TOAS:USER" + chunk for chunk in step2_out.split("## TOAS:USER")[1:]]
+    assert len(stdout_blocks) == len(specs)
+
+    journal_results = [
+        row for row in read_log(str(events)) if row.get("kind") == "state_tool_result"
+    ]
+    assert [row["index"] for row in journal_results] == [0, 1, 2]
+    assert tuple(row["status"] for row in journal_results) == expected_statuses
+
+    for spec, block, jrow in zip(specs, stdout_blocks, journal_results, strict=True):
+        idx = spec["index"]
+        expected_tag = f'state_result={jrow["transition_id"]}/{jrow["operation_id"]}/{idx}/0'
+        assert expected_tag in block
+        if spec["status"] == "failed":
+            assert f"[FAILED] tool {idx} (read_file):" in block
+            assert spec["path"] in block
+            assert "captured_artifact" not in jrow
+            assert jrow.get("error")
+            for other in specs:
+                if other["status"] == "completed":
+                    assert other["token"] not in block
+        else:
+            assert "[OK] read_file:" in block
+            assert spec["token"] in block
+            assert "[FAILED]" not in block
+            assert jrow["captured_artifact"]["label"] == spec["label"]
+            for other in specs:
+                if other["index"] != idx:
+                    assert other["token"] not in block
+
+    # Step 3: adopt stdout verbatim and verify next observation.tool_outcomes wire packet.
+    adopted = transcript_after_infer + step2_out
+    session.write_text(adopted, encoding="utf-8", newline="\n")
+    cli_session_commands.run_step(
+        session_path=str(session),
+        generate_override=lambda packet: captured_packets.append(packet) or {"content": final_proposal},
+    )
+    _ = capsys.readouterr().out
+    assert len(captured_packets) == 2
+
+    obs = captured_packets[1]["observation"]
+    assert "user_results" not in obs
+    outcomes = obs["tool_outcomes"]
+    assert len(outcomes) == len(specs)
+
+    for spec, jrow, outcome in zip(specs, journal_results, outcomes, strict=True):
+        idx = spec["index"]
+        assert outcome["index"] == idx
+        assert outcome["status"] == spec["status"]
+        assert outcome["tool_name"] == "read_file"
+        assert outcome["operation_id"] == jrow["operation_id"]
+        assert len(outcome["result"]) == 1
+        content = outcome["result"][0]["content"]
+        if spec["status"] == "failed":
+            assert outcome["error"] == jrow["error"]
+            assert "captured_artifact" not in outcome
+            assert f"[FAILED] tool {idx} (read_file):" in content
+            for other in specs:
+                if other["status"] == "completed":
+                    assert other["token"] not in content
+        else:
+            assert "error" not in outcome
+            assert outcome["captured_artifact"]["label"] == spec["label"]
+            assert outcome["captured_artifact"]["descriptor"]["id"] == jrow["captured_artifact"]["descriptor"]["id"]
+            assert spec["token"] in content
+            assert "[FAILED]" not in content
+            for other in specs:
+                if other["index"] != idx:
+                    assert other["token"] not in content

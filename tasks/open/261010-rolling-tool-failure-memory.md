@@ -123,3 +123,15 @@ when outcomes expire. Reproduce the same mixed batch deterministically
 and compare adopted stdout, indexed journal facts, and the wire packet
 before choosing a repair. See also the
 [state result history investigation](../closed/261010-state-result-history-sideslip.md).
+
+**Resolution note (2026-12-17, see `261216-state-mixed-batch-observation-alignment`):**
+This adjacent mismatch was fixed in commit `76a7418c4a64`
+(`261201-preserve-state-batch-result-identity`), which replaced the
+flattened-results-plus-appended-failure-lines renderer with per-outcome
+`state_result=<transition>/<operation>/<index>/<part>` blocks via
+`state_batch_result_nodes` and tag-based correlation in
+`_identified_batch_observation`. Verified end-to-end via fresh `toas step`
+CLI runs and locked in with parametrized regression tests in
+`tests/test_cli_session_commands_state_step.py::test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_packet`
+for `[failed, completed, completed]`, `[completed, failed, completed]`, and
+`[failed, failed, completed]`.
