@@ -599,7 +599,7 @@ def test_execute_shell_call_assistant_writes_jsonl_diagnostics_to_error_log(tmp_
         {"argv": [sys.executable, "-c", "print('hello')"]},
         context="assistant",
         workspace_path_fn=lambda p: tmp_path / p,
-        effective_shell_allowed={sys.executable},
+        effective_shell_allowed={f"glob:{sys.executable}"},
     )
     assert result["ok"] is True
     assert not (tmp_path / ".toas" / ".toas" / "error.log").exists()

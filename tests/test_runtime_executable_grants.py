@@ -716,7 +716,11 @@ def test_policy_init_and_unbounded_workspace_mode_with_cd(tmp_path, monkeypatch,
     cli_session_commands.run_step(stream_stdout_enabled=False)
     out = capsys.readouterr().out
     assert "[OK] exec: exit=0" in out
-    assert str(outside.resolve()) in out
+    resolved = outside.resolve()
+    expected_paths = {str(resolved)}
+    if resolved.drive:
+        expected_paths.add(f"/{resolved.drive[0].lower()}{resolved.as_posix()[2:]}")
+    assert any(candidate in out for candidate in expected_paths)
 
     # A strict root-pinned hook (respect_unbounded=False default) still denies under unbounded mode.
     (workspace / ".toas" / "policy.py").write_text(

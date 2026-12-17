@@ -314,3 +314,32 @@ to bypass callers or shuffle lines around:
   thread shared typed dataclasses across callers (grouped by concern and change
   frequency), and move misplaced responsibilities to their real owner.
 
+### Cross-Platform Surfaces (Windows and msysgit)
+
+CI runs the full 100% coverage suite on `ubuntu-24.04`, `macos-15`, and
+`windows-2022`. Treat Windows as two distinct surfaces rather than one, and
+think through both explicitly whenever code or tests touch paths, line endings,
+subprocesses, Vim, or environment variables:
+
+- **Native Windows**: Win32 Python (`C:\...`, backslashes), native Windows Vim,
+  CRLF default text mode, and `USERPROFILE` for `Path.home()`.
+- **msysgit (Git Bash / MSYS2)**: `MSYS Bash → MSYS Vim → native Win32 Python`
+  is a primary supported workflow (see `tests/vim/README.md`). MSYS tools emit
+  POSIX paths (`/c/...`, `/tmp/...`) and `MINGW*`/`MSYS*` `uname` output, and
+  JSON/channel payloads do not receive MSYS argv path conversion. Note that
+  `windows-2022` CI runs the `pytest` Vim suite against native Windows Vim and
+  only a single MSYS Vim smoke, so green CI alone does not prove MSYS
+  interoperability.
+
+Concrete checks before finishing:
+
+- **Line endings**: Decide whether LF is part of the contract (canonical
+  state/wire bytes, byte-count or byte-preservation fixtures → explicit
+  `newline="\n"` or binary I/O) or native text is expected.
+- **Paths & contracts**: Account for both drive-letter/backslash paths and MSYS
+  `/c/...` paths. If production code rejects a valid Windows or MSYS path (e.g.
+  in grants, quoting, or transport), fix or explicitly scope the production
+  contract rather than working around it in a test.
+- **Home & `win32` coverage**: Override `USERPROFILE` alongside `HOME` when
+  isolating `Path.home()` in tests, and verify that any `win32`-skipped test
+  does not leave a production branch uncovered on Windows.

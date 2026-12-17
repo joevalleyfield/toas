@@ -172,6 +172,7 @@ Neither dated vote is a literal current queue.
 - **[T261215-live-run-time-limit-keys]** Adjust the active run's time limit from Vim
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
 - **[T261216-journal-duplicate-sibling-integrity]** Broken-Journal Duplicate-Sibling Integrity Refusal
+- **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
