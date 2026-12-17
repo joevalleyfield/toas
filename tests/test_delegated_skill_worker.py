@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -305,9 +306,151 @@ def test_delegate_skill_handoff_variants_and_default_runner(tmp_path: Path, monk
         ({"name": "v", "task": "ok", "allowed_tools": "read_file"}, "allowed_tools must be a list"),
         ({"name": "v", "task": "ok", "max_turns": 0}, "max_turns must be a positive int"),
         ({"name": "v", "task": "ok", "timeout_s": 0}, "timeout_s must be a positive number"),
+        ({"name": "v", "task": "ok", "persist_trace": "yes"}, "persist_trace must be a bool"),
     ],
 )
 def test_delegate_skill_argument_validation(tmp_path: Path, args: dict[str, Any], match: str):
     _write_skill(tmp_path, "v")
     with pytest.raises(RuntimeError, match=match):
         dsw.run_delegate_skill_tool(args, workspace_root=tmp_path, model_runner=lambda _m: "ok")
+
+
+def test_delegate_skill_trace_persistence_multi_turn_and_parent_isolation(tmp_path: Path):
+    _write_skill(tmp_path, "auditor", frontmatter="allowed_tools: [read_file, write_file]\nmax_turns: 6")
+    (tmp_path / ".toas").mkdir()
+    parent_events = tmp_path / "events.jsonl"
+    parent_session = tmp_path / "session.md"
+    events_bytes = b'{"id": "n1", "content": "PARENT_EVENTS_ONLY"}\n'
+    session_bytes = b"## USER\nPARENT_SESSION_ONLY\n"
+    parent_events.write_bytes(events_bytes)
+    parent_session.write_bytes(session_bytes)
+    (tmp_path / "target.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
+
+    responses = iter(
+        [
+            "```yaml\noperation: read_file\narguments:\n  path: target.py\n```",
+            "```yaml\noperation: write_file\narguments:\n  path: bad.py\n  content: x\n```",
+            "```yaml\noperation: read_file\narguments:\n  path: events.jsonl\n```",
+            "```yaml\noperation: read_file\narguments:\n  path: missing.py\n```",
+            '```json\n{"status": "completed", "summary": "Audit done", "outputs": {"ok": true}}\n```',
+        ]
+    )
+
+    with (
+        workspace_policy(roots=[str(tmp_path)], mode="strict", base=str(tmp_path)),
+        dsw.delegated_model_runner(lambda _m: next(responses)),
+    ):
+        result = execute_call(
+            {
+                "tool_name": "delegate_skill",
+                "args": {
+                    "name": "auditor",
+                    "task": "Audit target.py",
+                    "inputs": {"mode": "strict"},
+                    "context_files": [{"path": "target.py", "start_line": 1, "end_line": 2}],
+                },
+            }
+        )
+
+    assert result["ok"] is True
+    run_id = result["run_id"]
+    expected_rel = f".toas/delegations/{run_id}.jsonl"
+    assert result["trace_path"] == expected_rel
+    rendered = shape_result_content(result)
+    assert f"run_id: {run_id}" in rendered
+    assert f"trace_path: {expected_rel}" in rendered
+
+    # Parent history untouched
+    assert parent_events.read_bytes() == events_bytes
+    assert parent_session.read_bytes() == session_bytes
+
+    trace_file = tmp_path / ".toas" / "delegations" / f"{run_id}.jsonl"
+    raw = trace_file.read_bytes()
+    assert b"\r\n" not in raw
+    assert raw.endswith(b"\n")
+    text = raw.decode("utf-8")
+    assert "PARENT_EVENTS_ONLY" not in text
+    assert "PARENT_SESSION_ONLY" not in text
+
+    records = [json.loads(line) for line in text.splitlines()]
+    assert [rec["kind"] for rec in records] == ["start", "turn", "turn", "turn", "turn", "turn", "handoff"]
+    assert all(rec["run_id"] == run_id and rec["ts"].endswith("Z") for rec in records)
+
+    start = records[0]
+    assert start["skill"] == "auditor"
+    assert start["task"] == "Audit target.py"
+    assert start["inputs"] == {"mode": "strict"}
+    assert start["context_files"] == [{"path": "target.py", "start_line": 1, "end_line": 2}]
+    assert start["allowed_tools"] == ["read_file"]
+    assert start["rejected_tools"] == ["write_file"]
+
+    turns = records[1:6]
+    assert [t["turn"] for t in turns] == [1, 2, 3, 4, 5]
+    assert turns[0]["tool_outcomes"][0]["status"] == "ok"
+    assert "def ok():" in turns[0]["tool_outcomes"][0]["output_preview"]
+    assert turns[1]["tool_outcomes"][0]["status"] == "rejected"
+    assert turns[2]["tool_outcomes"][0]["status"] == "blocked"
+    assert turns[3]["tool_outcomes"][0]["status"] == "error"
+    assert turns[4]["tool_outcomes"] == []
+
+    handoff = records[-1]
+    assert handoff["status"] == "completed"
+    assert handoff["turns_used"] == 5
+    assert handoff["outputs"] == {"ok": True}
+    assert any("rejected disallowed tool 'write_file'" in d for d in handoff["diagnostics"])
+
+
+def test_delegate_skill_trace_opt_in_opt_out_and_error_records(tmp_path: Path):
+    _write_skill(tmp_path, "worker")
+    _write_skill(tmp_path, "blocked-skill", frontmatter="delegatable: false")
+
+    # 1. No .toas/ dir + default -> no trace created
+    res_no_toas = dsw.run_delegate_skill_tool(
+        {"name": "worker", "task": "Quick check"}, workspace_root=tmp_path, model_runner=lambda _m: "done",
+    )
+    assert "trace_path" not in res_no_toas
+    assert not (tmp_path / ".toas").exists()
+
+    # 2. No .toas/ dir + explicit persist_trace=True -> creates trace
+    res_opt_in = dsw.run_delegate_skill_tool(
+        {"name": "worker", "task": "Opt-in trace", "persist_trace": True},
+        workspace_root=tmp_path,
+        model_runner=lambda _m: "done",
+    )
+    assert res_opt_in["trace_path"] == f".toas/delegations/{res_opt_in['run_id']}.jsonl"
+    assert (tmp_path / res_opt_in["trace_path"]).is_file()
+
+    # 3. .toas/ exists + explicit persist_trace=False -> suppressed
+    res_opt_out = dsw.run_delegate_skill_tool(
+        {"name": "worker", "task": "Opt-out trace", "persist_trace": False},
+        workspace_root=tmp_path,
+        model_runner=lambda _m: "done",
+    )
+    assert "trace_path" not in res_opt_out
+    assert not (tmp_path / ".toas" / "delegations" / f"{res_opt_out['run_id']}.jsonl").exists()
+
+    # 4. Blocked skill + model failure record start/turn/handoff traces
+    res_blocked = dsw.run_delegate_skill_tool(
+        {"name": "blocked-skill", "task": "Blocked"}, workspace_root=tmp_path, model_runner=lambda _m: "unused",
+    )
+    blocked_lines = [
+        json.loads(line)
+        for line in (tmp_path / res_blocked["trace_path"]).read_text(encoding="utf-8").splitlines()
+    ]
+    assert [r["kind"] for r in blocked_lines] == ["start", "handoff"]
+    assert blocked_lines[-1]["status"] == "blocked"
+
+    def fail_model(_messages: list[dict[str, str]]) -> str:
+        raise RuntimeError("offline")
+
+    res_failed = dsw.run_delegate_skill_tool(
+        {"name": "worker", "task": "Fail"}, workspace_root=tmp_path, model_runner=fail_model,
+    )
+    failed_lines = [
+        json.loads(line)
+        for line in (tmp_path / res_failed["trace_path"]).read_text(encoding="utf-8").splitlines()
+    ]
+    assert [r["kind"] for r in failed_lines] == ["start", "turn", "handoff"]
+    assert failed_lines[1]["error"] == "offline"
+    assert failed_lines[1]["response"] is None
+    assert failed_lines[2]["status"] == "failed"

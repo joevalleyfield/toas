@@ -1,0 +1,20 @@
+summary: "delegate a bounded read-only task to an isolated skill inference worker with a curated context packet"
+details:
+  - "contract: spawns an isolated inference worker for a delegatable skill without sharing parent transcript or events.jsonl (use `skill`/`activate_skill` for in-thread guidance)"
+  - "read-only tool ceiling: `read_file`, `search`, `find`, `get_structure`, `code_survey` — monotonically narrowed by parent policy, skill frontmatter `allowed_tools`, and caller `allowed_tools`"
+  - "context packet: required `name`, `task`; optional `inputs` (JSON-sanitized mapping), `context_files` (workspace-relative paths or `{path, start_line, end_line}`; parent `events.jsonl`/`session.md` and out-of-workspace paths are rejected)"
+  - "budget & terminal states: optional `max_turns` (default 4, ceiling 12) and `timeout_s` (default 60); returns `completed`, `blocked`, `failed`, or `timed_out`"
+  - "handoff & trace: returns `run_id` (`dsw_*`), `status`, `worker_summary`, `outputs`, `diagnostics`, and `trace_path` (`.toas/delegations/<run_id>.jsonl` append-only LF JSONL when `.toas/` is present; parent `events.jsonl` is never polluted)"
+example: |
+  - operation: delegate_skill
+    arguments:
+      name: code-review
+      task: "Review src/app.py for error-handling gaps"
+      inputs:
+        focus: error-handling
+      context_files:
+        - path: src/app.py
+          start_line: 1
+          end_line: 80
+      allowed_tools: [read_file, search]
+      max_turns: 4

@@ -1,4 +1,4 @@
-"""Isolated read-only inference worker for explicit skill delegation (Slice 1)."""
+"""Isolated read-only inference worker for explicit skill delegation."""
 from __future__ import annotations
 
 import json
@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -24,6 +25,7 @@ MAX_DELEGATION_TURNS_CEILING = 12
 DEFAULT_DELEGATION_TIMEOUT_S = 60.0
 MAX_PACKET_TEXT_CHARS = 8000
 MAX_CONTEXT_FILE_CHARS = 4000
+MAX_TRACE_TEXT_CHARS = 2000
 TERMINAL_STATUSES: frozenset[str] = frozenset({"completed", "blocked", "failed", "timed_out"})
 _PARENT_HISTORY_NAMES: frozenset[str] = frozenset({"events.jsonl", "session.md"})
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -63,6 +65,7 @@ class DelegationPolicy:
     rejected_tools: tuple[str, ...]
     max_turns: int
     timeout_s: float
+    persist_trace: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -75,15 +78,18 @@ class DelegatedWorkerResult:
     turns_used: int = 0
     allowed_tools: tuple[str, ...] = ()
     diagnostics: tuple[str, ...] = ()
+    trace_path: str | None = None
 
     def to_tool_result(self) -> dict[str, Any]:
         ok = self.status == "completed"
         headline = f"{self.skill} [{self.status}]: {self.summary}"
-        payload = {
+        payload: dict[str, Any] = {
             "run_id": self.run_id, "skill": self.skill, "status": self.status,
             "turns_used": self.turns_used, "allowed_tools": list(self.allowed_tools),
             "summary": self.summary, "outputs": dict(self.outputs), "diagnostics": list(self.diagnostics),
         }
+        if self.trace_path is not None:
+            payload["trace_path"] = self.trace_path
         rendered_body = yaml.safe_dump(payload, sort_keys=False, allow_unicode=True).strip()
         result: dict[str, Any] = {
             "tool_name": "delegate_skill", "ok": ok, "status": self.status,
@@ -92,9 +98,41 @@ class DelegatedWorkerResult:
             "turns_used": self.turns_used, "allowed_tools": list(self.allowed_tools),
             "diagnostics": list(self.diagnostics), "content": rendered_body,
         }
+        if self.trace_path is not None:
+            result["trace_path"] = self.trace_path
         if not ok:
             result["error"] = f"{headline}\n{rendered_body}"
         return result
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+@dataclass(frozen=True)
+class _TraceWriter:
+    run_id: str
+    path: Path
+    rel_path: str
+
+    def append(self, kind: str, **fields: Any) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        record = {"kind": kind, "run_id": self.run_id, "ts": _utc_now_iso(), **fields}
+        line = json.dumps(record, ensure_ascii=False) + "\n"
+        with self.path.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(line)
+            fh.flush()
+
+
+def _resolve_trace_writer(workspace_root: Path, run_id: str, persist_trace: bool | None) -> _TraceWriter | None:
+    enabled = (workspace_root / ".toas").is_dir() if persist_trace is None else persist_trace
+    if not enabled:
+        return None
+    return _TraceWriter(
+        run_id=run_id,
+        path=workspace_root / ".toas" / "delegations" / f"{run_id}.jsonl",
+        rel_path=f".toas/delegations/{run_id}.jsonl",
+    )
 
 
 def _default_model_runner(messages: list[dict[str, str]]) -> BackendResponse:
@@ -140,16 +178,15 @@ def _parse_context_files(raw_files: Any) -> tuple[ContextFileSpec, ...]:
     for entry in raw_files:
         if isinstance(entry, str) and entry.strip():
             specs.append(ContextFileSpec(path=entry.strip()))
-            continue
-        if isinstance(entry, Mapping):
+        elif isinstance(entry, Mapping):
             raw_path = entry.get("path")
             if not isinstance(raw_path, str) or not raw_path.strip():
                 raise RuntimeError("invalid arguments for tool delegate_skill: context_files entry requires path")
             start_line = _parse_optional_line(entry.get("start_line"), field_name="start_line")
             end_line = _parse_optional_line(entry.get("end_line"), field_name="end_line")
             specs.append(ContextFileSpec(path=raw_path.strip(), start_line=start_line, end_line=end_line))
-            continue
-        raise RuntimeError("invalid arguments for tool delegate_skill: context_files items must be path strings or mappings")
+        else:
+            raise RuntimeError("invalid arguments for tool delegate_skill: context_files items must be path strings or mappings")
     return tuple(specs)
 
 
@@ -165,9 +202,7 @@ def parse_context_packet(args: Mapping[str, Any]) -> DelegationContextPacket:
     else:
         raise RuntimeError("invalid arguments for tool delegate_skill: inputs must be a mapping")
     return DelegationContextPacket(
-        task=_sanitize_text(task),
-        inputs=inputs,
-        context_files=_parse_context_files(args.get("context_files")),
+        task=_sanitize_text(task), inputs=inputs, context_files=_parse_context_files(args.get("context_files")),
     )
 
 
@@ -176,16 +211,12 @@ def _normalize_tool_names(raw: Iterable[str]) -> tuple[str, ...]:
 
 
 def resolve_delegation_policy(
-    *,
-    skill: Skill,
-    parent_allowed_tools: Iterable[str] | None = None,
-    requested_tools: Iterable[str] | None = None,
-    requested_max_turns: int | None = None,
-    requested_timeout_s: float | None = None,
+    *, skill: Skill, parent_allowed_tools: Iterable[str] | None = None,
+    requested_tools: Iterable[str] | None = None, requested_max_turns: int | None = None,
+    requested_timeout_s: float | None = None, persist_trace: bool | None = None,
 ) -> DelegationPolicy:
     effective = set(READ_ONLY_DELEGATION_TOOLS)
     rejected: list[str] = []
-
     skill_delegation = skill.delegation
     for candidate_set in (parent_allowed_tools, skill_delegation.allowed_tools or None, requested_tools):
         if candidate_set is None:
@@ -209,47 +240,35 @@ def resolve_delegation_policy(
     timeout_s = DEFAULT_DELEGATION_TIMEOUT_S if requested_timeout_s is None else requested_timeout_s
     if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
         raise RuntimeError("invalid arguments for tool delegate_skill: timeout_s must be a positive number")
+    if persist_trace is not None and not isinstance(persist_trace, bool):
+        raise RuntimeError("invalid arguments for tool delegate_skill: persist_trace must be a bool")
 
     return DelegationPolicy(
-        allowed_tools=tuple(sorted(effective)),
-        rejected_tools=tuple(rejected),
-        max_turns=min(turn_limits),
-        timeout_s=float(timeout_s),
+        allowed_tools=tuple(sorted(effective)), rejected_tools=tuple(rejected),
+        max_turns=min(turn_limits), timeout_s=float(timeout_s), persist_trace=persist_trace,
     )
 
 
-def _render_context_files(
-    specs: tuple[ContextFileSpec, ...],
-    *,
-    workspace_root: Path,
-) -> tuple[str, list[str]]:
+def _render_context_files(specs: tuple[ContextFileSpec, ...], *, workspace_root: Path) -> tuple[str, list[str]]:
     if not specs:
         return "", []
-    blocks: list[str] = []
-    diagnostics: list[str] = []
+    blocks, diagnostics = [], []
     for spec in specs:
         try:
-            target = _resolve_bounded_read_path(spec.path, workspace_root=workspace_root)
-            lines = target.read_text(encoding="utf-8").splitlines()
+            lines = _resolve_bounded_read_path(spec.path, workspace_root=workspace_root).read_text(encoding="utf-8").splitlines()
         except (OSError, UnicodeDecodeError, RuntimeError) as exc:
             diagnostics.append(f"context_file '{spec.path}': {exc}")
             continue
         start_idx = (spec.start_line - 1) if spec.start_line is not None else 0
         end_idx = spec.end_line if spec.end_line is not None else len(lines)
         snippet = _sanitize_text("\n".join(lines[start_idx:end_idx]), limit=MAX_CONTEXT_FILE_CHARS)
-        header = spec.path
-        if spec.start_line is not None or spec.end_line is not None:
-            header = f"{spec.path}:{spec.start_line or 1}-{spec.end_line or len(lines)}"
+        header = f"{spec.path}:{spec.start_line or 1}-{spec.end_line or len(lines)}" if (spec.start_line or spec.end_line) else spec.path
         blocks.append(f"### {header}\n```text\n{snippet}\n```")
     return "\n\n".join(blocks), diagnostics
 
 
 def build_worker_messages(
-    *,
-    skill: Skill,
-    packet: DelegationContextPacket,
-    policy: DelegationPolicy,
-    workspace_root: Path,
+    *, skill: Skill, packet: DelegationContextPacket, policy: DelegationPolicy, workspace_root: Path,
 ) -> tuple[list[dict[str, str]], list[str]]:
     tools_desc = ", ".join(policy.allowed_tools) if policy.allowed_tools else "(none)"
     system_parts = [
@@ -258,27 +277,16 @@ def build_worker_messages(
         f"Allowed read-only tools: {tools_desc}.",
         f"Turn budget: {policy.max_turns} turns.",
         "To call a permitted tool, emit a single fenced ```yaml block with `operation` and `arguments`.",
-        (
-            "When finished, do NOT emit a tool call. Return a concise final response or a fenced ```json block "
-            'with `{"status": "completed"|"blocked", "summary": "...", "outputs": {...}}`.'
-        ),
-        "",
-        f"## Skill Instructions ({skill.name})",
-        skill.content,
+        'When finished, do NOT emit a tool call. Return a concise final response or a fenced ```json block with `{"status": "completed"|"blocked", "summary": "...", "outputs": {...}}`.',
+        "", f"## Skill Instructions ({skill.name})", skill.content,
     ]
     user_parts = [f"## Task\n{packet.task}"]
     if packet.inputs:
-        serialized_inputs = yaml.safe_dump(packet.inputs, sort_keys=True, allow_unicode=True).strip()
-        user_parts.append(f"## Structured Inputs\n```yaml\n{serialized_inputs}\n```")
+        user_parts.append(f"## Structured Inputs\n```yaml\n{yaml.safe_dump(packet.inputs, sort_keys=True, allow_unicode=True).strip()}\n```")
     rendered_files, file_diagnostics = _render_context_files(packet.context_files, workspace_root=workspace_root)
     if rendered_files:
         user_parts.append(f"## Curated File Context\n{rendered_files}")
-
-    messages = [
-        {"role": "system", "content": "\n".join(system_parts)},
-        {"role": "user", "content": "\n\n".join(user_parts)},
-    ]
-    return messages, file_diagnostics
+    return [{"role": "system", "content": "\n".join(system_parts)}, {"role": "user", "content": "\n\n".join(user_parts)}], file_diagnostics
 
 
 def _parse_terminal_handoff(content: str) -> tuple[str, str, dict[str, Any]]:
@@ -301,51 +309,47 @@ def _parse_terminal_handoff(content: str) -> tuple[str, str, dict[str, Any]]:
 
 
 def _run_single_worker_call(
-    call: dict[str, Any],
-    *,
-    allowed_tools: tuple[str, ...],
-    turn: int,
-) -> tuple[str, str | None]:
+    call: dict[str, Any], *, allowed_tools: tuple[str, ...], turn: int,
+) -> tuple[str, str | None, dict[str, Any]]:
     from ..tools import execute_call, shape_result_content
 
     tool_name = str(call.get("tool_name", ""))
     if tool_name not in allowed_tools:
         allowed_label = ", ".join(allowed_tools) or "none"
-        return (
-            f"[ERROR] {tool_name}: tool not permitted for delegated worker (allowed: {allowed_label})",
-            f"turn {turn}: rejected disallowed tool '{tool_name}'",
-        )
+        rendered = f"[ERROR] {tool_name}: tool not permitted for delegated worker (allowed: {allowed_label})"
+        diag = f"turn {turn}: rejected disallowed tool '{tool_name}'"
+        return rendered, diag, {"tool_name": tool_name, "status": "rejected", "diagnostic": diag}
     call_args = call.get("args", {})
     if isinstance(call_args, Mapping) and isinstance(call_args.get("path"), str):
         if _is_parent_history_path(Path(call_args["path"])):
-            return (
-                f"[ERROR] {tool_name}: parent history file is not accessible to delegated worker",
-                f"turn {turn}: blocked access to parent history path '{call_args['path']}'",
-            )
+            rendered = f"[ERROR] {tool_name}: parent history file is not accessible to delegated worker"
+            diag = f"turn {turn}: blocked access to parent history path '{call_args['path']}'"
+            return rendered, diag, {"tool_name": tool_name, "status": "blocked", "diagnostic": diag}
     try:
-        return shape_result_content(execute_call(call)), None
+        rendered = shape_result_content(execute_call(call))
+        return rendered, None, {"tool_name": tool_name, "status": "ok", "output_preview": _sanitize_text(rendered, limit=240)}
     except Exception as exc:
-        return f"[ERROR] {tool_name}: {exc}", f"turn {turn}: {tool_name} failed: {exc}"
+        rendered = f"[ERROR] {tool_name}: {exc}"
+        diag = f"turn {turn}: {tool_name} failed: {exc}"
+        return rendered, diag, {"tool_name": tool_name, "status": "error", "diagnostic": diag}
 
 
 def _execute_worker_plan(
-    plan: list[dict[str, Any]],
-    *,
-    allowed_tools: tuple[str, ...],
-    workspace_root: Path,
-    turn: int,
-) -> tuple[str, list[str]]:
+    plan: list[dict[str, Any]], *, allowed_tools: tuple[str, ...], workspace_root: Path, turn: int,
+) -> tuple[str, list[str], list[dict[str, Any]]]:
     from ..tools import workspace_policy
 
     rendered_parts: list[str] = []
     diagnostics: list[str] = []
+    outcomes: list[dict[str, Any]] = []
     with workspace_policy(roots=[str(workspace_root)], mode="strict", base=str(workspace_root)):
         for call in plan:
-            rendered, diag = _run_single_worker_call(call, allowed_tools=allowed_tools, turn=turn)
+            rendered, diag, outcome = _run_single_worker_call(call, allowed_tools=allowed_tools, turn=turn)
             rendered_parts.append(rendered)
+            outcomes.append(outcome)
             if diag is not None:
                 diagnostics.append(diag)
-    return "\n\n".join(rendered_parts), diagnostics
+    return "\n\n".join(rendered_parts), diagnostics, outcomes
 
 
 @dataclass
@@ -355,91 +359,110 @@ class _WorkerRun:
     policy: DelegationPolicy
     workspace_root: Path
     diagnostics: list[str]
+    runner: ModelRunner
+    clock: Callable[[], float]
+    deadline: float
+    trace: _TraceWriter | None = None
+
+    def trace_event(self, kind: str, **fields: Any) -> None:
+        if self.trace is not None:
+            self.trace.append(kind, **fields)
+
+    def trace_turn(
+        self, turn: int, messages: list[dict[str, str]], *,
+        response: str | None, tool_outcomes: list[dict[str, Any]], error: str | None = None,
+    ) -> None:
+        req = {
+            "message_count": len(messages),
+            "last_role": messages[-1]["role"],
+            "last_content": _sanitize_text(messages[-1]["content"], limit=MAX_TRACE_TEXT_CHARS),
+        }
+        payload: dict[str, Any] = {
+            "turn": turn, "request": req,
+            "response": None if response is None else _sanitize_text(response, limit=MAX_TRACE_TEXT_CHARS),
+            "tool_outcomes": tool_outcomes,
+        }
+        if error is not None:
+            payload["error"] = error
+        self.trace_event("turn", **payload)
 
     def finish(
-        self,
-        status: str,
-        summary: str,
-        turns_used: int,
-        outputs: dict[str, Any] | None = None,
+        self, status: str, summary: str, turns_used: int, outputs: dict[str, Any] | None = None,
     ) -> DelegatedWorkerResult:
+        final_outputs = outputs or {}
+        self.trace_event(
+            "handoff", skill=self.skill.name, status=status, summary=summary,
+            outputs=final_outputs, turns_used=turns_used,
+            allowed_tools=list(self.policy.allowed_tools), diagnostics=list(self.diagnostics),
+        )
         return DelegatedWorkerResult(
-            run_id=self.run_id,
-            skill=self.skill.name,
-            status=status,
-            summary=summary,
-            outputs=outputs or {},
-            turns_used=turns_used,
-            allowed_tools=self.policy.allowed_tools,
-            diagnostics=tuple(self.diagnostics),
+            run_id=self.run_id, skill=self.skill.name, status=status, summary=summary,
+            outputs=final_outputs, turns_used=turns_used, allowed_tools=self.policy.allowed_tools,
+            diagnostics=tuple(self.diagnostics), trace_path=self.trace.rel_path if self.trace else None,
         )
 
 
-def _step_worker_turn(
-    run: _WorkerRun,
-    messages: list[dict[str, str]],
-    runner: ModelRunner,
-    *,
-    turn: int,
-    deadline: float,
-    clock: Callable[[], float],
-) -> DelegatedWorkerResult | None:
-    if clock() >= deadline:
+def _step_worker_turn(run: _WorkerRun, messages: list[dict[str, str]], *, turn: int) -> DelegatedWorkerResult | None:
+    if run.clock() >= run.deadline:
         run.diagnostics.append(f"timeout budget exhausted ({run.policy.timeout_s:g}s) before turn {turn}")
+        run.trace_turn(turn, messages, response=None, tool_outcomes=[], error="timeout before turn")
         return run.finish("timed_out", f"delegated worker timed out after {turn - 1} turn(s)", turn - 1)
     try:
-        response = runner(list(messages))
+        response = run.runner(list(messages))
     except Exception as exc:
         run.diagnostics.append(f"turn {turn}: model call failed: {exc}")
-        return run.finish("failed", f"model call failed on turn {turn}: {_sanitize_text(str(exc), limit=240)}", turn)
-    if clock() >= deadline:
+        err_text = _sanitize_text(str(exc), limit=240)
+        run.trace_turn(turn, messages, response=None, tool_outcomes=[], error=err_text)
+        return run.finish("failed", f"model call failed on turn {turn}: {err_text}", turn)
+    if run.clock() >= run.deadline:
         run.diagnostics.append(f"timeout budget exhausted ({run.policy.timeout_s:g}s) on turn {turn}")
+        run.trace_turn(turn, messages, response=None, tool_outcomes=[], error="timeout on turn")
         return run.finish("timed_out", f"delegated worker timed out on turn {turn}", turn)
 
     content = response.content if isinstance(response, BackendResponse) else str(response)
-    messages.append({"role": "assistant", "content": content})
     plan = extract_plan(content, yaml_position="tail")
     if plan:
-        feedback, step_diags = _execute_worker_plan(
+        feedback, step_diags, outcomes = _execute_worker_plan(
             plan, allowed_tools=run.policy.allowed_tools, workspace_root=run.workspace_root, turn=turn,
         )
         run.diagnostics.extend(step_diags)
-        messages.append({"role": "user", "content": feedback})
+        run.trace_turn(turn, messages, response=content, tool_outcomes=outcomes)
+        messages.extend(({"role": "assistant", "content": content}, {"role": "user", "content": feedback}))
         return None
 
+    run.trace_turn(turn, messages, response=content, tool_outcomes=[])
+    messages.append({"role": "assistant", "content": content})
     status, summary, outputs = _parse_terminal_handoff(content)
     return run.finish(status, summary, turn, outputs)
 
 
 def run_delegated_skill(
-    *,
-    skill: Skill,
-    packet: DelegationContextPacket,
-    policy: DelegationPolicy,
-    workspace_root: Path,
-    model_runner: ModelRunner | None = None,
-    clock: Callable[[], float] = time.monotonic,
+    *, skill: Skill, packet: DelegationContextPacket, policy: DelegationPolicy,
+    workspace_root: Path, model_runner: ModelRunner | None = None, clock: Callable[[], float] = time.monotonic,
 ) -> DelegatedWorkerResult:
+    run_id = f"dsw_{uuid4().hex[:12]}"
+    runner = model_runner or _DELEGATED_MODEL_RUNNER.get() or _default_model_runner
     run = _WorkerRun(
-        run_id=f"dsw_{uuid4().hex[:12]}",
-        skill=skill,
-        policy=policy,
-        workspace_root=workspace_root,
+        run_id=run_id, skill=skill, policy=policy, workspace_root=workspace_root,
         diagnostics=[f"stripped disallowed tool '{name}'" for name in policy.rejected_tools],
+        runner=runner, clock=clock, deadline=0.0,
+        trace=_resolve_trace_writer(workspace_root, run_id, policy.persist_trace),
+    )
+    run.trace_event(
+        "start", skill=skill.name, task=packet.task, inputs=packet.inputs,
+        context_files=[{"path": s.path, "start_line": s.start_line, "end_line": s.end_line} for s in packet.context_files],
+        allowed_tools=list(policy.allowed_tools), rejected_tools=list(policy.rejected_tools),
+        max_turns=policy.max_turns, timeout_s=policy.timeout_s,
     )
     if not skill.delegation.delegatable:
         run.diagnostics.append(f"skill '{skill.name}' declares delegatable=false")
         return run.finish("blocked", f"skill '{skill.name}' is not delegatable", 0)
 
-    messages, file_diags = build_worker_messages(
-        skill=skill, packet=packet, policy=policy, workspace_root=workspace_root,
-    )
+    messages, file_diags = build_worker_messages(skill=skill, packet=packet, policy=policy, workspace_root=workspace_root)
     run.diagnostics.extend(file_diags)
-    runner = model_runner or _DELEGATED_MODEL_RUNNER.get() or _default_model_runner
-    deadline = clock() + policy.timeout_s
-
+    run.deadline = clock() + policy.timeout_s
     for turn in range(1, policy.max_turns + 1):
-        terminal = _step_worker_turn(run, messages, runner, turn=turn, deadline=deadline, clock=clock)
+        terminal = _step_worker_turn(run, messages, turn=turn)
         if terminal is not None:
             return terminal
 
@@ -448,12 +471,8 @@ def run_delegated_skill(
 
 
 def run_delegate_skill_tool(
-    args: Mapping[str, Any],
-    *,
-    workspace_root: Path,
-    catalog: SkillCatalog | None = None,
-    parent_allowed_tools: Iterable[str] | None = None,
-    model_runner: ModelRunner | None = None,
+    args: Mapping[str, Any], *, workspace_root: Path, catalog: SkillCatalog | None = None,
+    parent_allowed_tools: Iterable[str] | None = None, model_runner: ModelRunner | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
     name = args.get("name")
@@ -470,18 +489,11 @@ def run_delegate_skill_tool(
 
     packet = parse_context_packet(args)
     policy = resolve_delegation_policy(
-        skill=skill,
-        parent_allowed_tools=parent_allowed_tools,
-        requested_tools=raw_allowed,
-        requested_max_turns=args.get("max_turns"),
-        requested_timeout_s=args.get("timeout_s"),
+        skill=skill, parent_allowed_tools=parent_allowed_tools, requested_tools=raw_allowed,
+        requested_max_turns=args.get("max_turns"), requested_timeout_s=args.get("timeout_s"),
+        persist_trace=args.get("persist_trace"),
     )
-    result = run_delegated_skill(
-        skill=skill,
-        packet=packet,
-        policy=policy,
-        workspace_root=workspace_root,
-        model_runner=model_runner,
-        clock=clock,
-    )
-    return result.to_tool_result()
+    return run_delegated_skill(
+        skill=skill, packet=packet, policy=policy, workspace_root=workspace_root,
+        model_runner=model_runner, clock=clock,
+    ).to_tool_result()

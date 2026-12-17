@@ -5,6 +5,10 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
+import yaml
+
+from ..assets.loader import load_packaged_asset
+
 CAPABILITY_TOPICS: dict[str, tuple[str, ...]] = {
     "core": ("read_file", "search", "find", "replace_block", "apply_patch", "exec", "shell_script", "procedure"),
     "editing": ("read_file", "search", "find", "replace_block", "apply_patch", "replace_range", "write_file"),
@@ -110,46 +114,65 @@ class CapabilityHelpDeps:
     operator_commands: tuple[OperatorCommandEntry, ...] = ()
 
 
+_TOOL_SUMMARIES: dict[str, str] = {
+    "echo": "echo back provided text",
+    "read_file": "read UTF-8 files inside the workspace, optionally by line range",
+    "search": "search workspace text with rg",
+    "find": "find workspace files or directories by glob pattern",
+    "write_file": "create, append, or overwrite a workspace file with explicit content",
+    "echo_block": "echo multiline block payload for YAML/debug diagnostics",
+    "get_structure": "map Python def/class structure for a file or directory",
+    "code_survey": "report largest Python files/functions/classes for decomposition planning",
+    "replace_range": "replace an explicit line range in a workspace file",
+    "exec": "run bounded direct subprocess commands inside the workspace (argv without shell interpretation)",
+    "shell_script": "run bounded shell scripts inside the workspace",
+    "replace_block": "replace a block of text in a workspace file",
+    "apply_patch": "apply structured multi-file patches with strict context matching",
+    "capability_help": "return capability/tool detail by topic or tool name",
+    "procedure": "load and execute a named reusable procedure asset",
+    "capture_task_thread": "synchronously defer side threads, cleanup, risks, or blockers to the task tracker",
+    "python_script": "run Python scripts inside the workspace",
+    "powershell_script": "run PowerShell scripts inside the workspace",
+    "interpreter_script": "run language scripts via configured runtime inside the workspace",
+    "delegate_skill": "delegate a bounded read-only task to an isolated skill inference worker with a curated context packet",
+}
+
+_STATIC_TOOL_DETAILS: dict[str, tuple[str, ...]] = {
+    "capability_help": (
+        "  topics: core, editing, shell, debug, all, operator-commands, config, config.<topic>, or any single tool name",
+    ),
+    "apply_patch": (
+        "  callable shape: use `arguments.patch` with *** Begin Patch / *** End Patch envelope",
+        "  behavior: fails on context mismatch; does not silently relocate edits",
+    ),
+    "code_survey": (
+        "  callable shape: use `arguments.path` (optional, default `src`) and `arguments.top_n` (optional, default 20)",
+        "  behavior: Python-only AST survey; skips files with parse errors and reports them",
+    ),
+    "read_file": (
+        "  callable shape: use `arguments.path` plus optional `arguments.start_line`, `arguments.end_line`, "
+        "`arguments.show_line_numbers`, and call-envelope spill bounds (`max_lines`, `max_bytes`, `max_line_length`)",
+        "  behavior: `start_line`/`end_line` define the line window; "
+        "`max_lines`/`max_bytes`/`max_line_length` control inline spill/truncation without dropping data; "
+        "`show_line_numbers` affects display only",
+    ),
+    "replace_block": (
+        "  indentation: in default mode, when direct matching fails and `search_indent` is omitted, one uniform extra leading prefix is inferred and retained; strict/lax modes and explicit indent controls remain authoritative",
+    ),
+    "write_file": (
+        "  overwrite policy: missing files are created, append=true is non-destructive, and replacing an existing file requires either jj-captured current content or force=true",
+    ),
+}
+
+
+def _load_delegate_skill_help() -> tuple[tuple[str, ...], str]:
+    parsed = yaml.safe_load(load_packaged_asset("help", "delegate_skill", suffix=".yaml").content)
+    details = tuple(f"  {line}" for line in parsed["details"])
+    return details, str(parsed["example"]).strip()
+
+
 def tool_summary(name: str) -> str:
-    if name == "echo":
-        return "echo back provided text"
-    if name == "read_file":
-        return "read UTF-8 files inside the workspace, optionally by line range"
-    if name == "search":
-        return "search workspace text with rg"
-    if name == "find":
-        return "find workspace files or directories by glob pattern"
-    if name == "write_file":
-        return "create, append, or overwrite a workspace file with explicit content"
-    if name == "echo_block":
-        return "echo multiline block payload for YAML/debug diagnostics"
-    if name == "get_structure":
-        return "map Python def/class structure for a file or directory"
-    if name == "code_survey":
-        return "report largest Python files/functions/classes for decomposition planning"
-    if name == "replace_range":
-        return "replace an explicit line range in a workspace file"
-    if name == "exec":
-        return "run bounded direct subprocess commands inside the workspace (argv without shell interpretation)"
-    if name == "shell_script":
-        return "run bounded shell scripts inside the workspace"
-    if name == "replace_block":
-        return "replace a block of text in a workspace file"
-    if name == "apply_patch":
-        return "apply structured multi-file patches with strict context matching"
-    if name == "capability_help":
-        return "return capability/tool detail by topic or tool name"
-    if name == "procedure":
-        return "load and execute a named reusable procedure asset"
-    if name == "capture_task_thread":
-        return "synchronously defer side threads, cleanup, risks, or blockers to the task tracker"
-    if name == "python_script":
-        return "run Python scripts inside the workspace"
-    if name == "powershell_script":
-        return "run PowerShell scripts inside the workspace"
-    if name == "interpreter_script":
-        return "run language scripts via configured runtime inside the workspace"
-    return name
+    return _TOOL_SUMMARIES.get(name, name)
 
 
 def tool_definitions(registry: Mapping[str, Any] | None = None) -> dict[str, dict[str, Any]]:
@@ -205,33 +228,13 @@ def tool_detail_lines(name: str, *, deps: CapabilityHelpDeps) -> list[str]:
             f"(shell.assistant_timeout_s, source={deps.assistant_timeout_source})"
         )
         lines.append(f"  limits: workspace-bounded; {limit}: {allowed}")
-    if name == "capability_help":
-        lines.append(
-            "  topics: core, editing, shell, debug, all, operator-commands, config, config.<topic>, or any single tool name"
-        )
-    if name == "apply_patch":
-        lines.append("  callable shape: use `arguments.patch` with *** Begin Patch / *** End Patch envelope")
-        lines.append("  behavior: fails on context mismatch; does not silently relocate edits")
-    if name == "code_survey":
-        lines.append("  callable shape: use `arguments.path` (optional, default `src`) and `arguments.top_n` (optional, default 20)")
-        lines.append("  behavior: Python-only AST survey; skips files with parse errors and reports them")
-    if name == "read_file":
-        lines.append(
-            "  callable shape: use `arguments.path` plus optional `arguments.start_line`, `arguments.end_line`, "
-            "`arguments.show_line_numbers`, and call-envelope spill bounds (`max_lines`, `max_bytes`, `max_line_length`)"
-        )
-        lines.append(
-            "  behavior: `start_line`/`end_line` define the line window; "
-            "`max_lines`/`max_bytes`/`max_line_length` control inline spill/truncation without dropping data; "
-            "`show_line_numbers` affects display only"
-        )
-    if name == "replace_block":
-        lines.append("  indentation: in default mode, when direct matching fails and `search_indent` is omitted, one uniform extra leading prefix is inferred and retained; strict/lax modes and explicit indent controls remain authoritative")
     if name in {"write_file", "replace_range", "replace_block", "apply_patch"}:
         lines.append("  newline policy: writes obey `tool_writes.newline_style` (`auto` preserves existing file style and defaults new files to LF; `lf`/`crlf` force that style)")
-    if name == "write_file":
-        lines.append("  overwrite policy: missing files are created, append=true is non-destructive, and replacing an existing file requires either jj-captured current content or force=true")
+    lines.extend(_STATIC_TOOL_DETAILS.get(name, ()))
     example = TOOL_EXAMPLES.get(name)
+    if name == "delegate_skill":
+        detail_lines, example = _load_delegate_skill_help()
+        lines.extend(detail_lines)
     if example:
         label = "  example:"
         if name == "exec":

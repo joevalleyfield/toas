@@ -79,8 +79,10 @@ def test_run_capability_help_happy_and_error_paths():
 
 def test_capability_help_all_and_unknown_topic_selection_errors():
     deps = _deps()
-    out = run_capability_help({"topic": "all"}, deps=deps)
+    out = run_capability_help({"topic": "tools"}, deps=deps)
     assert out["ok"] is True
+    assert out["topic"] == "all"
+    assert "normalized from topic: tools" in out["content"]
     assert select_tools_for_topic("write_file", deps=deps) == ("write_file",)
     with pytest.raises(RuntimeError, match="unknown capability_help topic"):
         select_tools_for_topic("nope", deps=deps)
@@ -207,3 +209,21 @@ def test_capability_help_cross_lane_config_positions_and_topic_advertising():
     visibility = run_capability_help({"topic": "config.visibility"}, deps=deps)
     assert visibility["ok"] is True
     assert "same-turn reads or saves" in visibility["content"]
+
+
+def test_capability_help_delegate_skill_renders_contract_and_trace_handoff():
+    from toas.tools import execute_call
+
+    out = execute_call({"tool_name": "capability_help", "args": {"topic": "delegate_skill"}})
+    assert out["ok"] is True
+    assert out["topic"] == "delegate_skill"
+    assert out["tools"] == ["delegate_skill"]
+
+    content = out["content"]
+    assert "`delegate_skill`:" in content
+    assert "required args: name, task" in content
+    assert "read_file" in content and "code_survey" in content
+    assert "context_files" in content and "events.jsonl" in content
+    assert "run_id" in content and "trace_path" in content
+    assert ".toas/delegations/<run_id>.jsonl" in content
+    assert "operation: delegate_skill" in content
