@@ -365,7 +365,7 @@ def step_bounded(
     turns_executed = 0
     last_outcome = StepOutcome(completed=True, quiescent=True, turns_executed=0)
 
-    if (max_turns is None or max_turns == 1) and is_cancelled is None:
+    if max_turns is None and is_cancelled is None:
         return step_once(
             offline=offline, generate=generate, preview=preview, preview_request_pretty=preview_request_pretty,
             preview_response=preview_response, stdin_mode=stdin_mode, control=control, session_path=session_path,

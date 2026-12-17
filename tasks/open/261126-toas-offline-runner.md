@@ -40,6 +40,15 @@ the reply arrives.
   that the block has already been resolved. Fresh CLI checks preserved
   the prior journal bytes and recorded one successful command result.
   With separate `--session` paths, the losing transcript stayed byte-identical.
+- Single-turn bounded runs (`--max-turns 1`) enter the `step_bounded` loop in
+  `src/toas/operator_api.py` instead of bypassing it via `step_once`, so a
+  clean non-quiescent step reports `stop_reason="turn_limit"` rather than
+  `None`. `toas offline run --max-turns 1` and
+  `toas offline resume BLOCK_ID --reply allow --max-turns 1` exit 0, emit
+  `<run_id>: turn_limit (1 turn(s))`, and append `run(status="turn_limit")`
+  while preserving prior journal bytes, recording one `block_resolution` and
+  one OK `command_result` without a model call, and keeping exit 1/2 for true
+  errors and permission blocks.
 
 Keep the authored transcript authoritative and the journal append-only.
 A reply is an operator action. Delivery hooks surface a question, and
@@ -56,16 +65,27 @@ the receiver may submit a reply through the documented CLI.
   input. The old S1/S4 deference catalogue is investigation history.
   Retry behavior remains with command-error feedback.
 
-### Single-turn resume status
+### Single-turn resume status (fixed)
 
-Verified on `489a4494`: `offline resume --max-turns 1` successfully runs
-the approved command, then reports `error` and exits 1. A supervisor can
-interpret the exit as an execution failure even though the effect is
-already committed and the original block has been consumed.
+Verified on `489a4494`: `offline resume --max-turns 1` successfully ran
+the approved command, then reported `error` and exited 1 because
+`step_bounded` bypassed its turn-limit normalization when `max_turns == 1`
+and `is_cancelled is None`, returning `stop_reason=None`.
 
-Reproduce in a fresh workspace. Set `[shell]` and
-`allowed_commands = ["mkdir"]` in `.toas/config.toml`. Put the following
-in `.toas/policy.py` to require an explicit approval:
+Resolution: `step_bounded` now runs explicit `max_turns=1` budgets through
+its bounded loop so non-quiescent clean steps return `stop_reason="turn_limit"`.
+Verified in a fresh-process CLI reproduction (`toas offline run --max-turns 1`
+then `toas offline resume BLOCK_ID --reply allow --max-turns 1` with the setup
+below): `resume` exited 0, printed `<run_id>: turn_limit (1 turn(s))`,
+created `approved-marker`, preserved prior `events.jsonl` bytes verbatim, and
+appended one `block_resolution`, one `command_result` (`ok: true`), zero
+`llm_call` records, and final `run(status="turn_limit")`. Also verified a true
+single-turn shell failure (`false`) still exits 1 with `run(status="error")`
+and a second permission block (`mkdir`) still exits 2 with
+`run(status="blocked")`.
+
+Repro setup: `[shell]` `allowed_commands = ["mkdir"]` in `.toas/config.toml`,
+`.toas/policy.py`:
 
 ```python
 from toas.runtime.executable_grants import ExecutableGrantPolicy
@@ -73,7 +93,7 @@ from toas.runtime.executable_grants import ExecutableGrantPolicy
 policy = ExecutableGrantPolicy(default=False)
 ```
 
-Put this in `.toas/session.md`:
+`.toas/session.md`:
 
 ````markdown
 ## TOAS:ASSISTANT
@@ -83,15 +103,6 @@ Put this in `.toas/session.md`:
   args: {argv: [mkdir, approved-marker]}
 ```
 ````
-
-Run `toas offline run --max-turns 1`, then
-`toas offline resume BLOCK_ID --reply allow --max-turns 1` unchanged in a
-fresh process. The first command exits 2 and emits the block ID. The
-second creates `approved-marker` and appends one `block_resolution`,
-an OK `command_result`, and a final `run(status=error)`. It makes no
-model call. Acceptance is exit 0 and a successful bounded stop that
-identifies the exhausted turn limit, with the one command result and
-unchanged prior journal. Preserve true error and permission block exits.
 
 ## Evidence and provenance
 

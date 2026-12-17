@@ -375,7 +375,8 @@ def test_cli_offline_error_and_edge_paths(offline_env, monkeypatch):
         events_path=events,
         options=OfflineRunOptions(max_turns=1, emit_stdout=False),
     )
-    assert limited.status == "error" or limited.status == "turn_limit"
+    assert limited.status == "turn_limit"
+    assert read_logical_history(str(events))[-1]["payload"]["status"] == "turn_limit"
 
 
 def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypatch):
@@ -748,3 +749,58 @@ def test_replay_allow_after_unlink_and_legacy_block_without_sha(offline_env):
     )
     assert legacy_resumed.status == "quiescent"
     assert "Legacy resumed." in legacy_session.read_text(encoding="utf-8")
+
+
+def test_single_turn_cli_resume_reports_turn_limit_and_preserves_errors(offline_env, monkeypatch, capsys):
+    run_cli, workspace, transcript, events = offline_env
+    (workspace / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n'
+        '[shell]\nallowed_commands = ["mkdir", "false"]\n',
+        encoding="utf-8",
+    )
+    (workspace / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False, prefix_matchers={'false': (lambda _argv: True,)})\n",
+        encoding="utf-8",
+    )
+    transcript.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: shell\n  args: {argv: [mkdir, approved-marker]}\n"
+        "```\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit) as blocked_exit:
+        run_cli("run", "--max-turns", "1")
+    assert blocked_exit.value.code == 2
+    block_id = json.loads(capsys.readouterr().out)["block_id"]
+    assert not Path("approved-marker").exists()
+    journal_prefix = events.read_bytes()
+
+    def unexpected_model(_messages, **_kwargs):
+        raise AssertionError("single-turn allow resume must not call the model")
+
+    monkeypatch.setattr(step_generation_runtime, "generate_assistant_message", unexpected_model)
+    resume_out = run_cli("resume", block_id, "--reply", "allow", "--max-turns", "1")
+    assert "turn_limit (1 turn(s))" in resume_out
+    assert Path("approved-marker").is_dir()
+    assert events.read_bytes().startswith(journal_prefix)
+
+    appended = [json.loads(line) for line in events.read_bytes()[len(journal_prefix):].splitlines()]
+    assert [r for r in appended if r.get("kind") == "block_resolution"][0]["payload"]["answer"] == "allow"
+    cmd_results = [r for r in appended if r.get("kind") == "command_result"]
+    assert len(cmd_results) == 1 and cmd_results[0]["payload"]["ok"] is True
+    assert not any(r.get("kind") == "llm_call" for r in appended)
+    assert appended[-1]["kind"] == "run" and appended[-1]["payload"]["status"] == "turn_limit"
+
+    # True single-turn command failure still exits non-zero and records error.
+    transcript.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: shell\n  args: {argv: [false]}\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit) as err_exit:
+        run_cli("run", "--max-turns", "1")
+    assert err_exit.value.code != 0
+    assert read_logical_history(str(events))[-1]["payload"]["status"] == "error"

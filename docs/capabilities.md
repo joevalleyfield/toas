@@ -238,10 +238,12 @@ Shell grant policy:
 ## Offline Block and Resume
 
 `toas offline run` drives bounded steps and adopts the resulting transcript.
-When execution needs an operator decision, it records a block, emits a JSON
-packet to stdout unless `--quiet` is set, and exits 2. Use `--sink PATH` to
-save the packet locally or `--notify-cmd COMMAND` to deliver it on the
-command's stdin.
+Completing cleanly as quiescent (`succeeded` in `events.jsonl`) or reaching
+`--max-turns` without errors or blocks (`turn_limit`) exits 0; execution,
+generation, or interruption failures exit non-zero. When execution needs an
+operator decision, it records a block, emits a JSON packet to stdout unless
+`--quiet` is set, and exits 2. Use `--sink PATH` to save the packet locally or
+`--notify-cmd COMMAND` to deliver it on the command's stdin.
 
 `toas offline status` lists pending blocks. To deliver a reply from a fresh
 process, run `toas offline resume BLOCK_ID --reply allow` or use `deny`

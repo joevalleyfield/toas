@@ -532,17 +532,24 @@ def test_step_bounded_chains_until_quiescent():
     assert outcome.transcript == "final transcript"
 
 
-def test_step_bounded_halts_on_turn_limit():
+@pytest.mark.parametrize("max_turns", [1, 2])
+def test_step_bounded_halts_on_turn_limit(max_turns):
     turn = 0
 
     def fake_run_step(**kwargs):
         nonlocal turn
         turn += 1
-        return StepOutcome(completed=True, quiescent=False, has_executable_content=True, turns_executed=1)
+        return StepOutcome(
+            completed=True,
+            quiescent=False,
+            has_executable_content=True,
+            turns_executed=1,
+            stop_reason=None,
+        )
 
-    outcome = step_bounded(max_turns=2, run_step_fn=fake_run_step)
-    assert turn == 2
-    assert outcome.turns_executed == 2
+    outcome = step_bounded(max_turns=max_turns, run_step_fn=fake_run_step)
+    assert turn == max_turns
+    assert outcome.turns_executed == max_turns
     assert outcome.stop_reason == "turn_limit"
 
 
