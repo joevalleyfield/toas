@@ -37,6 +37,19 @@ Get-Content -LiteralPath 'src/example_cli.py' -TotalCount 35
 ```
 ````
 
+If `read_file` is listed and you need a source reference for a later edit,
+request a bounded read without line numbers:
+
+````inert
+```yaml
+- tool_name: read_file
+  args:
+    path: src/example_cli.py
+    end_line: 35
+    show_line_numbers: false
+```
+````
+
 #### Example 2: Inspect a file with Python
 
 User: In the first 35 lines of `src/example_cli.py`, show lines containing `argparse` and their line numbers.

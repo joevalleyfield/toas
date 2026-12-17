@@ -3,7 +3,7 @@ FKA:
 AKA: fence-shaped tool calls
 Legacy index:
 
-keywords: surface, explore, inception, usability, markdown, transcript
+keywords: surface, historical, usability, markdown, transcript
 
 Related: `260803-language-exec-fenced-block-lane`; `261213-unify-fence-verbs-and-prompt`; `261213-code-fence-native-replace-block-lane`
 
@@ -11,15 +11,7 @@ Related: `260803-language-exec-fenced-block-lane`; `261213-unify-fence-verbs-and
 
 ## Intent
 
-Generalize active Markdown fences so header attributes carry the small arguments and the fenced body carries the "big arg" (the payload where indentation and escaping are fiddly in JSON/YAML), letting the fence-lane prompt stop advertising the YAML fallback.
-
-## Why This Exists (North Star)
-
-`write`, `exec`, and the proposed `replace` lane are specific instances of one pattern: structured small args in the fence info string, raw unescaped content in the body. Keeping this inception note marks the destination without expanding the scope of `261213-unify-fence-verbs-and-prompt` or `261213-code-fence-native-replace-block-lane`.
-
-## Exit From Inception
-
-Revisit once `261213-unify-fence-verbs-and-prompt` and `261213-code-fence-native-replace-block-lane` settle the concrete verb/staging/prompt model, then define the general tool-to-fence mapping and which YAML fallbacks remain (if any).
+Generalize active Markdown fences so header attributes carry small arguments and the raw body carries the payload. Prefer these fences for routine writes, edits, and script execution.
 
 ## Implementation Progress (2026-12-17)
 
@@ -37,3 +29,33 @@ Unified active Markdown fence activation and compilation behind a single declara
 - `uv run ruff check src tests` and `uv run mypy` passed with zero issues.
 - `uv run python scripts/check_metrics.py`: 0 regressions; improved 14 grandfathered metrics (6 lowered, 8 resolved).
 - End-to-end `TOAS_RPC_MODE=off toas step` artifact inspection verified quoted-path `write exec`, adjacent `search`+`replace`, scratch `python exec`, and `inert` override safety in one transcript.
+
+## Closure
+
+Verified on `08daf260` (mapping landed in `f5670ed8`). In a fresh workspace,
+render `toas prompt code-fences` and use it as the system turn. Step an
+assistant four-backtick `text write path="notes with spaces.txt"` fence
+with a nested three-backtick block and a separate outer `inert` example.
+The file and journal request preserved leading spaces, tabs, literal
+backslashes, the nested block, and the trailing newline. The inert example
+issued no request. An adjacent `search` and `replace` pair correctly edited
+the file with the same byte fidelity. Each step left the submitted
+transcript unchanged and appended its outcome to the journal.
+
+Decided (cycle): retain structured YAML for tools that the prompt advertises
+without a dedicated fence form. For example, submit the rendered bounded
+`read_file` YAML call with the fixture path and `end_line: 2`. Its result
+includes an inert importable `block_id=ib_...` for a later `replace search=`
+fence. A fresh step using that reference edited only the two read lines,
+preserving the rest of the file byte for byte. This importable reference
+is part of the `read_file` result contract.
+The prompt now shows the structured form and tells the model to use it
+when `read_file` is listed.
+Revisit YAML advertisement only if the effective tool set has a documented
+alternative that preserves these operator affordances.
+
+## Release Note
+
+Fence-based writes, edits, and scripts use a common mapping from headers
+and raw bodies to tool calls. The code-fences prompt also shows how to get a
+bounded, reusable file reference with a structured `read_file` call.
