@@ -113,6 +113,7 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
+  - 261216-gemini-rest-native-result-correlation Gemini REST native result correlation
 - 260803-language-exec-fenced-block-lane Define executable Markdown fence lanes with `<language> exec` as the clear canonical surface while preserving structurally activated and configurable ... (related `260412-json-callable-lane-parser-and-policy`, `260803-first-failure-plan-recovery`, `260803-seed-prompt-composition-study`, `260803-tool-intent-ingress-separation`, `299`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
@@ -170,7 +171,10 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
+- **[T261216-collapse-direct-config-declaration-branches]** Collapse duplicated branches in `_branch_config_from_direct_declarations`
+- **[T261216-gemini-rest-native-result-correlation]** Gemini REST native result correlation
 - **[T261216-rationalize-and-wrap-legacy-vim-vader-test-suite]** Rationalize and wrap legacy Vim Vader test suite
+- **[T261216-state-mixed-batch-observation-alignment]** Fix state-step mixed-batch observation alignment
 - **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 <!-- WORKBOARD:NOW:END -->
 
