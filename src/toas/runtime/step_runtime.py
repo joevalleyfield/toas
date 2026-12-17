@@ -616,6 +616,7 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
     config = baseline_config
     overrides: dict = {}
     applied = False
+    update: dict | None
     for node in working[:-1]:
         source_id = node.get("id")
         if _requires_execution_evidence(node):
@@ -632,8 +633,8 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
                     ):
                         continue
                     if action == "set":
-                        section, field = key.split(".", 1)
-                        update = {section: {field: payload["value"]}}
+                        section, key = key.split(".", 1)
+                        update = {section: {key: payload["value"]}}
                     else:
                         update = {"__op__": action, "key": key}
                 else:
@@ -653,62 +654,36 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
                 args = split_operator_command(line[1:])
             except ValueError:
                 continue
+            update = None
             if len(args) == 4 and args[1] == "set" and args[2] in step_mod.valid_config_keys():
                 try:
                     updated = step_mod.apply_dotted_override(config, args[2], args[3])
                 except ValueError:
                     continue
-                value = step_mod.flatten_config(updated)[args[2]]
                 section, key = args[2].split(".", 1)
-                update = {section: {key: value}}
-                config, overrides = _apply_live_config_update(
-                    config=config,
-                    baseline_config=baseline_config,
-                    overrides=overrides,
-                    update=update,
-                )
-                applied = True
+                update = {section: {key: step_mod.flatten_config(updated)[args[2]]}}
             elif len(args) == 3 and args[1] == "unset" and args[2] in step_mod.valid_config_keys():
-                config, overrides = _apply_live_config_update(
-                    config=config,
-                    baseline_config=baseline_config,
-                    overrides=overrides,
-                    update={"__op__": "unset", "key": args[2]},
-                )
-                applied = True
+                update = {"__op__": "unset", "key": args[2]}
             elif len(args) == 2 and args[1] == "restore":
-                config, overrides = _apply_live_config_update(
-                    config=config,
-                    baseline_config=baseline_config,
-                    overrides=overrides,
-                    update={"__op__": "restore"},
-                )
-                applied = True
+                update = {"__op__": "restore"}
             elif len(args) >= 3 and args[1] == "endpoint" and args[2] in {"add", "set", "remove"}:
                 try:
                     update = endpoint_declaration_update(args[1:], config=config)
                 except ValueError:
                     continue
+            elif len(args) in {2, 3} and args[1] == "load":
+                provenance = node.get("provenance")
+                update = _adjacent_config_load_resolution(
+                    source_message_id=provenance.get("restep_of") if isinstance(provenance, dict) else None,
+                    events=events or [],
+                )
+            if update is not None:
                 config, overrides = _apply_live_config_update(
                     config=config, baseline_config=baseline_config, overrides=overrides, update=update,
                 )
                 applied = True
-            elif args[1] == "load" and len(args) in {2, 3}:
-                provenance = node.get("provenance")
-                source_message_id = provenance.get("restep_of") if isinstance(provenance, dict) else None
-                adjacent_update = _adjacent_config_load_resolution(source_message_id=source_message_id, events=events or [])
-                if adjacent_update is None:
-                    continue
-                config, overrides = _apply_live_config_update(
-                    config=config,
-                    baseline_config=baseline_config,
-                    overrides=overrides,
-                    update=adjacent_update,
-                )
-                applied = True
         # Model discovery/capture is observational: retain the recorded catalog
         # on the selected durable message, without probing the endpoint again.
-        source_id = node.get("id")
         if source_id:
             for event in events or []:
                 if event.get("kind") != "config_override" or event.get("related_to") != source_id:
