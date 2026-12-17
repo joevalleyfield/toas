@@ -597,6 +597,45 @@ and structured `StepError`:
   - `ruff check`, `mypy`, and `scripts/check_metrics.py` all pass with zero
     new design-metric violations.
 
+## Slice 2: Pluggable Notification Hooks, Block Expiry, and CLI Usage (2026-12-17)
+
+Extended the Layer-3 offline runner with external notification hooks, durable
+block expiry semantics, and CLI help integration:
+
+- **Pluggable notification hook (`src/toas/runtime/offline_runner.py`)**:
+  - Added `NotificationSink` protocol, `NotificationOutcome`, and
+    `CommandNotificationSink` (`--notify-cmd <cmd>`, `--notify-timeout <sec>`),
+    plus `dispatch_block_notification` and `write_block_notification_record`.
+  - Runs the external notification command with the serialized block JSON on
+    UTF-8 stdin under a bounded timeout; failures (non-zero exit, timeout, or
+    custom sink exceptions) are recorded as append-only `kind="block_notification"`
+    control records and warned on stderr without crashing or mutating the
+    durable `block` record.
+- **Block expiry / idle timeout semantics (`src/toas/runtime/offline_runner.py`)**:
+  - Added `--expire-after <sec>` (`OfflineRunOptions.expire_after_s`) with
+    deterministic `clock` injection, persisting `expires_at` on `BlockPacket`
+    and the durable `block` record.
+  - Added `is_block_expired`; `BlockPacket.notification_payload` and
+    `toas offline status` surface `"state": "pending"` vs `"state": "expired"`
+    and append `--force` to `resume_hint` once expired.
+  - `resume_offline` / `toas offline resume` refuses expired blocks unless
+    `--force` is supplied (recording `"forced": true` on `block_resolution`).
+- **CLI usage wiring (`src/toas/cli_usage.py`)**:
+  - Added `OFFLINE_USAGE` and registered `"offline"` in `_SUBCOMMAND_HELP`
+    (`toas offline --help` and `toas help offline`), keeping `cli.py` untouched.
+- **Verification**:
+  - Targeted 100.00% statement coverage on `toas.runtime.offline_runner` and
+    `toas.cli_usage` (371/371 statements, 322 tests passed across
+    `tests/test_offline_runner.py` and `tests/test_cli.py`).
+  - `ruff check src tests`, `mypy`, and `scripts/check_metrics.py` all pass
+    with zero new violations (`offline_runner.py` at 489 lines, under the
+    500-line C0302 ceiling).
+  - End-to-end CLI artifact inspection verified `toas offline --help`,
+    `toas offline run --expire-after 0.5 --notify-cmd ...` (exit 2, stdin JSON
+    delivered to external hook), `toas offline status` (`pending` -> `expired`
+    with `--force` hint), and expired `toas offline resume` refusal without
+    `--force` (exit 1).
+
 ## Next Actions
 
 - Use the verified [stopped-plan result feedback](261127-continue-on-error-in-multistep-offline.md#stopped-plan-feedback)

@@ -8,16 +8,20 @@ from pathlib import Path
 import pytest
 
 import toas.cli as cli
+from toas.cli_usage import OFFLINE_USAGE, get_subcommand_help
 from toas.graph import append_nodes, read_logical_history
 from toas.graph_message_edges import message_events
 from toas.operator_api import StepError, StepOutcome
-from toas.runtime import step_generation_runtime
+from toas.runtime import offline_runner, step_generation_runtime
 from toas.runtime.offline_runner import (
     BlockPacket,
+    CommandNotificationSink,
+    NotificationOutcome,
     OfflineRunOptions,
     classify_layer3_block,
     emit_block_notification,
     find_block_record,
+    is_block_expired,
     list_pending_blocks,
     resume_offline,
     run_offline,
@@ -411,3 +415,174 @@ def test_helpers_validation_truncation_and_concurrent_edit(offline_env, monkeypa
     monkeypatch.setattr("toas.runtime.offline_runner.step_bounded", edit_other)
     with pytest.raises(ValueError, match="transcript changed before adoption"):
         run_offline(session_path=other_session, events_path=events, options=OfflineRunOptions(emit_stdout=False))
+
+
+def test_notify_cmd_success_nonzero_timeout_and_custom_sink(offline_env, capsys):
+    run_cli, workspace, transcript, events = offline_env
+    captured = workspace / "hook-received.json"
+    py = f'"{sys.executable}"'
+
+    # 1. CLI --notify-cmd success: receives block JSON on stdin and records durable notification.
+    ok_cmd = (
+        f'{py} -c "import pathlib, sys; '
+        f'pathlib.Path(r\'{captured}\').write_text(sys.stdin.read(), encoding=\'utf-8\'); '
+        f'print(\'sent-ok\')"'
+    )
+    with pytest.raises(SystemExit) as blocked_exit:
+        run_cli("run", "--max-turns", "4", "--notify-cmd", ok_cmd)
+    assert blocked_exit.value.code == 2
+    stdout_payload = json.loads(capsys.readouterr().out)
+    hook_payload = json.loads(captured.read_text(encoding="utf-8"))
+    assert hook_payload == stdout_payload
+    assert hook_payload["state"] == "pending"
+
+    records = read_logical_history(str(events))
+    notif_records = [r for r in records if r.get("kind") == "block_notification"]
+    assert len(notif_records) == 1
+    assert notif_records[0]["related_to"] == stdout_payload["block_id"]
+    assert notif_records[0]["payload"]["ok"] is True
+    assert notif_records[0]["payload"]["channel"] == "notify_cmd"
+    assert notif_records[0]["payload"]["detail"] == "sent-ok"
+    assert notif_records[0]["payload"]["returncode"] == 0
+
+    # 2. Direct notify_cmd option with non-zero exit: durable block preserved, failure recorded.
+    s2 = workspace / "session2.md"
+    s2.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
+    fail_cmd = f'{py} -c "import sys; sys.stderr.write(\'webhook 502\\n\'); sys.exit(3)"'
+    res_fail = run_offline(
+        session_path=s2,
+        events_path=events,
+        options=OfflineRunOptions(max_turns=4, emit_stdout=False, notify_cmd=fail_cmd),
+    )
+    assert res_fail.status == "blocked" and res_fail.block is not None
+    assert res_fail.notification is not None
+    assert res_fail.notification.ok is False
+    assert res_fail.notification.returncode == 3
+    assert "webhook 502" in res_fail.notification.detail
+    assert "webhook 502" in capsys.readouterr().err
+    assert any(
+        r.get("kind") == "block" and r["payload"]["block_id"] == res_fail.block.block_id
+        for r in read_logical_history(str(events))
+    )
+
+    # 3. Timeout: bounded timeout records failure without crashing the durable block.
+    s3 = workspace / "session3.md"
+    s3.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
+    slow_cmd = f'{py} -c "import time; time.sleep(2)"'
+    res_timeout = run_offline(
+        session_path=s3,
+        events_path=events,
+        options=OfflineRunOptions(
+            max_turns=4,
+            emit_stdout=False,
+            notify_sink=CommandNotificationSink(slow_cmd, timeout_s=0.1),
+        ),
+    )
+    assert res_timeout.status == "blocked" and res_timeout.block is not None
+    assert res_timeout.notification is not None
+    assert res_timeout.notification.ok is False
+    assert res_timeout.notification.returncode is None
+    assert "timed out after 0.1s" in res_timeout.notification.detail
+    assert "timed out" in capsys.readouterr().err
+
+    # 4. Pluggable custom NotificationSink raising an exception is contained safely.
+    s4 = workspace / "session4.md"
+    s4.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
+
+    def boom_sink(_packet: BlockPacket, _payload_json: str) -> NotificationOutcome:
+        raise RuntimeError("transport disconnected")
+
+    res_boom = run_offline(
+        session_path=s4,
+        events_path=events,
+        options=OfflineRunOptions(max_turns=4, emit_stdout=False, notify_sink=boom_sink),
+    )
+    assert res_boom.status == "blocked" and res_boom.notification is not None
+    assert res_boom.notification.ok is False
+    assert res_boom.notification.channel == "notify_sink"
+    assert "transport disconnected" in res_boom.notification.detail
+    assert "transport disconnected" in capsys.readouterr().err
+
+    # Invalid notify timeout rejected.
+    with pytest.raises(ValueError, match="notify_timeout_s must be a positive number"):
+        CommandNotificationSink("echo ok", timeout_s=0)
+
+
+def test_block_expiry_status_and_resume_force_semantics(offline_env, monkeypatch, capsys):
+    run_cli, workspace, transcript, events = offline_env
+    now = [1000.0]
+    monkeypatch.setattr(offline_runner.time, "time", lambda: now[0])
+
+    # Invalid --expire-after rejected.
+    with pytest.raises(SystemExit, match="expire_after_s must be a positive number"):
+        run_cli("run", "--expire-after", "0")
+
+    # Block created at t=1000 with 60s expiry -> expires_at = 1060.0.
+    with pytest.raises(SystemExit) as blocked_exit:
+        run_cli("run", "--max-turns", "4", "--expire-after", "60")
+    assert blocked_exit.value.code == 2
+    emitted = json.loads(capsys.readouterr().out)
+    block_id = emitted["block_id"]
+    assert emitted["expires_at"] == 1060.0
+    assert emitted["state"] == "pending"
+    assert "--force" not in emitted["resume_hint"]
+
+    # Before expiry (t=1059.5): status reports pending, is_block_expired is False.
+    now[0] = 1059.5
+    status_before = json.loads(run_cli("status"))
+    assert len(status_before) == 1
+    assert status_before[0]["state"] == "pending"
+    assert status_before[0]["expires_at"] == 1060.0
+    pending_pkts = list_pending_blocks(read_logical_history(str(events)))
+    assert is_block_expired(pending_pkts[0], now=1059.5) is False
+
+    # At/after expiry (t=1060.0): status reports expired and resume hint includes --force.
+    now[0] = 1060.0
+    assert is_block_expired(pending_pkts[0], now=1060.0) is True
+    status_after = json.loads(run_cli("status"))
+    assert status_after[0]["state"] == "expired"
+    assert "--force" in status_after[0]["resume_hint"]
+
+    # Starting a new run on the session with an expired block fails with clear guidance.
+    with pytest.raises(ValueError, match="session has expired block"):
+        run_offline(
+            session_path=transcript,
+            events_path=events,
+            options=OfflineRunOptions(emit_stdout=False, clock=lambda: now[0]),
+        )
+
+    # Resuming without --force refuses the expired block and keeps it unresolved.
+    with pytest.raises(SystemExit, match="has expired; pass --force"):
+        run_cli("resume", block_id, "--reply", "allow")
+    assert len(list_pending_blocks(read_logical_history(str(events)))) == 1
+
+    # Resuming with --force succeeds, records forced=True on block_resolution, and completes.
+    monkeypatch.setattr(
+        step_generation_runtime,
+        "generate_assistant_message",
+        lambda _messages, **_kwargs: {"role": "assistant", "content": "Forced resume complete."},
+    )
+    out = run_cli("resume", block_id, "--reply", "allow", "--force", "--max-turns", "4")
+    assert "quiescent" in out
+    assert Path("denied-marker").is_dir()
+    after = read_logical_history(str(events))
+    assert list_pending_blocks(after) == []
+    assert any(
+        r.get("kind") == "block_resolution"
+        and r.get("related_to") == block_id
+        and r["payload"].get("forced") is True
+        for r in after
+    )
+
+
+def test_cli_usage_exposes_offline_help(offline_env, monkeypatch):
+    _run_cli, _workspace, _transcript, _events = offline_env
+    assert get_subcommand_help("offline") == OFFLINE_USAGE
+    for token in ("toas offline run", "toas offline resume", "toas offline status", "--notify-cmd", "--expire-after", "--force"):
+        assert token in OFFLINE_USAGE
+
+    for argv in (["toas", "offline", "--help"], ["toas", "help", "offline"]):
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert str(exc.value) == OFFLINE_USAGE

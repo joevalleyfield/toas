@@ -191,6 +191,17 @@ EDIT_USAGE = (
     "open a session in your editor\n"
     "no path opens the most recent .toas/session-*.md (falls back to .toas/session.md)"
 )
+OFFLINE_USAGE = (
+    "usage: toas offline run [--max-turns <N>] [--session <path>] [--sink <path>]\n"
+    "                        [--notify-cmd <cmd>] [--notify-timeout <sec>]\n"
+    "                        [--expire-after <sec>] [--quiet]\n"
+    "       toas offline resume [block_id] --reply <text> [--force] [--max-turns <N>]\n"
+    "                           [--session <path>] [--sink <path>]\n"
+    "                           [--notify-cmd <cmd>] [--notify-timeout <sec>]\n"
+    "                           [--expire-after <sec>] [--quiet]\n"
+    "       toas offline status\n\n"
+    "run unattended bounded steps with Layer-3 block notifications, expiry, and replay resume"
+)
 
 _SUBCOMMAND_HELP: dict[str, str] = {
     "step": STEP_HELP,
@@ -222,6 +233,7 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "spill": SPILL_TELEMETRY_USAGE,
     "new": NEW_USAGE,
     "edit": EDIT_USAGE,
+    "offline": OFFLINE_USAGE,
 }
 
 
