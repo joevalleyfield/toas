@@ -47,11 +47,29 @@ value wins when both paths exist and whether a nested path was intentional.
   in that fixture.
 - `./scripts/check.sh` passed with 4,506 tests, nine skips, 100.00% statement
   coverage, 17 acceptance scenarios, Ruff, and mypy.
+- **2026-12-17 live natural local-model episode (`Qwen 4 A3B Q8_K_XL` at
+  `http://localhost:8081/v1`, target `qwen4`)**:
+  - In an isolated scratch project outside the repo, seeded
+    `## TOAS:STATE [[alpha]]` with top-level `goal`, `status`, `next_steps`,
+    `open_questions`, `risks`, `notes`, and `artifacts` alongside nested
+    `context` (`repo`, `environment`, `entry_point`, `test_runner`).
+  - Confirmed via `toas step --preview-request` that the outbound packet
+    included the `state/instructions_v1` field-path rule and mixed
+    `next_steps` + `context.environment` example.
+  - Stepped a 13-step natural investigation-and-fix episode (7 live inferences
+    `STATE/2`..`STATE/8` plus 6 tool-execution steps across `read_file`,
+    `find`, `exec`, `python_script`, and `replace_block`) through
+    `status: complete` / `outcome: complete`.
+  - In `STATE/3` (`st_ac92927d6fdd45618b18084c0f393a45`), the model issued a
+    mixed patch updating all five previously-drifting top-level fields
+    (`status`, `next_steps`, `open_questions`, `risks`, `notes`) at root
+    alongside genuine nested `context` updates (`repo`, `environment`,
+    `entry_point`, `test_runner`, `test_file`) under `state_patch.context`.
+  - Across all 7 model-proposed transitions (`STATE/2`..`STATE/8`), zero
+    top-level keys drifted under `context.*`, and every projected `STATE/N`
+    turn matched its durable `state_transition.state_after` in `events.jsonl`
+    exactly (7/7).
 
 ## Remaining acceptance
 
-Keep the task open through the next comparable natural local-model episode.
-Inspect a comparable patch in the new request/response trace and compare its
-paths with the authored state, projected STATE turn, and durable transition.
-If drift recurs, capture a minimal failing proposal and decide which contexts
-require a diagnostic before changing merge behavior.
+Satisfied by the 2026-12-17 live local-model episode above; ready to close.
