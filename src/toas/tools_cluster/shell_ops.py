@@ -35,6 +35,8 @@ from ..shell_grants import (
 from .registry import apply_spill_controls, extract_spill_controls
 from .rendering import get_active_spill_policy
 from .shell_streaming import (
+    ShellSpawnSpec,
+    build_captured_run_kwargs,
     run_captured_subprocess_with_time_limit,
     run_streaming_subprocess,
     shell_timeout_error_message,
@@ -85,13 +87,31 @@ def _validate_env_mapping(env_raw: object, *, error_prefix: str) -> dict[str, st
     return dict(env_raw)
 
 
+@dataclass(frozen=True)
+class ShellLanePolicy:
+    """Explicit policy boundary between assistant and user shell lanes."""
+
+    lane: str
+    default_timeout_s: int | None
+    restrict_cwd_to_workspace: bool
+    enforce_command_grants: bool
+    stream_stdout_override: bool | None
+    record_diagnostics: bool
+
+
+SHELL_LANE_POLICIES: dict[str, ShellLanePolicy] = {
+    "assistant": ShellLanePolicy("assistant", 5, True, True, None, True),
+    "user": ShellLanePolicy("user", None, False, False, True, False),
+}
+
+
 def _validate_workspace_exec_args(
     args: dict,
     *,
     tool_name: str,
     workspace_path_fn,
 ) -> tuple[Path, int, dict[str, str] | None]:
-    timeout_s = args.get("timeout_s", 5)
+    timeout_s = args.get("timeout_s", SHELL_LANE_POLICIES["assistant"].default_timeout_s)
     if not isinstance(timeout_s, int) or timeout_s <= 0:
         raise RuntimeError(f"invalid arguments for tool {tool_name}: timeout_s must be a positive int")
 
@@ -215,11 +235,24 @@ class PreparedLaunch:
 ScriptLaunchAuthorizer = Callable[[PreparedLaunch, str, str | None], None]
 
 
+def _apply_env_overrides(target: dict[str, str], overrides: Mapping[str, str | None] | None) -> None:
+    for key, value in (overrides or {}).items():
+        if sys.platform.startswith("win"):
+            if key.casefold() == "path":
+                key = "PATH"
+            for existing in [name for name in target if name.casefold() == key.casefold()]:
+                del target[existing]
+        else:
+            target.pop(key, None)
+        if value is not None:
+            target[key] = value
+
+
 def prepare_launch(
     argv: list[str],
     *,
     cwd: Path,
-    env: dict[str, str] | None = None,
+    env: Mapping[str, str | None] | None = None,
     resolve_from_cwd: bool = True,
 ) -> PreparedLaunch:
     # Callers commonly pass a small set of environment overrides (for
@@ -230,18 +263,8 @@ def prepare_launch(
     inherited_env = dict(os.environ)
     if provenance_env := current_provenance_env():
         inherited_env.update(provenance_env)
-    if env is not None:
-        inherited_env.update(env)
-    for key, value in (current_environment_overrides() or {}).items():
-        if sys.platform.startswith("win"):
-            if key.casefold() == "path":
-                key = "PATH"
-            for existing in [name for name in inherited_env if name.casefold() == key.casefold()]:
-                del inherited_env[existing]
-        else:
-            inherited_env.pop(key, None)
-        if value is not None:
-            inherited_env[key] = value
+    _apply_env_overrides(inherited_env, env)
+    _apply_env_overrides(inherited_env, current_environment_overrides())
     effective_env = _normalize_windows_shell_env(inherited_env, argv=argv)
     effective_argv, effective_env = apply_environment_policy(
         effective_env,
@@ -257,7 +280,7 @@ def run_subprocess(
     *,
     cwd: Path,
     timeout_s: int | None,
-    env: dict[str, str] | None = None,
+    env: Mapping[str, str | None] | None = None,
     stream_stdout_override: bool | None = None,
     tool_name: str = "exec",
     input: str | None = None,
@@ -331,17 +354,15 @@ def _run_subprocess_with_timeout_diagnostics(
     def _decode(stream: bytes | str | None) -> str:
         return stream.decode("utf-8", errors="replace").replace("\r\n", "\n") if isinstance(stream, bytes) else (stream or "")
 
+    spec = ShellSpawnSpec(
+        argv=tuple(argv),
+        cwd=cwd,
+        env=env,
+        timeout_s=timeout_s,
+        input_bytes=input.encode("utf-8") if input is not None else None,
+    )
     try:
-        completed = subprocess.run(
-            argv,
-            cwd=str(cwd),
-            stdin=subprocess.DEVNULL if input is None else None,
-            input=input.encode("utf-8") if input is not None else None,
-            capture_output=True,
-            env=env,
-            timeout=timeout_s,
-            check=False,
-        )
+        completed = subprocess.run(list(spec.argv), **build_captured_run_kwargs(spec))
         return subprocess.CompletedProcess(
             completed.args, completed.returncode, stdout=_decode(completed.stdout), stderr=_decode(completed.stderr)
         )
@@ -463,7 +484,6 @@ def run_user_shell(
     resolved_cwd = Path(cwd).expanduser().resolve()
     if not resolved_cwd.is_dir():
         raise RuntimeError("user shell command requires cwd to be a directory")
-    env = build_env_with_overrides(env_overrides)
     shell_argv, shell_hint = _resolve_user_shell_execution(argv=argv, command=command, workdir=resolved_cwd)
     if shell_hint is not None:
         return _needs_shell_result(argv=argv, cwd=resolved_cwd, hint=shell_hint)
@@ -472,8 +492,8 @@ def run_user_shell(
         shell_argv,
         cwd=resolved_cwd,
         timeout_s=timeout_s,
-        env=env,
-        stream_stdout_override=True,
+        env=env_overrides or None,
+        stream_stdout_override=SHELL_LANE_POLICIES["user"].stream_stdout_override,
         input=input,
     )
 
@@ -518,13 +538,7 @@ def execute_shell_call(
     spill_script = None
     if context == "assistant":
         started = time.time()
-        _append_shell_diag(
-            {
-                "kind": "assistant_shell_start",
-                "context": context,
-                "args": args,
-            }
-        )
+        _append_shell_diag({"kind": "assistant_shell_start", "context": context, "args": args})
         argv, cwd, timeout_s, env = validate_shell_args(
             args,
             workspace_path_fn=workspace_path_fn,
@@ -538,33 +552,19 @@ def execute_shell_call(
             launch = argv
         try:
             result = run_subprocess(launch, cwd=cwd, timeout_s=timeout_s, env=env)
-            _append_shell_diag(
-                {
-                    "kind": "assistant_shell_ok",
-                    "context": context,
-                    "argv": argv,
-                    "cwd": str(cwd),
-                    "timeout_s": timeout_s,
-                    "elapsed_s": round(time.time() - started, 6),
-                    "exit_code": result.get("exit_code"),
-                    "ok": result.get("ok"),
-                    "stdout_len": len(result.get("stdout", "") or ""),
-                    "stderr_len": len(result.get("stderr", "") or ""),
-                }
-            )
+            _append_shell_diag({
+                "kind": "assistant_shell_ok", "context": context, "argv": argv, "cwd": str(cwd),
+                "timeout_s": timeout_s, "elapsed_s": round(time.time() - started, 6),
+                "exit_code": result.get("exit_code"), "ok": result.get("ok"),
+                "stdout_len": len(result.get("stdout", "") or ""),
+                "stderr_len": len(result.get("stderr", "") or ""),
+            })
         except Exception as exc:
-            _append_shell_diag(
-                {
-                    "kind": "assistant_shell_error",
-                    "context": context,
-                    "argv": argv,
-                    "cwd": str(cwd),
-                    "timeout_s": timeout_s,
-                    "elapsed_s": round(time.time() - started, 6),
-                    "error": repr(exc),
-                    "traceback": traceback.format_exc(),
-                }
-            )
+            _append_shell_diag({
+                "kind": "assistant_shell_error", "context": context, "argv": argv, "cwd": str(cwd),
+                "timeout_s": timeout_s, "elapsed_s": round(time.time() - started, 6),
+                "error": repr(exc), "traceback": traceback.format_exc(),
+            })
             raise
     elif context == "user":
         command = args.get("command")

@@ -56,3 +56,18 @@ Immediate mitigation is landed (`stdin=subprocess.DEVNULL` for assistant lane su
       - tool/result parse path -> `tool_progress`/`tool_done`
     - Host subscribe now projects daemon chunk progression into push-event deltas for compatibility transport continuity, while semantic lane separation is preserved at source.
   - Outcome: tool streaming resumed in Vim on real repro path after source cleanup.
+- 2026-12-17 spawn semantics unification:
+  - **Shared spawn launcher seam** (`src/toas/tools_cluster/shell_streaming.py`):
+    - Introduced `ShellSpawnSpec`, `build_popen_kwargs`, `build_captured_run_kwargs`, and `spawn_shell_process` so all three execution modes (streaming `Popen`, live-time-limit captured `Popen`, and synchronous captured `subprocess.run`) enforce identical non-policy spawn invariants: explicit `stdin=DEVNULL` when no `input` is supplied (never inheriting parent stdin fd), explicit UTF-8 byte piping when `input` is supplied, binary pipe I/O (`text=False`), explicit `cwd`, and explicit complete `env`.
+  - **Explicit lane policy table** (`src/toas/tools_cluster/shell_ops.py`):
+    - Declared `ShellLanePolicy` and `SHELL_LANE_POLICIES` (`assistant` vs `user`) as the explicit policy boundary for `default_timeout_s` (`5` vs `None`), `restrict_cwd_to_workspace` (`True` vs `False`), `enforce_command_grants` (`True` vs `False`), `stream_stdout_override` (`None` vs `True`), and `record_diagnostics` (`True` vs `False`).
+  - **Unified env override & unset semantics**:
+    - Extracted `_apply_env_overrides` and routed both caller `env` and `current_environment_overrides()` through it in `prepare_launch`.
+    - Updated `run_user_shell` to pass `env_overrides` directly into `run_subprocess` -> `prepare_launch`, fixing a silent divergence where `env_overrides={"VAR": None}` previously copied `os.environ` in `build_env_with_overrides` and then had `VAR` restored when `prepare_launch` merged `os.environ` back in. Windows case-insensitive override/unset handling now applies identically across both lanes.
+  - **Regression coverage** (`tests/test_shell_lane_spawn_parity.py`):
+    - Added lane-parity tests covering explicit `ShellLanePolicy` / `ShellSpawnSpec` contracts, stdin EOF behavior across assistant (captured, streaming, live-time-limit) and user (streaming, redirected) lanes, real `rg` without an explicit search path across `exec` / `shell_script` / user lanes, explicit LF-preserving stdin payloads, and env override/unset parity (including Windows case-insensitive unset).
+  - **Verification**:
+    - `targeted_coverage.py` on `toas.tools_cluster.shell_ops` and `toas.tools_cluster.shell_streaming`: **100.00%** (721/721 stmts, 378 passed, 8 skipped).
+    - `uv run ruff check src tests`: passed.
+    - `uv run mypy`: passed (208 source files).
+    - `uv run python scripts/check_metrics.py`: passed (650 grandfathered entries, debt 459.72).

@@ -8,8 +8,9 @@ import subprocess
 import threading
 import time
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from ..runtime.shell_time_limit import wait_for_process_with_time_limit
 from ..runtime.tool_stream_context import current_tool_stream_emitter
@@ -19,23 +20,51 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
-def _spawn_streaming_process(
-    *, argv: list[str], cwd: Path, env: dict[str, str], input: bytes | None = None
-) -> subprocess.Popen:
-    # ``env`` is already a complete process environment by the time it
-    # reaches this function (see run_subprocess). Do not merge in
-    # os.environ here: doing so would re-introduce variables that the
-    # caller intentionally removed, defeating the environment policy.
-    return subprocess.Popen(
-        argv,
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-        text=False,
-        bufsize=0,
-        env=env,
-    )
+@dataclass(frozen=True)
+class ShellSpawnSpec:
+    """Normalized subprocess spawn contract shared across user and assistant shell lanes."""
+
+    argv: tuple[str, ...]
+    cwd: Path
+    env: dict[str, str]
+    timeout_s: int | None = None
+    input_bytes: bytes | None = None
+    merge_stderr: bool = False
+    unbuffered: bool = False
+
+
+def build_popen_kwargs(spec: ShellSpawnSpec) -> dict[str, Any]:
+    """Build explicit Popen kwargs so neither lane inherits parent stdin or raw env."""
+    kwargs: dict[str, Any] = {
+        "cwd": str(spec.cwd),
+        "stdin": subprocess.PIPE if spec.input_bytes is not None else subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT if spec.merge_stderr else subprocess.PIPE,
+        "text": False,
+        "env": spec.env,
+    }
+    if spec.unbuffered:
+        kwargs["bufsize"] = 0
+    return kwargs
+
+
+def build_captured_run_kwargs(spec: ShellSpawnSpec) -> dict[str, Any]:
+    """Build explicit subprocess.run kwargs preserving the same non-policy spawn invariants."""
+    return {
+        "cwd": str(spec.cwd),
+        "stdin": subprocess.DEVNULL if spec.input_bytes is None else None,
+        "input": spec.input_bytes,
+        "capture_output": True,
+        "env": spec.env,
+        "timeout": spec.timeout_s,
+        "check": False,
+    }
+
+
+def spawn_shell_process(spec: ShellSpawnSpec) -> subprocess.Popen:
+    # ``spec.env`` is already a complete process environment prepared by
+    # ``prepare_launch``. Never merge ``os.environ`` or inherit parent stdin.
+    return subprocess.Popen(list(spec.argv), **build_popen_kwargs(spec))
 
 
 def _emit_stdout_chunk(
@@ -331,7 +360,16 @@ def run_streaming_subprocess(
     stream_max_bytes = 512
     stream_max_latency_s = 0.12
     data = input.encode("utf-8") if input is not None else None
-    proc = _spawn_streaming_process(argv=argv, cwd=cwd, env=env, input=data)
+    spec = ShellSpawnSpec(
+        argv=tuple(argv),
+        cwd=cwd,
+        env=env,
+        timeout_s=timeout_s,
+        input_bytes=data,
+        merge_stderr=True,
+        unbuffered=True,
+    )
+    proc = spawn_shell_process(spec)
     chunks: list[bytes] = []
     chunks_lock = threading.Lock()
     emit_chunk = _make_emit_chunk(chunks=chunks, chunks_lock=chunks_lock)
@@ -364,15 +402,16 @@ def run_captured_subprocess_with_time_limit(
     input: str | None = None,
 ) -> subprocess.CompletedProcess:
     data = input.encode("utf-8") if input is not None else None
-    proc = subprocess.Popen(
-        argv,
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
-        text=False,
+    spec = ShellSpawnSpec(
+        argv=tuple(argv),
+        cwd=cwd,
         env=env,
+        timeout_s=timeout_s,
+        input_bytes=data,
+        merge_stderr=False,
+        unbuffered=False,
     )
+    proc = spawn_shell_process(spec)
     out_chunks: list[bytes] = []
     err_chunks: list[bytes] = []
     out_thread = threading.Thread(target=_collect_pipe, args=(proc.stdout, out_chunks), daemon=True)
