@@ -64,6 +64,34 @@ def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, llm
     return llm_policy_cls(**{key: value for key, value in llm_values.items() if key != "models"})
 
 
+def _build_backend_policy(config, backend_values: dict, nested_backend: object, *, classes):
+    from .runtime.continuation_affinity import (
+        merge_continuation_carriers,
+        validate_continuation_strategy,
+    )
+
+    managed_values = dict(backend_values.get("managed_local", {}))
+    command_raw = managed_values.get("command", ())
+    if isinstance(command_raw, list):
+        managed_values["command"] = tuple(str(part) for part in command_raw if str(part))
+    env_raw = managed_values.get("env", ())
+    env_pairs: list[tuple[str, str]] = []
+    if isinstance(env_raw, dict):
+        env_pairs = [(str(k).strip(), str(v)) for k, v in env_raw.items() if str(k).strip()]
+    elif isinstance(env_raw, list):
+        env_pairs = [(str(item[0]).strip(), str(item[1])) for item in env_raw if isinstance(item, (tuple, list)) and len(item) == 2 and str(item[0]).strip()]
+    managed_values["env"] = tuple(env_pairs)
+    backend_values["managed_local"] = classes["BackendManagedLocalPolicy"](**managed_values)
+    backend_values["continuation_id_strategy"] = validate_continuation_strategy(
+        backend_values.get("continuation_id_strategy", "off"), scope="backend.continuation_id_strategy",
+    )
+    incoming_carriers = nested_backend.get("continuation_carriers") if isinstance(nested_backend, dict) else None
+    backend_values["continuation_carriers"] = merge_continuation_carriers(
+        config.backend.continuation_carriers, incoming_carriers,
+    )
+    return classes["BackendPolicy"](**backend_values)
+
+
 def apply_overrides(config, nested: dict, *, classes) -> object:
     """Merge a nested override dict onto an existing config, returning a new instance."""
     base = asdict(config)
@@ -292,31 +320,7 @@ def apply_overrides(config, nested: dict, *, classes) -> object:
     session = classes["SessionPolicy"](**session_values)
     tool_writes = classes["ToolWritePolicy"](**merged.get("tool_writes", {}))
     backend_startup = classes["BackendStartupPolicy"](**merged.get("backend_startup", {}))
-    backend_values = dict(merged.get("backend", {}))
-    managed_values = dict(backend_values.get("managed_local", {}))
-
-    command_raw = managed_values.get("command", ())
-    if isinstance(command_raw, list):
-        managed_values["command"] = tuple(str(part) for part in command_raw if str(part))
-
-    env_raw = managed_values.get("env", ())
-    env_pairs: list[tuple[str, str]] = []
-    if isinstance(env_raw, dict):
-        for key, value in env_raw.items():
-            key_s = str(key).strip()
-            if key_s:
-                env_pairs.append((key_s, str(value)))
-    elif isinstance(env_raw, list):
-        for item in env_raw:
-            if isinstance(item, (tuple, list)) and len(item) == 2:
-                key_s = str(item[0]).strip()
-                if key_s:
-                    env_pairs.append((key_s, str(item[1])))
-    managed_values["env"] = tuple(env_pairs)
-
-    managed_local = classes["BackendManagedLocalPolicy"](**managed_values)
-    backend_values["managed_local"] = managed_local
-    backend = classes["BackendPolicy"](**backend_values)
+    backend = _build_backend_policy(config, dict(merged.get("backend", {})), nested.get("backend"), classes=classes)
     diagnostics = classes["DiagnosticsPolicy"](**merged.get("diagnostics", {}))
 
     spill_values = dict(merged.get("spill", {}))

@@ -12,11 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol, cast
 from urllib import error
 
-from .llm_gemini_wire import (
-    convert_openai_to_gemini,
-    extract_gemini_function_call,
-    extract_gemini_model_version,
-)
+from . import llm_gemini_wire
 
 if TYPE_CHECKING:
     from openai import DefaultHttpxClient, OpenAI
@@ -412,14 +408,28 @@ def _close_stream_safely(stream: object) -> None:
         return
 
 
+def _usage_field(obj: object, key: str) -> object:
+    return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+
+
 def _extract_usage_dict(chunk_usage: object) -> dict | None:
     if chunk_usage is None:
         return None
-    usage_dict = {}
-    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
-        value = getattr(chunk_usage, key, None)
-        if isinstance(value, int):
-            usage_dict[key] = value
+    usage_dict = {
+        key: value
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+        if isinstance((value := _usage_field(chunk_usage, key)), int)
+    }
+    for container, key in (
+        ("prompt_tokens_details", "cached_tokens"),
+        ("input_tokens_details", "cached_tokens"),
+        (None, "prompt_cache_hit_tokens"),
+        (None, "cache_read_input_tokens"),
+    ):
+        source = _usage_field(chunk_usage, container) if container else chunk_usage
+        if isinstance((cached := _usage_field(source, key)), int):
+            usage_dict["cached_tokens"] = cached
+            break
     return usage_dict or None
 
 
@@ -527,6 +537,13 @@ def _process_stream_chunk(
         acc.debug_reasoning_chunks_logged += 1
 
 
+def _apply_optional_openai_kwargs(request_kwargs: dict[str, Any], *, max_tokens: int | None, extra_headers: tuple[tuple[str, str], ...]) -> None:
+    if max_tokens is not None:
+        request_kwargs["max_tokens"] = max_tokens
+    if extra_headers:
+        request_kwargs["extra_headers"] = dict(extra_headers)
+
+
 def _stream_backend_response(
     *,
     client: OpenAI,
@@ -585,8 +602,7 @@ def _stream_backend_response(
             "extra_body": stream_extra_body,
             "stream": True,
         }
-        if max_tokens is not None:
-            request_kwargs["max_tokens"] = max_tokens
+        _apply_optional_openai_kwargs(request_kwargs, max_tokens=max_tokens, extra_headers=settings.extra_headers)
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "[request] %s",
@@ -719,6 +735,7 @@ class Settings:
     llm_stream_mode: str = "disabled"
     llm_provider: str = "openai"
     llm_ca_file: str = ""
+    extra_headers: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -1129,8 +1146,7 @@ class OpenAIDriver:
                 "messages": cast(Any, request_messages_payload),
                 "extra_body": extra_body,
             }
-            if max_tokens is not None:
-                request_kwargs["max_tokens"] = max_tokens
+            _apply_optional_openai_kwargs(request_kwargs, max_tokens=max_tokens, extra_headers=settings.extra_headers)
             response = client.chat.completions.create(**_apply_debug_request_shape_probe(request_kwargs))
         except Exception as exc:
             raise classify_generation_error(exc) from exc
@@ -1155,16 +1171,7 @@ class OpenAIDriver:
         reasoning_content = getattr(message, "reasoning_content", None)
         if not isinstance(reasoning_content, str) or not reasoning_content:
             reasoning_content = None
-        usage_obj = getattr(response, "usage", None)
-        usage: dict[str, int] | None = None
-        if usage_obj is not None:
-            usage = {}
-            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
-                value = getattr(usage_obj, key, None)
-                if isinstance(value, int):
-                    usage[key] = value
-            if not usage:
-                usage = None
+        usage = _extract_usage_dict(getattr(response, "usage", None))
         return BackendResponse(
             content=content,
             reasoning_content=reasoning_content,
@@ -1247,6 +1254,7 @@ class GeminiRESTDriver:
                     gen_config[k] = v
 
         headers = {
+            **dict(settings.extra_headers),
             "Content-Type": "application/json",
         }
         if api_key and api_key != "not-needed":
@@ -1288,17 +1296,12 @@ class GeminiRESTDriver:
                             err = chunk_data["error"]
                             raise PermanentGenerationError(f"Gemini error: {err.get('message', 'Unknown error')}")
 
-                        response_model = extract_gemini_model_version(chunk_data, response_model)
+                        response_model = llm_gemini_wire.extract_gemini_model_version(chunk_data, response_model)
                         candidates = chunk_data.get("candidates", [])
                         if not candidates:
                             # Might be a usage-only chunk at the end
-                            metadata = chunk_data.get("usageMetadata")
-                            if metadata:
-                                final_usage = {
-                                    "prompt_tokens": metadata.get("promptTokenCount"),
-                                    "completion_tokens": metadata.get("candidatesTokenCount"),
-                                    "total_tokens": metadata.get("totalTokenCount"),
-                                }
+                            if usage := llm_gemini_wire.extract_gemini_usage(chunk_data.get("usageMetadata")):
+                                final_usage = usage
                             continue
 
                         candidate = candidates[0]
@@ -1338,18 +1341,13 @@ class GeminiRESTDriver:
                                 if on_reasoning_delta:
                                     on_reasoning_delta(reasoning_delta)
                             elif "functionCall" in part:
-                                stream_tool_calls.append(extract_gemini_function_call(part, len(stream_tool_calls)))
+                                stream_tool_calls.append(llm_gemini_wire.extract_gemini_function_call(part, len(stream_tool_calls)))
 
                         if overrun_detected:
                             break
 
-                        metadata = chunk_data.get("usageMetadata")
-                        if metadata:
-                            final_usage = {
-                                "prompt_tokens": metadata.get("promptTokenCount"),
-                                "completion_tokens": metadata.get("candidatesTokenCount"),
-                                "total_tokens": metadata.get("totalTokenCount"),
-                            }
+                        if usage := llm_gemini_wire.extract_gemini_usage(chunk_data.get("usageMetadata")):
+                            final_usage = usage
 
                     duration_ms = int((time.monotonic() - started) * 1000)
                     if pending_content:
@@ -1413,23 +1411,16 @@ class GeminiRESTDriver:
                     elif "thought" in part:
                         reasoning_parts.append(part["thought"])
                     elif "functionCall" in part:
-                        tool_calls.append(extract_gemini_function_call(part, len(tool_calls)))
+                        tool_calls.append(llm_gemini_wire.extract_gemini_function_call(part, len(tool_calls)))
 
                 content = "".join(content_parts)
                 reasoning_content = "".join(reasoning_parts) if reasoning_parts else None
-                usage_metadata = resp_data.get("usageMetadata", {})
-                usage: dict[str, Any] | None = None
-                if usage_metadata:
-                    usage = {
-                        "prompt_tokens": usage_metadata.get("promptTokenCount"),
-                        "completion_tokens": usage_metadata.get("candidatesTokenCount"),
-                        "total_tokens": usage_metadata.get("totalTokenCount"),
-                    }
+                usage = llm_gemini_wire.extract_gemini_usage(resp_data.get("usageMetadata"))
 
                 return BackendResponse(
                     content=content,
                     reasoning_content=reasoning_content,
-                    model=extract_gemini_model_version(resp_data, model),
+                    model=llm_gemini_wire.extract_gemini_model_version(resp_data, model),
                     usage=usage,
                     duration_ms=duration_ms,
                     tool_calls=tool_calls or None,
@@ -1443,7 +1434,7 @@ class GeminiRESTDriver:
                     raise exc
                 raise TransientGenerationError(str(exc)) from exc
 
-    _convert_openai_to_gemini = staticmethod(convert_openai_to_gemini)
+    _convert_openai_to_gemini = staticmethod(llm_gemini_wire.convert_openai_to_gemini)
 
     def _handle_http_error(self, exc: error.HTTPError) -> NoReturn:
         try:

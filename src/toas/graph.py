@@ -948,10 +948,9 @@ def write_llm_call_record(
     }
     if trace_mode == "full":
         payload["messages"] = request_messages
-    if native_tool_advertisement is not None:
-        payload["native_tool_advertisement"] = native_tool_advertisement
-    if response_model is not None:
-        payload["response_model"] = response_model
+    payload.update({k: v for k, v in (
+        ("native_tool_advertisement", native_tool_advertisement), ("continuation", _extra.get("continuation")), ("response_model", response_model),
+    ) if v is not None})
     effective_retention = (
         reasoning_retention
         if reasoning_retention is not None

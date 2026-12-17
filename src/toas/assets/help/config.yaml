@@ -201,6 +201,8 @@ key_descriptions:
   llm.targets: "Defines durable named endpoint/model/generation selections."
   llm.base_url: "Sets the provider-compatible base URL."
   llm.reasoning_roundtrip: "Controls prior assistant reasoning roundtrip in ordinary model input: off (default, strips inline <think> and omits reasoning_content) or same_route (carries structured reasoning_content from a single completed ordinary answer call matching the resolved endpoint URL, protocol, and requested model)."
+  backend.continuation_id_strategy: "Controls provider-agnostic continuation ID derivation for KV-cache affinity: off (default), session (stable per session/root lineage), branch (stable per branch divergence), or literal:<id> (1-64 safe ASCII chars). Emitted only on endpoints mapped in backend.continuation_carriers."
+  backend.continuation_carriers: "Per-endpoint table mapping endpoint ID (or 'default') to carrier specs ('header:<name>' and/or 'body:<field>'). Edit toas.toml; Gemini REST accepts header:<name> only."
   generation.thinking_mode: "Enables or disables backend thinking behavior."
   generation.thinking_budget_tokens: "Limits the token budget available for thinking."
   generation.max_tokens: "Limits generated output tokens."

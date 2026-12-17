@@ -28,6 +28,7 @@ from ..step import resolve_selected_endpoint, resolve_selected_model
 from ..tools import REGISTRY
 from ..tools_cluster.registry import SPILL_CONTROL_TYPES
 from .context_assembly import build_context_packet, shape_messages_for_packet
+from .continuation_affinity import apply_continuation_affinity
 from .model_targets import (
     infer_endpoint_default_model,
     resolve_endpoint_generation,
@@ -439,8 +440,11 @@ def resolve_model_invocation(
         selected_api_key_source=route.selected_api_key_source, transport_source=settings_sources["transport"],
         attempts=getattr(route.selected_generation, "max_retries", operator_config.generation.max_retries) + 1,
         retry_delay_s=getattr(route.selected_generation, "retry_delay_s", operator_config.generation.retry_delay_s),
-        generation=apply_effort_mapping(
-            route.selected_generation, operator_config, route.resolved_endpoint_id or "", route.selected_settings,
+        generation=apply_continuation_affinity(
+            apply_effort_mapping(
+                route.selected_generation, operator_config, route.resolved_endpoint_id or "", route.selected_settings,
+            ),
+            config=operator_config, route=route, working=working, events=events, events_path=events_path,
         ),
         history=tuple(working), target_id=route.active_target_id, endpoint_id=route.resolved_endpoint_id,
         rate_limit=route.rate_limit, native_tool_advertisement=native_tool_advertisement,

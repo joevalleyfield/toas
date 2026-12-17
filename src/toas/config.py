@@ -267,6 +267,8 @@ class BackendManagedLocalPolicy:
 class BackendPolicy:
     mode: str = "external"
     managed_local: BackendManagedLocalPolicy = field(default_factory=BackendManagedLocalPolicy)
+    continuation_id_strategy: str = "off"
+    continuation_carriers: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -568,17 +570,9 @@ def override_config_path() -> Path | None:
 
 
 def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[Path, ...]:
-    wd = workdir.resolve()
-    home_dir = (home or Path.home()).expanduser().resolve()
-    override = override_config_path()
-    return (
-        system_config_path(),
-        home_dir / ".config" / "toas" / "config.toml",
-        home_dir / ".toas.toml",
-        wd / ".toas" / "config.toml",
-        wd / "toas.toml",
-        *((override,) if override is not None else ()),
-    )
+    wd, home_dir, override = workdir.resolve(), (home or Path.home()).expanduser().resolve(), override_config_path()
+    paths = (system_config_path(), home_dir / ".config" / "toas" / "config.toml", home_dir / ".toas.toml", wd / ".toas" / "config.toml", wd / "toas.toml")
+    return (*paths, override) if override is not None else paths
 
 
 def config_from_discovered_paths_with_diagnostics(

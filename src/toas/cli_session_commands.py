@@ -354,9 +354,9 @@ def run_step(
             "transport_mode": plan.selected_settings.llm_transport_mode,
             "messages": plan.messages,
             "effort_wire_outcome": getattr(plan.generation, "effort_outcome", "") or "suppressed (unset)",
+            **({} if (adv := getattr(plan, "native_tool_advertisement", None)) is None else {"native_tool_advertisement": adv}),
+            **({} if (cont := getattr(plan.generation, "continuation", None)) is None else {"continuation": cont.audit_dict()}),
         }
-        if getattr(plan, "native_tool_advertisement", None) is not None:
-            request_payload["native_tool_advertisement"] = plan.native_tool_advertisement
         if preview:
             print(_preview_request_display(request_payload, pretty=preview_request_pretty))
         if preview_response:

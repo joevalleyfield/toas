@@ -258,11 +258,13 @@ def parse_config_value(
         return tuple(part for part in raw.split() if part)
     if dotted_key == "runtime.shell_runtime":
         return tuple(shlex.split(raw))
-    if dotted_key == "generation.thinking_budget_tokens":
-        return _parse_int_nonnegative(raw, dotted_key=dotted_key)
-    if dotted_key == "generation.max_tokens":
-        return _parse_int_nonnegative(raw, dotted_key=dotted_key)
-    if dotted_key == "generation.max_retries":
+    if dotted_key in {
+        "generation.thinking_budget_tokens",
+        "generation.max_tokens",
+        "generation.max_retries",
+        "storage.hot_journal_limit_mb",
+        "backend_startup.thinking_budget_tokens",
+    }:
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key == "generation.retry_delay_s":
         return _parse_float_nonnegative(raw, dotted_key=dotted_key)
@@ -270,12 +272,20 @@ def parse_config_value(
         return parse_optional_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key == "generation.cache_prompt":
         return parse_optional_bool(raw, dotted_key=dotted_key)
-    if dotted_key == "storage.hot_journal_limit_mb":
-        return _parse_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key.startswith("health_timing.") and dotted_key.endswith("_ms"):
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
-    if dotted_key in {"llm.targets", "llm.effort_mappings"}:
+    if dotted_key in {
+        "llm.targets",
+        "llm.effort_mappings",
+        "backend.managed_local",
+        "backend.continuation_carriers",
+        "spill.profiles",
+    }:
         raise ValueError(f"{dotted_key} cannot be set via /config set; edit toas.toml")
+    if dotted_key == "backend.continuation_id_strategy":
+        from .runtime.continuation_affinity import validate_continuation_strategy
+
+        return validate_continuation_strategy(raw, scope=dotted_key)
     if dotted_key in {"shell.allowed", "shell.allowed_commands"}:
         commands_value = normalize_shell_grants(tuple(part.strip() for part in raw.split(",") if part.strip()))
         if not commands_value:
@@ -295,12 +305,6 @@ def parse_config_value(
         return tuple(part.strip() for part in raw.split(",") if part.strip())
     if dotted_key == "workspace.readable_paths":
         return () if raw.strip() == "[]" else tuple(part.strip() for part in raw.split(",") if part.strip())
-    if dotted_key == "backend_startup.thinking_budget_tokens":
-        return _parse_int_nonnegative(raw, dotted_key=dotted_key)
-    if dotted_key == "backend.managed_local":
-        raise ValueError("backend.managed_local cannot be set via /config set; edit toas.toml")
-    if dotted_key == "spill.profiles":
-        raise ValueError("spill.profiles cannot be set via /config set; edit toas.toml")
     if dotted_key == "session.restoration_compactors":
         text = raw.strip()
         if text.startswith("{"):

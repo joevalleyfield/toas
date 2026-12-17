@@ -11,6 +11,20 @@ def extract_gemini_model_version(payload: dict[str, Any], fallback: str | None =
     return raw if isinstance(raw, str) and raw else fallback
 
 
+def extract_gemini_usage(metadata: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not metadata:
+        return None
+    usage: dict[str, Any] = {
+        "prompt_tokens": metadata.get("promptTokenCount"),
+        "completion_tokens": metadata.get("candidatesTokenCount"),
+        "total_tokens": metadata.get("totalTokenCount"),
+    }
+    cached = metadata.get("cachedContentTokenCount")
+    if isinstance(cached, int):
+        usage["cached_tokens"] = cached
+    return usage
+
+
 def extract_gemini_function_call(part: dict[str, Any], index: int) -> dict[str, Any]:
     fc = part["functionCall"]
     raw_id = fc.get("id")

@@ -19,6 +19,7 @@ class BackendGenerationPolicy:
     effort: str | None = None
     effort_outcome: str = ""
     effort_error: str = ""
+    continuation: object = None
 
 
 def default_backend_policy() -> BackendGenerationPolicy:

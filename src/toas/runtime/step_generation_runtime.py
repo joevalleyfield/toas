@@ -23,6 +23,7 @@ from ..llm import (
 from ..secrets import resolve_secret
 from ..step import resolve_selected_endpoint, resolve_selected_model
 from ..step import step as step_fn
+from .continuation_affinity import prepare_model_wire_inputs
 from .endpoint_throttler import EndpointThrottler
 from .model_invocation_contracts import (
     GenerationCompletion,
@@ -41,15 +42,17 @@ def _env_flag_enabled(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, str | None]:
-    settings = plan.selected_settings
-    return {
-        "effort": getattr(getattr(plan, "generation", None), "effort", None),
-        "target": getattr(plan, "target_id", None),
+def _plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, object]:
+    settings, generation = plan.selected_settings, getattr(plan, "generation", None)
+    fields: dict[str, object] = {
+        "effort": getattr(generation, "effort", None), "target": getattr(plan, "target_id", None),
         "endpoint_id": getattr(plan, "endpoint_id", None),
         "endpoint_base_url": getattr(settings, "llm_base_url", None) or None,
         "api_protocol": getattr(settings, "llm_provider", None) or None,
     }
+    if (continuation := getattr(generation, "continuation", None)) is not None:
+        fields["continuation"] = continuation.audit_dict()
+    return fields
 
 
 def _settings_with_stream_mode(settings: Settings, stream_mode: str) -> Settings:
@@ -459,12 +462,9 @@ class GenerationRunner:
         generation = getattr(plan, "generation", self.policy)
         endpoint_id = getattr(plan, "endpoint_id", None)
         rate_limit = getattr(plan, "rate_limit", None) or EndpointRateLimitPolicy()
-        extra_body = getattr(generation, "extra_body", {})
-        advertisement = getattr(plan, "native_tool_advertisement", None)
-        if error := getattr(generation, "effort_error", "") or (advertisement or {}).get("error"):
+        call_settings, extra_body, error = prepare_model_wire_inputs(plan, generation)
+        if error:
             raise PermanentGenerationError(error)
-        if advertisement and advertisement["request_fields"]:
-            extra_body = {**(extra_body or {}), **advertisement["request_fields"]}
         throttler_key = endpoint_id or plan.selected_settings.llm_base_url or "default"
         EndpointThrottler.get(throttler_key).acquire(rate_limit)
 
@@ -527,7 +527,7 @@ class GenerationRunner:
         if not stream_stdout:
             return _call_generate(
                 messages=plan.messages,
-                settings=plan.selected_settings,
+                settings=call_settings,
                 extra_body=extra_body,
                 on_delta=self.on_llm_answer_delta,
                 on_reasoning_delta=self.on_llm_reasoning_delta,
@@ -542,7 +542,7 @@ class GenerationRunner:
 
         node = _call_generate(
             messages=plan.messages,
-            settings=plan.selected_settings,
+            settings=call_settings,
             extra_body=extra_body,
             on_delta=(self.on_llm_answer_delta or presenter.on_delta),
             on_reasoning_delta=(self.on_llm_reasoning_delta or (presenter.on_reasoning_delta if stream_thinking else None)),
