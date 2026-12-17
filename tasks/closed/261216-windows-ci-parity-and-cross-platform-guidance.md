@@ -22,7 +22,7 @@ GitHub Actions run `#49784655287` (`main`, 2026-12-16) passed on `ubuntu-24.04` 
 
 - [x] Add `### Cross-Platform Surfaces (Windows and msysgit)` to `AGENTS.md` distinguishing Native Windows vs. msysgit (Git Bash / MSYS2) surfaces and checks.
 - [x] Fix both `windows-2022` unit test failures without weakening POSIX assertions.
-- [ ] Verify green on `windows-2022` CI after push.
+- [x] Verify green on `windows-2022` CI after push.
 
 ## Out of Scope
 
@@ -36,3 +36,8 @@ GitHub Actions run `#49784655287` (`main`, 2026-12-16) passed on `ubuntu-24.04` 
 ## Progress
 
 - 2026-12-16: Added Native Windows vs. msysgit guidance to `AGENTS.md` and fixed both `windows-2022` test failures (`test_policy_init_and_unbounded_workspace_mode_with_cd` and `test_execute_shell_call_assistant_writes_jsonl_diagnostics_to_error_log`).
+- 2026-12-16: Verified green across all three platforms in GitHub Actions run `#49959301910` (`ubuntu-24.04`, `macos-15`, and `windows-2022` including 100% coverage and MSYS Vim smoke). Closing task.
+
+## Release Note
+
+none

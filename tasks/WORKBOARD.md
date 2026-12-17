@@ -9,22 +9,20 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage:** Closed five tasks from batch 2 of parallel sprints:
-  [direct config declaration collapse](closed/261216-collapse-direct-config-declaration-branches.md)
-  (`step_runtime.py` -25 lines, 3 ceilings lowered),
-  [legacy Vim Vader suite rationalization](closed/261216-rationalize-and-wrap-legacy-vim-vader-test-suite.md)
-  (52 `.vader` files triaged, `vim/plugin/toas.vim` undo-checkpoint regression fixed, 37 retained fast specs wired into `pytest` + POSIX CI via `tests/vim/run_vader.py`),
-  [Gemini REST native result correlation](closed/261216-gemini-rest-native-result-correlation.md)
-  (`part.thoughtSignature`, provider `functionCall.id`, and `modelVersion` preserved; live `gemini-4-hydrogen` JSON + SSE verified),
-  [effort behavioral effect measurement](closed/261213-effort-behavioral-effect-unmeasured.md)
-  (live Qwen 4 A3B matrix across `unset`/`low`/`high`/`off`/`xhigh` recorded and linked), and
-  [state mixed-batch observation alignment](closed/261216-state-mixed-batch-observation-alignment.md)
-  (regression tests and CLI verification confirming `76a7418c` preserves exact slot alignment).
-  Opened [continuation ID and KV-cache affinity](open/261216-continuation-id-and-kv-cache-affinity.md) under `261126-opencode-go-subscription`.
-- **Next queued slice:** Pick from [continuation ID and KV-cache affinity](open/261216-continuation-id-and-kv-cache-affinity.md),
-  [settled claims and frontier-pinned invariants](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  (Stage 1 prompt trial), or [Windows CI parity](open/261216-windows-ci-parity-and-cross-platform-guidance.md)
-  closure once the `windows-2022` CI push confirms green.
+- **Current triage:** Verified the live Vim shell time-limit controls in real
+  user and assistant runs, then documented the keys and feedback in the
+  [operator guide](../README.md#vim-persistent-channel-recommended-editor-flow).
+  Restored the [Windows CI parity closure](closed/261216-windows-ci-parity-and-cross-platform-guidance.md)
+  with its recorded three-platform CI evidence after the sprint integration.
+  The batch-2 config, Vader, Gemini correlation, effort measurement, and
+  mixed-batch alignment tasks are closed.
+- **Next queued slice (decided in cycle):** Run the Stage 1
+  [settled claims prompt trial](open/261215-settled-claims-and-frontier-pinned-invariants.md)
+  on one dense analytical session. Check whether the model preserves an
+  operator-confirmed coordinate convention after tool output spills. Use any
+  observed drift to decide whether to scope a durable claim storage trial.
+  [Continuation ID and KV-cache affinity](open/261216-continuation-id-and-kv-cache-affinity.md)
+  remains queued pending a concrete endpoint and cache observation.
 - **Design-metric debt burn-down (pre-release gate):** Cleared the `474.78`
   3.4% burn-down target for the next release review after `0.0.7.0`.
 - **Open operator decisions:** None blocking the active queue.
@@ -168,7 +166,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
 - **[T261216-continuation-id-and-kv-cache-affinity]** Continuation ID and KV-cache affinity
-- **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -233,11 +230,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 - **[T261216-thread-typed-frontier-context-in-step-runtime]** Thread typed frontier context in step_runtime
 - **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
 - **[T261216-state-mixed-batch-observation-alignment]** Fix state-step mixed-batch observation alignment
 - **[T261216-size-cycles-for-operator-outcomes]** Size PM-engineering cycles for operator outcomes
-- **[T261216-rationalize-and-wrap-legacy-vim-vader-test-suite]** Rationalize and wrap legacy Vim Vader test suite
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
