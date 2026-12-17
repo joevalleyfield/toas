@@ -75,6 +75,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      - name: Fetch vader.vim for bounded POSIX VimScript unit specs
+        if: runner.os != 'Windows'
+        run: bash scripts/fetch_vader.sh
+
       - name: Unit test suite (100% coverage gate)
         run: uv run pytest -o timeout=60
 

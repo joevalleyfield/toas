@@ -24,6 +24,7 @@ let g:toas_last_step_timing = {}
 let s:toas_watch_offset = {}
 let s:toas_watch_seq = {}
 let s:toas_run_text = {}
+let s:toas_run_pre_projection_raw_text = {}
 let s:toas_run_projection_text = {}
 let s:toas_run_answer_projected = {}
 let s:toas_run_replacement_projection = {}
@@ -1086,6 +1087,9 @@ function! s:toas_ensure_run_text_state(run_id) abort
   if !has_key(s:toas_run_text, a:run_id)
     let s:toas_run_text[a:run_id] = ''
   endif
+  if !has_key(s:toas_run_pre_projection_raw_text, a:run_id)
+    let s:toas_run_pre_projection_raw_text[a:run_id] = ''
+  endif
   if !has_key(s:toas_run_projection_text, a:run_id)
     let s:toas_run_projection_text[a:run_id] = ''
   endif
@@ -1146,6 +1150,7 @@ function! s:toas_apply_watch_events(run_id, events) abort
       if l:lane ==# 'llm_answer' && l:phase ==# 'start'
         let s:toas_run_answer_projected[a:run_id] = 0
         let s:toas_run_replacement_projection[a:run_id] = 0
+        let s:toas_run_pre_projection_raw_text[a:run_id] = ''
       elseif get(s:toas_run_answer_projected, a:run_id, 0)
             \ && l:phase ==# 'delta' && (l:lane ==# 'llm_answer' || l:lane ==# 'llm_reasoning')
         continue
@@ -1170,6 +1175,9 @@ function! s:toas_apply_watch_events(run_id, events) abort
             " is complete and any remaining streamed text is provisional.
             let s:toas_run_answer_projected[a:run_id] = 1
             let l:assistant_projected = 1
+            if get(s:toas_run_text, a:run_id, '') !=# ''
+              let s:toas_run_pre_projection_raw_text[a:run_id] = s:toas_run_text[a:run_id]
+            endif
             let s:toas_run_text[a:run_id] = ''
             let s:toas_run_pending_append[a:run_id] = ''
             let l:event_chunk = ''
@@ -1202,6 +1210,9 @@ function! s:toas_apply_watch_events(run_id, events) abort
           \ )
     let l:projection_changed = s:toas_run_projection_text[a:run_id] !=# l:projection_before
     if l:projection_changed && !l:assistant_projected
+      if get(s:toas_run_text, a:run_id, '') !=# ''
+        let s:toas_run_pre_projection_raw_text[a:run_id] = s:toas_run_text[a:run_id]
+      endif
       let s:toas_run_text[a:run_id] = ''
     endif
   endif
@@ -1533,6 +1544,9 @@ endfunction
 function! s:toas_apply_run_text_chunk(run_id, chunk) abort
   if !has_key(s:toas_run_text, a:run_id)
     let s:toas_run_text[a:run_id] = ''
+  endif
+  if !has_key(s:toas_run_pre_projection_raw_text, a:run_id)
+    let s:toas_run_pre_projection_raw_text[a:run_id] = ''
   endif
   if a:chunk !=# ''
     let s:toas_run_text[a:run_id] = s:toas_apply_chunk_with_carriage(
@@ -1983,8 +1997,12 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
       call s:toas_replace_run_region(a:run_id, a:status, l:render_text, 1)
       return 0
     endif
+    let l:raw_source = get(s:toas_run_text, a:run_id, '')
+    if l:raw_source ==# ''
+      let l:raw_source = get(s:toas_run_pre_projection_raw_text, a:run_id, '')
+    endif
     let l:raw_final_text = s:toas_finalize_success_text(
-          \ get(s:toas_run_text, a:run_id, ''),
+          \ l:raw_source,
           \ get(s:toas_run_last_content_lane, a:run_id, ''),
           \ )
     let l:projection_text = get(s:toas_run_projection_text, a:run_id, '')
@@ -2165,6 +2183,9 @@ function! s:toas_stop_run_watcher(run_id) abort
   endif
   if has_key(s:toas_run_projection_text, a:run_id)
     call remove(s:toas_run_projection_text, a:run_id)
+  endif
+  if has_key(s:toas_run_pre_projection_raw_text, a:run_id)
+    call remove(s:toas_run_pre_projection_raw_text, a:run_id)
   endif
   if has_key(s:toas_run_answer_projected, a:run_id)
     call remove(s:toas_run_answer_projected, a:run_id)
@@ -3187,6 +3208,7 @@ function! s:toas_start_nonblocking_step(insert_after, op_name, lane_name, ...) a
   let s:toas_watch_offset[l:run_id] = 0
   let s:toas_watch_seq[l:run_id] = 0
   let s:toas_run_text[l:run_id] = ''
+  let s:toas_run_pre_projection_raw_text[l:run_id] = ''
   let s:toas_run_projection_text[l:run_id] = ''
   let s:toas_run_answer_projected[l:run_id] = 0
   let s:toas_run_tool_text[l:run_id] = ''
@@ -3816,6 +3838,7 @@ function! ToasStepAsync(...) abort
     let s:toas_watch_offset[l:run_id] = 0
     let s:toas_watch_seq[l:run_id] = 0
     let s:toas_run_text[l:run_id] = ''
+    let s:toas_run_pre_projection_raw_text[l:run_id] = ''
     let s:toas_run_projection_text[l:run_id] = ''
     let s:toas_run_answer_projected[l:run_id] = 0
     let s:toas_run_tool_text[l:run_id] = ''
@@ -4433,6 +4456,7 @@ function! s:toas_reset_runtime_state() abort
   let s:toas_watch_offset = {}
   let s:toas_watch_seq = {}
   let s:toas_run_text = {}
+  let s:toas_run_pre_projection_raw_text = {}
   let s:toas_run_projection_text = {}
   let s:toas_run_answer_projected = {}
   let s:toas_run_replacement_projection = {}

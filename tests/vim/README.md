@@ -47,3 +47,34 @@ Vim-compatible separators; Python hosts that require this environment use
 
 The standalone `phase4` experiments remain POSIX terminal research probes; they
 are not the checked Windows restoration suite and still use pexpect directly.
+
+## Bounded Vader unit suite (POSIX)
+
+Fast pure-VimScript state-machine and syntax unit specs live in
+`tests/vim/*.vader` and run through `tests/vim/run_vader.py` (wired into
+`pytest` / `./scripts/check.sh` via `tests/test_vim_vader_unit.py`).
+
+Boundary between the two suites:
+- **`vim_terminal.py` PTY/ConPTY drivers (`tests/test_vim_*.py`):** real-process,
+  real-host, real-keystroke, and Windows/MSYS interoperability contracts.
+- **Bounded Vader unit runner (`tests/vim/run_vader.py`):** fast pure-VimScript
+  unit specs (undo-join collapse, canonicalization/telemetry undo checkpoints,
+  cancel state-machine edge cases, `ToasStep` count prefixes, session rotation,
+  and transcript syntax). Each `.vader` file runs in an isolated `vim -Nu NONE
+  -n -i NONE -Es` process with `stdin=DEVNULL`, `g:toas_test_root`,
+  `runtime! plugin/vader.vim`, and a strict per-file timeout (default `5s`).
+
+Platform and setup notes:
+- `vader.vim` writes Ex-mode test output to `/dev/stderr`, so
+  `tests/test_vim_vader_unit.py` is scoped to POSIX (`sys.platform != "win32"`).
+  Windows Vim contracts continue to run via the `vim_terminal.py` ConPTY drivers
+  and the MSYS real-host smoke.
+- Install `vader.vim` locally with `bash scripts/fetch_vader.sh` (or point
+  `TOAS_VADER_DIR` at an existing checkout). If `vader.vim` is absent in a local
+  checkout, `test_vim_vader_unit_suite` skips with setup instructions; POSIX CI
+  jobs fetch it automatically.
+- Run the Vader suite directly with:
+
+```bash
+uv run python tests/vim/run_vader.py
+```

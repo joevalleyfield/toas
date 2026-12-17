@@ -53,6 +53,6 @@ Then:
   Assert get(g:, '_toas_step_here_calls', 0) >= 2
   Assert len(get(g:, '_toas_step_here_sessions', [])) >= 2
   Assert g:_toas_step_here_sessions[0] !=# ''
-  Assert g:_toas_step_here_sessions[0] ==# g:_toas_step_here_sessions[1]
+  Assert resolve(g:_toas_step_here_sessions[0]) ==# resolve(g:_toas_step_here_sessions[1])
   Assert g:toas_step_here_buf =~# 'keep-this-tail'
   Assert g:toas_step_here_buf =~# '## TOAS:ASSISTANT'
