@@ -303,11 +303,11 @@ Prompt-guidance starter recipes (operator presets):
   - `/config unset prompt.constraints`
 
 Generation/runtime capabilities:
-- OpenAI-compatible and Gemini REST backend integration
+- OpenAI-compatible and Gemini REST backend integration (including Gemini REST `part.thoughtSignature`, provider `functionCall.id`, and `modelVersion` preservation plus correlated `functionCall`/`functionResponse` round-tripping under the `native` lane)
 - tool advertisement lane (`capability_advertisement.lane`: `text-callable`, `native`, or `none`) governing both seed prompt teaching and advertised tool schemas
-- config-backed generation policy controls (thinking mode, scalar effort level, `llama-server` cache hints `id_slot`/`cache_prompt`, `storage.reasoning_retention` = `full`|`presence`|`none`, and `llm.reasoning_roundtrip` = `off`|`same_route`)
+- config-backed generation policy controls (thinking mode, scalar effort level, `llama-server` cache hints `id_slot`/`cache_prompt`, `storage.reasoning_retention` = `full`|`presence`|`none`, `llm.reasoning_roundtrip` = `off`|`same_route`, and `llm.wire.continuation.strategy` = `off`|`session`|`branch`|`literal:<id>` paired with per-endpoint `llm.wire.continuation.carriers` `header:<name>`/`body:<field>` mappings; Gemini REST allows `header:<name>` only)
 - bounded retry behavior with transient/permanent error classification
-- per-attempt `llm_call` durability and metadata
+- per-attempt `llm_call` durability and metadata (including continuation audit metadata and normalized `usage.cached_tokens` across OpenAI-compatible and Gemini responses)
   - optional stream-projection lanes under runtime policy:
   - thinking stream projection (`runtime.thinking_stream_mode`)
   - prompt-processing progress projection (`runtime.prompt_progress_mode`)
