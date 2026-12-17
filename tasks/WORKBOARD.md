@@ -9,42 +9,32 @@
 
 Active work and immediate next steps (rolling window).
 
-- **Current triage (verified):** Completed Waves 1 and 2 (10 independent lanes
-  integrated cleanly across isolated workspaces):
-  1. [asset-backed baseline config and provider profiles](closed/261216-asset-backed-baseline-config-and-provider-profiles.md)
-     (`vyuxswwy`) + [OpenCode Go & User-Agent config](closed/261126-opencode-go-subscription.md)
-     (`ztyrqyzx`): packaged `src/toas/assets/config/provider_profiles.toml` with
-     12 opt-in provider wire profiles, transport-wide configurable `user_agent`
-     headers (`OpenAIDriver` & `GeminiRESTDriver`), `opencode-go` profile
-     (`user_agent = "toas/0.1.0"` + `header:x-opencode-session`), and
-     `asset:provider_profiles.toml:<name>` source attribution (both closed).
-  2. [model-lane help coverage](closed/261205-model-lane-help-coverage-parent.md)
-     (`qkpxmzlm`): ratified cross-lane routing, added `config.values` /
-     `config.persistence` topics, surfaced nearest-candidate unknown-topic hints,
-     and normalized `shell`/`env` `usage:` descriptors (closed).
-  3. [shell lane spawn semantics](closed/260530-shell-lane-spawn-semantics.md)
-     (`yuwqlwzt`) + [streamed tool stderr separation](open/261011-streaming-mode-env-leak-parent.md)
-     (`opzpvnlo`): unified subprocess spawning behind `ShellSpawnSpec` /
-     `spawn_shell_process` and preserved distinct `stdout`/`stderr` in streaming
-     mode via two-pipe multiplexing (spawn unification closed).
-  4. [continue-on-error Layer-2](open/261127-continue-on-error-in-multistep-offline.md)
-     (`omttvpkt`) + [offline runner Layer-3 block-and-resume](open/261126-toas-offline-runner.md)
-     (`ztnzmzmr`): replaced substring error scanning with structured `StepError`
-     / `StructuredGenerationFailure`, and added `toas offline [run|resume|status]`
-     with durable block/resolution records and local-sink notifications.
-  5. [skill-delegated isolated inference worker](open/261204-skill-delegated-isolated-inference.md)
-     (`qroswytz`): added explicit `delegate_skill` tool, optional skill
-     delegation frontmatter, isolated read-only worker loop with narrowed
-     permissions and turn/timeout budgets, and compact structured handoff.
-  6. [Vim transcript highlighting](open/260813-transcript-highlighting-design.md)
-     (`voytxyry`): added flat subregion body ownership and fence-aware safe
-     auto-activation in `vim/syntax/toas_transcript.vim` and `vim/plugin/toas.vim`.
-  7. [release helper tooling](closed/260627-release-helper-tooling.md)
-     (`kknoowrp`): added `scripts/validate_release.py` and
-     `scripts/scaffold_release_review.py` (closed).
+- **Current triage (verified):** Tagged and pushed `0.0.8.0` (`pvtmtosm`), then
+  completed Wave 3 (5 independent lanes integrated cleanly on top of `0.0.8.0`):
+  1. [offline runner Slice 2](open/261126-toas-offline-runner.md) (`pynmzwmz`):
+     added pluggable `--notify-cmd` hook (`NotificationSink` + durable
+     `block_notification` records), `--expire-after` / `--force` block expiry
+     semantics, and `cli_usage.py` wiring.
+  2. [delegated skills Slice 2](open/261204-skill-delegated-isolated-inference.md)
+     (`rsnopmtv`): added append-only LF `.toas/delegations/<run_id>.jsonl`
+     worker trace persistence (`trace_path` + `run_id`) and packaged
+     `delegate_skill` `capability_help` asset.
+  3. [fence-shaped tool calls](open/261213-fence-shaped-tool-calls.md)
+     (`oozzprpv`): unified active Markdown fence small-args + raw body payloads
+     behind declarative `FENCE_TOOL_SPECS` and single-pass extraction.
+  4. [streamed tool stderr separation](closed/261011-streaming-mode-env-leak-parent.md)
+     (`qwmuouyv`): verified end-to-end `"stream"` propagation through daemon
+     `push_event` frames and separated live `stderr` from `stdout` in Vim
+     (closed).
+  5. [state_step hotspot decomposition](closed/261217-decompose-state-step-hotspots.md)
+     (`wormnsqs`): decomposed `state_step.py` (4,072 → 2,868 lines) into four
+     acyclic, zero-violation helper modules (`state_step_response.py`,
+     `state_step_artifacts.py`, `state_step_inference.py`,
+     `state_step_execution.py`) (closed).
 - **Design-metric debt burn-down (pre-release gate):** Ratcheted
-  `scripts/metrics_baseline.json` (`4 lowered, 6 removed, 643 remaining`),
-  keeping debt well below the `474.78` pre-release target.
+  `scripts/metrics_baseline.json` (`7 lowered, 29 removed, 614 remaining`,
+  debt `405.06`, down `10.66%` vs `0.0.8.0` — already clearing the `0.0.9.0`
+  `<= 437.97` release gate by `32.91` points).
 - **Open operator decisions:** None blocking the active queue.
 
 ### Queue reading
@@ -168,7 +158,6 @@ Neither dated vote is a literal current queue.
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
-- **[T261011-streaming-mode-env-leak-parent]** The environment leak is fixed. Retain the design rationale and the prospective question of preserving distinct stdout/stderr in streamed tool results....
 - **[T261111-spill-threshold-tuning]** Replace the arbitrary fixed spill thresholds (`threshold_lines=40` / `threshold_bytes=4000` defaults in `src/toas/config.py` `SpillProfile`) with per-...
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
@@ -245,11 +234,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261217-decompose-state-step-hotspots]** Filed as: `tasks/open/261217-decompose-state-step-hotspots.md` - Status: done (ready for ratchet update at integration) - Goal: Burn down normalized e...
 - **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 - **[T261216-thread-typed-frontier-context-in-step-runtime]** Thread typed frontier context in step_runtime
 - **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
 - **[T261216-state-mixed-batch-observation-alignment]** Fix state-step mixed-batch observation alignment
-- **[T261216-split-llm-policy-into-coherent-sub-policies]** Split `LLMPolicy` into coherent sub-policies and restore `[backend]` vs `[llm]` boundary
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
