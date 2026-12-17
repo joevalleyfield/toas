@@ -16,6 +16,7 @@ from ..config import (
     discover_config_paths,
     load_file_config_with_diagnostics,
 )
+from ..config_assets import load_default_config_nested
 from ..graph import (
     _VIRTUAL_ROOT_SENTINEL_ID,
     active_command_context,
@@ -367,7 +368,7 @@ def resolve_runtime_generation_context(
     file_nested: dict[str, object] = {}
     file_key_sources: dict[str, str] = {}
     config_diagnostics: list[ConfigDiagnostic] = []
-    file_config = OperatorConfig()
+    file_config = apply_overrides(OperatorConfig(), load_default_config_nested())
     grant_sources: dict[str, str] = {}
     for candidate in discover_config_paths(workdir=Path.cwd()):
         loaded, diags = load_file_config_with_diagnostics(candidate)

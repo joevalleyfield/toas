@@ -11,12 +11,23 @@ from ..config import (
     config_from_discovered_paths,
     valid_config_keys,
 )
+from ..config_assets import (
+    DEFAULT_CONFIG_ASSET_SOURCE,
+    default_asset_has_key,
+    load_default_config_nested,
+)
 from ..graph import POLICY_SCOPES, active_config_overrides, read_log
 from ..llm import Settings
 from .policy import PolicyResolver
 
 # Single source of truth for runtime secrets set within a process session.
 RUNTIME_SECRETS: dict[str, str] = {}
+_ENV_SOURCE_VARS: dict[str, str] = {
+    "llm.base_url": "TOAS_LLM_BASE_URL",
+    "llm.model": "TOAS_LLM_MODEL",
+    "generation.id_slot": "TOAS_LLM_ID_SLOT",
+    "generation.cache_prompt": "TOAS_LLM_CACHE_PROMPT",
+}
 
 
 def load_operator_config_for_workdir(workdir: str | Path) -> OperatorConfig:
@@ -146,9 +157,14 @@ def build_config_sources(
     policy_sources: dict[str, dict[str, Any]] | None = None,
     config_diagnostics: tuple[Any, ...] | None = None,
 ) -> dict[str, str]:
+    defaults_nested = load_default_config_nested()
     sources: dict[str, str] = {}
     for key in valid_config_keys():
-        lookup_key = "shell.allowed_commands" if (policy_sources and key == "shell.allowed" and "shell.allowed" not in policy_sources) else key
+        lookup_key = (
+            "shell.allowed_commands"
+            if (key == "shell.allowed" and (not policy_sources or "shell.allowed" not in policy_sources))
+            else key
+        )
         if policy_sources and lookup_key in policy_sources:
             entry = policy_sources[lookup_key]
             scope = entry.get("scope", "session") if isinstance(entry, dict) else str(entry)
@@ -160,14 +176,10 @@ def build_config_sources(
             sources[key] = file_key_sources.get(key) or file_key_sources[lookup_key]
         elif has_nested_key(file_nested, lookup_key) or has_nested_key(file_nested, key):
             sources[key] = "config_file"
-        elif key == "llm.base_url" and os.environ.get("TOAS_LLM_BASE_URL", "").strip():
+        elif (env_var := _ENV_SOURCE_VARS.get(key)) and os.environ.get(env_var, "").strip():
             sources[key] = "env"
-        elif key == "llm.model" and os.environ.get("TOAS_LLM_MODEL", "").strip():
-            sources[key] = "env"
-        elif key == "generation.id_slot" and os.environ.get("TOAS_LLM_ID_SLOT", "").strip():
-            sources[key] = "env"
-        elif key == "generation.cache_prompt" and os.environ.get("TOAS_LLM_CACHE_PROMPT", "").strip():
-            sources[key] = "env"
+        elif default_asset_has_key(defaults_nested, key):
+            sources[key] = DEFAULT_CONFIG_ASSET_SOURCE
         else:
             sources[key] = "default"
     if legacy_config_paths:

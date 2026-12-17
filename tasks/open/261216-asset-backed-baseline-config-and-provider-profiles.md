@@ -38,7 +38,7 @@ Today `src/toas/assets/` ships `help/`, `presentation/`, `procedures/`, `prompts
 
 ## In Scope (after `261216-split-llm-policy-into-coherent-sub-policies`)
 
-- [ ] Define the lowest-precedence asset config layer (`src/toas/assets/config/defaults.toml` and/or `provider_profiles.toml`) loaded beneath `/etc/toas/config.toml`, `~/.config/toas/config.toml`, workspace `.toas/config.toml`, and branch overrides.
-- [ ] Attribute asset-supplied defaults explicitly in `/config show --sources` (e.g., `asset:defaults.toml`).
+- [x] Define the lowest-precedence asset config layer (`src/toas/assets/config/defaults.toml` and/or `provider_profiles.toml`) loaded beneath `/etc/toas/config.toml`, `~/.config/toas/config.toml`, workspace `.toas/config.toml`, and branch overrides. (Slice 1: `src/toas/assets/config/defaults.toml` + `src/toas/config_assets.py` loaded beneath `discover_config_paths(...)` with 100% `OperatorConfig()` parity; `provider_profiles.toml` remains for the next slice.)
+- [x] Attribute asset-supplied defaults explicitly in `/config show --sources` (e.g., `asset:defaults.toml`). (Slice 1: `build_config_sources` attributes packaged keys as `asset:defaults.toml`, keeps `None`/empty unset keys as `default`, and updates precedence legends in `operator_command_config_help.py`, `assets/help/config.yaml`, and `docs/capabilities.md`.)
 - [ ] Let endpoints opt into a named provider profile (or override individual wire fields) without silently mutating strict or unknown custom endpoints.
 - [ ] Preserve 100% coverage and zero regressions on existing user configs.

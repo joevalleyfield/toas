@@ -1417,3 +1417,23 @@ def test_higher_config_layer_replaces_an_exact_effort_mapping():
         merged = apply_overrides(configured, {"llm": {"effort_mappings": {"local": {"qwen": override}}}})
         assert merged.llm.effort_mappings["local"]["qwen"].values == override.get("values", {})
         assert merged.llm.effort_mappings["local"]["other"].values == {"medium": "medium"}
+
+
+def test_packaged_defaults_toml_matches_operator_config_defaults(tmp_path, monkeypatch):
+    from toas.config_assets import default_asset_has_key, load_default_config_nested
+
+    empty_dir = tmp_path / "empty_workdir"
+    empty_home = tmp_path / "empty_home"
+    empty_dir.mkdir()
+    empty_home.mkdir()
+    monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(tmp_path / "missing-system.toml"))
+    monkeypatch.delenv("TOAS_CONFIG_OVERRIDE", raising=False)
+
+    defaults_nested = load_default_config_nested()
+    assert apply_overrides(OperatorConfig(), defaults_nested) == OperatorConfig()
+    assert config_from_discovered_paths(workdir=empty_dir, home=empty_home) == OperatorConfig()
+    assert default_asset_has_key(defaults_nested, "generation.thinking_mode")
+    assert default_asset_has_key(defaults_nested, "shell.allowed")
+    assert not default_asset_has_key(defaults_nested, "llm.base_url")
+    assert not default_asset_has_key(defaults_nested, "generation.id_slot")
+    assert not default_asset_has_key(defaults_nested, "health_timing.idle_warning_ms")

@@ -150,7 +150,7 @@ def test_build_config_sources_with_policy_sources():
     assert sources["generation.max_tokens"] == "workspace"
     assert sources["generation.thinking_mode"] == "/path/to/toas.toml"
     assert sources["llm.base_url"] == "config_file"
-    assert sources["generation.avoid_terms"] == "default"
+    assert sources["generation.avoid_terms"] == "asset:defaults.toml"
 
 
 def test_build_config_sources_with_policy_sources_plain_scope_string():
@@ -178,6 +178,37 @@ def test_build_config_sources_detects_env_vars(monkeypatch):
     )
     assert sources["llm.base_url"] == "env"
     assert sources["llm.model"] == "env"
+
+
+def test_build_config_sources_asset_defaults_and_unset_precedence(monkeypatch):
+    for var in ("TOAS_LLM_BASE_URL", "TOAS_LLM_MODEL", "TOAS_LLM_ID_SLOT", "TOAS_LLM_CACHE_PROMPT"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("TOAS_LLM_ID_SLOT", "2")
+    monkeypatch.setenv("TOAS_LLM_CACHE_PROMPT", "true")
+
+    sources = build_config_sources(
+        file_nested={"generation": {"max_tokens": 512}},
+        session_overrides={"runtime": {"streaming_mode": "disabled"}},
+        operator_config=OperatorConfig(),
+        file_key_sources={"prompt.mode": "/tmp/user.toml"},
+        policy_sources={"generation.thinking_mode": {"scope": "session", "source_id": "n1"}},
+    )
+
+    assert sources["generation.thinking_mode"] == "session (n1)"
+    assert sources["runtime.streaming_mode"] == "session_override"
+    assert sources["prompt.mode"] == "/tmp/user.toml"
+    assert sources["generation.max_tokens"] == "config_file"
+    assert sources["generation.id_slot"] == "env"
+    assert sources["generation.cache_prompt"] == "env"
+    assert sources["runtime.async_runs"] == "asset:defaults.toml"
+    assert sources["shell.allowed_commands"] == "asset:defaults.toml"
+    assert sources["shell.allowed"] == "asset:defaults.toml"
+    assert sources["llm.base_url"] == "default"
+    assert sources["llm.model"] == "default"
+    assert sources["capability_advertisement.lane"] == "default"
+    assert sources["diagnostics.log_file"] == "default"
+    assert sources["health_timing.idle_warning_ms"] == "default"
+    assert sources["runtime.python_runtime"] == "default"
 
 
 def test_build_config_sources_with_config_diagnostics():

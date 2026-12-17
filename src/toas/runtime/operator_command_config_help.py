@@ -113,8 +113,7 @@ def _config_entrypoint_result(*, step_mod: Any = None, context: OperatorCommandC
             "  file was ignored; using lower precedence or defaults.",
             "",
         ] + lines
-    content = "\n".join(lines)
-    return content
+    return "\n".join(lines)
 
 
 def _config_key_matches(keys: list[str], filter_text: str | None) -> list[str]:
@@ -497,7 +496,8 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
             "  4. workspace (.toas/config.toml)",
             "  5. user (~/.config/toas/config.toml)",
             "  6. global (system config; relocatable with TOAS_SYSTEM_CONFIG)",
-            "  7. built-in defaults",
+            "  7. asset:defaults.toml (packaged baseline defaults)",
+            "  8. built-in defaults",
             "",
             "timing semantics:",
             "  - session overrides (via /config set) are written to durable events when the current step completes.",

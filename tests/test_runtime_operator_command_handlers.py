@@ -1019,7 +1019,7 @@ def test_config_help_handler_config_show_sources(monkeypatch):
     )
     assert sources["llm.base_url"] == "session_override"
     assert sources["llm.model"] == "file.toml"
-    assert sources["generation.thinking_mode"] == "default"
+    assert sources["generation.thinking_mode"] == "asset:defaults.toml"
 
     legacy_sources = _build_config_sources(
         file_nested={"llm": {"backends": [{"id": "local", "base_url": "http://localhost/v1"}]}},
@@ -1039,6 +1039,8 @@ def test_config_help_handler_config_show_sources(monkeypatch):
     assert "precedence stack (highest to lowest):" in content
     assert "1. transient" in content
     assert "2. session" in content
+    assert "7. asset:defaults.toml" in content
+    assert "8. built-in defaults" in content
     assert "timing semantics:" in content
 
     migration_context = _ctx(config=cfg, config_sources=legacy_sources)
@@ -1337,7 +1339,7 @@ def test_config_show_isolates_sibling_branch_policy_overrides():
         config_sources=sources,
     )
     res = handle_config_help_commands("config", ["show", "session", "--sources"], step_mod=step_mod, context=context)[0]["content"]
-    assert "session.telemetry_decorations = off    [source=default]" in res
+    assert "session.telemetry_decorations = off    [source=asset:defaults.toml]" in res
     assert "n774" not in res
 
 

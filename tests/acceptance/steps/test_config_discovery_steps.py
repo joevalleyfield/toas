@@ -216,7 +216,7 @@ def then_config_discovery_contract(acceptance_state: dict) -> None:
     assert "runtime.async_runs" not in flat_execution
 
     sources_execution = _output(outputs, "/config show execution --sources")
-    assert "[source=default]" in sources_execution
+    assert "[source=asset:defaults.toml]" in sources_execution
 
     help_execution = _output(outputs, "/help execution")
     assert "help: execution" in help_execution
@@ -225,6 +225,7 @@ def then_config_discovery_contract(acceptance_state: dict) -> None:
     with_sources = _output(outputs, "/config show models --sources")
     sources_first = _output(outputs, "/config show --sources models")
     assert _normalize_block_ids(with_sources) == _normalize_block_ids(sources_first)
+    assert "[source=asset:defaults.toml]" in with_sources
     assert "[source=default]" in with_sources
 
     sources_help = _output(outputs, "/help config sources")

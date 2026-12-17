@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import cast
 
 from . import config_parsing
+from .config_assets import load_default_config_nested
 from .config_llm import (
     EndpointModelObservation,
     EndpointRateLimitPolicy,
@@ -334,7 +335,6 @@ class SpillPolicy:
         return replace(base, **{k: v for k, v in vars(profile).items() if v is not None})
 
 
-
 DEFAULT_READABLE_PATHS: tuple[str, ...] = (
     "~/.agents/skills",
     "~/.gemini/antigravity/skills",
@@ -537,7 +537,7 @@ def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[P
 def config_from_discovered_paths_with_diagnostics(
     *, workdir: Path, home: Path | None = None
 ) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
-    config = OperatorConfig()
+    config = apply_overrides(OperatorConfig(), load_default_config_nested())
     diagnostics: list[ConfigDiagnostic] = []
     for path in discover_config_paths(workdir=workdir, home=home):
         nested, diags = load_file_config_with_diagnostics(path)
