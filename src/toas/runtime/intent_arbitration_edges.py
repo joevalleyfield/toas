@@ -11,7 +11,7 @@ from ..shell_intent import (
     shell_argv_from_command,
     strip_inert_regions,
 )
-from .executable_fence_lanes import diagnose_executable_fence, extract_fence_plans
+from .executable_fence_lanes import diagnose_executable_fence, extract_all_fence_plans
 from .fence_activation import classify_fence_activation
 from .frontier_resolution import extract_operator_command_spans, yaml_sources_with_offsets
 from .markdown_fence import scan_markdown_fences
@@ -57,23 +57,10 @@ def _plan_position(content: str, *, plan: list[dict] | None, yaml_position: str)
     return None
 
 
-_FENCE_LANE_SOURCES = (
-    ("bash", None),
-    ("json", "toas"),
-    ("python", None),
-    ("powershell", None),
-    ("interpreter", None),
-    ("write", None),
-    ("replace", None),
-)
-
-
 def _fence_candidates(content: str) -> list[tuple[list[dict], int, str | None]]:
-    return [
-        (*candidate, source)
-        for lane, source in _FENCE_LANE_SOURCES
-        for candidate in extract_fence_plans(content, lane)
-    ] + [(*candidate, "toas") for candidate in extract_xml_tool_call_plans(content)]
+    return extract_all_fence_plans(content) + [
+        (*candidate, "toas") for candidate in extract_xml_tool_call_plans(content)
+    ]
 
 
 def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, str | None]]:

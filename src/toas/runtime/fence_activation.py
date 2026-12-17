@@ -1,6 +1,7 @@
-"""Potency classification for structurally scanned Markdown fences."""
+"""Potency classification and declarative tool mapping for Markdown fences."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .markdown_fence import MarkdownFence
@@ -18,6 +19,60 @@ _LANGUAGE_ALIASES = {
 }
 
 
+def _ident(*keys: str) -> dict[str, str]:
+    return {key: key for key in keys}
+
+
+@dataclass(frozen=True)
+class FenceToolSpec:
+    """Declarative mapping from an active Markdown fence lane/verb to a TOAS tool call.
+
+    Small structured arguments live in the fence info string (``key=value``);
+    raw unescaped payload lives in the fenced body and binds to ``body_arg``.
+    """
+
+    name: str
+    tool_name: str
+    body_arg: str
+    arg_map: Mapping[str, str]
+    required_attrs: tuple[str, ...] = ()
+    verb: str | None = None
+    composable_with_exec: bool = False
+    supports_bounds: bool = False
+    body_mode: str = "raw"
+    exec_mode: str | None = None
+
+
+_SCRIPT_ARGS: dict[str, str] = _ident("runtime", "cwd")
+_WRITE_ARGS: dict[str, str] = {
+    "path": "path",
+    "overwrite": "force",
+    "force": "force",
+    "append": "append",
+    "mode": "append",
+}
+_REPLACE_ARGS: dict[str, str] = _ident(
+    "path",
+    "match_mode",
+    "expected_count",
+    "search_indent",
+    "replacement_indent",
+    "ensure_trailing_newline",
+)
+
+# Declarative table of active fence-to-tool mappings. Adding a new big-arg fence
+# verb is a 1-row entry here: small args come from the info string, raw body
+# binds to ``body_arg``.
+FENCE_TOOL_SPECS: dict[str, FenceToolSpec] = {
+    "bash": FenceToolSpec("bash", "shell_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="bash_script", exec_mode="standard"),
+    "python": FenceToolSpec("python", "python_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="standard"),
+    "powershell": FenceToolSpec("powershell", "powershell_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="standard"),
+    "interpreter": FenceToolSpec("interpreter", "interpreter_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="interpreter"),
+    "write": FenceToolSpec("write", "write_file", "content", _WRITE_ARGS, required_attrs=("path",), verb="write", composable_with_exec=True),
+    "replace": FenceToolSpec("replace", "replace_block", "replacement_block", _REPLACE_ARGS, required_attrs=("path",), verb="replace"),
+}
+
+
 @dataclass(frozen=True)
 class FenceActivation:
     """Lane-neutral result of deciding whether a fence claims execution or materialization."""
@@ -29,15 +84,29 @@ class FenceActivation:
     toolset: str | None = None
     path: str | None = None
     ref: str | None = None
-    has_write: bool = False
-    has_exec: bool = False
-    has_replace: bool = False
+    verbs: frozenset[str] = frozenset()
     search: str | None = None
     stdin: str | None = None
     out: str | None = None
     err: str | None = None
     append_out: bool = False
     append_err: bool = False
+
+    @property
+    def has_write(self) -> bool:
+        return "write" in self.verbs
+
+    @property
+    def has_exec(self) -> bool:
+        return "exec" in self.verbs
+
+    @property
+    def has_replace(self) -> bool:
+        return "replace" in self.verbs
+
+    @property
+    def non_exec_verb(self) -> str | None:
+        return next((verb for verb in self.verbs if verb != "exec"), None)
 
 
 BOUND_ATTRIBUTES: frozenset[str] = frozenset({
@@ -50,29 +119,134 @@ BOUND_ATTRIBUTES: frozenset[str] = frozenset({
     "timeout_s",
 })
 
-_ALLOWED_ATTRIBUTES = {
-    "append",
+_COMMON_ACTIVATION_ATTRIBUTES: frozenset[str] = frozenset({
     "append_err",
     "append_out",
     "continue_on_error",
-    "cwd",
-    "ensure_trailing_newline",
     "err",
-    "expected_count",
-    "force",
-    "match_mode",
-    "mode",
     "out",
-    "overwrite",
-    "path",
     "ref",
-    "replacement_indent",
-    "runtime",
     "search",
-    "search_indent",
     "stdin",
     "toolset",
-} | BOUND_ATTRIBUTES
+}) | BOUND_ATTRIBUTES
+
+_NONEMPTY_ACTIVATION_ATTRIBUTES: tuple[str, ...] = ("toolset", "path", "search", "stdin", "out", "err")
+
+
+def _verb_specs() -> dict[str, FenceToolSpec]:
+    return {spec.verb: spec for spec in FENCE_TOOL_SPECS.values() if spec.verb is not None}
+
+
+def _allowed_attributes() -> frozenset[str]:
+    spec_attrs = {attr for spec in FENCE_TOOL_SPECS.values() for attr in (*spec.arg_map, *spec.required_attrs)}
+    return _COMMON_ACTIVATION_ATTRIBUTES | frozenset(spec_attrs)
+
+
+def _validate_verbs(
+    verb_tokens: list[str],
+    non_exec_verbs: list[str],
+    has_exec: bool,
+    verb_specs: Mapping[str, FenceToolSpec],
+) -> str | None:
+    known_verbs = set(verb_specs) | {"exec"}
+    if any(verb not in known_verbs for verb in verb_tokens):
+        return "activation form has extra tokens"
+    if len(verb_tokens) != len(set(verb_tokens)):
+        return "activation form repeats a verb"
+    if len(non_exec_verbs) > 1 or (
+        non_exec_verbs and has_exec and not verb_specs[non_exec_verbs[0]].composable_with_exec
+    ):
+        blocking = next(
+            (verb for verb in non_exec_verbs if not verb_specs[verb].composable_with_exec),
+            non_exec_verbs[0],
+        )
+        return f"{blocking} fence cannot be combined with write or exec"
+    return None
+
+
+def _parse_append_flags(parsed: Mapping[str, str]) -> tuple[dict[str, bool], str | None]:
+    append_flags = {"append_out": False, "append_err": False}
+    for flag, channel in (("append_out", "out"), ("append_err", "err")):
+        if flag not in parsed:
+            continue
+        if channel not in parsed:
+            return append_flags, f"{flag} requires {channel} attribute"
+        folded = parsed[flag].casefold()
+        if folded not in {"true", "false"}:
+            return append_flags, f"{flag} must be true or false"
+        append_flags[flag] = folded == "true"
+    return append_flags, None
+
+
+def _validate_required_attributes(
+    parsed: Mapping[str, str],
+    non_exec_verbs: list[str],
+    verb_specs: Mapping[str, FenceToolSpec],
+) -> str | None:
+    for key in _NONEMPTY_ACTIVATION_ATTRIBUTES:
+        if key in parsed and not parsed[key].strip():
+            return f"{key} value is empty"
+    for verb in non_exec_verbs:
+        for req in verb_specs[verb].required_attrs:
+            if req not in parsed:
+                return f"{verb} fence requires {req} attribute"
+            if not parsed[req].strip():
+                return f"{req} value is empty"
+    return None
+
+
+def _parse_activation_attributes(
+    attr_tokens: list[str],
+    non_exec_verbs: list[str],
+    verb_specs: Mapping[str, FenceToolSpec],
+) -> tuple[dict[str, str], dict[str, bool], str | None]:
+    parsed: dict[str, str] = {}
+    empty_flags = {"append_out": False, "append_err": False}
+    for attr in attr_tokens:
+        key, value = attr.split("=", 1)
+        if key in parsed:
+            return parsed, empty_flags, "activation form repeats an attribute"
+        parsed[key] = value
+    if "persist" in parsed:
+        return (
+            parsed,
+            empty_flags,
+            "persist attribute is retired; use `write path=<dest> exec` to save and run a script",
+        )
+    if set(parsed) - _allowed_attributes():
+        return parsed, empty_flags, "activation form has unknown attributes"
+    req_error = _validate_required_attributes(parsed, non_exec_verbs, verb_specs)
+    if req_error is not None:
+        return parsed, empty_flags, req_error
+    append_flags, flag_error = _parse_append_flags(parsed)
+    return parsed, append_flags, flag_error
+
+
+def _resolve_exec_language(
+    language: str,
+    predicate: str,
+    parsed_attributes: Mapping[str, str],
+) -> tuple[str, str, str | None, str | None]:
+    """Return ``(canonical_language, effective_predicate, active_reason_override, error)``."""
+    canonical = _LANGUAGE_ALIASES.get(language)
+    toolset = parsed_attributes.get("toolset")
+    if canonical is None:
+        if toolset is None and parsed_attributes.get("runtime"):
+            return language, "explicit-runtime", "unregistered language with explicit runtime", None
+        return language, predicate, None, "language is not registered"
+    if canonical in {"yaml", "json"}:
+        if toolset not in {None, "toas"}:
+            return canonical, predicate, None, "toolset is not registered"
+        disallowed = sorted(set(parsed_attributes) - {"toolset"})
+        if disallowed:
+            return (
+                canonical,
+                predicate,
+                None,
+                f"structured {canonical} fence does not accept header attribute(s): {', '.join(disallowed)}",
+            )
+    return canonical, predicate, None, None
 
 
 def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
@@ -88,164 +262,59 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
 
     verb_tokens = [token.casefold() for token in tokens[1:] if "=" not in token]
     attr_tokens = [token for token in tokens[1:] if "=" in token]
-
-    has_exec = "exec" in verb_tokens
-    has_write = "write" in verb_tokens
-    has_replace = "replace" in verb_tokens
-
-    if not has_exec and not has_write and not has_replace:
+    verb_specs = _verb_specs()
+    known_verbs = set(verb_specs) | {"exec"}
+    matched_verbs = [verb for verb in verb_tokens if verb in known_verbs]
+    if not matched_verbs:
         return FenceActivation("inert", language, "none", "no activation marker")
 
-    if has_replace:
-        predicate = "explicit-replace"
-    elif has_write and has_exec:
-        predicate = "explicit-write-exec"
-    elif has_write:
-        predicate = "explicit-write"
+    has_exec = "exec" in matched_verbs
+    non_exec_verbs = [verb for verb in matched_verbs if verb != "exec"]
+    if non_exec_verbs:
+        primary = non_exec_verbs[0]
+        predicate = f"explicit-{primary}-exec" if (has_exec and verb_specs[primary].composable_with_exec) else f"explicit-{primary}"
     else:
         predicate = "explicit-exec"
 
-    if any(verb not in {"exec", "write", "replace"} for verb in verb_tokens):
-        return FenceActivation("unsupported", language, predicate, "activation form has extra tokens")
+    verb_error = _validate_verbs(verb_tokens, non_exec_verbs, has_exec, verb_specs)
+    if verb_error is not None:
+        return FenceActivation("unsupported", language, predicate, verb_error)
 
-    if len(verb_tokens) != len(set(verb_tokens)):
-        return FenceActivation("unsupported", language, predicate, "activation form repeats a verb")
+    parsed_attributes, append_flags, attr_error = _parse_activation_attributes(attr_tokens, non_exec_verbs, verb_specs)
+    if attr_error is not None:
+        return FenceActivation("unsupported", language, predicate, attr_error)
 
-    if has_replace and (has_exec or has_write):
-        return FenceActivation(
-            "unsupported",
-            language,
-            predicate,
-            "replace fence cannot be combined with write or exec",
-        )
-
-    parsed_attributes: dict[str, str] = {}
-    toolset = None
-    if attr_tokens:
-        for attr in attr_tokens:
-            key, value = attr.split("=", 1)
-            if key in parsed_attributes:
-                return FenceActivation("unsupported", language, predicate, "activation form repeats an attribute")
-            parsed_attributes[key] = value
-
-        if "persist" in parsed_attributes:
-            return FenceActivation(
-                "unsupported",
-                language,
-                predicate,
-                "persist attribute is retired; use `write path=<dest> exec` to save and run a script",
-            )
-
-        unknown_attributes = set(parsed_attributes) - _ALLOWED_ATTRIBUTES
-        if unknown_attributes:
-            return FenceActivation("unsupported", language, predicate, "activation form has unknown attributes")
-
-        toolset = parsed_attributes.get("toolset")
-        if "toolset" in parsed_attributes and not toolset:
-            return FenceActivation("unsupported", language, predicate, "toolset value is empty")
-
-    path_val = parsed_attributes.get("path")
-    if path_val is not None and not path_val.strip():
-        return FenceActivation("unsupported", language, predicate, "path value is empty")
-
-    if has_write and not path_val:
-        return FenceActivation("unsupported", language, predicate, "write fence requires path attribute")
-
-    if has_replace and not path_val:
-        return FenceActivation("unsupported", language, predicate, "replace fence requires path attribute")
-
-    search_val = parsed_attributes.get("search")
-    if "search" in parsed_attributes and (search_val is None or not search_val.strip()):
-        return FenceActivation("unsupported", language, predicate, "search value is empty")
-
-    stdin_val = parsed_attributes.get("stdin")
-    if "stdin" in parsed_attributes and (stdin_val is None or not stdin_val.strip()):
-        return FenceActivation("unsupported", language, predicate, "stdin value is empty")
-
-    out_val = parsed_attributes.get("out")
-    if "out" in parsed_attributes and (out_val is None or not out_val.strip()):
-        return FenceActivation("unsupported", language, predicate, "out value is empty")
-
-    err_val = parsed_attributes.get("err")
-    if "err" in parsed_attributes and (err_val is None or not err_val.strip()):
-        return FenceActivation("unsupported", language, predicate, "err value is empty")
-
-    append_out_val = False
-    if "append_out" in parsed_attributes:
-        if "out" not in parsed_attributes:
-            return FenceActivation("unsupported", language, predicate, "append_out requires out attribute")
-        raw_out = parsed_attributes["append_out"].casefold()
-        if raw_out not in {"true", "false"}:
-            return FenceActivation("unsupported", language, predicate, "append_out must be true or false")
-        append_out_val = raw_out == "true"
-
-    append_err_val = False
-    if "append_err" in parsed_attributes:
-        if "err" not in parsed_attributes:
-            return FenceActivation("unsupported", language, predicate, "append_err requires err attribute")
-        raw_err = parsed_attributes["append_err"].casefold()
-        if raw_err not in {"true", "false"}:
-            return FenceActivation("unsupported", language, predicate, "append_err must be true or false")
-        append_err_val = raw_err == "true"
-
-    canonical = _LANGUAGE_ALIASES.get(language)
+    reason_override = None
     if has_exec:
-        if canonical is None:
-            if toolset is None and parsed_attributes.get("runtime"):
-                return FenceActivation(
-                    "active",
-                    language,
-                    "explicit-runtime",
-                    "unregistered language with explicit runtime",
-                    path=path_val,
-                    ref=parsed_attributes.get("ref"),
-                    has_write=has_write,
-                    has_exec=True,
-                    stdin=stdin_val,
-                    out=out_val,
-                    err=err_val,
-                    append_out=append_out_val,
-                    append_err=append_err_val,
-                )
-            return FenceActivation("unsupported", language, predicate, "language is not registered")
-        if canonical in {"yaml", "json"}:
-            if toolset not in {None, "toas"}:
-                return FenceActivation("unsupported", canonical, predicate, "toolset is not registered")
-            disallowed = sorted(set(parsed_attributes) - {"toolset"})
-            if disallowed:
-                return FenceActivation(
-                    "unsupported",
-                    canonical,
-                    predicate,
-                    f"structured {canonical} fence does not accept header attribute(s): {', '.join(disallowed)}",
-                )
+        canonical, predicate, reason_override, lang_error = _resolve_exec_language(language, predicate, parsed_attributes)
+        if lang_error is not None:
+            return FenceActivation("unsupported", canonical, predicate, lang_error)
     else:
-        canonical = canonical or language
+        canonical = _LANGUAGE_ALIASES.get(language) or language
 
-    reason = (
-        "explicit replace marker"
-        if has_replace
-        else (
-            "explicit write and exec markers"
-            if (has_write and has_exec)
-            else ("explicit write marker" if has_write else "explicit exec marker")
-        )
-    )
+    if reason_override is not None:
+        reason = reason_override
+    elif non_exec_verbs and has_exec:
+        reason = f"explicit {non_exec_verbs[0]} and exec markers"
+    elif non_exec_verbs:
+        reason = f"explicit {non_exec_verbs[0]} marker"
+    else:
+        reason = "explicit exec marker"
+
+    toolset = parsed_attributes.get("toolset") or ("toas" if (has_exec and canonical in {"yaml", "json"}) else None)
     return FenceActivation(
         "active",
         canonical,
         predicate,
         reason,
-        toolset or ("toas" if canonical in {"yaml", "json"} else None),
-        path=path_val,
+        toolset=toolset,
+        path=parsed_attributes.get("path"),
         ref=parsed_attributes.get("ref"),
-        has_write=has_write,
-        has_exec=has_exec,
-        has_replace=has_replace,
-        search=search_val,
-        stdin=stdin_val,
-        out=out_val,
-        err=err_val,
-        append_out=append_out_val,
-        append_err=append_err_val,
+        verbs=frozenset(matched_verbs),
+        search=parsed_attributes.get("search"),
+        stdin=parsed_attributes.get("stdin"),
+        out=parsed_attributes.get("out"),
+        err=parsed_attributes.get("err"),
+        append_out=append_flags["append_out"],
+        append_err=append_flags["append_err"],
     )
