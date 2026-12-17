@@ -62,16 +62,7 @@ def _plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, object]:
 
 
 def _settings_with_stream_mode(settings: Settings, stream_mode: str) -> Settings:
-    return Settings(
-        llm_base_url=settings.llm_base_url,
-        llm_api_key=settings.llm_api_key,
-        llm_model=settings.llm_model,
-        llm_trace=settings.llm_trace,
-        llm_transport_mode=settings.llm_transport_mode,
-        llm_stream_mode=stream_mode,
-        llm_provider=settings.llm_provider,
-        llm_ca_file=settings.llm_ca_file,
-    )
+    return replace(settings, llm_stream_mode=stream_mode)
 
 
 @dataclass(frozen=True)

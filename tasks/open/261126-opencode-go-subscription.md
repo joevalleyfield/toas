@@ -39,19 +39,39 @@ doing session ids.
 
 ## Known Facts / Assumptions / Unknowns
 
-Facts:
+Facts (verified):
 - The source explicitly wants UA spoofing and session-id flexibility as
   features in their own right, not only as byproducts of Go support.
+- OpenCode Go docs (`opencode.ai/docs/console/go/#where-can-i-use-it`,
+  verified via web search 2026-12-17) specify the good-citizen contract for
+  coding-agent clients using `https://opencode.ai/inference/go`:
+  1. **Product-specific `User-Agent`**: Clients must identify themselves with
+     their own product-specific `User-Agent` (e.g. `toas/0.1.0`); generic
+     SDK/HTTP-library defaults (e.g. `OpenAI/Python ...`, `axios`, `curl`,
+     `bun-fetch`) or blank UAs are restricted/flagged.
+  2. **Mandatory session header (`x-opencode-session`)**: Every conversational
+     request must include a stable per-conversation session ID in
+     `x-opencode-session` (omitting it returns HTTP `400 MissingSessionID`).
+     (Already wired via [261216-continuation-id-and-kv-cache-affinity.md](261216-continuation-id-and-kv-cache-affinity.md)
+     and `provider_profiles.toml`.)
+  3. **Bearer authentication**: Standard `Authorization: Bearer <token>`
+     (keys prefixed `oc_sk_...`), already satisfied by `OpenAIDriver` via
+     `api_key_source`/`api_key_ref`.
+- `EndpointCatalogEntry` is at its Pylint `R0902` ceiling (13 attributes);
+  per-endpoint wire settings (`endpoint_profiles`, `continuation.carriers`,
+  `user_agents`) live under `LLMWirePolicy` without expanding
+  `EndpointCatalogEntry`.
 
 Assumptions:
-- "Good citizen" means conforming to OpenCode's documented requirements for
-  a Go subscription client; the doc link is the reference.
+- Live end-to-end authentication against a real OpenCode Go subscription
+  account has not been run in CI (no subscription key in test environment);
+  wire compliance (`Authorization: Bearer`, `User-Agent: toas/0.1.0`,
+  `x-opencode-session`) is verified against mock/loopback HTTP transports.
 
 Unknowns:
-- The exact auth/header/token contract OpenCode expects.
-- What UA spoofing must support (free string? per-provider? header-level?).
-- Which session-id strategies are wanted (stable, per-session, per-run,
-  derived, operator-supplied, etc.).
+- Whether OpenCode Go introduces additional rate-limit or usage-telemetry
+  headers beyond standard HTTP 429 / Bearer / `User-Agent` /
+  `x-opencode-session` in future console releases.
 
 ## Investigations
 
@@ -78,12 +98,26 @@ Unknowns:
 
 ## Evidence
 
-Inception exit criteria:
-- The OpenCode Go good-citizen contract is documented from the source docs.
-- The current fixed vs. configurable surface for UA and session-id is
-  mapped.
-- The task can be split into concrete follow-ons (auth / UA / session-id)
-  with a first slice scoped.
+Implemented (2026-12-17):
+- Added transport-wide `User-Agent` config & spoofing surface under
+  `LLMWirePolicy` (`llm.wire.user_agent`, `llm.wire.user_agents`, inline
+  `[[llm.endpoints]] user_agent`, and `TOAS_LLM_USER_AGENT` env fallback),
+  supporting arbitrary valid HTTP header strings (full spoofing), explicit
+  per-endpoint override, and explicit suppression (`""` / `"off"`) without
+  expanding `EndpointCatalogEntry` (`R0902` remains 13) or mutating
+  unconfigured endpoints.
+- Wired `Settings.llm_user_agent` into outbound HTTP headers for both
+  `OpenAIDriver` (streaming & non-streaming) and `GeminiRESTDriver`
+  (streaming & non-streaming), preserving native transport `User-Agent`
+  defaults when unset or suppressed.
+- Updated `[profiles.opencode-go]` in `src/toas/assets/config/provider_profiles.toml`
+  with `user_agent = "toas/0.1.0"` alongside `continuation_carriers = ["header:x-opencode-session"]`
+  and attributed profile-supplied `user_agent` in `/config show llm --sources`.
+- Verified end-to-end `/config show llm --sources` output with an endpoint
+  opting into `profile = "opencode-go"` showing
+  `llm.wire.user_agents.opencode = toas/0.1.0    [source=asset:provider_profiles.toml:opencode-go]`.
+- Added public-seam config, routing, and wire-header tests in
+  `tests/test_config_provider_profiles.py` and `tests/test_user_agent_transport.py`.
 
 ## Decisions
 
@@ -91,20 +125,21 @@ Inception exit criteria:
   session-id-strategy capabilities are recorded as open fronts because they
   are wanted independently of the subscription and likely have separate
   owners/slices.
+- 2026-12-17 (implementation): placed `user_agent` / `user_agents` on
+  `LLMWirePolicy` (and allowed inline `[[llm.endpoints]] user_agent` syntax
+  via `config_assets.py`) to keep `EndpointCatalogEntry` within its 13-field
+  `R0902` ceiling and keep `/config show --sources` attribution symmetric with
+  `continuation.carriers`.
 
 ## Open Fronts
 
-- Go-subscription auth/headers contract (needs the OpenCode docs read).
-- User-agent spoofing config interface.
-- Session-id strategy config interface.
+- Live-account smoke verification against an actual OpenCode Go subscription
+  endpoint (optional operator validation).
 
 ## Next Actions
 
-- Read the OpenCode Go subscription docs and extract the good-citizen
-  requirements into this task.
-- Map TOAS's current auth and session-id handling (fixed vs. configurable).
-- Split into follow-on slices (Go auth / UA config / session-id config) and
-  scope the first one; leave inception.
+- Close task during coordinator integration after verifying full suite and
+  ratchet update.
 
 ## Sources
 

@@ -381,7 +381,7 @@ def flatten_config(config: OperatorConfig) -> dict[str, object]:
                 result[f"{section}.{key}"] = value
         else:
             result[section] = values
-    result.update({"llm.wire.effort_mappings": config.llm.effort_mappings, "llm.wire.continuation.strategy": config.llm.continuation.strategy, "llm.wire.continuation.carriers": config.llm.continuation.carriers, **flatten_provider_profile_fields(config)})
+    result.update({"llm.wire.effort_mappings": config.llm.effort_mappings, "llm.wire.continuation.strategy": config.llm.continuation.strategy, "llm.wire.continuation.carriers": config.llm.continuation.carriers, "llm.wire.user_agent": config.llm.wire.user_agent, "llm.wire.user_agents": config.llm.wire.user_agents, **flatten_provider_profile_fields(config)})
     return result
 
 
@@ -394,7 +394,7 @@ def _nested_override(dotted_key: str, value: object) -> dict:
 
 
 _VALID_KEYS: frozenset[str] = config_parsing.build_valid_config_keys(OperatorConfig) | {
-    "shell.allowed", "llm.wire.effort_mappings", "llm.wire.continuation.strategy", "llm.wire.continuation.carriers",
+    "shell.allowed", "llm.wire.effort_mappings", "llm.wire.continuation.strategy", "llm.wire.continuation.carriers", "llm.wire.user_agent", "llm.wire.user_agents",
 }
 
 

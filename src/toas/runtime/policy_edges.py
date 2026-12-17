@@ -26,6 +26,7 @@ RUNTIME_SECRETS: dict[str, str] = {}
 _ENV_SOURCE_VARS: dict[str, str] = {
     "llm.base_url": "TOAS_LLM_BASE_URL",
     "llm.model": "TOAS_LLM_MODEL",
+    "llm.wire.user_agent": "TOAS_LLM_USER_AGENT",
     "generation.id_slot": "TOAS_LLM_ID_SLOT",
     "generation.cache_prompt": "TOAS_LLM_CACHE_PROMPT",
 }

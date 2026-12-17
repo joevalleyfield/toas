@@ -1,6 +1,7 @@
 from dataclasses import asdict
 
 from .config_assets import apply_provider_profiles_to_llm
+from .config_llm import merge_user_agents, validate_user_agent
 from .config_parsing import (
     ADVERTISEMENT_LANES,
     REASONING_ROUNDTRIP_MODES,
@@ -65,12 +66,16 @@ def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, cla
     )
 
     raw_in = _as_dict(nested_llm_input)
-    endpoint_profiles, base_carriers = apply_provider_profiles_to_llm(config, llm_values, raw_in)
+    endpoint_profiles, base_carriers, base_user_agents = apply_provider_profiles_to_llm(config, llm_values, raw_in)
     wire_in = _as_dict(raw_in.get("wire"))
     cont_in = _as_dict(wire_in.get("continuation")) or _as_dict(raw_in.get("continuation"))
     strategy_raw = cont_in.get(
         "strategy",
         _as_dict(_as_dict(llm_values.get("wire")).get("continuation")).get("strategy", config.llm.continuation.strategy),
+    )
+    user_agent_raw = wire_in.get(
+        "user_agent",
+        _as_dict(llm_values.get("wire")).get("user_agent", config.llm.wire.user_agent),
     )
     llm_values["wire"] = classes["LLMWirePolicy"](
         effort_mappings=merge_effort_mappings(
@@ -82,6 +87,8 @@ def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, cla
             carriers=merge_continuation_carriers(base_carriers, cont_in.get("carriers")),
         ),
         endpoint_profiles=endpoint_profiles,
+        user_agent=validate_user_agent(user_agent_raw, scope="llm.wire.user_agent"),
+        user_agents=merge_user_agents(base_user_agents, wire_in.get("user_agents")),
     )
     roundtrip = llm_values.get("reasoning_roundtrip", "off")
     if roundtrip not in REASONING_ROUNDTRIP_MODES:

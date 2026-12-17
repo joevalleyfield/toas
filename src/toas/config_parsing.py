@@ -277,14 +277,17 @@ def parse_config_value(
         "llm.wire",
         "llm.wire.effort_mappings",
         "llm.wire.continuation.carriers",
+        "llm.wire.user_agents",
         "backend.managed_local",
         "spill.profiles",
     }:
         raise ValueError(f"{dotted_key} cannot be set via /config set; edit toas.toml")
-    if dotted_key == "llm.wire.continuation.strategy":
+    if dotted_key in {"llm.wire.continuation.strategy", "llm.wire.user_agent"}:
+        from .config_llm import validate_user_agent
         from .runtime.continuation_affinity import validate_continuation_strategy
 
-        return validate_continuation_strategy(raw, scope=dotted_key)
+        parser = validate_user_agent if dotted_key == "llm.wire.user_agent" else validate_continuation_strategy
+        return parser(raw, scope=dotted_key)
     if dotted_key in {"shell.allowed", "shell.allowed_commands"}:
         commands_value = normalize_shell_grants(tuple(part.strip() for part in raw.split(",") if part.strip()))
         if not commands_value:

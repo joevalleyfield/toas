@@ -19,7 +19,8 @@ notes = "Azure OpenAI. Max 64 chars; hashed with initial prefix (~256-1024 token
 [profiles.opencode-go]
 provider = "openai"
 continuation_carriers = ["header:x-opencode-session"]
-notes = "OpenCode Go. Mandatory session header (missing returns HTTP 400 MissingSessionID); expects a stable opaque ID per conversation."
+user_agent = "toas/0.1.0"
+notes = "OpenCode Go. Coding-agent good-citizen profile: product-specific User-Agent (generic SDK UAs are restricted) plus mandatory x-opencode-session header (missing returns HTTP 400 MissingSessionID); Bearer token auth."
 
 [profiles.opencode-zen]
 provider = "openai"

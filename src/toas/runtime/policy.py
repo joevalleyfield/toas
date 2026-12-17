@@ -215,6 +215,7 @@ class PolicyResolver:
             llm_stream_mode=stream_mode,
             llm_provider=llm_provider,
             llm_ca_file=base.llm_ca_file,
+            llm_user_agent=config.llm.resolve_user_agent(fallback=base.llm_user_agent),
         )
         return ResolvedModelInvocationSettings(
             settings=settings,

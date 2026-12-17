@@ -51,11 +51,42 @@ class LLMContinuationPolicy:
     carriers: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
+def validate_user_agent(raw: object, *, scope: str = "llm.wire.user_agent") -> str:
+    """Validate an HTTP User-Agent string; empty or 'off' suppresses override."""
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise ValueError(f"{scope}: expected a string, got {raw!r}")
+    text = raw.strip()
+    if not text or text.lower() == "off":
+        return ""
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        raise ValueError(f"{scope}: user_agent must not contain control characters")
+    return text
+
+
+def merge_user_agents(base: dict[str, str], incoming: object) -> dict[str, str]:
+    """Merge per-endpoint User-Agent overrides, preserving explicit empty suppression."""
+    merged = dict(base)
+    if incoming is None:
+        return merged
+    if not isinstance(incoming, dict):
+        raise ValueError("llm.wire.user_agents: expected a table keyed by endpoint id")
+    for endpoint_id, raw_ua in incoming.items():
+        key = str(endpoint_id).strip()
+        if not key:
+            continue
+        merged[key] = validate_user_agent(raw_ua, scope=f"llm.wire.user_agents.{key}")
+    return merged
+
+
 @dataclass(frozen=True)
 class LLMWirePolicy:
     effort_mappings: EffortMappings = field(default_factory=dict)
     continuation: LLMContinuationPolicy = field(default_factory=LLMContinuationPolicy)
     endpoint_profiles: dict[str, str] = field(default_factory=dict)
+    user_agent: str = ""
+    user_agents: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -78,3 +109,11 @@ class LLMPolicy:
     @property
     def continuation(self) -> LLMContinuationPolicy:
         return self.wire.continuation
+
+    def resolve_user_agent(self, endpoint_id: str | None = None, *, fallback: str = "") -> str:
+        """Resolve effective User-Agent: endpoint override/suppression > global > fallback."""
+        if endpoint_id and endpoint_id in self.wire.user_agents:
+            return self.wire.user_agents[endpoint_id]
+        if self.wire.user_agent:
+            return self.wire.user_agent
+        return fallback

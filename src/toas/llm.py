@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol, cast
-from urllib import error
+from urllib import error, request
 
 from . import llm_gemini_wire
 
@@ -537,11 +537,15 @@ def _process_stream_chunk(
         acc.debug_reasoning_chunks_logged += 1
 
 
-def _apply_optional_openai_kwargs(request_kwargs: dict[str, Any], *, max_tokens: int | None, extra_headers: tuple[tuple[str, str], ...]) -> None:
+def _request_headers(settings: Settings) -> dict[str, str]:
+    return {**dict(settings.extra_headers), **({"User-Agent": settings.llm_user_agent} if settings.llm_user_agent else {})}
+
+
+def _apply_optional_openai_kwargs(request_kwargs: dict[str, Any], *, max_tokens: int | None, settings: Settings) -> None:
     if max_tokens is not None:
         request_kwargs["max_tokens"] = max_tokens
-    if extra_headers:
-        request_kwargs["extra_headers"] = dict(extra_headers)
+    if headers := _request_headers(settings):
+        request_kwargs["extra_headers"] = headers
 
 
 def _stream_backend_response(
@@ -602,7 +606,7 @@ def _stream_backend_response(
             "extra_body": stream_extra_body,
             "stream": True,
         }
-        _apply_optional_openai_kwargs(request_kwargs, max_tokens=max_tokens, extra_headers=settings.extra_headers)
+        _apply_optional_openai_kwargs(request_kwargs, max_tokens=max_tokens, settings=settings)
         if logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "[request] %s",
@@ -736,6 +740,7 @@ class Settings:
     llm_provider: str = "openai"
     llm_ca_file: str = ""
     extra_headers: tuple[tuple[str, str], ...] = ()
+    llm_user_agent: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -758,6 +763,7 @@ class Settings:
             llm_stream_mode=stream_mode,
             llm_provider=provider,
             llm_ca_file=os.getenv("TOAS_LLM_CA_FILE", "").strip(),
+            llm_user_agent=os.getenv("TOAS_LLM_USER_AGENT", "").strip(),
         )
 
 
@@ -1146,7 +1152,7 @@ class OpenAIDriver:
                 "messages": cast(Any, request_messages_payload),
                 "extra_body": extra_body,
             }
-            _apply_optional_openai_kwargs(request_kwargs, max_tokens=max_tokens, extra_headers=settings.extra_headers)
+            _apply_optional_openai_kwargs(request_kwargs, max_tokens=max_tokens, settings=settings)
             response = client.chat.completions.create(**_apply_debug_request_shape_probe(request_kwargs))
         except Exception as exc:
             raise classify_generation_error(exc) from exc
@@ -1196,9 +1202,6 @@ class GeminiRESTDriver:
         on_prompt_progress: Callable[[PromptProgress], None] | None = None,
         on_stream_open: Callable[[Callable[[], None]], None] | None = None,
     ) -> BackendResponse:
-        import json
-        from urllib import error, request
-
         base_url = settings.llm_base_url.rstrip("/")
         if base_url == "http://localhost:8080/v1" or not base_url:
             base_url = "https://generativelanguage.googleapis.com"
@@ -1253,10 +1256,7 @@ class GeminiRESTDriver:
                 elif k not in incompatible_keys:
                     gen_config[k] = v
 
-        headers = {
-            **dict(settings.extra_headers),
-            "Content-Type": "application/json",
-        }
+        headers = {**_request_headers(settings), "Content-Type": "application/json"}
         if api_key and api_key != "not-needed":
             headers["x-goog-api-key"] = api_key
 

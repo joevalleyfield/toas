@@ -276,6 +276,7 @@ def _resolve_endpoint_route(
         llm_api_key=endpoint_api_key, llm_model=endpoint_model, llm_trace=base_settings.llm_trace,
         llm_transport_mode=endpoint_generation.transport_mode, llm_stream_mode=base_settings.llm_stream_mode,
         llm_provider=endpoint_entry.provider or base_settings.llm_provider, llm_ca_file=base_settings.llm_ca_file,
+        llm_user_agent=operator_config.llm.resolve_user_agent(endpoint_id, fallback=base_settings.llm_user_agent),
     )
     return _ResolvedRoute(
         selected_settings=selected_settings, selected_model_source=f"endpoint:{endpoint_id}:{endpoint_model_source}",

@@ -133,6 +133,7 @@ def resolve_target_invocation(
             llm_stream_mode=base_settings.llm_stream_mode,
             llm_provider=endpoint.provider or base_settings.llm_provider,
             llm_ca_file=base_settings.llm_ca_file,
+            llm_user_agent=config.llm.resolve_user_agent(endpoint.id, fallback=base_settings.llm_user_agent),
         )
         endpoint_source = f"target:{target.id}/endpoint:{endpoint.id}"
         api_key_source = f"endpoint:{endpoint.id}:{endpoint.api_key_source}:{endpoint.api_key_ref}"

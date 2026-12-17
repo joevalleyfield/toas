@@ -24,25 +24,26 @@ from toas.runtime.step_context_runtime import flatten_nested_config
 def test_packaged_provider_profiles_cover_verified_wire_knowledge():
     profiles = load_provider_profiles()
     expected = {
-        "openai": ("openai", ("body:prompt_cache_key",), {}),
-        "azure-openai": ("openai", ("body:prompt_cache_key",), {}),
-        "opencode-go": ("openai", ("header:x-opencode-session",), {}),
-        "opencode-zen": ("openai", ("header:x-opencode-session",), {}),
-        "openrouter": ("openai", ("header:x-session-id",), {}),
-        "fireworks": ("openai", ("header:x-session-affinity",), {}),
-        "xai": ("openai", ("header:x-grok-conv-id",), {}),
-        "vllm": ("openai", ("header:x-session-id",), {}),
-        "sglang": ("openai", ("body:session_id",), {}),
-        "llama-cpp": ("openai", (), {"cache_prompt": True}),
-        "gemini-direct": ("gemini-rest", (), {}),
-        "gemini-proxy": ("gemini-rest", ("header:x-session-affinity",), {}),
+        "openai": ("openai", ("body:prompt_cache_key",), "", {}),
+        "azure-openai": ("openai", ("body:prompt_cache_key",), "", {}),
+        "opencode-go": ("openai", ("header:x-opencode-session",), "toas/0.1.0", {}),
+        "opencode-zen": ("openai", ("header:x-opencode-session",), "", {}),
+        "openrouter": ("openai", ("header:x-session-id",), "", {}),
+        "fireworks": ("openai", ("header:x-session-affinity",), "", {}),
+        "xai": ("openai", ("header:x-grok-conv-id",), "", {}),
+        "vllm": ("openai", ("header:x-session-id",), "", {}),
+        "sglang": ("openai", ("body:session_id",), "", {}),
+        "llama-cpp": ("openai", (), "", {"cache_prompt": True}),
+        "gemini-direct": ("gemini-rest", (), "", {}),
+        "gemini-proxy": ("gemini-rest", ("header:x-session-affinity",), "", {}),
     }
     assert set(profiles) == set(expected)
-    for name, (provider, carriers, generation) in expected.items():
+    for name, (provider, carriers, user_agent, generation) in expected.items():
         prof = profiles[name]
         assert prof.name == name
         assert prof.provider == provider
         assert prof.continuation_carriers == carriers
+        assert prof.user_agent == user_agent
         assert prof.generation == generation
         assert prof.notes
 
@@ -334,3 +335,74 @@ profile = "llama-cpp"
         "llm.endpoints.local.generation.cache_prompt = True    "
         "[source=asset:provider_profiles.toml:llama-cpp]"
     ) in rendered
+
+
+def test_opencode_go_profile_user_agent_precedence_and_sources(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setenv("TOAS_SYSTEM_CONFIG", str(tmp_path / "no-system.toml"))
+    monkeypatch.delenv("TOAS_CONFIG_OVERRIDE", raising=False)
+    monkeypatch.delenv("TOAS_LLM_USER_AGENT", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    cfg_path = tmp_path / "toas.toml"
+    cfg_path.write_text(
+        """
+[llm.wire]
+user_agent = "global-agent/1.0"
+
+[[llm.endpoints]]
+id = "go"
+base_url = "https://opencode.ai/inference/go/openai/v1"
+profile = "opencode-go"
+
+[[llm.endpoints]]
+id = "go-inline"
+base_url = "https://opencode.ai/inference/go/openai/v1"
+profile = "opencode-go"
+user_agent = "custom-harness/2.0"
+
+[[llm.endpoints]]
+id = "go-suppressed"
+base_url = "https://opencode.ai/inference/go/openai/v1"
+profile = "opencode-go"
+user_agent = "off"
+
+[[llm.endpoints]]
+id = "plain"
+base_url = "https://plain.example/v1"
+""",
+        encoding="utf-8",
+    )
+    cfg = config_from_file(cfg_path)
+    assert cfg.llm.resolve_user_agent("go") == "toas/0.1.0"
+    assert cfg.llm.resolve_user_agent("go-inline") == "custom-harness/2.0"
+    assert cfg.llm.resolve_user_agent("go-suppressed") == ""
+    assert cfg.llm.resolve_user_agent("plain") == "global-agent/1.0"
+    assert cfg.llm.continuation.carriers["go"] == ("header:x-opencode-session",)
+
+    # Switching away from opencode-go drops its stale profile user_agent cleanly.
+    switched = apply_overrides(
+        cfg,
+        {"llm": {"endpoints": [{"id": "go", "base_url": "https://api.fireworks.ai/v1", "profile": "fireworks"}]}},
+    )
+    assert "go" not in switched.llm.wire.user_agents
+    assert switched.llm.resolve_user_agent("go") == "global-agent/1.0"
+
+    # End-to-end `/config show llm --sources` attribution.
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir(parents=True)
+    session.write_text("## TOAS:USER\n/config show llm --sources\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["toas", "step"])
+    cli_main()
+    rendered = capsys.readouterr().out
+    resolved_cfg = cfg_path.resolve()
+    assert f"llm.wire.user_agent = global-agent/1.0    [source={resolved_cfg}]" in rendered
+    assert "llm.wire.user_agents.go = toas/0.1.0    [source=asset:provider_profiles.toml:opencode-go]" in rendered
+    assert f"llm.wire.user_agents.go-inline = custom-harness/2.0    [source={resolved_cfg}]" in rendered
+    assert f"llm.wire.user_agents.go-suppressed =     [source={resolved_cfg}]" in rendered
+    assert "llm.wire.user_agents = " in rendered
+    assert "[source=asset:provider_profiles.toml:opencode-go]" in rendered
