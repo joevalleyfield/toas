@@ -6,7 +6,7 @@ Legacy index:
 keywords: docs, exploration, inception, research, projection, transcript, orchestration, queue, boundaries
 
 Parent: `260614-architecture-follow-through-coordination`
-Related: `561`; `260509-multi-operator-orchestration`; `260524-exploratory-work-representation-model`; `260626-events-jsonl-multiplicity-and-merge-provenance`
+Related: `261204-skill-delegated-isolated-inference`; `561`; `260509-multi-operator-orchestration`; `260524-exploratory-work-representation-model`; `260626-events-jsonl-multiplicity-and-merge-provenance`
 
 # Transcript Parallelism Design Pressures
 
@@ -215,3 +215,14 @@ its status. Actual CLI output showed the live track's required action
 alongside the completed local track's evidence, then grouped the two
 outcomes at review. References remain the values the operator supplied
 in the declaration.
+
+
+## Shared-journal capacity decision (2026-12-17)
+
+The operator considers shared-journal storage sufficient for foreseeable
+parallel work. The [contention experiment](../closed/260626-events-jsonl-multiplicity-and-merge-provenance.md#shared-journal-contention-and-write-volume-2026-12-17)
+sustained 255 message writes/s with eight continuously writing processes on
+a ~4 MB hot journal; p95 journal-lock wait was 29.51 ms. The operator expects
+effective backlog decomposition to limit concurrent lanes before this
+storage capacity becomes material. Proceed with coordination and delegation
+over shared history without making journal merging a prerequisite.

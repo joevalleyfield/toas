@@ -3,10 +3,10 @@ FKA:
 AKA: events.jsonl multiplicity; lcp primacy; rebound provenance; mergeable journals
 Legacy index:
 
-keywords: docs, exploration, inception, research, graph, transcript, projection, boundaries, provenance
+keywords: docs, exploration, historical, research, graph, transcript, projection, boundaries, provenance
 
 Parent: `260614-architecture-follow-through-coordination`
-Related: `260626-transcript-parallelism-design-pressures`; `260509-multi-operator-orchestration`
+Related: `261204-skill-delegated-isolated-inference`; `260626-transcript-parallelism-design-pressures`; `260509-multi-operator-orchestration`
 
 # Events.jsonl Multiplicity And Merge Provenance
 
@@ -321,3 +321,82 @@ provenance only if real evidence demands it.
 The storage-layout angle is part of the same pressure, but it should still be
 framed as durable-state ownership and recoverability work rather than as an
 excuse to loosen transcript or message-tree invariants.
+
+
+## Shared-journal contention and write volume (2026-12-17)
+
+Operator concern: concurrent TOAS workers may contend on the hot journal;
+independent journals could defer reconciliation until activity subsides. SSD
+endurance is a second design constraint. Workspace and journal isolation are
+independent choices.
+
+Verified code and closed-task contracts: ordinary message persistence reads
+only the hot file and serializes journal and index appends. Default history,
+heads, transcript and model-input queries are hot-first. Explicit source or
+logical-history inspection, including reasoning retrieval, can read sealed
+segments. Rollover renames the old hot file, writes active-branch carryover
+records and rebuilds indexes. The default 4 MB rotation target is soft and may
+grow with carryover or context. Cold segments are normally inactive, but the
+carried active lineage remains a source of read and write costs.
+
+A bounded macOS microbenchmark used the actual `graph.write_message_events`
+entry point with seeded hot journals at 246,032 and 3,946,758 bytes, 1/4/8
+separate processes, explicit sibling parentage, 12 back-to-back ~2 KB
+assistant-message writes per process, and a barrier before timed writes. A
+lock wrapper measured time entering and holding the real journal lock. Private
+journals each received a physical copy of the same seed and a rebuilt index.
+All worker tips were present after execution.
+
+| Hot seed | Workers | Shared writes/s | Private writes/s | Shared lock wait p95 | Private lock wait p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.25 MB | 1 | 1741 | 1513 | 0.06 ms | 0.07 ms |
+| 0.25 MB | 4 | 1592 | 5204 | 2.20 ms | 0.30 ms |
+| 0.25 MB | 8 | 1354 | 5645 | 6.05 ms | 0.34 ms |
+| 3.95 MB | 1 | 262 | 250 | 0.09 ms | 0.09 ms |
+| 3.95 MB | 4 | 240 | 891 | 13.34 ms | 0.23 ms |
+| 3.95 MB | 8 | 255 | 1208 | 29.51 ms | 0.42 ms |
+
+At eight workers and the large seed, both strategies appended exactly 218,320
+journal bytes and 8,064 index bytes; private setup copied 31,574,064 journal
+bytes versus 3,946,758 for the shared fixture, and rebuilt 624,960 versus
+78,120 index bytes. These are logical file bytes, excluding index metadata,
+filesystem amplification and physical NAND writes. Setup and merge were not
+timed; no rollover, inference, tool execution, or full-step persistence was
+included. The single run is an intentionally saturated storage microbenchmark,
+not a realistic workload or an estimate of SSD lifetime.
+
+Operator decision (2026-12-17): shared-journal storage is sufficient for the
+foreseeable future. The observed 255 writes/s and 29.51 ms p95 lock wait
+with eight continuously writing processes on a ~4 MB hot journal exceed
+the expected practical demand of independent work lanes in a codebase.
+The practical concurrency ceiling is an operator judgment; the measurements
+above verify the storage behavior at the tested load.
+
+Contended shared storage therefore does not block concurrent delegation.
+No further contention experiment or journal-merging implementation is planned
+for this use case. Reopen the storage question only on an observed
+representative bottleneck or a distinct history-import requirement. Separate
+journals and merge provenance remain a conditional design option.
+
+
+## Closure (2026-12-17)
+
+The storage foundation has shipped through
+`260627-segmented-event-journal-storage-contract`,
+`260627-graph-segmented-read-query-hardening`,
+`260627-segmented-event-index-and-lookup-hardening`,
+`260627-split-storage-rebuild-and-projection-parity`,
+`260627-event-log-fsck-contract`,
+`260627-history-surface-corruption-semantics`,
+`260627-fail-closed-history-query-hardening`, and
+`260804-automatic-hot-journal-rollover`.
+
+The remaining proposed rebound/merge-provenance slice is explicitly deferred
+by the operator's shared-journal capacity decision. No merge contract is needed
+for foreseeable worker concurrency. Preserve this task as the design and
+experiment record; open a new bounded task if actual history import or
+contention warrants it.
+
+## Release Note
+
+none

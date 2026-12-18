@@ -5,7 +5,7 @@ Legacy index:
 
 keywords: active, feature, skills, delegation, inference-worker, context-isolation, permissions, handoff
 
-Related: `261106-standard-agent-skills-integration`; `261106-skill-specialization-and-script-distillation`; `260509-multi-operator-orchestration`
+Related: `261106-standard-agent-skills-integration`; `261106-skill-specialization-and-script-distillation`; `260509-multi-operator-orchestration`; `260626-transcript-parallelism-design-pressures`; `260626-events-jsonl-multiplicity-and-merge-provenance`
 
 # Skill-delegated isolated inference worker
 
@@ -129,7 +129,26 @@ or exposing uncurated parent-thread context.
   - `src/toas/runtime/delegated_skill_worker.py`: added append-only LF JSONL trace persistence under `.toas/delegations/<run_id>.jsonl` (`_TraceWriter`, `_resolve_trace_writer`, `DelegationPolicy.persist_trace`, `DelegatedWorkerResult.trace_path`), auto-enabled when `.toas/` exists and explicitly toggleable via `persist_trace`, recording `start`, per-turn `turn` (bounded request summary, response, tool outcomes/errors), and terminal `handoff` without touching parent `events.jsonl` or `session.md`.
   - `src/toas/assets/help/delegate_skill.yaml` & `src/toas/tools_cluster/capability_help_ops.py`: added packaged `delegate_skill` help asset documenting the delegation contract, read-only tool ceiling, context packet schema, budget/terminal states, and `run_id`/`trace_path` handoff; converted `tool_summary` and static tool detail branches to lookup tables (resolving 5 Pylint metric baseline entries).
   - Tests & verification: added public-seam tests in `tests/test_delegated_skill_worker.py` and `tests/test_tools_capability_help_ops.py` (100.00% coverage across both touched modules, 479/479 statements; 241 tests passing across skill/tool/help suites; `ruff` and `mypy` clean; end-to-end rendered `tool_result`, `.toas/delegations/<run_id>.jsonl`, and `capability_help("delegate_skill")` inspected).
-- [ ] Slice 3 follow-on: write-capable delegation isolation (scoped path writes or `jj` worktree handoff) and `config.py` policy reducer integration.
+- [ ] Slice 3 follow-on: write-capable delegation in current and isolated workspaces, with effective policy integration and explicit artifact handoff.
+
+## Workspace mode decision (2026-12-17)
+
+Operator-confirmed: support both shared current-workspace execution for routine
+work such as recording a task, and isolated workspace execution when the work
+warrants it. Workspace isolation and inference/context isolation are independent
+choices. Both modes retain the requirements for explicit authority, narrowed
+permissions, bounded execution, and a durable handoff. The choice of workspace
+mode belongs to the contract for the delegated work.
+
+The June 26 architecture tasks capture the broader coordination and history
+problem behind this feature. See
+`260626-transcript-parallelism-design-pressures` for bounded child work and
+coordinator visibility, and `260626-events-jsonl-multiplicity-and-merge-provenance`
+for separately durable histories and provenance. The current delegated worker
+already returns a bounded result and optional trace reference; a workspace
+handoff does not by itself require merging worker message histories. Revisit
+journal integration when a concrete worker continuation or history-import
+workflow calls for it.
 
 ## Out of Scope
 
