@@ -133,6 +133,25 @@ In-transcript operator commands: `/prompt <ref>` (shortcuts: `default`,
 `/concept-graph`, `/replay`, `/extract`, `/lens`, and `/help`. See
 [docs/compaction-projections.md](docs/compaction-projections.md).
 
+### Delegate a Bounded Skill Task
+
+Step an ordinary callable plan to run a skill in an isolated inference context:
+
+```yaml
+operation: delegate_skill
+arguments:
+  name: record-task
+  task: Record the agreed implementation task.
+  write_enabled: true
+  allowed_tools: [read_file, exec]
+```
+
+The worker honors parent and skill permissions, including the executable
+grant required by the task-recording script. Set `workspace` to an existing
+parent-authorized scratch workspace for isolated edits. Inspect the returned
+workspace, artifact paths, and trace before integrating the result. See the
+[delegation reference](docs/capabilities.md).
+
 ### Structured State Episodes (Tech Preview)
 
 Enter a state-shaped episode from a `## TOAS:USER` turn with `/state`, approve

@@ -113,8 +113,12 @@ or exposing uncurated parent-thread context.
 3. **D3. Worker trace persistence (`decided` — updated in Slice 2)**:
    - Each run gets a unique `run_id` (`dsw_<12 hex>`) and returns a compact structured `tool_result` handoff (`status`, `summary`, `outputs`, `turns_used`, `allowed_tools`, `diagnostics`, and optional `trace_path`).
    - Internal worker turns stay out of parent `events.jsonl` and `session.md`. When `.toas/` is present (or when `persist_trace=True` is passed explicitly; suppressible with `persist_trace=False`), an append-only LF JSONL trace is persisted at `.toas/delegations/<run_id>.jsonl` recording `start`, per-turn `turn` (request summary, response, tool outcomes/errors), and terminal `handoff`, referenced by `trace_path` + `run_id` in the returned `tool_result`.
-4. **D4. Write isolation (`decided` — Slice 1)**:
-   - Slice 1 defaults to read-only: the hard ceiling is `READ_ONLY_DELEGATION_TOOLS = {"read_file", "search", "find", "get_structure", "code_survey"}`, monotonically narrowed by `parent_allowed_tools`, `skill.delegation.allowed_tools`, and caller `allowed_tools`. Disallowed tools are stripped at policy resolution and rejected without execution if emitted by the worker model. Write-capable delegation (scoped path writes or `jj` scratch worktrees) is deferred to Slice 2.
+4. **D4. Write isolation (`decided` — Slice 3c)**:
+   - Read-only remains the default. `write_enabled: true` with explicit
+     `allowed_tools` expands the ceiling to file-edit tools and `exec`, narrowed
+     by effective parent policy, skill metadata, and caller selection. An
+     operator-provisioned authorized workspace may be selected for isolated
+     edits. The handoff identifies where the worker wrote artifacts.
 
 ## Progress & Slice 1 Implementation (2026-12-17)
 
