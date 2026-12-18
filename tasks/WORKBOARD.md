@@ -7,24 +7,23 @@
 
 ### Current focus — 2026-12-17
 
-- **Single-turn offline resume status (verified & closed).** Fixed
-  `step_bounded` in `src/toas/operator_api.py` so `--max-turns 1` enters the
-  bounded loop instead of bypassing via `step_once`, returning
-  `stop_reason="turn_limit"` instead of `None`. `toas offline run --max-turns 1`
-  and `toas offline resume BLOCK_ID --reply allow --max-turns 1` now exit `0`
-  with `turn_limit` while preserving error (`1`) and permission block (`2`)
-  exits. Closed [the offline runner](closed/261126-toas-offline-runner.md);
-  external messaging and prose-based continuation remain contingent on a named
-  receiver or a concrete operator workload.
-- **Next focus.** Audit partially shipped open arcs for remaining concrete
-  gaps or closure—starting with
+- **Body-marker fence activation (verified & closed).** Plain single-token
+  `<language>` fences (` ```bash `, ` ```python `, ` ```json `, ` ```yaml `,
+  ` ```rust `, ` ```sql `) now activate via a leading `# toas: ...`,
+  `// toas: ...`, or `-- toas: ...` line (or line 2 after a `#!` shebang)
+  through the shared `fence_activation.py` pipeline, stripping only the marker
+  line while keeping `inert`, `toas-output`, and passive metadata (`block_id=`,
+  `source=`, `search`) inert and failing closed on header+body conflicts.
+  Closed [body-marker fence activation](closed/261217-body-marker-fence-activation.md).
+- **Next focus.** Settle [attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md)
+  under the closed fence-lane arc, and continue auditing partially shipped open
+  arcs for remaining concrete gaps or closure—starting with
   [inline transcript subchannels](open/261205-inline-transcript-subchannels.md),
   [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md),
-  and [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md)—before
-  promoting the next bounded slice.
-- **Release review.** `0.0.8.0` is current (`0d` since tag). Below scheduling
-  thresholds; design debt (`405.06`) is below the next release ceiling
-  (`437.97`).
+  and [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md).
+- **Release review.** `0.0.8.0` is current (`0d` since tag; 28 commits, 10
+  feat/fix, 11 closed tasks). Below scheduling thresholds; design debt (`403.53`)
+  is below the next release ceiling (`437.97`).
 
 ### Queue reading
 
