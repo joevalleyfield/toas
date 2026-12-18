@@ -7,32 +7,27 @@
 
 ### Current focus — 2026-12-18
 
-- **Inline transcript subchannels (reconciled & closed).** Integrated the
-  verified closure and `README.md` subchannel workflow note from
-  `toas-pm-cycle-261217-subchannels` onto the primary line (`1db65005`) and
-  retired the local bookmark. See
-  [inline transcript subchannels](closed/261205-inline-transcript-subchannels.md).
-- **Fenced `shell_script` offline recovery (fixed, `fac21e0c`).** Fixed
-  `src/toas/runtime/step_runtime.py` (`_append_plan_recovery_consequence`) so
-  nonzero-exit `shell_script` (`bash exec` / `# toas: exec`) results mark
-  `_completed_command_failure = True` and feed back to the model under
-  `runtime.command_error_recovery` in `step_bounded`, `toas step N --offline`,
-  and `toas offline run`. Keeps
-  [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md)
-  open for its remaining Open Fronts (multi-failure `continue_on_error`,
-  additional failure classes).
-- **Next focus.** Triage or integrate local bookmark
-  `toas-pm-cycle-261217-delegation-policy`
-  ([skill-delegated isolated inference](open/261204-skill-delegated-isolated-inference.md)
-  Slice 3a), keep
+- **Delegated skill route and policy (reconciled, `eaf8e8c6`).** Active
+  workspace/session model routing, explicit parent hidden-tool narrowing and
+  skill eligibility now reach the read-only worker. Full gate passed, including
+  5,294 tests and 100% statement coverage. See
+  [skill-delegated isolated inference](open/261204-skill-delegated-isolated-inference.md).
+- **Next focus — delegation history access.** Verified a delegated worker can
+  retrieve the active custom transcript via an alias and recursive search.
+  Initial inference isolation holds, but later requests contain parent text.
+  Fix the effective read boundary before write-capable delegation; the
+  [reproduction and acceptance](open/261204-skill-delegated-isolated-inference.md#verified-remaining-history-access-gap-2026-12-18)
+  are recorded in the owning task. Decided (cycle) to preserve the verified
+  routing and policy slice while keeping the history exclusion obligation open.
+- **Other evidence-driven work.** Keep
   [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  (verified for operator-confirmed claims) conditional on a concrete trace
-  where assistant prose drops a model hypothesis, and settle the automatic
-  attribution contract on
+  conditional on a concrete trace where assistant prose loses a useful model
+  hypothesis. The automatic attribution contract remains an operator decision in
   [attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md).
-- **Release review.** `0.0.8.0` is current (`1d` since tag; 33 commits, 11
-  feat/fix, 12 closed tasks). Below scheduling thresholds; design debt
-  (`403.46`) is below the next release ceiling (`437.97`).
+  [Offline recovery](open/261127-continue-on-error-in-multistep-offline.md)
+  remains open for multiple failures and additional failure classes.
+- **Release review.** `0.0.8.0` is current (`1d` since tag, below scheduling
+  thresholds); design debt (`403.45`) is below the next release ceiling (`437.97`).
 
 ### Queue reading
 
