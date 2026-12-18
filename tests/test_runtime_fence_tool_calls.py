@@ -256,3 +256,65 @@ def test_extract_all_fence_plans_matches_per_lane_parsers_and_preserves_order():
     assert extract_fence_plans(transcript, "write") == [(all_plans[2][0], all_plans[2][1])]
     assert extract_fence_plans(transcript, "json") == [(all_plans[3][0], all_plans[3][1])]
     assert extract_fence_plans(transcript, "python") == []
+
+
+def test_body_marker_specimens_and_proxy_stripped_info_parity(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "seed.sh").write_text("echo from_seed\n", encoding="utf-8")
+
+    # Simulate an intermediary/renderer-friendly form where info-string tokens after language live in the body marker.
+    transcript = (
+        "```python search\n"
+        "old = 1\n"
+        "```\n"
+        "```python\n"
+        "# toas: replace path=app.py match_mode=strict\n"
+        "old = 2\n"
+        "```\n\n"
+        "```bash\n"
+        "# toas: exec timeout_s=15\n"
+        "$ echo one\n"
+        "$ echo two\n"
+        "```\n\n"
+        "```bash\n"
+        "#!/usr/bin/env bash\n"
+        "# toas: exec cwd=sub\n"
+        "echo shebang\n"
+        "```\n\n"
+        "```rust\n"
+        "// toas: write path=src/main.rs\r\n"
+        "fn main() {}\r\n"
+        "```\n\n"
+        "```python\n"
+        "# toas: write path=scripts/gen.py exec cwd=scripts\n"
+        "print(42)\n"
+        "```\n\n"
+        "```bash\n"
+        "# toas: exec ref=seed.sh\n"
+        "```\n\n"
+        "```python block_id=ib_read1\n"
+        "# toas: exec\n"
+        "print('must stay inert')\n"
+        "```\n"
+    )
+    fences = scan_markdown_fences(transcript)
+    all_plans = extract_all_fence_plans(transcript)
+    assert len(all_plans) == 6
+    assert all_plans[0][0] == [
+        {"tool_name": "replace_block", "args": {"path": "app.py", "match_mode": "strict", "search_block": "old = 1\n", "replacement_block": "old = 2\n"}}
+    ]
+    assert all_plans[1][0] == [{"tool_name": "shell_script", "args": {"script": "echo one\necho two", "timeout_s": 15}}]
+    assert all_plans[2][0] == [{"tool_name": "shell_script", "args": {"script": "#!/usr/bin/env bash\necho shebang", "cwd": "sub"}}]
+    assert all_plans[3][0] == [{"tool_name": "write_file", "args": {"path": "src/main.rs", "content": "fn main() {}\r\n"}}]
+    assert all_plans[4][0] == [
+        {"tool_name": "write_file", "args": {"path": "scripts/gen.py", "content": "print(42)\n"}},
+        {"tool_name": "python_script", "args": {"path": "scripts/gen.py", "cwd": "scripts"}},
+    ]
+    assert all_plans[5][0] == [{"tool_name": "shell_script", "args": {"script": "echo from_seed"}}]
+
+    # Parity with per-lane parsers and inert block_id safety
+    assert parse_replace_fence(fences[1], content=transcript) == all_plans[0][0]
+    assert parse_script_exec_fence(fences[2], content=transcript, lane="bash") == all_plans[1][0]
+    assert parse_write_fence(fences[4], content=transcript) == all_plans[3][0]
+    assert parse_fence_plan(fences[-1], content=transcript) is None
+    assert diagnose_executable_fence(fences[1], classify_fence_activation(fences[1]), content=transcript) is None

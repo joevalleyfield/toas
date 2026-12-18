@@ -17,6 +17,8 @@ from .fence_activation import (
     FenceActivation,
     FenceToolSpec,
     classify_fence_activation,
+    resolve_fence_activation_tokens,
+    resolve_fence_body_text,
 )
 from .markdown_fence import MarkdownFence, scan_markdown_fences
 from .toolset_fence_lanes import is_toolset_fence, parse_toolset_fence_plan
@@ -220,7 +222,7 @@ def parse_fence_header_tokens(
     instructions: dict[str, Any] = {}
     warnings: list[str] = []
 
-    for token in fence.info_tokens[1:]:
+    for token in resolve_fence_activation_tokens(fence):
         key, sep, value = token.partition("=")
         if not sep or key in _ACTIVATION_ATTRIBUTES:
             continue
@@ -431,20 +433,19 @@ def _resolve_fence_body(
     spec: FenceToolSpec,
     activation: FenceActivation,
 ) -> str | None:
+    effective_body = resolve_fence_body_text(fence)
     if spec.body_mode == "raw":
-        body = fence.body
+        body = effective_body
         if not body.strip() and activation.ref:
             return _resolve_fence_script_ref(activation.ref)
         return body
-    script = fence.body.rstrip("\r\n")
-    nonempty = [line for line in fence.body.splitlines() if line.strip()]
+    script = effective_body.rstrip("\r\n")
+    nonempty = [line for line in effective_body.splitlines() if line.strip()]
     if spec.body_mode == "bash_script" and nonempty and all(line.lstrip().startswith("$ ") for line in nonempty):
         script = "\n".join(line.lstrip()[2:] for line in nonempty)
     if not script.strip():
         resolved = _resolve_fence_script_ref(activation.ref) if activation.ref else None
-        if resolved is None or not resolved.strip():
-            return None
-        return resolved.rstrip("\r\n")
+        return resolved.rstrip("\r\n") if resolved and resolved.strip() else None
     return script
 
 
@@ -554,12 +555,7 @@ def parse_script_exec_fence(
 
 def parse_json_exec_fence(fence: MarkdownFence) -> list[dict[str, Any]] | None:
     activation = classify_fence_activation(fence)
-    if (
-        activation.status != "active"
-        or activation.language != "json"
-        or not activation.has_exec
-        or activation.has_write
-    ):
+    if activation.status != "active" or activation.language != "json" or not activation.has_exec or activation.has_write:
         return None
     plan, _ = parse_toolset_fence_plan(fence, activation)
     return plan

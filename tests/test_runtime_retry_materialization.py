@@ -65,3 +65,18 @@ def test_fence_timeout_materialization_refuses_when_validation_loses_the_fence(m
     )
 
     assert materialize_executable_fence_timeout(content=source, opening_offset=0, timeout_s=30).content is None
+
+
+def test_fence_timeout_materialization_patches_body_marker_and_preserves_plain_header():
+    crlf_source = '```python\r\n# toas: exec runtime="uv run python"\r\nprint("hello")\r\n```\r\n'
+    crlf_result = materialize_executable_fence_timeout(content=crlf_source, opening_offset=0, timeout_s=30)
+    assert crlf_result.reason is None
+    assert crlf_result.content == '```python\r\n# toas: exec runtime="uv run python" timeout_s=30\r\nprint("hello")\r\n```\r\n'
+
+    shebang_existing = "```python\n#!/usr/bin/env python3\n# toas: exec timeout_s='5' runtime=python\nprint('hello')\n```"
+    shebang_result = materialize_executable_fence_timeout(content=shebang_existing, opening_offset=0, timeout_s=30)
+    assert shebang_result.reason is None
+    assert shebang_result.content == "```python\n#!/usr/bin/env python3\n# toas: exec timeout_s='30' runtime=python\nprint('hello')\n```"
+
+    conflict = "```python exec\n# toas: exec\nprint(1)\n```"
+    assert materialize_executable_fence_timeout(content=conflict, opening_offset=0, timeout_s=30).content is None

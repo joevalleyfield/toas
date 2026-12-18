@@ -86,7 +86,7 @@ def _plan_candidates_from_content(content: str) -> list[tuple[list[dict], int, s
         )
         if matching_fence is not None:
             activation = classify_fence_activation(matching_fence)
-            if activation.language == "yaml" and activation.status == "unsupported":
+            if activation.language == "yaml" and activation.status != "inert":
                 continue
         try:
             parsed = yaml.safe_load(match.group(1))

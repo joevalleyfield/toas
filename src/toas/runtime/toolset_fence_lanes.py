@@ -10,7 +10,7 @@ from typing import Any
 import yaml
 
 from ..graph import normalize_tool_plan
-from .fence_activation import FenceActivation
+from .fence_activation import FenceActivation, resolve_fence_body_text
 from .markdown_fence import MarkdownFence, scan_markdown_fences
 
 
@@ -43,7 +43,7 @@ def _parse_json_toolset_body(
     toolsets: tuple[str, ...],
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
     try:
-        parsed = json.loads(fence.body, object_pairs_hook=_reject_duplicate_json_keys)
+        parsed = json.loads(resolve_fence_body_text(fence), object_pairs_hook=_reject_duplicate_json_keys)
     except (TypeError, ValueError):
         return None, None
     plan, _ = normalize_tool_plan(parsed)
@@ -57,7 +57,7 @@ def _parse_yaml_toolset_body(
     toolsets: tuple[str, ...],
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
     try:
-        parsed = yaml.safe_load(fence.body)
+        parsed = yaml.safe_load(resolve_fence_body_text(fence))
     except yaml.YAMLError:
         return None, None
     plan, _ = normalize_tool_plan(parsed)
@@ -202,7 +202,7 @@ def parse_toolset_fence_plan(
         return None, None
     if activation.language == "python":
         return parse_python_toolset_body(
-            fence.body,
+            resolve_fence_body_text(fence),
             toolsets=activation.toolsets,
             fence=fence,
             content=content,

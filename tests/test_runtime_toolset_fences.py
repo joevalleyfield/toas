@@ -277,3 +277,46 @@ def test_render_plan_recovery_python_toolset_format_and_code_fences_prompt():
     assert "```yaml" not in prompt
     assert "operation: skill" not in prompt
     assert extract_all_fence_plans(prompt) == []
+
+
+def test_body_marker_toolset_fences_and_yaml_write_non_execution():
+    transcript = (
+        "```python\n"
+        "# toas: exec toolset=toas\n"
+        'toas.echo(text="py-body-marker")\n'
+        "```\n\n"
+        "```json\n"
+        "// toas: exec\n"
+        '{"tool_name": "echo", "args": {"text": "json-body-marker"}}\n'
+        "```\n\n"
+        "```yaml\n"
+        "# toas: exec\n"
+        "tool_name: echo\n"
+        "args:\n"
+        "  text: yaml-body-marker\n"
+        "```\n\n"
+        "```yaml\n"
+        "# toas: write path=plan.yaml\n"
+        "tool_name: echo\n"
+        "args:\n"
+        "  text: must-only-write\n"
+        "```\n"
+    )
+    candidates = select_user_intent_candidates(
+        content=transcript,
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+    )
+    assert [c["kind"] for c in candidates] == ["plan", "plan", "plan", "plan"]
+    assert candidates[0]["value"] == [{"tool_name": "echo", "args": {"text": "py-body-marker"}}]
+    assert candidates[1]["value"] == [{"tool_name": "echo", "args": {"text": "json-body-marker"}}]
+    assert candidates[2]["value"] == [{"tool_name": "echo", "args": {"text": "yaml-body-marker"}}]
+    assert candidates[3]["value"] == [
+        {
+            "tool_name": "write_file",
+            "args": {"path": "plan.yaml", "content": "tool_name: echo\nargs:\n  text: must-only-write\n"},
+        }
+    ]

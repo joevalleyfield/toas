@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from toas.runtime.fence_activation import classify_fence_activation
+from toas.runtime.fence_activation import (
+    body_marker_timeout_target,
+    classify_fence_activation,
+    resolve_fence_activation_tokens,
+    resolve_fence_body_text,
+)
 from toas.runtime.markdown_fence import scan_markdown_fences
 
 
@@ -243,3 +248,73 @@ def test_replace_fence_activation_and_inert_search_blocks():
     assert "search value is empty" in empty_search.reason
     assert combo.status == "unsupported"
     assert "cannot be combined" in combo.reason
+
+
+def test_body_marker_activation_across_prefixes_shebangs_and_crlf():
+    cases = [
+        ("bash", "# toas: exec\necho hi\n", "bash", {"exec"}),
+        ("sh", "#!/usr/bin/env sh\n# toas: exec cwd=sub\necho hi\n", "bash", {"exec"}),
+        ("python", "#!/usr/bin/env python3\r\n# toas: exec timeout_s=5\r\nprint(1)\r\n", "python", {"exec"}),
+        ("rust", "// toas: write path=src/main.rs\nfn main() {}\n", "rust", {"write"}),
+        ("sql", "-- toas: exec runtime=sqlite3\nselect 1;\n", "sql", {"exec"}),
+        ("json", '// toas: exec\n{"tool_name":"echo","args":{"text":"hi"}}\n', "json", {"exec"}),
+        ("yaml", "# toas: exec\ntool_name: echo\nargs:\n  text: hi\n", "yaml", {"exec"}),
+    ]
+    for info, body, expected_lang, expected_verbs in cases:
+        fence = scan_markdown_fences(f"```{info}\n{body}```")[0]
+        activation = classify_fence_activation(fence)
+        assert activation.status == "active", (info, body)
+        assert activation.language == expected_lang
+        assert activation.verbs == frozenset(expected_verbs)
+
+    # Empty body or shebang without body marker remains inert
+    assert classify_fence_activation(scan_markdown_fences("```bash\n```")[0]).status == "inert"
+    assert classify_fence_activation(scan_markdown_fences("```bash\n#!/usr/bin/env bash\n```")[0]).status == "inert"
+    assert classify_fence_activation(scan_markdown_fences("```bash\n#!/usr/bin/env bash\necho hi\n```")[0]).status == "inert"
+
+
+def test_body_marker_inert_overrides_conflicts_and_fail_closed_validation():
+    for snippet in (
+        "```\n# toas: exec\necho hi\n```",
+        "```inert\n# toas: exec\necho hi\n```",
+        "```toas-output\n# toas: exec\necho hi\n```",
+        "```python inert\n# toas: exec\nprint(1)\n```",
+        "```python block_id=ib_1\n# toas: exec\nprint(1)\n```",
+        "```python source=app.py\n# toas: exec\nprint(1)\n```",
+        "```python search\n# toas: exec\nprint(1)\n```",
+        "```python path=app.py\n# toas: exec\nprint(1)\n```",
+    ):
+        fence = scan_markdown_fences(snippet)[0]
+        assert classify_fence_activation(fence).status == "inert", snippet
+        assert resolve_fence_body_text(fence) == fence.body
+
+    for conflict in (
+        "```bash exec\n# toas: exec\necho hi\n```",
+        "```python write path=a.py\n# toas: exec\nprint(1)\n```",
+        "```python exec\n# toas:\nprint(1)\n```",
+    ):
+        result = classify_fence_activation(scan_markdown_fences(conflict)[0])
+        assert result.status == "unsupported", conflict
+        assert "conflicting" in result.reason
+
+    for invalid, expected_fragment in (
+        ("```python\n# toas:\nprint(1)\n```", "empty"),
+        ("```python\n# toas:   \nprint(1)\n```", "empty"),
+        ('```python\n# toas: exec runtime="unterminated\nprint(1)\n```', "malformed"),
+        ("```python\n# toas: bogus\nprint(1)\n```", "requires an activation verb"),
+        ("```python\n# toas: path=a.py\nprint(1)\n```", "requires an activation verb"),
+        ("```python\n# toas: write\nprint(1)\n```", "requires path attribute"),
+        ("```python\n# toas: exec mystery=1\nprint(1)\n```", "unknown attributes"),
+        ("```ruby\n# toas: exec\nputs 1\n```", "not registered"),
+        ("```json\n# toas: exec cwd=.\n{}\n```", "does not accept header attribute"),
+    ):
+        result = classify_fence_activation(scan_markdown_fences(invalid)[0])
+        assert result.status == "unsupported", invalid
+        assert expected_fragment in result.reason, (invalid, result.reason)
+
+    plain_inert = scan_markdown_fences("```python\nprint(1)\n```")[0]
+    assert resolve_fence_activation_tokens(plain_inert) == ()
+    assert resolve_fence_body_text(plain_inert) == "print(1)\n"
+    assert body_marker_timeout_target(plain_inert) is None
+    assert body_marker_timeout_target(scan_markdown_fences("```python exec\nprint(1)\n```")[0]) is None
+    assert resolve_fence_activation_tokens(scan_markdown_fences("```python block_id=ib_1\n# toas: exec\n```")[0]) == ("block_id=ib_1",)

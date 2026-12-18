@@ -1,10 +1,14 @@
 """Potency classification and declarative tool mapping for Markdown fences."""
 from __future__ import annotations
 
+import re
+import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .markdown_fence import MarkdownFence
+from .markdown_fence import FenceAttribute, MarkdownFence, parse_attribute_spans
+
+_BODY_MARKER_RE = re.compile(r"^(?:#|//|--)\s*toas:(?:\s+(?P<directive>.*))?$")
 
 REGISTERED_TOOLSETS: frozenset[str] = frozenset({"toas"})
 TOOLSET_FENCE_LANGUAGES: frozenset[str] = frozenset({"yaml", "json", "python"})
@@ -281,6 +285,186 @@ def _resolve_activation_toolset(has_exec: bool, canonical: str, parsed_attribute
     return "toas" if (has_exec and canonical in {"yaml", "json"}) else None
 
 
+@dataclass(frozen=True)
+class _BodyMarker:
+    marker_index: int
+    line_end: int
+    directive: str | None
+    directive_offset: int
+    tokens: tuple[str, ...]
+    token_error: str | None = None
+
+
+def _is_plain_language_fence(fence: MarkdownFence) -> bool:
+    return len(fence.info_tokens) == 1 and fence.info_tokens[0].casefold() not in {"inert", "toas-output"}
+
+
+def _parse_body_marker(fence: MarkdownFence) -> _BodyMarker | None:
+    lines = fence.body.splitlines(keepends=True)
+    if not lines:
+        return None
+    marker_index = 1 if (len(lines) > 1 and lines[0].startswith("#!")) else 0
+    raw_line = lines[marker_index].rstrip("\r\n")
+    match = _BODY_MARKER_RE.match(raw_line)
+    if match is None:
+        return None
+    line_start = sum(len(line) for line in lines[:marker_index])
+    line_end = line_start + len(raw_line)
+    directive = match.group("directive")
+    if directive is None or not directive.strip():
+        return _BodyMarker(marker_index, line_end, None, line_end, (), "body activation marker is empty")
+    directive_offset = line_start + match.start("directive")
+    try:
+        tokens = tuple(shlex.split(directive))
+    except ValueError as exc:
+        return _BodyMarker(
+            marker_index, line_end, directive, directive_offset, (), f"malformed body activation marker: {exc}"
+        )
+    return _BodyMarker(marker_index, line_end, directive, directive_offset, tokens)
+
+
+def resolve_fence_activation_tokens(fence: MarkdownFence) -> tuple[str, ...]:
+    """Return effective activation tokens from the fence header or leading body marker."""
+    if len(fence.info_tokens) > 1:
+        return fence.info_tokens[1:]
+    if _is_plain_language_fence(fence):
+        marker = _parse_body_marker(fence)
+        if marker is not None and marker.token_error is None:
+            return marker.tokens
+    return ()
+
+
+def resolve_fence_body_text(fence: MarkdownFence) -> str:
+    """Return fence body with any active-eligible leading body marker line stripped."""
+    if not _is_plain_language_fence(fence):
+        return fence.body
+    marker = _parse_body_marker(fence)
+    if marker is None:
+        return fence.body
+    lines = fence.body.splitlines(keepends=True)
+    return "".join(lines[: marker.marker_index] + lines[marker.marker_index + 1 :])
+
+
+def body_marker_timeout_target(fence: MarkdownFence) -> tuple[int, tuple[FenceAttribute, ...] | None] | None:
+    """Return ``(insert_offset, attribute_spans)`` for a body-marker fence, or ``None``."""
+    if not _is_plain_language_fence(fence):
+        return None
+    marker = _parse_body_marker(fence)
+    if marker is None or marker.directive is None or marker.token_error is not None:
+        return None
+    body_start = fence.closing_offset - len(fence.body)
+    attributes = parse_attribute_spans(
+        marker.directive,
+        base_offset=body_start + marker.directive_offset,
+        expected_tokens=marker.tokens,
+        start_index=0,
+    )
+    return body_start + marker.line_end, attributes
+
+
+def _has_known_verb(tokens: tuple[str, ...], known_verbs: set[str]) -> bool:
+    return any("=" not in token and token.casefold() in known_verbs for token in tokens)
+
+
+def _resolve_activation_source(
+    fence: MarkdownFence,
+    language: str,
+    header_tokens: tuple[str, ...],
+    known_verbs: set[str],
+) -> tuple[str, ...] | FenceActivation:
+    body_marker = _parse_body_marker(fence)
+    if header_tokens:
+        if not _has_known_verb(header_tokens, known_verbs):
+            return FenceActivation("inert", language, "none", "no activation marker")
+        if body_marker is not None:
+            return FenceActivation(
+                "unsupported",
+                language,
+                "conflict",
+                "conflicting activation markers in fence header and body",
+            )
+        return header_tokens
+    if body_marker is None:
+        return FenceActivation("inert", language, "none", "no activation marker")
+    body_error = body_marker.token_error or (
+        None if _has_known_verb(body_marker.tokens, known_verbs) else "body activation marker requires an activation verb"
+    )
+    if body_error is not None:
+        return FenceActivation("unsupported", language, "body-marker", body_error)
+    return body_marker.tokens
+
+
+def _activation_reason(non_exec_verbs: list[str], has_exec: bool, reason_override: str | None) -> str:
+    if reason_override is not None:
+        return reason_override
+    if non_exec_verbs and has_exec:
+        return f"explicit {non_exec_verbs[0]} and exec markers"
+    if non_exec_verbs:
+        return f"explicit {non_exec_verbs[0]} marker"
+    return "explicit exec marker"
+
+
+def _activation_predicate(
+    non_exec_verbs: list[str],
+    has_exec: bool,
+    verb_specs: Mapping[str, FenceToolSpec],
+) -> str:
+    if not non_exec_verbs:
+        return "explicit-exec"
+    primary = non_exec_verbs[0]
+    if has_exec and verb_specs[primary].composable_with_exec:
+        return f"explicit-{primary}-exec"
+    return f"explicit-{primary}"
+
+
+def _classify_tokens(
+    language: str,
+    activation_tokens: tuple[str, ...],
+    verb_specs: Mapping[str, FenceToolSpec],
+    known_verbs: set[str],
+) -> FenceActivation:
+    verb_tokens = [token.casefold() for token in activation_tokens if "=" not in token]
+    matched_verbs = [verb for verb in verb_tokens if verb in known_verbs]
+    has_exec = "exec" in matched_verbs
+    non_exec_verbs = [verb for verb in matched_verbs if verb != "exec"]
+    predicate = _activation_predicate(non_exec_verbs, has_exec, verb_specs)
+
+    error = _validate_verbs(verb_tokens, non_exec_verbs, has_exec, verb_specs)
+    if error is not None:
+        return FenceActivation("unsupported", language, predicate, error)
+
+    parsed_attributes, append_flags, error = _parse_activation_attributes(
+        [token for token in activation_tokens if "=" in token], non_exec_verbs, verb_specs
+    )
+    if error is not None:
+        return FenceActivation("unsupported", language, predicate, error)
+
+    reason_override = None
+    if has_exec:
+        canonical, predicate, reason_override, error = _resolve_exec_language(language, predicate, parsed_attributes)
+        if error is not None:
+            return FenceActivation("unsupported", canonical, predicate, error)
+    else:
+        canonical = _LANGUAGE_ALIASES.get(language) or language
+
+    return FenceActivation(
+        "active",
+        canonical,
+        predicate,
+        _activation_reason(non_exec_verbs, has_exec, reason_override),
+        toolset=_resolve_activation_toolset(has_exec, canonical, parsed_attributes),
+        path=parsed_attributes.get("path"),
+        ref=parsed_attributes.get("ref"),
+        verbs=frozenset(matched_verbs),
+        search=parsed_attributes.get("search"),
+        stdin=parsed_attributes.get("stdin"),
+        out=parsed_attributes.get("out"),
+        err=parsed_attributes.get("err"),
+        append_out=append_flags["append_out"],
+        append_err=append_flags["append_err"],
+    )
+
+
 def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
     if fence is None:
         return FenceActivation("malformed", None, "structure", "no closed fence was available")
@@ -292,61 +476,9 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
     if language in {"inert", "toas-output"} or "inert" in {token.casefold() for token in tokens[1:]}:
         return FenceActivation("inert", language, "explicit-inert", "explicit inert fence form")
 
-    verb_tokens = [token.casefold() for token in tokens[1:] if "=" not in token]
-    attr_tokens = [token for token in tokens[1:] if "=" in token]
     verb_specs = _verb_specs()
     known_verbs = set(verb_specs) | {"exec"}
-    matched_verbs = [verb for verb in verb_tokens if verb in known_verbs]
-    if not matched_verbs:
-        return FenceActivation("inert", language, "none", "no activation marker")
-
-    has_exec = "exec" in matched_verbs
-    non_exec_verbs = [verb for verb in matched_verbs if verb != "exec"]
-    if non_exec_verbs:
-        primary = non_exec_verbs[0]
-        predicate = f"explicit-{primary}-exec" if (has_exec and verb_specs[primary].composable_with_exec) else f"explicit-{primary}"
-    else:
-        predicate = "explicit-exec"
-
-    verb_error = _validate_verbs(verb_tokens, non_exec_verbs, has_exec, verb_specs)
-    if verb_error is not None:
-        return FenceActivation("unsupported", language, predicate, verb_error)
-
-    parsed_attributes, append_flags, attr_error = _parse_activation_attributes(attr_tokens, non_exec_verbs, verb_specs)
-    if attr_error is not None:
-        return FenceActivation("unsupported", language, predicate, attr_error)
-
-    reason_override = None
-    if has_exec:
-        canonical, predicate, reason_override, lang_error = _resolve_exec_language(language, predicate, parsed_attributes)
-        if lang_error is not None:
-            return FenceActivation("unsupported", canonical, predicate, lang_error)
-    else:
-        canonical = _LANGUAGE_ALIASES.get(language) or language
-
-    if reason_override is not None:
-        reason = reason_override
-    elif non_exec_verbs and has_exec:
-        reason = f"explicit {non_exec_verbs[0]} and exec markers"
-    elif non_exec_verbs:
-        reason = f"explicit {non_exec_verbs[0]} marker"
-    else:
-        reason = "explicit exec marker"
-
-    toolset = _resolve_activation_toolset(has_exec, canonical, parsed_attributes)
-    return FenceActivation(
-        "active",
-        canonical,
-        predicate,
-        reason,
-        toolset=toolset,
-        path=parsed_attributes.get("path"),
-        ref=parsed_attributes.get("ref"),
-        verbs=frozenset(matched_verbs),
-        search=parsed_attributes.get("search"),
-        stdin=parsed_attributes.get("stdin"),
-        out=parsed_attributes.get("out"),
-        err=parsed_attributes.get("err"),
-        append_out=append_flags["append_out"],
-        append_err=append_flags["append_err"],
-    )
+    resolved = _resolve_activation_source(fence, language, tokens[1:], known_verbs)
+    if isinstance(resolved, FenceActivation):
+        return resolved
+    return _classify_tokens(language, resolved, verb_specs, known_verbs)

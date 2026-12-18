@@ -206,6 +206,7 @@ Built-in tool layer includes bounded model-addressable capabilities such as:
 - capability introspection (`capability_help`) for compact topic/tool detail during active runs
 - procedure invocation (`procedure`) for reusable named multi-step repo workflows
 - executable Markdown fences (`bash exec`, `python exec`, `replace`, with `cwd=`, `stdin=`, `out=`, `err=`, `append_out=`, `append_err=`, `timeout_s=`, `continue_on_error=`, and `max_lines`/`max_bytes`/`max_line_length` bounds)
+  - plain single-token `<language>` fences (` ```bash `, ` ```python `, ` ```json `, ` ```yaml `, ` ```rust `, ` ```sql `, etc.) can also activate via a leading comment directive matching `^(?:#|//|--)\s*toas:\s+<directive>` on line 1 (or line 2 when line 1 is a `#!` shebang); the directive line is stripped before execution, materialization, or toolset parsing, while `inert`, `toas-output`, and passive metadata (`block_id=`, `source=`, `search`, etc.) stay inert and conflicting header+body markers fail closed
 - configurable shell runtime (`[runtime] shell_runtime = [...]`) for shell scripts and user commands requiring shell syntax
 
 Imported file-like payloads project as Markdown code fences with language, `path=...`, and quiet `source=...` metadata when the renderer can identify a single source.

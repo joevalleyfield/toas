@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import yaml
 
 from ..graph import normalize_tool_plan
-from .fence_activation import classify_fence_activation
+from .fence_activation import body_marker_timeout_target, classify_fence_activation
 from .markdown_fence import fence_attributes, scan_markdown_fences
 
 
@@ -84,7 +84,11 @@ def materialize_executable_fence_timeout(*, content: str, opening_offset: int, t
         return RetryMaterialization(None, "source fence is not executable")
     if activation.language in {"json", "yaml"}:
         return RetryMaterialization(None, "source fence has no header timeout contract")
-    attributes = fence_attributes(fence)
+    target = body_marker_timeout_target(fence)
+    if target is not None:
+        insert_offset, attributes = target
+    else:
+        insert_offset, attributes = fence.opening_line_end, fence_attributes(fence)
     if attributes is None:
         return RetryMaterialization(None, "source fence attributes are malformed")
     matching = [attribute for attribute in attributes if attribute.name == "timeout_s"]
@@ -94,7 +98,7 @@ def materialize_executable_fence_timeout(*, content: str, opening_offset: int, t
         attribute = matching[0]
         patched = content[: attribute.value_start] + str(timeout_s) + content[attribute.value_end :]
     else:
-        patched = content[: fence.opening_line_end] + f" timeout_s={timeout_s}" + content[fence.opening_line_end :]
+        patched = content[:insert_offset] + f" timeout_s={timeout_s}" + content[insert_offset:]
     patched_fence = next((item for item in scan_markdown_fences(patched) if item.opening_offset == opening_offset), None)
     if patched_fence is None or classify_fence_activation(patched_fence).status != "active":
         return RetryMaterialization(None, "patched fence is not executable")

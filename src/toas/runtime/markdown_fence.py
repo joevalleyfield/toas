@@ -38,28 +38,29 @@ class MarkdownFence:
     fence_length: int
 
 
-def fence_attributes(fence: MarkdownFence) -> tuple[FenceAttribute, ...] | None:
-    """Parse executable-header attributes while retaining value source spans.
-
-    ``None`` means the information string is not safely tokenizable; callers
-    should not attempt a lossy header rewrite in that case.
-    """
-    opening = fence.info_string
+def parse_attribute_spans(
+    source: str,
+    *,
+    base_offset: int,
+    expected_tokens: tuple[str, ...],
+    start_index: int = 0,
+) -> tuple[FenceAttribute, ...] | None:
+    """Parse ``name=value`` tokens from *source* while retaining value spans."""
     try:
-        tokens = list(_INFO_TOKEN_RE.finditer(opening))
-        if tuple(shlex.split(opening)) != fence.info_tokens:  # pragma: no cover - scanner establishes this equivalence
+        tokens = list(_INFO_TOKEN_RE.finditer(source))
+        if tuple(shlex.split(source)) != expected_tokens:  # pragma: no cover - caller establishes token equivalence
             return None
     except ValueError:  # pragma: no cover - malformed headers have no active fence lane
         return None
     attributes: list[FenceAttribute] = []
-    for token in tokens[2:]:
+    for token in tokens[start_index:]:
         raw = token.group(0)
-        if "=" not in raw:  # pragma: no cover - active headers require attributes
-            return None
+        if "=" not in raw:
+            continue
         name, raw_value = raw.split("=", 1)
         if not name:  # pragma: no cover - active headers require names
             return None
-        value_start = fence.info_offset + token.start() + len(name) + 1
+        value_start = base_offset + token.start() + len(name) + 1
         value_end = value_start + len(raw_value)
         quote = raw_value[0] if raw_value[:1] in {"'", '"'} else None
         if quote is not None:
@@ -73,6 +74,20 @@ def fence_attributes(fence: MarkdownFence) -> tuple[FenceAttribute, ...] | None:
             return None
         attributes.append(FenceAttribute(name=name, value=value, value_start=value_start, value_end=value_end, quote=quote))
     return tuple(attributes)
+
+
+def fence_attributes(fence: MarkdownFence) -> tuple[FenceAttribute, ...] | None:
+    """Parse executable-header attributes while retaining value source spans.
+
+    ``None`` means the information string is not safely tokenizable; callers
+    should not attempt a lossy header rewrite in that case.
+    """
+    return parse_attribute_spans(
+        fence.info_string,
+        base_offset=fence.info_offset,
+        expected_tokens=fence.info_tokens,
+        start_index=1,
+    )
 
 
 def scan_markdown_fences(content: str) -> list[MarkdownFence]:
