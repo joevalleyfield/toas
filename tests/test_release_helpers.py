@@ -261,10 +261,50 @@ def test_validate_release_cli_all_and_json(
     assert any("missing git tag: 0.0.2.0" in e for e in by_version["0.0.2.0"]["errors"])
 
 
+def _is_shallow_without_tags(repo: Path) -> bool:
+    tags = _git(repo, "tag")
+    if tags:
+        return False
+    return _git(repo, "rev-parse", "--is-shallow-repository") == "true"
+
+
 def test_validate_all_releases_passes_on_real_repo() -> None:
-    reports = validate_release.validate_all_releases(repo_root=REPO_ROOT)
+    require_tag = not _is_shallow_without_tags(REPO_ROOT)
+    reports = validate_release.validate_all_releases(
+        repo_root=REPO_ROOT,
+        require_tag=require_tag,
+    )
     assert len(reports) >= 8
-    assert all(report.ok for report in reports)
+    failures = [(report.version, report.errors) for report in reports if not report.ok]
+    assert not failures, f"Release validation failures (require_tag={require_tag}): {failures}"
+
+
+def test_validate_all_releases_can_skip_tag_requirement_for_shallow_checkouts(
+    tmp_path: Path,
+) -> None:
+    repo = _init_repo(tmp_path)
+    _write_release_notes(repo, "0.0.1.0")
+    _write_review_record(
+        repo,
+        "2026-12-17",
+        (
+            "# Release Review Weekly Tagged Lane: 2026-12-17\n\n"
+            "Outcome: `cut`\n"
+            "Candidate version: `0.0.1.0`\n"
+            "Git tag: `0.0.1.0`\n"
+            "Release notes: `docs/releases/0.0.1.0.md`\n"
+        ),
+    )
+
+    strict = validate_release.validate_all_releases(repo_root=repo, require_tag=True)
+    assert len(strict) == 1
+    assert strict[0].ok is False
+    assert any("missing git tag: 0.0.1.0" in err for err in strict[0].errors)
+
+    relaxed = validate_release.validate_all_releases(repo_root=repo, require_tag=False)
+    assert len(relaxed) == 1
+    assert relaxed[0].ok is True
+    assert relaxed[0].errors == ()
 
 
 def test_scaffold_release_review_cut_and_roundtrip_validation(

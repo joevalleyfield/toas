@@ -1,0 +1,42 @@
+Filed as: 261218-ci-checkout-tags-and-local-mimic
+FKA:
+AKA: ci shallow clone tags; local ci mimic; validate_all_releases ci failure
+Legacy index:
+
+keywords: ci, tooling, release, verification, testing
+
+Related: `260627-release-process-and-weekly-release-lane`; `261021-cross-platform-github-ci`
+
+# CI Tag Checkout Assumption and Local CI Mimic
+
+Fix the cross-platform GitHub Actions CI failure caused by shallow tagless
+checkouts and provide a local CI mimic script that reproduces the hosted
+runner environment.
+
+## Problem
+
+`tests/test_release_helpers.py::test_validate_all_releases_passes_on_real_repo`
+failed across `ubuntu-24.04`, `macos-15`, and `windows-2022` in GitHub Actions
+because `actions/checkout@v4` defaults to `fetch-depth: 1` and
+`fetch-tags: false`, while `validate_all_releases(repo_root=REPO_ROOT)`
+assumes local git tags are present for every `docs/releases/*.md` file. Local
+`scripts/check.sh` passed because developer working copies carry full git tags,
+untracked local state, and an already-synced environment.
+
+## Resolution
+
+- Set `fetch-tags: true` on `actions/checkout@v4` in `.github/workflows/ci.yml`
+  so hosted CI fetches release tags and enforces real tag consistency.
+- Add `require_tag: bool = True` to `scripts/validate_release.py:validate_all_releases`
+  and update `test_validate_all_releases_passes_on_real_repo` to relax only the
+  tag-presence check on shallow tagless checkouts while reporting per-version
+  validation errors on failure.
+- Add `scripts/ci_mimic.sh` (documented in `docs/checks.md`) to run the hosted
+  `.github/workflows/ci.yml` check sequence inside a fresh shallow clone with
+  isolated `HOME`, clean `uv sync --locked`, Vader fetch, and wheel install
+  smoke.
+
+## Progress
+
+- 2026-12-18: Updated `.github/workflows/ci.yml`, `scripts/validate_release.py`,
+  `tests/test_release_helpers.py`, `scripts/ci_mimic.sh`, and `docs/checks.md`.

@@ -160,6 +160,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
 - **[T261217-attributed-multi-command-shell-output]** Preserve per-command output attribution when a shell fence runs multiple commands—especially stateful sequences where earlier lines set working direct...
+- **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

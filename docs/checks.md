@@ -82,6 +82,18 @@ uv run pytest tests/acceptance -m acceptance --no-cov \
   --acceptance-backend-mode=live_only
 ```
 
+Use the local CI mimic before pushing CI-sensitive changes (packaging,
+release helpers, checkout/git assumptions, or lockfile updates) to exercise
+the hosted `.github/workflows/ci.yml` sequence inside a fresh shallow clone
+with an isolated `HOME`, clean `uv sync --locked` environment, Vader fetch,
+and wheel install smoke:
+
+```bash
+scripts/ci_mimic.sh                # exact CI parity (shallow clone + tags, serial pytest)
+scripts/ci_mimic.sh --include-dirty -j 12   # faster pre-commit check with local edits
+scripts/ci_mimic.sh --no-tags      # simulate a shallow checkout without git tags
+```
+
 ## Hosted CI Posture
 
 Hosted CI is implemented in `.github/workflows/ci.yml` and runs on pull requests

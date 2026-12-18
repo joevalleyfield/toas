@@ -302,6 +302,7 @@ def discover_release_versions(repo_root: Path = REPO_ROOT) -> list[str]:
 def validate_all_releases(
     *,
     repo_root: Path = REPO_ROOT,
+    require_tag: bool = True,
     require_package_version_match: bool = False,
 ) -> list[ReleaseValidationReport]:
     """Validate every git tag and release-note file in the repository."""
@@ -311,7 +312,7 @@ def validate_all_releases(
         validate_release(
             version,
             repo_root=repo_root,
-            require_tag=True,
+            require_tag=require_tag,
             require_package_version_match=require_package_version_match,
             require_review_record=True,
             tags=tag_set,
