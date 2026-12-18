@@ -63,3 +63,66 @@ multi-command shell output without silently breaking shared shell state like
   breaking shared state where promised.
 - [ ] Projected output remains inert to intent extraction and round-trips
   cleanly through reconciliation and history projection.
+
+## Verified boundary (2026-12-18)
+
+Baseline `7bae5da0`, macOS, fresh local CLI (`TOAS_RPC_MODE=off`). In a
+scratch workspace, create two files with deliberately identical contents:
+
+```sh
+mkdir -p some/directory/with/things/I/care/about .toas
+printf 'same\n' > some/directory/with/things/I/care/about/this
+printf 'same\n' > some/directory/with/things/I/care/about/and_this
+```
+
+Write the specimen above under `## TOAS:USER` in `.toas/session.md` and run
+`toas step`. The single stdout block contains `and_this`, `this`, `same`,
+`same` in that order. The journal records one `shell_script` request and one
+`exec` result with `argv=["sh", "-lc", ...]`. Both reads depend on the first
+`cd`. Adding `$ ` to each command preserves the same request shape and shell
+state. Replacing the first `cat` with `cat I/care/about/missing` in the prompted
+specimen produces separate inert stderr with the missing-file diagnostic,
+stdout with the listing and one `same`, and overall exit 0 because the final
+command succeeded. `toas transcript` preserves the original authored `$ `
+lines. This is the current whole-script status contract.
+
+**Decided (cycle):** Both ordinary and prompted fences remain stateful scripts.
+Splitting existing `$ ` fences would break the demonstrated relative paths and
+change failure/recovery semantics. Independent operations can already be
+expressed as separate executable fences with explicit working directories.
+Today a stateful script can author its own labels using `printf` immediately
+before each command when the operator needs attribution in a readable report.
+For example, insert `printf '%s\n' '$ cat I/care/about/this'` immediately
+before the corresponding `cat` line (and similarly for each other command).
+Verified on the same directory fixture: the projected inert stdout block
+contains each label immediately before its listing or `same` output, with
+shared cwd preserved. Adopting the result and running `toas step
+--preview-request` selected generation, with the labels preserved as text and
+the journal byte-for-byte unchanged. Then appending a `/help` user turn and
+stepping in a fresh process appended command history, retained the labeled
+result on `toas transcript`, and left the original journal prefix intact with
+exactly one tool request. This covers sequential readable stdout
+reports; labels become part of stdout, and no individual stderr or status
+boundary is recorded.
+
+**Remaining obligation:** Decide the automatic attribution contract before
+instrumenting execution. The launcher uses portable `sh` on macOS; POSIX
+`set -x` writes trace text to stderr, alongside diagnostics, and cannot supply
+command-specific stdout byte ranges when independent child processes write to
+the same stream. Bash-specific tracing cannot be assumed for this lane. A
+post-hoc renderer cannot recover the missing boundaries from the journal.
+
+An idea of mine: try an explicit opt-in report mode limited to synchronous
+foreground command boundaries, with separate raw aggregate streams and
+observed boundary/status metadata. Its first acceptance specimen is the
+relative-path sequence above, including the missing-file case. Before
+implementation, establish whether the operator needs this constrained report or
+arbitrary shell program attribution (including pipelines, background writers,
+and compound commands). The latter requires a stronger execution contract.
+In either case, default and prompted fences should retain whole-script shell
+semantics; trace or labels must be inert on adoption, and spill/redirection
+must continue to represent raw streams. No runtime changes were made.
+
+Verification: full `scripts/check.sh` passed on macOS (5,242 tests, 47
+skipped, 100% statement coverage, timing ratchet, 17 acceptance cases, Ruff,
+Mypy, workboard invariants, and design-metric ratchet).
