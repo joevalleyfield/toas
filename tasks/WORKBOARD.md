@@ -7,37 +7,36 @@
 
 ### Current focus — 2026-12-18
 
-- **Next focus — full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
-  Operator-confirmed: in offline/bounded runs under
-  `runtime.command_error_recovery`, **all** model-recoverable tool failures
-  (`read_file`, `replace_block`, `apply_patch`, `write_file`, `python_script`,
-  validation/unknown-tool errors, as well as shell) must skip staging an
-  interactive operator retry and feed the `[ERROR]` result straight back to the
-  model on the next turn. Keep interactive single-step retry staging and
-  Layer-3 authorization halts unchanged. See
-  [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md#decisions).
+- **Next focus — attributed multi-command shell output Slice A (`261217-attributed-multi-command-shell-output`).**
+  Operator-confirmed design split: Slice A implements the `combined` unsplit
+  stream-capture axis, shared boundary extractor with free-text
+  `::toas:section <label>` headers (`auto` default, `off` override), and
+  **nested** outer `toas-output` / inner attributed block rendering (dynamic
+  backtick length, inner `block_id` scanning, per-block spill + `max_blocks`);
+  Slice B adds `xtrace` (`PS4='+::toas:xtrace: '`, `cd` cwd tracking,
+  recognized reader enrichment, `out=`/`err=` guard) and role/fence config.
+- **Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
+  Broad Layer-2 tool-error recovery landed (`189f9c7e`): offline/bounded runs
+  under `runtime.command_error_recovery` now feed all model-recoverable
+  assistant failures (`read_file`, `replace_block`, partial `apply_patch`,
+  `write_file`, `search`, `find`, script fences, unknown tools, and validation
+  errors) back to the model without interactive retry staging, while preserving
+  single-step retry staging and Layer-3 authorization blocks. Open fronts
+  remain for `continue_on_error=true` multi-failure plans and permanent
+  generation/transport failure loops.
 - **Delegated skill worker (`261204-skill-delegated-isolated-inference`).**
-  Slice 3a routing/policy narrowing landed (`eaf8e8c6`). Operator-confirmed:
-  drop the Slice 3b filesystem-read-ban blocker—R2 is prompt/context isolation
-  plus an implementation recursion guard, not a symlink/`rg` read ban on
-  `session.md`/`events.jsonl`. Proceed to Slice 3c (write-capable delegation in
-  shared and isolated workspaces with recursion guard) when prioritized.
+  Slice 3a routing/policy narrowing landed (`eaf8e8c6`), and Slice 3b was
+  dropped as a filesystem-read-ban blocker (R2 is prompt/context isolation
+  plus recursion guard). Next slice: Slice 3c (write-capable delegation in
+  shared and isolated workspaces with recursion guard).
 - **Settled claims (`261215-settled-claims-and-frontier-pinned-invariants`).**
-  Operator-confirmed: keep open for attributed `model` claims (droppable/promotable
-  by the operator, never overwriting `operator` claims) plus a projection
-  setting controlling which claim provenance tiers enter `llm-input`.
-- **Attributed multi-command shell output (`261217-attributed-multi-command-shell-output`).**
-  Operator-confirmed design: orthogonal stream capture (`separate` | `combined`
-  unsplit) and boundary extraction (`unsplit`, free-text `headers` `auto`|`off`,
-  and `xtrace` via POSIX `PS4` sharing one extractor), rendering **nested**
-  attributed inner blocks (`cat`/`sed -n`/`head`/`tail` + explicit headers,
-  with `cd`-tracked `path=` and inner `block_id`s) inside one outer `toas-output`
-  fence while keeping ordinary commands inline and silent commands omitted
-  ("silence is golden"), with per-block spill + `max_blocks`. Split into Slice A
-  (combined stream + extractor + free-text headers + nested renderer) and Slice B
-  (`xtrace` producer + reader enrichment + role/fence config).
-- **Release review.** `0.0.8.0` is current (`1d` since tag, below scheduling
-  thresholds); design debt (`403.45`) is below the next release ceiling (`437.97`).
+  Operator-confirmed next slice: preserve explicit claim attribution
+  (`operator` vs `model`), allow `model`-attributed claims without overwriting
+  `operator` claims, support operator retire/promote, and gate `llm-input`
+  provenance tiers via a projection setting.
+- **Release review.** `0.0.8.0` is current (`1d` since tag, `12` feat/fix, `12`
+  closed tasks — below scheduling thresholds); design debt (`403.37`) is below
+  the next release ceiling (`437.97`).
 
 ### Queue reading
 
