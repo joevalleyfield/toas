@@ -3,7 +3,7 @@ FKA:
 AKA: inline transcript subchannels
 Legacy index:
 
-keywords: active, feature, subchannel, meta, sidebar, help, projection
+keywords: projection, implementation, historical, usability, subchannel, meta, sidebar, help
 
 Related: `261204-skill-delegated-isolated-inference`
 
@@ -37,9 +37,11 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 
 ### R2. Direction Profiles (Up vs. Down)
 - **Down (`help` / `sidebar`)**:
-  - Blank main-thread context by default (zero main-thread turns), seeded with a progressive-disclosure help reference so the channel can navigate to the docs/config it needs, plus its own subchannel turns.
-  - Full progressive-disclosure `help` eventually relies on channel-native tool calling (or future preemptive RAG); an initial slice can validate the blank-context + reference-index projection first.
-  - Excluded from main `llm-input` once closed.
+  - `sidebar` projects its own scoped turns.
+  - `help` prepends a progressive-disclosure reference to its scoped turns.
+    The [lane-aware advertisement](261215-help-channel-lane-aware-tool-advertisement.md)
+    offers the help capability through the effective call lane.
+  - Both profiles omit main-thread turns and stay out of the main request once closed.
 - **Up (`meta`)**:
   - Selects a projection of the main lineage up to the branch point (defaulting to a standard projection, with room to pick richer/diagnostic projections) and **encapsulates whatever that projection produces** as data/subject rather than role-played chat turns.
   - Excluded from main `llm-input` once closed.
@@ -50,7 +52,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
   - `### TOAS:USER` (or unadorned preamble) with operator slash commands → executes through the existing operator-command seam, persists tool facts against the channel's materialized user turn, and emits scoped `### RESULT` blocks inside the channel without falling through to model inference.
   - `### TOAS:USER` (or unadorned preamble) without operator slash commands → runs inference and appends `### TOAS:ASSISTANT`.
   - Non-tool-calling `### TOAS:ASSISTANT` frontier → appends a blank `### TOAS:USER` heading to fill in.
-  - Tool-calling `### TOAS:ASSISTANT` frontier → executes through the shared assistant tool path and emits a scoped `### RESULT` (see [implementation and verification](../closed/261215-open-channel-assistant-tool-execution.md)).
+  - Tool-calling `### TOAS:ASSISTANT` frontier → executes through the shared assistant tool path and emits a scoped `### RESULT` (see [implementation and verification](261215-open-channel-assistant-tool-execution.md)).
 - `toas llm-input` mirrors `step` targeting: when the frontier is inside an open subchannel, it projects whatever would be sent to the LLM for that channel (human-friendly counterpart to `--preview-request`).
 - When the frontier is outside/after `## /TOAS:CHANNEL`, `toas step` and `toas llm-input` resolve against the main thread and ignore closed subchannels.
 
@@ -62,7 +64,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
 - Before drafting implementation follow-ons, audit existing transcript parsing (`src/toas/transcript.py`), projection/`llm-input` builders, `step` turn-cadence handlers (`src/toas/runtime/`), and graph lineage/filtering (`src/toas/graph.py`).
 - Extend, tighten, and parameterize those existing pipelines (e.g., unifying block-marker/fence handling, projection selection, and branch resolution) rather than introducing parallel channel-only parsers, projectors, or step loops.
 
-## Open Design Decisions (Discovery Prompts)
+## Design Decisions
 
 1. **D1. Transcript syntax (Settled)**: `## TOAS:CHANNEL <kind> [key=val ...]` ... `## /TOAS:CHANNEL` with scoped `### TOAS:USER` / `### TOAS:ASSISTANT` inner turns and optional unadorned initial preamble before the first `### TOAS:*` turn. (Note: `help` / `sidebar` / `meta` is an open set of channel kinds.)
 2. **D2. Durable history and projection**: Channel turns are message events.
@@ -77,8 +79,15 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
    request without making either a graph parent. Add shared ancestry when
    a concrete workflow benefits from inheriting main-thread changes.
    Keep the actual model request inspectable in the append-only history.
-3. **D3. Help ("down") context & skill/tool binding (Settled in principle)**: `help` starts blank (no main-thread turns) with a progressive-disclosure help reference; full progressive disclosure depends on channel-native tool calling (or future preemptive RAG). Channels should leave room in header syntax for optional `model=` / `skill:` overrides.
-4. **D4. Meta ("up") encapsulation & inspection (Settled in principle)**: `meta` selects a projection of the parent lineage and encapsulates whatever that projection produces as its subject; `toas llm-input` projects the active open channel when the frontier is inside one. Specific selectable projection presets remain to be named.
+3. **D3. Help ("down") context and tool binding**: `help` starts with the
+   reference seed and projects the channel's own turns. Help advertisement
+   follows the effective tool lane. Revisit additional selectors when a
+   concrete channel workflow needs one.
+4. **D4. Meta ("up") encapsulation and inspection**: `meta` captures the
+   standard projection of the authored main prefix at the channel opening
+   as its subject. `toas llm-input` inspects that open-channel projection
+   when the frontier is inside it. Add presets when a concrete inspection
+   workflow needs a different main view.
 5. **D5. Multi-channel & editing semantics**:
    - Closed stays sealed: main-thread `step` ignores closed `## TOAS:CHANNEL ...` blocks; editing/re-projecting an earlier channel requires explicitly unsealing it (dropping `## /TOAS:CHANNEL`) at the active frontier.
    - **Unnamed channels can step.** Each structurally distinct block is
@@ -91,7 +100,7 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
      main and side elements needed for stepping and inspection. Preserve
      their relationships through source-qualified references or remapping
      and revalidate the append parent under the journal lock. Keep the
-     sealed journal intact. See the [frontier identity replay](../closed/261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-identity-across-steps).
+     sealed journal intact. See the [frontier identity replay](261205-subchannel-frontier-targeting-for-step-and-llm-input.md#open-channel-identity-across-steps).
    - Explicit reuse across intervening main turns via `continue=` remains
      a separate affordance. Define its composition when a caller needs it.
    - The first `help`, `sidebar`, and `meta` affordances determine the
@@ -100,30 +109,41 @@ Because TOAS already separates the working transcript (`session.md`), durable hi
      them as ordinary turns in the same sequence. Revisit when an affordance
      needs one of those behaviors.
 
-## In Scope (Requirements & Discovery)
+## Resolution
 
-- [x] Capture initial operator model (up vs. down, explicit open/close markers, main-thread exclusion).
-- [x] Set channel syntax, projection authority, and main-view isolation.
-- [ ] Specify any resumed-channel composition needed by the first affordances.
-- [x] Split into bounded implementation follow-ons:
-  1. `261205-transcript-channel-block-parsing-and-rendering`
-  2. `261205-graph-native-channel-side-branch-storage-and-lineage` (landed)
-  3. `261205-subchannel-frontier-targeting-for-step-and-llm-input` (verified and closed)
-  4. `261205-help-and-meta-subchannel-projection-profiles` (verified and closed)
-  5. `261205-vim-syntax-and-folding-for-transcript-subchannels` (verified and closed)
-  6. `261215-open-channel-operator-slash-command-execution` (verified and closed)
-  7. `261215-open-channel-user-intent-frontier-parity` (verified and closed)
-  8. `261215-open-channel-assistant-tool-execution` (verified and closed)
-  9. `261215-help-channel-lane-aware-tool-advertisement` (verified and closed)
-  10. `261215-channel-scoped-assistant-telemetry-and-short-id` (verified and closed)
+The requirements are satisfied by the shipped parsing, side-branch storage,
+frontier targeting, help and meta profiles, Vim folds, scoped operator and
+assistant turns, lane-aware help advertisement, and scoped telemetry. The
+profile shapes and ordered turns are defined above and documented in the
+[capability reference](../../docs/capabilities.md#command-and-transcript-surfaces).
+The [profile task](261205-help-and-meta-subchannel-projection-profiles.md)
+records inspection and inference parity and the authored main-edit case.
+The [frontier task](261205-subchannel-frontier-targeting-for-step-and-llm-input.md)
+records alignment and rollover evidence.
 
-## Out of Scope
+Verified on `00548625` with fresh CLI processes against a loopback completion
+fixture. After an ordinary main user and assistant exchange, open
+`## TOAS:CHANNEL help` or `## TOAS:CHANNEL meta` with a scoped
+`### TOAS:USER` question. Run `toas llm-input --envelope` and `toas step`;
+adopt the emitted `### TOAS:ASSISTANT` and step a scoped follow-up. Help
+inspection and generation included the reference seed and scoped turns.
+Meta carried the main exchange as one XML-escaped subject ahead of scoped
+turns. The follow-up extended the same side lineage. Add
+`## /TOAS:CHANNEL` and a new `## TOAS:USER` turn. The next request contained
+the main exchange and the new main question, and the reply used the main
+assistant heading. Inspection wrote no journal bytes, stepping preserved
+the submitted transcript and all prior journal bytes, and the main head
+listing stayed identical during the side exchange.
 
-- Implicitly leaking subchannel turns into the main thread's `llm-input`.
-- Unifying with `261204-skill-delegated-isolated-inference` upfront before the subchannel projection seam is proven.
+Decided (cycle) that explicit `continue=` across intervening main turns
+remains conditional on an operator workflow that needs cross-block reuse.
+The shipped help and meta exchanges can finish in one authored block,
+including multi-turn follow-ups. Revisit composition when a caller can
+name which intervening context must participate.
 
-## Acceptance Criteria
+## Release Note
 
-1. The projections needed by the first affordances are specified, including
-   their ordered turns for LCP and inference.
-2. Follow-on implementation tasks are opened with clear ownership (`src/toas/transcript.py`, `src/toas/runtime/`, `src/toas/graph.py`) and test stories.
+Open an inline help or meta subchannel to ask a side question, inspect the
+request with `toas llm-input --envelope`, and continue with `toas step`.
+Close the subchannel to return to the main thread while keeping the side
+exchange outside its model context.

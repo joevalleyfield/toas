@@ -105,6 +105,13 @@ To send eligible retained reasoning back to the same model route, set
 `toas llm-input --envelope`. The default is `off`. Eligibility is defined in the
 [projection rules](docs/capabilities.md#prompt-and-generation-surfaces).
 
+To ask a side question, add `## TOAS:CHANNEL help` at the end of the transcript
+and write the question under `### TOAS:USER`. Use `meta` to discuss the main
+thread as quoted context. Inspect the open channel with
+`toas llm-input --envelope`, then run `toas step` and adopt its scoped reply.
+Add `## /TOAS:CHANNEL` before the next main `## TOAS:USER` turn to keep the
+side conversation out of the main request.
+
 To continue from a recorded `/compact` handoff, run
 `toas session continue --handoff <message_id> --name <session_name>`, or use
 `:ToasContinue --handoff <message_id>` in Vim. The handoff and its policy come
