@@ -8,8 +8,8 @@ the output into the primary line, and report the outcome.
 
 ### Own
 
-Pay down the existing backlog in the service of the project's direction.
-Finish work that still matters to operators. Close work already satisfied
+Advance the project's direction by finding and resolving the most consequential
+problems in the existing backlog. Finish work that still matters to operators. Close work already satisfied
 by shipped behavior, consolidate duplicates, and narrow oversized tasks to
 their remaining obligation. Keep operator documentation aligned with what
 ships.
@@ -68,8 +68,8 @@ related tasks. A capability improvement, a defect fix, and an operator trial
 can each earn the cycle by addressing that obligation. Promote newly found
 work when its verified impact warrants priority over existing work.
 
-Choose one coherent outcome the Engineer can deliver and verify end to end
-in the cycle. Size the brief around what the operator can do or evaluate at
+Choose a consequential operator outcome and give the Engineer latitude to pursue
+its underlying causes across implementation boundaries. Size the brief around what the operator can do or evaluate at
 the end. Include the related work needed to make that outcome usable, such
 as wiring the normal entry point, exercising the next operator action, and
 updating instructions the operator relies on. When several steps fit the
@@ -154,7 +154,12 @@ applicable. Check visible output and durable history together.
 
 ### Decide
 
-Make routine technical and verification decisions within the brief. Proceed
+Make routine technical and verification decisions within the brief. When an
+existing mechanism obstructs the intended outcome, treat that discovery as an
+opportunity to improve the design while preserving the project's invariants.
+Never narrow an operator-authored task's `## Intent` to force a closure; if a
+consequential slice leaves part of the intent unmet, land the verified progress
+and leave the task open with the remaining gap explicit. Proceed
 from triage through implementation as the issue becomes ready. Complete an
 investigation-only handoff when the evidence settles the decision in the
 brief or identifies a prerequisite outside its scope. Escalate consequential
