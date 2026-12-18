@@ -15,6 +15,8 @@ from ..skills.discovery import Skill, SkillCatalog
 from ..skills.runtime import advertised_skill_names
 
 READ_ONLY_DELEGATION_TOOLS: frozenset[str] = frozenset({"read_file", "search", "find", "get_structure", "code_survey"})
+WRITE_DELEGATION_TOOLS = frozenset({"write_file", "replace_range", "replace_block", "apply_patch", "exec"})
+DELEGATION_TOOLS = READ_ONLY_DELEGATION_TOOLS | WRITE_DELEGATION_TOOLS
 DEFAULT_DELEGATION_MAX_TURNS = 4
 MAX_DELEGATION_TURNS_CEILING = 12
 DEFAULT_DELEGATION_TIMEOUT_S = 60.0
@@ -46,6 +48,7 @@ class DelegationPolicy:
     timeout_s: float
     persist_trace: bool | None = None
     blocked_reason: str | None = None
+    execution_root: Path | None = None
 
 
 def sanitize_text(text: str, *, limit: int = MAX_PACKET_TEXT_CHARS) -> str:
@@ -120,12 +123,12 @@ def _normalize_tool_names(raw: Iterable[str]) -> tuple[str, ...]:
 
 
 def effective_parent_allowed_tools(
-    parent_allowed_tools: Iterable[str] | None, capability: CapabilityAdvertisementPolicy,
+    parent_allowed_tools: Iterable[str] | None, capability: CapabilityAdvertisementPolicy, *, write_enabled: bool = False,
 ) -> tuple[str, ...] | None:
     if parent_allowed_tools is None and not capability.hidden_tools:
         return None
     hidden = set(_normalize_tool_names(capability.hidden_tools))
-    base = sorted(READ_ONLY_DELEGATION_TOOLS) if parent_allowed_tools is None else _normalize_tool_names(parent_allowed_tools)
+    base = sorted(DELEGATION_TOOLS if write_enabled else READ_ONLY_DELEGATION_TOOLS) if parent_allowed_tools is None else _normalize_tool_names(parent_allowed_tools)
     return tuple(name for name in base if name not in hidden)
 
 
@@ -141,8 +144,9 @@ def skill_policy_blocked_reason(
 
 def _narrow_allowed_tools(
     *candidate_sets: Iterable[str] | None,
+    ceiling: frozenset[str],
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    effective, rejected, ceiling = set(READ_ONLY_DELEGATION_TOOLS), [], set(READ_ONLY_DELEGATION_TOOLS)
+    effective, rejected = set(ceiling), []
     for idx, candidate_set in enumerate(candidate_sets):
         if candidate_set is None:
             continue
@@ -152,18 +156,21 @@ def _narrow_allowed_tools(
                 rejected.append(tool_name)
         effective.intersection_update(normalized)
         if idx == 0:
-            ceiling = set(effective)
+            ceiling = frozenset(effective)
     return tuple(sorted(effective)), tuple(rejected)
 
 
 def resolve_delegation_policy(
     *, skill: Skill, parent_allowed_tools: Iterable[str] | None = None,
     requested_tools: Iterable[str] | None = None, requested_max_turns: int | None = None,
-    requested_timeout_s: float | None = None, persist_trace: bool | None = None,
+    args: Mapping[str, Any], execution_root: Path | None = None,
 ) -> DelegationPolicy:
+    requested_timeout_s = args.get("timeout_s")
+    persist_trace = args.get("persist_trace")
     skill_delegation = skill.delegation
     allowed_tools, rejected_tools = _narrow_allowed_tools(
         parent_allowed_tools, skill_delegation.allowed_tools or None, requested_tools,
+        ceiling=DELEGATION_TOOLS if args.get("write_enabled") else READ_ONLY_DELEGATION_TOOLS,
     )
 
     turn_limits = [MAX_DELEGATION_TURNS_CEILING]
@@ -184,7 +191,7 @@ def resolve_delegation_policy(
 
     return DelegationPolicy(
         allowed_tools=allowed_tools, rejected_tools=rejected_tools,
-        max_turns=min(turn_limits), timeout_s=float(timeout_s), persist_trace=persist_trace,
+        max_turns=min(turn_limits), timeout_s=float(timeout_s), persist_trace=persist_trace, execution_root=execution_root,
     )
 
 
@@ -211,9 +218,11 @@ def build_worker_messages(
 ) -> tuple[list[dict[str, str]], list[str]]:
     tools_desc = ", ".join(policy.allowed_tools) if policy.allowed_tools else "(none)"
     system_parts = [
-        f"You are an isolated read-only TOAS skill worker executing skill `{skill.name}`.",
-        "The parent conversation is omitted from your initial messages. Do not access its transcript or history.",
-        f"Allowed read-only tools: {tools_desc}.",
+        f"You are an isolated TOAS skill worker executing skill `{skill.name}`.",
+        "The parent conversation is omitted from your initial messages. Do not modify its transcript or history. Do not invoke TOAS or delegate another worker.",
+        f"Allowed tools: {tools_desc}.",
+        f"Execution workspace: {workspace_root}.",
+        "If you use exec, honor workspace and parent session boundaries. Include paths changed by shell commands in your final outputs.artifacts list.",
         f"Turn budget: {policy.max_turns} turns.",
         "To call a permitted tool, emit a single fenced ```yaml block with `operation` and `arguments`.",
         'When finished, do NOT emit a tool call. Return a concise final response or a fenced ```json block with `{"status": "completed"|"blocked", "summary": "...", "outputs": {...}}`.',

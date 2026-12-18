@@ -1,9 +1,11 @@
-summary: "delegate a bounded read-only task to an isolated skill inference worker with a curated context packet"
+summary: "delegate a bounded task to an isolated skill inference worker with a curated context packet"
 details:
   - "contract: spawns an isolated inference worker for a delegatable skill without including parent transcript or journal in initial messages (use `skill`/`activate_skill` for in-thread guidance)"
-  - "read-only tool ceiling: `read_file`, `search`, `find`, `get_structure`, `code_survey` — narrowed by parent `hidden_tools`, skill frontmatter `allowed_tools`, and caller `allowed_tools`; the active skill allowlist and denylist also apply"
+  - "default read-only tools: `read_file`, `search`, `find`, `get_structure`, `code_survey` — narrowed by parent `hidden_tools`, skill frontmatter `allowed_tools`, and caller `allowed_tools`; the active skill allowlist and denylist also apply"
   - "context packet: required `name`, `task`; optional `inputs` (JSON-sanitized mapping), `context_files` (workspace-relative paths or `{path, start_line, end_line}`; paths named `events.jsonl`/`session.md` and out-of-workspace packet paths are rejected)"
-  - "current limitation: custom transcript paths, aliases, and recursive reads can expose parent history. Use delegation only when the worker may read the workspace; filesystem isolation is pending."
+  - "write_enabled: true plus explicit allowed_tools may authorize write_file, replace_range, replace_block, apply_patch, and exec. Parent workspace grants, shell command grants, skill restrictions and hidden tools still apply. TOAS CLI invocation and nested delegation are prohibited."
+  - "workspace: optional existing directory authorized by the parent, e.g. a pre-provisioned jj workspace. Omit for shared execution. No workspace is automatically created or merged. The result reports the execution workspace, file-tool artifacts and worker-declared outputs.artifacts for shell writes."
+  - "inference isolation is independent of filesystem access. File tools respect workspace boundaries and protect the active parent session and journal. exec uses the parent executable grants; commands can perform side effects permitted by those grants. Only delegate when that access is appropriate."
   - "budget & terminal states: optional `max_turns` (default 4, ceiling 12) and `timeout_s` (default 60); returns `completed`, `blocked`, `failed`, or `timed_out`"
   - "handoff & trace: returns `run_id` (`dsw_*`), `status`, `worker_summary`, `outputs`, `diagnostics`, and `trace_path` (`.toas/delegations/<run_id>.jsonl` append-only LF JSONL when `.toas/` is present; parent `events.jsonl` is never polluted)"
 example: |

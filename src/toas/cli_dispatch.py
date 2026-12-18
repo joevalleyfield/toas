@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -393,6 +394,8 @@ def dispatch_main(
     *,
     deps: DispatchDeps,
 ) -> None:
+    if os.environ.get("TOAS_DELEGATED_WORKER") == "1":
+        raise SystemExit("TOAS CLI invocation is prohibited inside a delegated worker")
     argv = cmd or ["step"]
 
     if argv[0] in {"help", "--help", "-h"}:

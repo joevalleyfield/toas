@@ -148,10 +148,14 @@ def apply_environment_policy(
     policy: EnvironmentPolicy | None = None,
     cwd: Path | None = None,
 ) -> tuple[list[str], dict[str, str]]:
+    from .delegation_guard import delegated_worker_active
+
     policy = policy or current_environment_policy()
     effective = dict(env)
     resolved = resolve_executable(argv[0], env=effective, cwd=cwd)
     if policy is None:
+        if delegated_worker_active():
+            effective["TOAS_DELEGATED_WORKER"] = "1"
         return [resolved, *argv[1:]], effective
 
     selected: RuntimeEnvironmentBinding | None = None
@@ -183,4 +187,6 @@ def apply_environment_policy(
         )
     if cwd is not None and not os.path.isabs(resolved):
         resolved = resolve_executable(resolved, env=effective, cwd=cwd)
+    if delegated_worker_active():
+        effective["TOAS_DELEGATED_WORKER"] = "1"
     return [resolved, *argv[1:]], effective

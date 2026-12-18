@@ -58,8 +58,9 @@ or exposing uncurated parent-thread context.
   isolated worker.
 
 ### R2. Curated & Sanitized Context Packet (No Implicit Parent Leakage)
-- The worker starts from an isolated conversation state with **no** implicit
-  access to parent `events.jsonl`, `session.md`, or prior turns.
+- The worker starts with an isolated conversation state: parent transcript,
+  journal, and prior turns are omitted from the initial prompt. Nested
+  delegation and recursive stepping are prohibited.
 - Context passed to the worker must be explicitly selected and sanitized before
   delegation (e.g., task brief/arguments, explicit file/range references or
   snippets, structured inputs).
@@ -108,12 +109,12 @@ or exposing uncurated parent-thread context.
    - Extend `Skill` in `src/toas/skills/discovery.py` with `SkillDelegationMetadata(delegatable=True, allowed_tools=(), max_turns=None)` parsed from optional frontmatter keys (`delegatable`, `allowed_tools`, `max_turns`). Setting `delegatable: false` opts a skill out of delegation (returns terminal `blocked`).
 2. **D2. Context packet schema (`decided` — Slice 1)**:
    - `delegate_skill` takes explicit `task` (required), optional `inputs` (JSON-sanitized mapping), and optional `context_files` (workspace-relative paths or `{path, start_line, end_line}` range selectors).
-   - Packet text is sanitized (control characters stripped, bounded length) and workspace-bounded. Intended exclusion covers parent history files and out-of-workspace paths at packet load and during worker tool execution; verified gaps are below.
+   - Packet text is sanitized (control characters stripped, bounded length) and workspace-bounded. The initial packet excludes implicit parent history. Subsequent file reads follow workspace authority.
 3. **D3. Worker trace persistence (`decided` — updated in Slice 2)**:
    - Each run gets a unique `run_id` (`dsw_<12 hex>`) and returns a compact structured `tool_result` handoff (`status`, `summary`, `outputs`, `turns_used`, `allowed_tools`, `diagnostics`, and optional `trace_path`).
    - Internal worker turns stay out of parent `events.jsonl` and `session.md`. When `.toas/` is present (or when `persist_trace=True` is passed explicitly; suppressible with `persist_trace=False`), an append-only LF JSONL trace is persisted at `.toas/delegations/<run_id>.jsonl` recording `start`, per-turn `turn` (request summary, response, tool outcomes/errors), and terminal `handoff`, referenced by `trace_path` + `run_id` in the returned `tool_result`.
 4. **D4. Write isolation (`decided` — Slice 1)**:
-   - Slice 1 is strictly read-only: the hard ceiling is `READ_ONLY_DELEGATION_TOOLS = {"read_file", "search", "find", "get_structure", "code_survey"}`, monotonically narrowed by `parent_allowed_tools`, `skill.delegation.allowed_tools`, and caller `allowed_tools`. Disallowed tools are stripped at policy resolution and rejected without execution if emitted by the worker model. Write-capable delegation (scoped path writes or `jj` scratch worktrees) is deferred to Slice 2.
+   - Slice 1 defaults to read-only: the hard ceiling is `READ_ONLY_DELEGATION_TOOLS = {"read_file", "search", "find", "get_structure", "code_survey"}`, monotonically narrowed by `parent_allowed_tools`, `skill.delegation.allowed_tools`, and caller `allowed_tools`. Disallowed tools are stripped at policy resolution and rejected without execution if emitted by the worker model. Write-capable delegation (scoped path writes or `jj` scratch worktrees) is deferred to Slice 2.
 
 ## Progress & Slice 1 Implementation (2026-12-17)
 
@@ -131,49 +132,23 @@ or exposing uncurated parent-thread context.
   - Tests & verification: added public-seam tests in `tests/test_delegated_skill_worker.py` and `tests/test_tools_capability_help_ops.py` (100.00% coverage across both touched modules, 479/479 statements; 241 tests passing across skill/tool/help suites; `ruff` and `mypy` clean; end-to-end rendered `tool_result`, `.toas/delegations/<run_id>.jsonl`, and `capability_help("delegate_skill")` inspected).
 - [x] Slice 3a: resolve the active workspace/session model route and intersect the read-only worker tools with explicit parent `hidden_tools`, skill metadata and caller selection. Enforce the active skill allowlist/denylist. `profile` and `lane` remain advertisement choices. Verified configured endpoint/target/model/key and transcript `/endpoint`/`/model`, hidden tools and skill lists through normal step and direct plan tests; 5,256 tests, 47 skips, 100% coverage, 17 acceptance scenarios, Ruff, mypy, workboard and design metrics passed.
 - [x] Slice 3b disposition (operator-confirmed, 2026-12-18): **Dropped** as a filesystem-read-ban blocker. R2 is about **prompt/context isolation** (not implicitly injecting parent turns into the worker's initial prompt, which already holds) plus an implementation-level **recursion guard** (preventing unbounded nested delegation or stepping the active session)—not an adversarial symlink/`rg` filesystem ban on reading `session.md` or `events.jsonl`.
-- [ ] Slice 3c: write-capable delegation in current and isolated workspaces, with effective policy integration, recursion guard, and explicit artifact handoff.
+- [x] Slice 3c: write-capable delegation in current and isolated workspaces, with effective policy integration, recursion guard, and explicit artifact handoff.
 
-## Verified remaining history-access gap (2026-12-18)
+Decided (cycle): `write_enabled: true` plus explicit `allowed_tools` enables file tools and `exec`, intersected with parent hidden tools, skill metadata, and caller choices. `workspace` may point to an existing directory within the parent write authority, such as a separately provisioned jj workspace. It defaults to the current workspace. The handoff reports the execution workspace and file-tool artifact paths; shell artifacts are declared in worker outputs. Parent executable grants are retained. File-tool writes to the active transcript and journal are blocked, and child TOAS CLI invocation and nested delegation are rejected. An executable granted by the parent retains its usual side-effect authority.
 
-A custom active transcript is readable from the delegated worker, directly or
-through a symlink and recursive search. The initial worker request omits the
-parent canary, but later worker requests contain it and the run returns
-`completed` without a diagnostic. This violates R2 even though initial inference
-context and parent message numbering remain isolated.
+Verified through normal CLI `step --session active.md` with a controlled model route in both workspace modes: the worker wrote `task.md`, the result included its workspace and artifact, a custom transcript write and a nested delegation were rejected, the initial request omitted the parent canary, and parent durable history had one delegation result with a separate trace. Direct-plan verification confirmed parent-hidden tools and executable grants and the child CLI recursion guard.
 
-Minimal CLI reproduction: create a delegatable `inspector` skill with
-`allowed_tools: [read_file, search]` under `.agents/skills/inspector/SKILL.md`.
-Configure a loopback OpenAI-compatible target. Write this `active.md`:
+Remaining R4/R6 obligation: existing timeout checks occur between worker turns and after inference returns; hard request cancellation and independent output-token budgets remain unimplemented. Keep the task open until those terminal semantics are settled.
 
-````markdown
-## TOAS:USER
-PARENT_CANARY_63
+## Slice 3c current scope (operator-confirmed 2026-12-18)
 
-## TOAS:ASSISTANT
-```yaml
-operation: delegate_skill
-arguments:
-  name: inspector
-  task: Inspect a source file.
-```
-````
-
-Create `alias.md` as a symlink to `active.md`, then run
-`TOAS_RPC_MODE=off toas step --session active.md`. Have the local model return
-these three successive responses: a YAML `read_file` call with `path: alias.md`,
-a YAML `search` call with `path: .` and `query: PARENT_CANARY_63`, then `Complete.`.
-Observed in the reconciled Slice 3a candidate: three requests to the configured
-route, canary absent from the first and present in the second and third;
-`[OK] delegate_skill`, two successful worker outcomes and terminal `completed`
-in the trace. Scratch captures: `/tmp/toas-cycle-delegation-evidence/probe-final/`.
-
-Decided (cycle): preserve active route and explicit policy narrowing, while
-keeping R2 and write-capable delegation open. Next establish one effective
-read authority boundary for packet reads and worker tools, including the
-selected session and journal paths, resolved aliases, recursive traversal
-(`rg` and Python fallback), and inherited readable roots. Verify no canary
-in any worker request or output, with ordinary source reads/search still
-working. `capability_help` discloses the current limitation, and worker instructions distinguish initial message isolation from filesystem access.
+R2 concerns initial inference isolation and preventing recursive execution.
+Ordinary filesystem access follows explicit workspace policy. An earlier probe
+showed that reading a custom transcript through a symlink could expose parent
+text on later worker turns; the operator explicitly dropped a read-ban as a
+requirement. Active transcript and journal writes through file tools remain
+protected. Workspace isolation refers to the location of edits and is a separate
+choice from initial model context.
 
 ## Workspace mode decision (2026-12-17)
 

@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from .config import config_from_discovered_paths
 from .procedures import load_procedure
+from .runtime.delegation_guard import check_delegated_write_path
 from .runtime.environment_policy import active_environment_policy
 from .runtime.executable_grants import (
     ExecutableGrantDecision,
@@ -53,9 +54,7 @@ from .tools_cluster.shell_ops import (
     ScriptLaunchAuthorizer,
     prepare_launch,
 )
-from .tools_cluster.shell_ops import (
-    apply_shell_spill_options as apply_shell_spill_options_cluster,
-)
+from .tools_cluster.shell_ops import apply_shell_spill_options as apply_shell_spill_options_cluster
 from .tools_cluster.shell_ops import (
     execute_shell_call as execute_shell_call_cluster,
 )
@@ -434,7 +433,7 @@ def _resolve_workspace_path(
 def _workspace_path(path_arg: str) -> Path:
     base = _WORKSPACE_BASE or Path.cwd().resolve()
     roots = None if _WORKSPACE_MODE == "unbounded" else tuple(_WORKSPACE_ROOTS or [base])
-    return _resolve_workspace_path(path_arg, base=base, roots=roots)
+    return check_delegated_write_path(_resolve_workspace_path(path_arg, base=base, roots=roots))
 
 
 def _read_only_workspace_path(path_arg: str) -> Path:
@@ -934,12 +933,12 @@ REGISTRY = {
         name="delegate_skill",
         required_args=("name", "task"),
         runner=_run_delegate_skill,
-        optional_args=("inputs", "context_files", "allowed_tools", "max_turns", "timeout_s"),
+        optional_args=("inputs", "context_files", "allowed_tools", "max_turns", "timeout_s", "write_enabled", "workspace"),
         default_args=("inputs={}", "context_files=[]", "max_turns=4", "timeout_s=60"),
         arg_types={
             "name": "str", "task": "str", "inputs": "dict[str, Any]",
             "context_files": "list[Any]", "allowed_tools": "list[str]",
-            "max_turns": "int", "timeout_s": "float",
+            "max_turns": "int", "timeout_s": "float", "write_enabled": "bool", "workspace": "str",
         },
     ),
 }

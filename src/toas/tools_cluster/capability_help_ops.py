@@ -134,7 +134,7 @@ _TOOL_SUMMARIES: dict[str, str] = {
     "python_script": "run Python scripts inside the workspace",
     "powershell_script": "run PowerShell scripts inside the workspace",
     "interpreter_script": "run language scripts via configured runtime inside the workspace",
-    "delegate_skill": "delegate a bounded read-only task to an isolated skill inference worker with a curated context packet",
+    "delegate_skill": "delegate a bounded task to an isolated skill inference worker with a curated context packet",
 }
 
 _STATIC_TOOL_DETAILS: dict[str, tuple[str, ...]] = {

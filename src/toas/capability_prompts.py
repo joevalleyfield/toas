@@ -35,7 +35,7 @@ _TOOL_SUMMARIES: dict[str, str] = {
     "capture_task_thread": "synchronously defer side threads, cleanup, risks, or blockers to the task tracker",
     "skill": "activate an agent skill on-demand to load its instructions and companion scripts",
     "activate_skill": "activate an agent skill on-demand to load its instructions and companion scripts",
-    "delegate_skill": "delegate a bounded read-only task to an isolated skill inference worker with a curated context packet",
+    "delegate_skill": "delegate a bounded task to an isolated skill inference worker with a curated context packet",
 }
 
 

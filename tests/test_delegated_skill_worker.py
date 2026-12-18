@@ -801,3 +801,126 @@ def test_delegate_skill_step_respects_transcript_endpoint_model_and_hidden_tools
         assert captured[0]["body"]["model"] == "alt-model"
     finally:
         server.shutdown()
+
+
+@pytest.mark.parametrize("isolated", [False, True])
+def test_write_delegation_cli_handoff(tmp_path: Path, monkeypatch, capsys, isolated):
+    _write_skill(tmp_path, "recorder", frontmatter="allowed_tools: [write_file, exec, delegate_skill]")
+    (tmp_path / ".toas").mkdir()
+    worker_root = tmp_path / "child" if isolated else tmp_path
+    worker_root.mkdir(exist_ok=True)
+    session = tmp_path / "active.md"
+    session.write_text(
+        "## TOAS:USER\nPRIVATE_PARENT_CANARY\n\n## TOAS:ASSISTANT\n```yaml\n"
+        "operation: delegate_skill\narguments:\n  name: recorder\n  task: Record task\n"
+        "  write_enabled: true\n  allowed_tools: [write_file, exec, delegate_skill]\n"
+        + ("  workspace: child\n" if isolated else "") + "```\n", encoding="utf-8",
+    )
+    server, captured = _start_openai_capture_server([
+        "```yaml\noperation: write_file\narguments:\n  path: task.md\n  content: Task recorded\n```",
+        f"```yaml\noperation: write_file\narguments:\n  path: {session.as_posix()}\n  content: corrupt\n  force: true\n```",
+        "```yaml\noperation: delegate_skill\narguments:\n  name: recorder\n  task: recurse\n```",
+        '```json\n{"status": "completed", "summary": "Recorded task"}\n```',
+    ])
+    try:
+        (tmp_path / ".toas/config.toml").write_text(
+            f'[runtime]\nstreaming_mode = "disabled"\n[llm]\nbase_url = "http://127.0.0.1:{server.server_port}/v1"\nmodel = "test"\n', encoding="utf-8",
+        )
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("TOAS_RPC_MODE", "off")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["toas", "step", "--session", str(session)])
+        cli_main()
+        out = capsys.readouterr().out
+        assert "[OK] delegate_skill: recorder [completed]: Recorded task" in out, out
+        assert "artifacts:\n- task.md" in out
+        assert (worker_root / "task.md").read_text(encoding="utf-8").strip() == "Task recorded"
+        assert "PRIVATE_PARENT_CANARY" in session.read_text(encoding="utf-8")
+        assert "PRIVATE_PARENT_CANARY" not in json.dumps(captured[0]["body"]["messages"])
+        assert "[ERROR] write_file" in captured[2]["body"]["messages"][-1]["content"]
+        assert "tool not permitted for delegated worker" in captured[3]["body"]["messages"][-1]["content"]
+        events = read_log(str(tmp_path / ".toas/events.jsonl"))
+        result = next(e["payload"] for e in events if e.get("kind") == "tool_result")
+        assert result["artifacts"] == ["task.md"]
+        assert Path(result["workspace"]) == worker_root
+        trace = (tmp_path / result["trace_path"]).read_text(encoding="utf-8")
+        assert "Recorded task" in trace and "task.md" in trace
+        assert len([e for e in events if e.get("kind") == "tool_result"]) == 1
+    finally:
+        server.shutdown()
+
+
+def test_delegation_shell_inherits_parent_grants_and_recursion_guard(tmp_path, monkeypatch):
+    _write_skill(tmp_path, "worker")
+    responses = iter([
+        '```yaml\noperation: exec\narguments:\n  argv: [echo, denied]\n```',
+        f'```yaml\noperation: exec\narguments:\n  argv: [{json.dumps(sys.executable)}, -m, toas, step]\n```',
+        'Done.',
+    ])
+    seen = []
+
+    def runner(messages):
+        seen.append(messages[-1]["content"])
+        return next(responses)
+
+    with dsw.delegated_model_runner(runner):
+        [result] = execute_plan([
+            {"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Check", "write_enabled": True, "allowed_tools": ["exec"]}},
+        ], default_shell_cwd=str(tmp_path), workspace_roots=[str(tmp_path)], shell_allowed_commands=[sys.executable])
+    assert result["ok"]
+    assert "disallows command: echo" in seen[1]
+    assert "TOAS CLI invocation is prohibited" in seen[2]
+    monkeypatch.setenv("TOAS_DELEGATED_WORKER", "1")
+    with pytest.raises(SystemExit, match="prohibited"):
+        cli_main()
+
+
+@pytest.mark.parametrize("args, match", [
+    ({"write_enabled": "true"}, "must be a bool"),
+    ({"write_enabled": True}, "requires explicit allowed_tools"),
+    ({"workspace": "missing"}, "existing authorized directory"),
+    ({"workspace": ".."}, "outside workspace"),
+])
+def test_delegation_workspace_authority_validation(tmp_path, args, match):
+    _write_skill(tmp_path, "worker")
+    with workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)), pytest.raises(RuntimeError, match=match):
+        execute_call({"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Record", **args}})
+
+
+def test_delegation_direct_nested_entry_is_guarded(tmp_path):
+    _write_skill(tmp_path, "worker")
+    args = {"name": "worker", "task": "Recurse"}
+
+    def runner(_messages):
+        return dsw.run_delegate_skill_tool(args, workspace_root=tmp_path)["summary"]
+
+    result = dsw.run_delegate_skill_tool(args, workspace_root=tmp_path, model_runner=runner)
+    assert result["status"] == "failed"
+    assert "nested skill delegation is prohibited" in result["worker_summary"]
+
+
+def test_write_enabled_worker_cannot_expand_hidden_tools_or_parent_path(tmp_path):
+    _write_skill(tmp_path, "worker")
+    (tmp_path / ".toas").mkdir()
+    (tmp_path / ".toas/config.toml").write_text('[capability_advertisement]\nhidden_tools = ["write_file"]\n', encoding="utf-8")
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    responses = iter([
+        '```yaml\noperation: write_file\narguments:\n  path: bad.txt\n  content: x\n```',
+        'Done.',
+    ])
+    with dsw.delegated_model_runner(lambda _m: next(responses)):
+        [result] = execute_plan([
+            {"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Check", "write_enabled": True, "workspace": "allowed", "allowed_tools": ["write_file"]}},
+        ], default_shell_cwd=str(tmp_path), workspace_roots=[str(allowed)])
+    assert result["allowed_tools"] == []
+    assert "rejected disallowed tool 'write_file'" in result["diagnostics"][-1]
+    assert not (allowed / "bad.txt").exists()
+
+
+def test_delegation_exec_without_explicit_environment_policy(tmp_path):
+    _write_skill(tmp_path, "worker")
+    replies = iter(["```yaml\noperation: exec\narguments:\n  argv: [echo, ok]\n```", "Done."])
+    with workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)), dsw.delegated_model_runner(lambda _m: next(replies)):
+        result = execute_call({"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Check", "write_enabled": True, "allowed_tools": ["exec"]}})
+    assert result["ok"]
