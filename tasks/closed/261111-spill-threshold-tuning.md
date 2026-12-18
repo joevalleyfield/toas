@@ -3,13 +3,13 @@ FKA:
 AKA: spill threshold data tuning; per-tool spill profile fit
 Legacy index:
 
-keywords: spill, threshold, projection, telemetry, data-collection, tuning, discovery
+keywords: historical, spill, threshold, projection, telemetry, data-collection, tuning, discovery
 Depends on:
 Related: `261111-skill-output-spill-exemption` (categorical exemption; this is the data-driven half)
 
 # Tune spill thresholds from observed data, not a guessed constant
 
-Status: OPEN; discovery/data-collection task, no implementation yet
+Status: CLOSED (2026-12-17; overtaken by subsequent changes)
 
 ## Current baseline
 
@@ -292,3 +292,22 @@ a real repeated workflow can be observed with its effective profile and
 whether a spill interrupts inspection in the operator's interface. This was
 an evidence-only pass with unchanged production code. The full suite was
 not rerun.
+
+
+## Closure (2026-12-17)
+
+Operator confirmed that threshold tuning is overtaken by events. The original
+40-line default was raised to 80 in `261208-raise-default-spill-thresholds`.
+The completed `261210-declared-output-bounds-parent` and
+`261210-bounded-profile-and-brake-config` work added explicit per-call limits,
+boundedness detection, configurable profiles and safety brakes, and effective
+limit provenance. The subsequent `261217-include-omitted-line-range-and-scratch-path-in-spill-omission-dividers`
+work made remaining spills directly navigable.
+
+The original per-tool fitting experiment was not completed as proposed.
+Retain the calibration and telemetry evidence for future concrete workloads;
+there is no remaining active tuning obligation.
+
+## Release Note
+
+none
