@@ -57,3 +57,9 @@ adding a deliberate, non-flaky timing ratchet to detect regressions.
   (`TOAS_PYTEST_WORKERS` override, otherwise `min(max(1, n - 2 if n > 4 else n), 12)`).
   Measured full pytest+coverage time dropped from `104.68s` to `23.45s`
   (`5233 passed, 9 skipped`, 100.00% coverage).
+- **2026-12-17 (Step 2):** Parametrized `tests/test_vim_vader_unit.py` per
+  `.vader` spec (38 parallel items calling `run_vader_spec` directly) and split
+  `tests/test_vim_plugin_real_host_time_limit.py` into 4 independent scenario
+  tests (`--scenario` CLI flag on `vim_plugin_real_host_time_limit.py`).
+  Full pytest+coverage dropped from `23.45s` to `18.15s` (`5273 passed,
+  9 skipped`, 100.00% coverage; entire `check.sh` in `24.53s`).

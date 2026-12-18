@@ -72,111 +72,121 @@ def _run_vim_scenario(*, scenario: str, session_text: str, vim_body: list[str], 
         return {"ok": child.exitstatus == 0, "scenario": scenario, "result": result}
 
 
-def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
+def run_scenario(name: str, vim_bin: str, timeout_s: float) -> dict[str, object]:
     py = Path(sys.executable).as_posix()
 
-    # Scenario 1: <leader>t doubles time remaining on a 1s shell run sleeping 1.2s -> survives!
-    s1 = _run_vim_scenario(
-        scenario="double",
-        session_text=f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(1.2); print(\'vim-doubled-ok\')"\n```\n',
-        vim_body=[
-            "call ToasStepAsync()",
-            "let g:run_id = get(g:, 'toas_active_run_id', '')",
-            "let g:tl_deadline = reltimefloat(reltime()) + 3.0",
-            "while reltimefloat(reltime()) < g:tl_deadline",
-            "  call feedkeys('\\t', 'tx')",
-            "  if get(get(g:, 'toas_last_time_limit_result', {}), 'outcome', '') ==# 'doubled'",
-            "    break",
-            "  endif",
-            "  sleep 50m",
-            "endwhile",
-            "let g:notice = get(g:, 'toas_last_time_limit_notice', '')",
-            "let g:tl_res = get(g:, 'toas_last_time_limit_result', {})",
-            "call ToasWatch(g:run_id, '--follow')",
-            "let g:result = {'run_id': g:run_id, 'status': get(g:, 'toas_last_run_status', ''), 'notice': g:notice, 'tl': g:tl_res, 'text': join(getline(1, '$'), \"\\n\")}",
-        ],
-        vim_bin=vim_bin,
-        timeout_s=timeout_s,
-    )
+    if name == "double":
+        # Scenario 1: <leader>t doubles time remaining on a 1s shell run sleeping 1.2s -> survives!
+        return _run_vim_scenario(
+            scenario="double",
+            session_text=f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(1.2); print(\'vim-doubled-ok\')"\n```\n',
+            vim_body=[
+                "call ToasStepAsync()",
+                "let g:run_id = get(g:, 'toas_active_run_id', '')",
+                "let g:tl_deadline = reltimefloat(reltime()) + 3.0",
+                "while reltimefloat(reltime()) < g:tl_deadline",
+                "  call feedkeys('\\t', 'tx')",
+                "  if get(get(g:, 'toas_last_time_limit_result', {}), 'outcome', '') ==# 'doubled'",
+                "    break",
+                "  endif",
+                "  sleep 50m",
+                "endwhile",
+                "let g:notice = get(g:, 'toas_last_time_limit_notice', '')",
+                "let g:tl_res = get(g:, 'toas_last_time_limit_result', {})",
+                "call ToasWatch(g:run_id, '--follow')",
+                "let g:result = {'run_id': g:run_id, 'status': get(g:, 'toas_last_run_status', ''), 'notice': g:notice, 'tl': g:tl_res, 'text': join(getline(1, '$'), \"\\n\")}",
+            ],
+            vim_bin=vim_bin,
+            timeout_s=timeout_s,
+        )
 
-    # Scenario 2: <leader>T removes time limit on a 1s shell run sleeping 20s, then <leader>x cancels it!
-    s2 = _run_vim_scenario(
-        scenario="remove_and_cancel",
-        session_text=f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(20); print(\'never\')"\n```\n',
-        vim_body=[
-            "call ToasStepAsync()",
-            "let g:run_id = get(g:, 'toas_active_run_id', '')",
-            "let g:tl_deadline = reltimefloat(reltime()) + 3.0",
-            "while reltimefloat(reltime()) < g:tl_deadline",
-            "  call feedkeys('\\T', 'tx')",
-            "  if get(get(g:, 'toas_last_time_limit_result', {}), 'outcome', '') ==# 'removed'",
-            "    break",
-            "  endif",
-            "  sleep 50m",
-            "endwhile",
-            "let g:notice = get(g:, 'toas_last_time_limit_notice', '')",
-            "let g:tl_res = get(g:, 'toas_last_time_limit_result', {})",
-            "sleep 1200m",
-            "call feedkeys('\\x', 'tx')",
-            "call ToasWatch(g:run_id, '--follow')",
-            "let g:result = {'run_id': g:run_id, 'status': get(g:, 'toas_last_run_status', ''), 'notice': g:notice, 'tl': g:tl_res, 'text': join(getline(1, '$'), \"\\n\")}",
-        ],
-        vim_bin=vim_bin,
-        timeout_s=timeout_s,
-    )
+    if name == "remove_and_cancel":
+        # Scenario 2: <leader>T removes time limit on a 1s shell run sleeping 20s, then <leader>x cancels it!
+        return _run_vim_scenario(
+            scenario="remove_and_cancel",
+            session_text=f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(20); print(\'never\')"\n```\n',
+            vim_body=[
+                "call ToasStepAsync()",
+                "let g:run_id = get(g:, 'toas_active_run_id', '')",
+                "let g:tl_deadline = reltimefloat(reltime()) + 3.0",
+                "while reltimefloat(reltime()) < g:tl_deadline",
+                "  call feedkeys('\\T', 'tx')",
+                "  if get(get(g:, 'toas_last_time_limit_result', {}), 'outcome', '') ==# 'removed'",
+                "    break",
+                "  endif",
+                "  sleep 50m",
+                "endwhile",
+                "let g:notice = get(g:, 'toas_last_time_limit_notice', '')",
+                "let g:tl_res = get(g:, 'toas_last_time_limit_result', {})",
+                "sleep 1200m",
+                "call feedkeys('\\x', 'tx')",
+                "call ToasWatch(g:run_id, '--follow')",
+                "let g:result = {'run_id': g:run_id, 'status': get(g:, 'toas_last_run_status', ''), 'notice': g:notice, 'tl': g:tl_res, 'text': join(getline(1, '$'), \"\\n\")}",
+            ],
+            vim_bin=vim_bin,
+            timeout_s=timeout_s,
+        )
 
-    # Scenario 3: already timed out -> <leader>t reports already timed out and leaves buffer intact.
-    s3 = _run_vim_scenario(
-        scenario="already_timed_out",
-        session_text=f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(5)"\n```\n',
-        vim_body=[
-            "call ToasStepAsync()",
-            "let g:run_id = get(g:, 'toas_active_run_id', '')",
-            "call ToasWatch(g:run_id, '--follow')",
-            "let g:before_text = join(getline(1, '$'), \"\\n\")",
-            "call feedkeys('\\t', 'tx')",
-            "let g:after_text = join(getline(1, '$'), \"\\n\")",
-            "let g:result = {'run_id': g:run_id, 'status': get(g:, 'toas_last_run_status', ''), 'notice': get(g:, 'toas_last_time_limit_notice', ''), 'tl': get(g:, 'toas_last_time_limit_result', {}), 'before': g:before_text, 'after': g:after_text}",
-        ],
-        vim_bin=vim_bin,
-        timeout_s=timeout_s,
-    )
+    if name == "already_timed_out":
+        # Scenario 3: already timed out -> <leader>t reports already timed out and leaves buffer intact.
+        return _run_vim_scenario(
+            scenario="already_timed_out",
+            session_text=f'## TOAS:USER\n\n```sh exec timeout_s=1\n"{py}" -c "import time; time.sleep(5)"\n```\n',
+            vim_body=[
+                "call ToasStepAsync()",
+                "let g:run_id = get(g:, 'toas_active_run_id', '')",
+                "call ToasWatch(g:run_id, '--follow')",
+                "let g:before_text = join(getline(1, '$'), \"\\n\")",
+                "call feedkeys('\\t', 'tx')",
+                "let g:after_text = join(getline(1, '$'), \"\\n\")",
+                "let g:result = {'run_id': g:run_id, 'status': get(g:, 'toas_last_run_status', ''), 'notice': get(g:, 'toas_last_time_limit_notice', ''), 'tl': get(g:, 'toas_last_time_limit_result', {}), 'before': g:before_text, 'after': g:after_text}",
+            ],
+            vim_bin=vim_bin,
+            timeout_s=timeout_s,
+        )
 
-    # Scenario 4: unlimited user $ shell -> <leader>t reports no time limit; after exit reports already succeeded.
-    s4 = _run_vim_scenario(
-        scenario="unlimited_user_shell",
-        session_text=f'## TOAS:USER\n\n$ "{py}" -c "import time; time.sleep(0.6); print(\'unlimited-ok\')"\n',
-        vim_body=[
-            "call ToasStepAsync()",
-            "let g:run_id = get(g:, 'toas_active_run_id', '')",
-            "let g:tl_deadline = reltimefloat(reltime()) + 3.0",
-            "while reltimefloat(reltime()) < g:tl_deadline",
-            "  call feedkeys('\\t', 'tx')",
-            "  if get(get(g:, 'toas_last_time_limit_result', {}), 'outcome', '') ==# 'no_time_limit'",
-            "    break",
-            "  endif",
-            "  sleep 50m",
-            "endwhile",
-            "let g:mid_notice = get(g:, 'toas_last_time_limit_notice', '')",
-            "let g:mid_tl = get(g:, 'toas_last_time_limit_result', {})",
-            "call ToasWatch(g:run_id, '--follow')",
-            "call feedkeys('\\T', 'tx')",
-            "let g:result = {'run_id': g:run_id, 'status': get(g:, 'toas_last_run_status', ''), 'mid_notice': g:mid_notice, 'mid_tl': g:mid_tl, 'after_notice': get(g:, 'toas_last_time_limit_notice', ''), 'after_tl': get(g:, 'toas_last_time_limit_result', {})}",
-        ],
-        vim_bin=vim_bin,
-        timeout_s=timeout_s,
-    )
+    if name == "unlimited":
+        # Scenario 4: unlimited user $ shell -> <leader>t reports no time limit; after exit reports already succeeded.
+        return _run_vim_scenario(
+            scenario="unlimited_user_shell",
+            session_text=f'## TOAS:USER\n\n$ "{py}" -c "import time; time.sleep(0.6); print(\'unlimited-ok\')"\n',
+            vim_body=[
+                "call ToasStepAsync()",
+                "let g:run_id = get(g:, 'toas_active_run_id', '')",
+                "let g:tl_deadline = reltimefloat(reltime()) + 3.0",
+                "while reltimefloat(reltime()) < g:tl_deadline",
+                "  call feedkeys('\\t', 'tx')",
+                "  if get(get(g:, 'toas_last_time_limit_result', {}), 'outcome', '') ==# 'no_time_limit'",
+                "    break",
+                "  endif",
+                "  sleep 50m",
+                "endwhile",
+                "let g:mid_notice = get(g:, 'toas_last_time_limit_notice', '')",
+                "let g:mid_tl = get(g:, 'toas_last_time_limit_result', {})",
+                "call ToasWatch(g:run_id, '--follow')",
+                "call feedkeys('\\T', 'tx')",
+                "let g:result = {'run_id': g:run_id, 'status': get(g:, 'toas_last_run_status', ''), 'mid_notice': g:mid_notice, 'mid_tl': g:mid_tl, 'after_notice': get(g:, 'toas_last_time_limit_notice', ''), 'after_tl': get(g:, 'toas_last_time_limit_result', {})}",
+            ],
+            vim_bin=vim_bin,
+            timeout_s=timeout_s,
+        )
 
-    ok = bool(s1.get("ok") and s2.get("ok") and s3.get("ok") and s4.get("ok"))
-    return {"ok": ok, "double": s1, "remove_and_cancel": s2, "already_timed_out": s3, "unlimited": s4}
+    raise ValueError(f"unknown scenario: {name}")
+
+
+def run(vim_bin: str, timeout_s: float) -> dict[str, object]:
+    results = {name: run_scenario(name, vim_bin, timeout_s) for name in ("double", "remove_and_cancel", "already_timed_out", "unlimited")}
+    ok = all(bool(item.get("ok")) for item in results.values())
+    return {"ok": ok, **results}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--vim-bin", default="vim")
     ap.add_argument("--timeout-s", type=float, default=25.0)
+    ap.add_argument("--scenario", choices=("all", "double", "remove_and_cancel", "already_timed_out", "unlimited"), default="all")
     ns = ap.parse_args()
-    out = run(ns.vim_bin, ns.timeout_s)
+    out = run(ns.vim_bin, ns.timeout_s) if ns.scenario == "all" else run_scenario(ns.scenario, ns.vim_bin, ns.timeout_s)
     print(json.dumps(out, sort_keys=True))
     return 0 if out["ok"] else 1
 
