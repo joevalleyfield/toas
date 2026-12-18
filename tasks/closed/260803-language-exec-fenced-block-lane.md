@@ -3,11 +3,11 @@ FKA:
 AKA: language plus exec; executable markdown fences; bash exec lane; prompted shell fence; toas-tool exec; structural activation; proxy-resilient callable fences
 Legacy index:
 
-keywords: tooling, decomp, inception, contract, markdown, exec, shell, projection
+keywords: historical, tooling, decomp, inception, contract, markdown, exec, shell, projection
 
 Related: `260412-json-callable-lane-parser-and-policy`; `260803-first-failure-plan-recovery`; `260803-seed-prompt-composition-study`; `260803-tool-intent-ingress-separation`; `299`
 
-Implementation follow-ons: `260829-markdown-fence-scanner`; `260829-executable-fence-activation`; `260829-bash-exec-fence-lane`
+Implementation follow-ons: `260829-markdown-fence-scanner`; `260829-executable-fence-activation`; `260829-bash-exec-fence-lane`; `261213-fence-shaped-tool-calls`; `261217-body-marker-fence-activation`; `261217-attributed-multi-command-shell-output`
 
 # Executable Fence Lanes And Activators
 
@@ -556,46 +556,56 @@ projection behavior exist.
 
 ## Acceptance Criteria
 
-- [ ] A reusable fence scanner recognizes supported CommonMark fence boundaries,
+- [x] A reusable fence scanner recognizes supported CommonMark fence boundaries,
   parsed info strings, exact source spans, and inert/output potency without
   relying on one regex per language.
 - [ ] Lane potency is resolved through named envelope, structural, body-marker,
   or configured compatibility predicates with deterministic precedence and
-  recorded provenance.
-- [ ] Explicit inert, quoted, and non-active output forms override structurally
+  recorded provenance. *(Envelope predicates shipped; body-marker/compatibility
+  predicates split to `261217-body-marker-fence-activation`.)*
+- [x] Explicit inert, quoted, and non-active output forms override structurally
   callable content; malformed, multiply claimed, and ambiguous blocks fail
   closed.
 - [ ] The canonical `<registered-language> exec` form and at least one
   structural/metadata-stripped fallback survive their declared proxy
-  transformation specimens without changing authority.
-- [ ] User- and assistant-authored executable fences route through their
+  transformation specimens without changing authority. *(Split to
+  `261217-body-marker-fence-activation`.)*
+- [x] User- and assistant-authored executable fences route through their
   respective authority contexts without privilege laundering.
 - [ ] Shell prompted form produces an ordered command sequence using existing
-  multiline/heredoc-aware command-span semantics.
-- [ ] Shell promptless form executes as one script operation with normal script
+  multiline/heredoc-aware command-span semantics. *(Reframed and split to
+  `261217-attributed-multi-command-shell-output`.)*
+- [x] Shell promptless form executes as one script operation with normal script
   semantics.
 - [ ] Prompted and promptless result projections preserve their distinct command
-  boundaries, stdout/stderr, status, and cancellation/timeout facts.
-- [ ] Executable-fence candidates integrate with current textual intent
+  boundaries, stdout/stderr, status, and cancellation/timeout facts. *(Promptless
+  shipped; multi-command attribution split to
+  `261217-attributed-multi-command-shell-output`.)*
+- [x] Executable-fence candidates integrate with current textual intent
   arbitration without duplicating `$ ` candidates from inside the fence.
 - [ ] A prompted sequence stops on first failure and exposes completed result,
   standalone editable retry, and unattempted forward plan without replaying
-  completed commands.
-- [ ] Reconciliation, transcript projection, history projection, and copying a
+  completed commands. *(Multi-fence first-failure recovery shipped; intra-fence
+  sequencing split to `261217-attributed-multi-command-shell-output`.)*
+- [x] Reconciliation, transcript projection, history projection, and copying a
   completed rendered block do not cause accidental re-execution.
-- [ ] A fence-lane registry routes only to explicit handlers/capabilities and reports
+- [x] A fence-lane registry routes only to explicit handlers/capabilities and reports
   unsupported languages or missing context safely.
-- [ ] YAML and JSON serializers demonstrably share `normalize_tool_plan`,
+- [x] YAML and JSON serializers demonstrably share `normalize_tool_plan`,
   authority, execution, and result semantics after body deserialization.
-- [ ] `toas-tool exec` has a non-evaluating, registry-validated call-expression
-  grammar that normalizes into the canonical tool plan.
-- [ ] Inner fences remain structurally round-trippable but opaque to execution
+- [x] `toas-tool exec` has a non-evaluating, registry-validated call-expression
+  grammar that normalizes into the canonical tool plan. *(Overtaken by events:
+  superseded by `python exec toolset=toas` in `261213-fence-shaped-tool-calls`;
+  stale `"toas-tool"` alias removed from `fence_activation.py`.)*
+- [x] Inner fences remain structurally round-trippable but opaque to execution
   unless one explicit composite handler owns bounded nested semantics.
-- [ ] Shell-like fence behavior is proven end to end before additional language
+- [x] Shell-like fence behavior is proven end to end before additional language
   runners are treated as supported.
-- [ ] Prompt/help assets advertise the lane only after the runtime contract is
+- [x] Prompt/help assets advertise the lane only after the runtime contract is
   implemented, derive supported languages/activators from live registry truth,
-  and may select a transport-appropriate activation profile.
+  and may select a transport-appropriate activation profile. *(Live-registry
+  `code-fences` prompt shipped in `261213-fence-shaped-tool-calls`; transport
+  activator profile selection split to `261217-body-marker-fence-activation`.)*
 
 ## Non-Goals
 
@@ -911,3 +921,27 @@ The [vision](../../docs/vision.md#frontier-and-intent) now describes executable
 fences alongside YAML tool plans. The
 [retry materialization closure](../closed/260901-retry-materialization-adapters.md)
 records live JSON and interpreter-fence evidence.
+
+## Closure (2026-12-17)
+
+Closed as a completed requirements parent. The core executable-fence lane,
+declarative verb/tool mapping (`FENCE_TOOL_SPECS`), authority separation,
+USER I/O/timeout/sequencing parity, unified `yaml exec`/`json exec`/`python exec
+toolset=toas` dispatch, and YAML-free `code-fences` prompt shipped across the
+closed implementation follow-ons (culminating in
+`261213-fence-shaped-tool-calls`).
+
+Dispositions for the three remaining items:
+- `toas-tool exec` is overtaken by events—superseded by `python exec
+  toolset=toas`—and the dead `"toas-tool"` entry in `_LANGUAGE_ALIASES`
+  (`src/toas/runtime/fence_activation.py`) is removed in this closure commit.
+- Body-marker activation (for Markdown renderer compatibility as well as
+  info-string-stripping proxies) is split to
+  `261217-body-marker-fence-activation`.
+- Multi-command shell output attribution (reframed around stateful `cd` + `ls`
+  + `cat` blocks as well as prompted `$ ` sequences) is split to
+  `261217-attributed-multi-command-shell-output`.
+
+## Release Note
+
+none

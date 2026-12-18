@@ -17,7 +17,6 @@ _LANGUAGE_ALIASES = {
     "sh": "bash",
     "shell": "bash",
     "sql": "sql",
-    "toas-tool": "toas-tool",
     "yaml": "yaml",
 }
 
