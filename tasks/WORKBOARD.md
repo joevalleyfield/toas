@@ -5,25 +5,23 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-17
+### Current focus — 2026-12-18
 
-- **Body-marker fence activation (verified & closed).** Plain single-token
-  `<language>` fences (` ```bash `, ` ```python `, ` ```json `, ` ```yaml `,
-  ` ```rust `, ` ```sql `) now activate via a leading `# toas: ...`,
-  `// toas: ...`, or `-- toas: ...` line (or line 2 after a `#!` shebang)
-  through the shared `fence_activation.py` pipeline, stripping only the marker
-  line while keeping `inert`, `toas-output`, and passive metadata (`block_id=`,
-  `source=`, `search`) inert and failing closed on header+body conflicts.
-  Closed [body-marker fence activation](closed/261217-body-marker-fence-activation.md).
-- **Next focus.** Settle [attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md)
-  under the closed fence-lane arc, and continue auditing partially shipped open
-  arcs for remaining concrete gaps or closure—starting with
-  [inline transcript subchannels](open/261205-inline-transcript-subchannels.md),
-  [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md),
+- **Attributed shell output (boundary verified).** Ordinary and prompted shell
+  fences share one shell, preserving cwd and variables. Identical output from
+  successive reads loses command provenance. Explicit authored labels work
+  for readable stdout and remain inert upon adoption. Automatic attribution
+  remains open pending the scope decision in
+  [attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md#verified-boundary-2026-12-18).
+  Decided (cycle) to preserve existing whole-script execution and status.
+- **Next focus.** Reconcile the independently verified
+  [inline transcript subchannels](open/261205-inline-transcript-subchannels.md)
+  closure on local bookmark `toas-pm-cycle-261217-subchannels`, then audit
+  [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md)
   and [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md).
-- **Release review.** `0.0.8.0` is current (`0d` since tag; 28 commits, 10
-  feat/fix, 11 closed tasks). Below scheduling thresholds; design debt (`403.53`)
-  is below the next release ceiling (`437.97`).
+- **Release review.** `0.0.8.0` is current (under one day since tag).
+  Below scheduling thresholds; design debt (`403.53`) is below the next
+  release ceiling (`437.97`).
 
 ### Queue reading
 
