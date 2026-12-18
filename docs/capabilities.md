@@ -223,6 +223,22 @@ interpreters) accept two independent controls:
   `::toas:section <label>`. The nonempty label applies to subsequent lines until
   the next header in the same captured stream. `sections=off` keeps such
   lines verbatim. Output without headers retains its ordinary projection.
+- `sections=xtrace` (for `bash exec` / `shell_script`) enables POSIX `set -x`
+  with `PS4='+::toas:xtrace: '` without mutating stored scripts. Because
+  POSIX `xtrace` writes to `stderr`, `sections=xtrace` implies `streams=combined`
+  when `streams` is omitted and fails pre-execution with `streams=separate` or
+  explicit `out=`/`err=` redirection. Nested `++...::toas:xtrace: ` traces and
+  zero-output commands are omitted, silent `cd` updates tracked workspace-relative
+  cwd, ordinary non-empty commands render inline prefixed by `$ <command>`, and
+  recognized file readers (`cat`, `head`, `tail`, `sed -n`) render as nested
+  `kind=file` inert blocks with `path=`, `line_start=`/`line_end=` (when
+  bounded), inferred language, and `block_id=`. Explicit `::toas:section <label>`
+  headers continue to work inside `xtrace` streams.
+- Persistent role defaults live at `shell.user_sections` and
+  `shell.assistant_sections` (`auto | off | xtrace`, both defaulting to `auto`
+  so existing `streams=separate` workflows remain unaffected). When `xtrace`
+  comes from a role default and a fence specifies `out=` or `err=`, `xtrace` is
+  automatically suppressed so redirected files retain raw output.
 
 For example, a single stateful script can label its reads:
 

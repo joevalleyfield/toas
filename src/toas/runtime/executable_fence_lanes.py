@@ -142,7 +142,7 @@ def _parse_choice(name: str, choices: tuple[str, ...], value: str) -> str:
 _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
     "runtime": _parse_runtime,
     "streams": partial(_parse_choice, "streams", ("separate", "combined")),
-    "sections": partial(_parse_choice, "sections", ("auto", "off")),
+    "sections": partial(_parse_choice, "sections", ("auto", "off", "xtrace")),
     "max_blocks": partial(_parse_int, "max_blocks"),
     "cwd": partial(_parse_nonempty, "cwd"),
     "path": partial(_parse_nonempty, "path"),
@@ -237,18 +237,17 @@ def parse_fence_header_tokens(
 
     if spec.exec_mode == "interpreter" and "runtime" not in instructions:
         return ParsedFenceHeader(bounds, instructions, warnings, error=f"{label} fence requires runtime attribute")
+    if instructions.get("sections") == "xtrace" and lane_key != "bash":
+        return ParsedFenceHeader(bounds, instructions, warnings, error=f"{label} fence does not support sections=xtrace")
     return ParsedFenceHeader(bounds, instructions, warnings)
 
 
 def _resolve_lane_key(activation: FenceActivation) -> str:
     if activation.has_exec:
         spec = FENCE_TOOL_SPECS.get(activation.language or "")
-        if spec is not None and spec.exec_mode is not None:
-            return spec.name
-        return "interpreter"
-    verb = activation.non_exec_verb
-    assert verb is not None
-    return verb
+        return spec.name if spec is not None and spec.exec_mode is not None else "interpreter"
+    assert activation.non_exec_verb is not None
+    return activation.non_exec_verb
 
 
 def _find_block_id_fence(block_id: str, *, fences: list[MarkdownFence], exclude_offset: int) -> MarkdownFence | None:

@@ -13,6 +13,7 @@ import yaml
 from ..config import OperatorConfig, apply_overrides, config_from_discovered_paths
 from ..graph import normalize_tool_plan
 from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
+from ..tools_cluster.registry import active_shell_sections_policy
 from ..tools_cluster.rendering import active_spill_policy
 from ..transcript import _lcp, _normalize_anchor_index, _normalize_bind_index
 from .action_plan import ActionPlan
@@ -1708,9 +1709,7 @@ def run_step(  # noqa: PLR0913
         )
         return handoff_new + consequences, consequences
     persisted_prefix = log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]
-    with active_provenance_env(
-        _provenance_env_for_working(persisted_prefix, session_path=session_path, events_path=events_path)
-    ):
+    with active_provenance_env(_provenance_env_for_working(persisted_prefix, session_path=session_path, events_path=events_path)), active_shell_sections_policy(config.shell.user_sections, config.shell.assistant_sections):
         consequences, should_return_early = _execute_frontier_consequences(
             FrontierRunEnv(
                 step_mod=step_mod, events=durable_events, working=handoff.working_for_frontier,

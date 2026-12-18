@@ -190,6 +190,8 @@ topics:
           - shell.allowed
           - shell.allowed_commands
           - shell.assistant_timeout_s
+          - shell.user_sections
+          - shell.assistant_sections
           - tool_writes.newline_style
         next_actions:
           - "/config show execution"
@@ -259,6 +261,8 @@ key_descriptions:
   health_timing.host_request_deadline_ms: "Controls the host request deadline."
   health_timing.recovery_timeout_ms: "Controls recovery timing after a stalled activity."
   shell.assistant_timeout_s: "Limits assistant-directed exec and shell_script execution time."
+  shell.user_sections: "Default section extraction mode for user shell scripts/fences (auto, off, xtrace)."
+  shell.assistant_sections: "Default section extraction mode for assistant shell scripts/fences (auto, off, xtrace)."
   shell.allowed: "Specifies allowed assistant commands for exec and shell_script (alias for shell.allowed_commands)."
   shell.allowed_commands: "Specifies allowed assistant commands for exec and shell_script."
   backend.mode: "Selects the model execution backend mode."

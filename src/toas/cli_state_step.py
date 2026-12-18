@@ -42,6 +42,7 @@ from .runtime.step_options import (
     StateStepRequest,
     StateTurnHints,
 )
+from .tools_cluster.registry import active_shell_sections_policy
 from .tools_cluster.rendering import active_spill_policy
 from .transcript import parse_transcript
 
@@ -342,6 +343,7 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
         )
         with (
             active_spill_policy(env.operator_config.spill),
+            active_shell_sections_policy(env.operator_config.shell.user_sections, env.operator_config.shell.assistant_sections),
             delegation_runtime_context(
                 operator_config=env.operator_config, working=env.state_lineage, events=env.events,
             ),

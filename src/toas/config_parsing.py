@@ -42,6 +42,8 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "backend.mode": ("external", "managed-local"),
     "spill.default_mode": ("head_tail", "head", "tail", "error_focus", "head_shuf_tail"),
     "storage.reasoning_retention": ("none", "presence", "full"),
+    "shell.user_sections": ("auto", "off", "xtrace"),
+    "shell.assistant_sections": ("auto", "off", "xtrace"),
 }
 
 

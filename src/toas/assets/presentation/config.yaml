@@ -3,6 +3,8 @@ execution_overview: |-
 
   shell:
     shell.assistant_timeout_s: {assistant_timeout_s}s
+    shell.user_sections: {user_sections}
+    shell.assistant_sections: {assistant_sections}
     shell.allowed_commands: {allowed_summary}
 
   tool writes:

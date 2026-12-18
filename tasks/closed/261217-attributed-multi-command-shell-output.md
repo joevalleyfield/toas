@@ -56,12 +56,12 @@ multi-command shell output without silently breaking shared shell state like
 
 ## Acceptance Criteria
 
-- [ ] The stateful-attribution vs. stateless-sequence boundary is explicitly
+- [x] The stateful-attribution vs. stateless-sequence boundary is explicitly
   settled using concrete `cd` + `ls` + `cat` specimens.
-- [ ] Multi-command shell execution under the chosen contract preserves clear
+- [x] Multi-command shell execution under the chosen contract preserves clear
   per-command output attribution (and stream/status separation) without
   breaking shared state where promised.
-- [ ] Projected output remains inert to intent extraction and round-trips
+- [x] Projected output remains inert to intent extraction and round-trips
   cleanly through reconciliation and history projection.
 
 ## Verified boundary (2026-12-18)
@@ -196,3 +196,15 @@ Verification: `scripts/check.sh` passed on macOS with 5,303 tests, 47 skipped,
 100% statement coverage, 17 acceptance cases, timing, Ruff, Mypy, workboard
 invariants, and improved design metrics. `toas prompt code-fences` now exposes
 both controls and the header syntax to the model.
+
+## Slice B completion (2026-12-18)
+
+Implemented `sections=xtrace` for `bash exec` and `shell_script` (`PS4='+::toas:xtrace: '` + `set -x` / `-x` on file runs without mutating stored scripts or grant evaluation), nested `++...::toas:xtrace: ` filtering, zero-output omission, inline `$ <command>` formatting for ordinary commands, silent `cd` workspace-relative cwd tracking, and recognized file reader enrichment (`cat`, `head`, `tail`, `sed -n`) into nested `kind=file` inert blocks with `path=`, `line_start=`/`line_end=` where bounded, inferred language, and addressable `block_id=`.
+
+Added persistent role-associated defaults `shell.user_sections` and `shell.assistant_sections` (`auto | off | xtrace`), plus redirect and stream guards: explicit `sections=xtrace` implies `streams=combined` when omitted and rejects `streams=separate` or `out=`/`err=` pre-execution; role-default `xtrace` automatically suppresses `xtrace` when `out=` or `err=` is specified so redirected files remain raw.
+
+**Decided (cycle):** Both `shell.user_sections` and `shell.assistant_sections` default to `"auto"` (preserving `streams=separate` and raw single-command stdout/stderr by default, and keeping `$ ...` direct shell shorthand unchanged), while `sections=xtrace` is available per fence and persistently per role (`shell.user_sections = "xtrace"` / `shell.assistant_sections = "xtrace"`).
+
+## Release Note
+
+Added `sections=xtrace` per-command attribution for shell scripts (`cd` cwd tracking, nested `kind=file` reader blocks for `cat`/`head`/`tail`/`sed -n`, inline `$ cmd` formatting, and silent-command omission) alongside `shell.user_sections` and `shell.assistant_sections` config defaults.

@@ -318,9 +318,16 @@ def test_parse_config_value_shell_allowed_commands():
 
 
 def test_apply_overrides_with_shell_allowed_alias():
+    from toas.config import ShellPolicy
+
     cfg = OperatorConfig()
     updated = apply_overrides(cfg, {"shell": {"allowed": ("cat", "grep")}})
     assert updated.shell.allowed_commands == ("cat", "grep")
+    assert parse_config_value("shell.user_sections", "xtrace") == "xtrace"
+    assert parse_config_value("shell.assistant_sections", "off") == "off"
+    assert config_value_choices("shell.user_sections") == ("auto", "off", "xtrace")
+    with pytest.raises(ValueError, match="shell.user_sections"):
+        ShellPolicy(user_sections="bad")
 
 
 def test_parse_config_value_shell_assistant_timeout_is_positive_int():

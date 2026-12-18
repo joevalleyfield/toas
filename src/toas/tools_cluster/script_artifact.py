@@ -4,9 +4,21 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from .registry import (
+    SCRIPT_DEFAULT_SECTIONS,
+    SCRIPT_SECTIONS,
+    SCRIPT_STREAMS,
+    SCRIPT_WORKSPACE_ROOT,
+    record_script_output_settings,
+    resolve_default_shell_sections,
+    script_output_settings,
+)
 from .shell_ops import (
     PreparedLaunch,
     ScriptLaunchAuthorizer,
@@ -200,3 +212,85 @@ def prepare_user_script(args: dict, workdir: Path) -> tuple[Path | None, dict]:
     shell_args = {**args, "argv": argv, "script": script}
     shell_args.pop("command", None)
     return script_path, shell_args
+
+
+def apply_xtrace_to_shell_launch(
+    argv: list[str],
+    env: Mapping[str, str | None] | None,
+    *,
+    is_file: bool,
+) -> tuple[list[str], dict[str, str | None] | None]:
+    """Inject POSIX PS4='+::toas:xtrace: ' and xtrace without mutating stored scripts."""
+    if Path(argv[0]).stem.lower() == "cmd":
+        return argv, dict(env) if env is not None else None
+    if is_file:
+        next_argv = list(argv) if "-x" in argv[:-1] else [*argv[:-1], "-x", argv[-1]]
+        return next_argv, {**(env or {}), "PS4": "+::toas:xtrace: "}
+    return [*argv[:-1], f"PS4='+::toas:xtrace: '; set -x\n{argv[-1]}"], dict(env) if env is not None else None
+
+
+def maybe_apply_xtrace_launch(
+    argv: list[str],
+    env: dict[str, str] | None,
+    *,
+    is_file: bool,
+) -> tuple[list[str], dict[str, str] | None]:
+    if SCRIPT_SECTIONS.get() != "xtrace":
+        return argv, env
+    next_argv, next_env = apply_xtrace_to_shell_launch(argv, env, is_file=is_file)
+    return next_argv, {k: v for k, v in next_env.items() if v is not None} if next_env is not None else None
+
+
+@contextmanager
+def script_execution_context(*, workspace_root: Path | None, authority: str) -> Iterator[None]:
+    default_token = SCRIPT_DEFAULT_SECTIONS.set(resolve_default_shell_sections(authority, workdir=workspace_root))
+    root_token = SCRIPT_WORKSPACE_ROOT.set(workspace_root)
+    try:
+        yield
+    finally:
+        SCRIPT_WORKSPACE_ROOT.reset(root_token)
+        SCRIPT_DEFAULT_SECTIONS.reset(default_token)
+
+
+@contextmanager
+def user_script_execution_context(
+    call: dict[str, Any],
+    *,
+    origin_role: str,
+    base_cwd: str,
+    env_overrides: dict[str, str | None],
+    script_path: Path | None,
+) -> Iterator[tuple[dict[str, Any], dict[str, str | None]]]:
+    shell_args = call["args"]
+    tool_name = str(call.get("tool_name") or "exec")
+    is_shell_script = tool_name == "shell_script"
+    default_sections = resolve_default_shell_sections(origin_role, workdir=Path(base_cwd)) if is_shell_script else None
+    settings = script_output_settings(shell_args, call, tool_name=tool_name, default_sections=default_sections)
+    effective_env = env_overrides
+    if is_shell_script and settings["sections"] == "xtrace" and isinstance(shell_args.get("argv"), list):
+        next_argv, next_env = apply_xtrace_to_shell_launch(shell_args["argv"], dict(env_overrides), is_file=script_path is not None)
+        shell_args["argv"] = next_argv
+        if next_env is not None:
+            effective_env = next_env
+    streams_token = SCRIPT_STREAMS.set(settings["streams"])
+    sections_token = SCRIPT_SECTIONS.set(settings["sections"])
+    try:
+        yield settings, effective_env
+    finally:
+        SCRIPT_SECTIONS.reset(sections_token)
+        SCRIPT_STREAMS.reset(streams_token)
+
+
+def finalize_user_script_result(
+    result: dict[str, Any],
+    *,
+    shell_args: Mapping[str, Any],
+    settings: Mapping[str, Any] | None,
+    base_cwd: str,
+    script_path: Path | None,
+) -> None:
+    if settings is not None:
+        record_script_output_settings(result, shell_args, settings, workspace_root=Path(base_cwd))
+    if script_path is not None:
+        result["tool_name"] = "shell_script"
+        result["script_path"] = str(script_path)

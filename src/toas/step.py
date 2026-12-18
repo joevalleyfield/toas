@@ -837,25 +837,19 @@ def _execute_user_shell(
     effective_env = dict(env_modifiers or {})
 
     def launch(call: dict) -> dict:
-        from .tools_cluster.registry import SCRIPT_STREAMS, record_script_output_settings, script_output_settings
+        from .tools_cluster.script_artifact import finalize_user_script_result, user_script_execution_context
 
-        settings = script_output_settings(shell_args, call)
-        token = SCRIPT_STREAMS.set(settings["streams"] if spill_controls is not None else None)
-        try:
+        if spill_controls is None:
+            result = execute_shell_call(call["args"], context="user", base_cwd=base_cwd, env_overrides=effective_env)
+            finalize_user_script_result(result, shell_args=shell_args, settings=None, base_cwd=base_cwd, script_path=script_path)
+            return result
+        with user_script_execution_context(
+            call, origin_role=origin_role, base_cwd=base_cwd, env_overrides=effective_env, script_path=script_path,
+        ) as (settings, launch_env):
             result = execute_shell_call(
-                call["args"],
-                context="user",
-                base_cwd=base_cwd,
-                env_overrides=effective_env,
-                spill_controls=spill_controls,
+                call["args"], context="user", base_cwd=base_cwd, env_overrides=launch_env, spill_controls=spill_controls,
             )
-        finally:
-            SCRIPT_STREAMS.reset(token)
-        if spill_controls is not None:
-            record_script_output_settings(result, shell_args, settings)
-        if script_path is not None:
-            result["tool_name"] = "shell_script"
-            result["script_path"] = str(script_path)
+        finalize_user_script_result(result, shell_args=shell_args, settings=settings, base_cwd=base_cwd, script_path=script_path)
         return result
 
     call = {

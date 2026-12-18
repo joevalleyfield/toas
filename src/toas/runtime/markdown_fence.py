@@ -163,7 +163,7 @@ def scan_block_reference_fences(content: str) -> list[MarkdownFence]:
     fences = scan_markdown_fences(content)
     nested = []
     for outer in fences:
-        if "toas-output" not in outer.info_tokens or "sections=auto" not in outer.info_tokens:
+        if "toas-output" not in outer.info_tokens or not any(tok in {"sections=auto", "sections=xtrace"} for tok in outer.info_tokens):
             continue
         body_start = outer.closing_offset - len(outer.body)
         for inner in scan_markdown_fences(outer.body):

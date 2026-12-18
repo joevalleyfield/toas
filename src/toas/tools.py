@@ -38,24 +38,39 @@ from .tools_cluster.interpreter_ops import run_interpreter_script as run_interpr
 from .tools_cluster.powershell_ops import run_powershell_script as run_powershell_script_cluster
 from .tools_cluster.python_ops import run_python_script as run_python_script_cluster
 from .tools_cluster.registry import ToolSpec
-from .tools_cluster.registry import (
-    execute_call as execute_registered_call,
-)
-from .tools_cluster.registry import (
-    get_tool as get_registered_tool,
-)
-from .tools_cluster.registry import (
-    validate_call as validate_registered_call,
-)
+from .tools_cluster.registry import execute_call as execute_registered_call
+from .tools_cluster.registry import get_tool as get_registered_tool
+from .tools_cluster.registry import validate_call as validate_registered_call
 from .tools_cluster.rendering import shape_result_content as shape_tool_result_content
-from .tools_cluster.script_artifact import plan_scratch_script, write_scratch_script
-from .tools_cluster.shell_ops import PreparedLaunch, ScriptLaunchAuthorizer, prepare_launch
-from .tools_cluster.shell_ops import apply_shell_spill_options as apply_shell_spill_options_cluster
-from .tools_cluster.shell_ops import execute_shell_call as execute_shell_call_cluster
-from .tools_cluster.shell_ops import run_subprocess as run_subprocess_cluster
-from .tools_cluster.shell_ops import run_user_shell as run_user_shell_cluster
-from .tools_cluster.shell_ops import shell_file_launcher_argv as shell_file_launcher_argv_cluster
-from .tools_cluster.shell_ops import shell_launcher_argv as shell_launcher_argv_cluster
+from .tools_cluster.script_artifact import (
+    maybe_apply_xtrace_launch,
+    plan_scratch_script,
+    script_execution_context,
+    write_scratch_script,
+)
+from .tools_cluster.shell_ops import (
+    PreparedLaunch,
+    ScriptLaunchAuthorizer,
+    prepare_launch,
+)
+from .tools_cluster.shell_ops import (
+    apply_shell_spill_options as apply_shell_spill_options_cluster,
+)
+from .tools_cluster.shell_ops import (
+    execute_shell_call as execute_shell_call_cluster,
+)
+from .tools_cluster.shell_ops import (
+    run_subprocess as run_subprocess_cluster,
+)
+from .tools_cluster.shell_ops import (
+    run_user_shell as run_user_shell_cluster,
+)
+from .tools_cluster.shell_ops import (
+    shell_file_launcher_argv as shell_file_launcher_argv_cluster,
+)
+from .tools_cluster.shell_ops import (
+    shell_launcher_argv as shell_launcher_argv_cluster,
+)
 from .tools_cluster.shell_ops import (
     validate_shell_script_args as validate_shell_script_args_cluster,
 )
@@ -464,6 +479,7 @@ def _run_shell_script(args: dict) -> dict:
         )
         argv = shell_launcher_argv_cluster(script, runtime=runtime, workdir=cwd)
     runtime_source = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
+    argv, env = maybe_apply_xtrace_launch(argv, env, is_file=is_staged_path)
     stdin = args.get("input") if isinstance(args.get("input"), str) else None
     policy = _assistant_grant_policy()
     hook_decision: ExecutableGrantDecision | None = None
@@ -681,12 +697,7 @@ REGISTRY = {
         spill_controls=True,
         optional_args=("cwd", "timeout_s", "env"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
-        arg_types={
-            "argv": "list[str]",
-            "cwd": "str",
-            "timeout_s": "float",
-            "env": "dict[str, str]",
-        },
+        arg_types={"argv": "list[str]", "cwd": "str", "timeout_s": "float", "env": "dict[str, str]"},
     ),
     "shell_script": Tool(
         name="shell_script",
@@ -695,15 +706,7 @@ REGISTRY = {
         spill_controls=True,
         optional_args=("script", "path", "cwd", "timeout_s", "env", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
-        arg_types={
-            "script": "str",
-            "path": "str",
-            "cwd": "str",
-            "timeout_s": "float",
-            "env": "dict[str, str]",
-            "runtime": "list[str]",
-            "input": "str",
-        },
+        arg_types={"script": "str", "path": "str", "cwd": "str", "timeout_s": "float", "env": "dict[str, str]", "runtime": "list[str]", "input": "str"},
     ),
     "python_script": Tool(
         name="python_script",
@@ -712,14 +715,7 @@ REGISTRY = {
         spill_controls=True,
         optional_args=("script", "path", "cwd", "timeout_s", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
-        arg_types={
-            "script": "str",
-            "path": "str",
-            "cwd": "str",
-            "timeout_s": "float",
-            "runtime": "list[str]",
-            "input": "str",
-        },
+        arg_types={"script": "str", "path": "str", "cwd": "str", "timeout_s": "float", "runtime": "list[str]", "input": "str"},
     ),
     "powershell_script": Tool(
         name="powershell_script",
@@ -728,14 +724,7 @@ REGISTRY = {
         spill_controls=True,
         optional_args=("script", "path", "cwd", "timeout_s", "runtime", "input"),
         default_args=("cwd=.", "timeout_s=shell.assistant_timeout_s"),
-        arg_types={
-            "script": "str",
-            "path": "str",
-            "cwd": "str",
-            "timeout_s": "float",
-            "runtime": "list[str]",
-            "input": "str",
-        },
+        arg_types={"script": "str", "path": "str", "cwd": "str", "timeout_s": "float", "runtime": "list[str]", "input": "str"},
     ),
     "interpreter_script": Tool(
         name="interpreter_script",
@@ -1008,6 +997,10 @@ def execute_plan(
         assistant_execution_policy(timeout_s=assistant_timeout_s, timeout_source=assistant_timeout_source),
         _executable_grant_policy(policy=executable_grant_policy, authority=authority, session_context=session_context),
         active_environment_policy(_workspace_config().shell.environment),
+        script_execution_context(
+            workspace_root=Path(default_shell_cwd).expanduser().resolve() if default_shell_cwd else None,
+            authority=authority,
+        ),
     ):
         return execute_plan_calls(
             plan,

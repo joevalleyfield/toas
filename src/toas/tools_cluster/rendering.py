@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from functools import partial
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -14,6 +15,11 @@ from uuid import uuid4
 from ..config import SpillPolicy
 from ..runtime.action_plan import normalize_warnings
 from ..shell_grants import compound_shell_command_count
+from .output_sections import (
+    SectionRenderOptions,
+    render_sectioned_output,
+    workspace_root_from_result,
+)
 from .search_paths import search_render_base
 from .spill_ops import extract_spill_preview
 
@@ -152,15 +158,14 @@ def redirect_target_display(target: str) -> str:
 
 
 def _render_shell_stream(result: dict, *, stream: str, tool_name: str, spill: "SpillRequest") -> str:
-    from functools import partial
-
-    from .output_sections import render_sectioned_output
-
-    content = result[stream]
+    content, sections_mode = result[stream], result.get("sections")
     renderer = partial(render_fenced_output, kind=stream, source=f"tool.{tool_name}", spill=spill)
-    if result.get("sections") == "auto":
-        if sectioned := render_sectioned_output(content, stream=stream, tool_name=tool_name,
-                max_blocks=result.get("max_blocks", 20), render_block=renderer, fence_for=_sized_backtick_fence):
+    if sections_mode in {"auto", "xtrace"}:
+        options = SectionRenderOptions(stream=stream, tool_name=tool_name, max_blocks=result.get("max_blocks", 20),
+            render_block=renderer, fence_for=_sized_backtick_fence, sections_mode=sections_mode,
+            initial_rel_cwd=result.get("script_rel_cwd", "."), workspace_root=workspace_root_from_result(result),
+            render_reader=lambda *, bounded=False, **kw: render_import_block(spill=replace(spill, bounded=bounded or spill.bounded), **kw))
+        if (sectioned := render_sectioned_output(content, options=options)) is not None:
             return sectioned
     if stream == "stdout" and result.get("streams") != "combined" and (import_block := render_shell_stdout_import_block(result)) is not None:
         return import_block
@@ -179,10 +184,8 @@ def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[st
         lines.append(f"Script path ({label}): {json.dumps(script_path)}")
     if status == "ERROR":
         detail = str(result.get("error") or result.get("summary") or "")
-        hint = _repair_hint_for_error(tool_name=tool_name, detail=detail)
-        if hint:
-            lines.append("next valid shape:")
-            lines.append(hint)
+        if hint := _repair_hint_for_error(tool_name=tool_name, detail=detail):
+            lines.extend(["next valid shape:", hint])
 
     spill = SpillRequest.from_result(result)
 
@@ -190,14 +193,16 @@ def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[st
         target = result["out_target"]
         lines.append(f"stdout redirected to {redirect_target_display(target)}")
     elif result.get("stdout"):
-        lines.append("combined output:" if result.get("streams") == "combined" else "stdout:")
-        lines.append(_render_shell_stream(result, stream="stdout", tool_name=tool_name, spill=spill))
+        if rendered_stdout := _render_shell_stream(result, stream="stdout", tool_name=tool_name, spill=spill):
+            lines.append("combined output:" if result.get("streams") == "combined" else "stdout:")
+            lines.append(rendered_stdout)
     if result.get("err_redirected"):
         target = result["err_target"]
         lines.append(f"stderr redirected to {redirect_target_display(target)}")
     elif result.get("stderr"):
-        lines.append("stderr:")
-        lines.append(_render_shell_stream(result, stream="stderr", tool_name=tool_name, spill=spill))
+        if rendered_stderr := _render_shell_stream(result, stream="stderr", tool_name=tool_name, spill=spill):
+            lines.append("stderr:")
+            lines.append(rendered_stderr)
     return lines
 
 
@@ -616,7 +621,6 @@ def render_import_block(  # noqa: PLR0913
     )
 
 
-
 def render_shell_stdout_import_block(result: dict) -> str | None:
     if not result.get("ok"):
         return None
@@ -673,14 +677,10 @@ def _infer_shell_file_output_path(argv: object) -> str | None:
     command = _shell_command_parts(argv)
     if not command:
         return None
-    if command[0] == "cat" and len(command) == 2:
-        return command[1]
-    if command[0] == "sed" and len(command) == 4 and command[1] == "-n":
-        return command[3]
-    if command[0] in {"head", "tail"} and len(command) >= 2:
-        candidate = command[-1]
-        return candidate if not candidate.startswith("-") and not candidate.isdigit() else None
-    return None
+    from .output_sections import parse_reader_command
+
+    reader = parse_reader_command(command)
+    return reader.path if reader is not None else None
 
 
 def _shell_command_parts(argv: list[str]) -> list[str]:
