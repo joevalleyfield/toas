@@ -235,6 +235,18 @@ Inception exit criteria (not completion criteria):
   during the offline-runner elaboration. Scoped to Layer 2 of the shared
   classification ladder; the deferred hard-stop safety floor is the
   offline-runner task's, not this one.
+- 2026-12-18 (operator-confirmed): In offline/bounded runs under
+  `runtime.command_error_recovery`, **all** model-recoverable tool failures—not
+  just shell (`exec`/`shell`/`shell_script`), but also `read_file`,
+  `replace_block`, `apply_patch`, `write_file`, `search`, `find`,
+  `python_script`, `powershell_script`, `interpreter_script`, unknown tools,
+  and argument/validation errors—must skip staging an interactive operator retry
+  block and feed the `[ERROR]` result straight back to the model on the next
+  turn. Keep interactive single-step retry staging unchanged. Only Layer-3 human
+  blocks (`authorization` / `grant_denial`), fatal/corrupt state, and
+  turn/budget cutoffs should halt an offline run. (Replace the current
+  `recoverable=False` assertion on `read_file` in `tests/test_bounded_step.py`
+  as part of this slice.)
 
 ## Open Fronts
 

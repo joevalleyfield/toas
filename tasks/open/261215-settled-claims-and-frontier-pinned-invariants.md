@@ -46,9 +46,13 @@ trailer and `state-step`:
       real multi-turn data-analysis session and record where drift still occurs.
 - [x] Stage 2 operator slice: Step explicit controls to pin, correct, and retire
       operator-confirmed claims in ordinary conversations.
-- [ ] Evaluate whether the operator needs to preserve model-proposed hypotheses
-      as durable open claims. Require a concrete workflow where ordinary
-      assistant prose loses a hypothesis that the operator still needs.
+- [ ] Stage 2 model-attributed claims & projection control (operator-confirmed,
+      2026-12-18): Preserve explicit claim attribution (`operator` vs `model`),
+      allow models to emit `model`-attributed claims without overwriting or
+      promoting `operator` claims, let the operator drop (`/claim retire`) or
+      promote model claims, and govern which claim provenance tiers enter
+      `llm-input` via an explicit projection setting (e.g. `off` | `operator` |
+      `all`). Do not close as operator-only.
 
 ## Out of Scope
 

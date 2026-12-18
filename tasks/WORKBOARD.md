@@ -7,25 +7,29 @@
 
 ### Current focus — 2026-12-18
 
-- **Delegated skill route and policy (reconciled, `eaf8e8c6`).** Active
-  workspace/session model routing, explicit parent hidden-tool narrowing and
-  skill eligibility now reach the read-only worker. Full gate passed, including
-  5,294 tests and 100% statement coverage. See
-  [skill-delegated isolated inference](open/261204-skill-delegated-isolated-inference.md).
-- **Next focus — delegation history access.** Verified a delegated worker can
-  retrieve the active custom transcript via an alias and recursive search.
-  Initial inference isolation holds, but later requests contain parent text.
-  Fix the effective read boundary before write-capable delegation; the
-  [reproduction and acceptance](open/261204-skill-delegated-isolated-inference.md#verified-remaining-history-access-gap-2026-12-18)
-  are recorded in the owning task. Decided (cycle) to preserve the verified
-  routing and policy slice while keeping the history exclusion obligation open.
-- **Other evidence-driven work.** Keep
-  [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  conditional on a concrete trace where assistant prose loses a useful model
-  hypothesis. The automatic attribution contract remains an operator decision in
-  [attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md).
-  [Offline recovery](open/261127-continue-on-error-in-multistep-offline.md)
-  remains open for multiple failures and additional failure classes.
+- **Next focus — full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
+  Operator-confirmed: in offline/bounded runs under
+  `runtime.command_error_recovery`, **all** model-recoverable tool failures
+  (`read_file`, `replace_block`, `apply_patch`, `write_file`, `python_script`,
+  validation/unknown-tool errors, as well as shell) must skip staging an
+  interactive operator retry and feed the `[ERROR]` result straight back to the
+  model on the next turn. Keep interactive single-step retry staging and
+  Layer-3 authorization halts unchanged. See
+  [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md#decisions).
+- **Delegated skill worker (`261204-skill-delegated-isolated-inference`).**
+  Slice 3a routing/policy narrowing landed (`eaf8e8c6`). Operator-confirmed:
+  drop the Slice 3b filesystem-read-ban blocker—R2 is prompt/context isolation
+  plus an implementation recursion guard, not a symlink/`rg` read ban on
+  `session.md`/`events.jsonl`. Proceed to Slice 3c (write-capable delegation in
+  shared and isolated workspaces with recursion guard) when prioritized.
+- **Settled claims (`261215-settled-claims-and-frontier-pinned-invariants`).**
+  Operator-confirmed: keep open for attributed `model` claims (droppable/promotable
+  by the operator, never overwriting `operator` claims) plus a projection
+  setting controlling which claim provenance tiers enter `llm-input`.
+- **On hold for operator discussion.**
+  [Attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md)
+  is held while evaluating real-world `xtrace` / stream-interleaving tradeoffs
+  (do not narrow out `xtrace` or close prematurely).
 - **Release review.** `0.0.8.0` is current (`1d` since tag, below scheduling
   thresholds); design debt (`403.45`) is below the next release ceiling (`437.97`).
 

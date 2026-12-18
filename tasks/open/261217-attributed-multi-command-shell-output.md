@@ -123,6 +123,13 @@ In either case, default and prompted fences should retain whole-script shell
 semantics; trace or labels must be inert on adoption, and spill/redirection
 must continue to represent raw streams. No runtime changes were made.
 
+**Operator hold (2026-12-18):** Do not narrow out `xtrace` (`set -x` / `PS4` /
+combined-stream / PTY approaches) or lock into a foreground-only `printf`
+wrapper yet. The real-world technical tradeoffs (stream interleaving, stderr
+separation, shell runtime choice, spill/redirection fidelity) are under active
+operator discussion; wait for operator-confirmed direction before implementing
+or closing.
+
 Verification: full `scripts/check.sh` passed on macOS (5,242 tests, 47
 skipped, 100% statement coverage, timing ratchet, 17 acceptance cases, Ruff,
 Mypy, workboard invariants, and design-metric ratchet).
