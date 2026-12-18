@@ -123,16 +123,40 @@ In either case, default and prompted fences should retain whole-script shell
 semantics; trace or labels must be inert on adoption, and spill/redirection
 must continue to represent raw streams. No runtime changes were made.
 
-**Operator decision (2026-12-18):** Use a portable `xtrace` (`set -x` / `PS4`)
-combined chronological stream (merging `stdout` + `stderr` when active so trace
-lines interleave chronologically with command output, without AST-rewriting the
-script). Control it via **per-fence opt-in/opt-out** plus **persistent
-configuration (including role-associated defaults for user vs. assistant)** so
-operators and models can opt in or out persistently and override per fence. Keep
-default separate `stdout`/`stderr` streams when `xtrace` is off, and never
-contaminate explicit `out=`/`err=` redirected files. Projected output must
-remain inert on adoption and respect existing spill bounds and whole-script
-stateful shell semantics.
+**Operator design direction (2026-12-18):** Keep the design orthogonal across two
+independent axes, with cross-axis spillover only where physical constraints
+require it:
+
+1. **Stream-capture axis:**
+   - `separate` (current default): distinct `stdout` and `stderr` blocks.
+   - `combined` (`stderr` merged into `stdout` in chronological order): available
+     even when **unsplit**.
+2. **Output boundary-extraction axis (one shared extractor):**
+   - `unsplit`: raw output, no splitting.
+   - `headers`: a defined extractable header specification that any script,
+     model, or operator can print into output; works with either `separate` or
+     `combined` streams.
+   - `xtrace`: `set -x` + structured `PS4` feeding the **same** shared output
+     boundary extractor (solving the operator burden of hand-authoring headers).
+     Because POSIX `xtrace` writes to `stderr`, `xtrace` implies `combined`
+     stream capture and cannot contaminate explicit `out=`/`err=` redirected
+     files.
+3. **Result & projection shape:**
+   - One `## RESULT` (one `tool_request` / `tool_result`, whole-script exit
+     status) containing multiple inert fenced blocks (each with its own command
+     label/attribution and `block_id`, keeping block bodies pure output).
+   - Controlled via per-fence opt-in/opt-out and persistent config (including
+     role-associated defaults for user vs. assistant).
+4. **Recommended slice split (keep open questions explicit):**
+   - **Slice A:** Stream-capture axis (`combined` unsplit) + shared output
+     boundary extractor + defined extractable header spec + multi-block
+     rendering inside one `## RESULT`.
+   - **Slice B:** `xtrace` producer (`PS4` with trace depth, combined-stream
+     constraint, `out=`/`err=` guard) feeding Slice A's extractor, plus
+     role/fence config controls.
+   - **Still open to settle with concrete trials:** how much `xtrace` output to
+     retain vs. fold/strip (silent commands like `cd`, nested `++` depth lines),
+     per-block vs. whole-result spill, and final defaults.
 
 Verification: full `scripts/check.sh` passed on macOS (5,242 tests, 47
 skipped, 100% statement coverage, timing ratchet, 17 acceptance cases, Ruff,

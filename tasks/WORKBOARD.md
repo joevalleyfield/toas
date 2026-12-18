@@ -27,10 +27,14 @@
   by the operator, never overwriting `operator` claims) plus a projection
   setting controlling which claim provenance tiers enter `llm-input`.
 - **Attributed multi-command shell output (`261217-attributed-multi-command-shell-output`).**
-  Operator-confirmed: use portable `xtrace` (`set -x` / `PS4`) with a combined
-  chronological stream controlled by per-fence opt-in/opt-out and persistent
-  (including role-associated) config, preserving separate `stdout`/`stderr` when
-  off and never contaminating `out=`/`err=` redirections.
+  Operator design direction: keep stream capture (`separate` vs. `combined`
+  unsplit) orthogonal to boundary extraction (`unsplit`, defined `headers` spec,
+  and `xtrace` via one shared extractor producing multiple inert attributed
+  blocks inside one `## RESULT`), coupling axes only where constraints apply
+  (`xtrace` -> `combined`, never contaminating `out=`/`err=`). Split into
+  Slice A (combined stream + shared extractor + header spec) and Slice B
+  (`xtrace` producer + role/fence config); trace retention, spill granularity,
+  and defaults stay open for trials.
 - **Release review.** `0.0.8.0` is current (`1d` since tag, below scheduling
   thresholds); design debt (`403.45`) is below the next release ceiling (`437.97`).
 
