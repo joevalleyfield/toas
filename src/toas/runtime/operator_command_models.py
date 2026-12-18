@@ -183,6 +183,8 @@ def _endpoint_runtime_settings(endpoint: Any, context: OperatorCommandContext, s
 
 
 def _endpoint_dict(entry: Any) -> dict[str, Any]:
+    from dataclasses import asdict
+
     return {
         "id": entry.id,
         "base_url": entry.base_url,
@@ -195,6 +197,8 @@ def _endpoint_dict(entry: Any) -> dict[str, Any]:
         "notes": entry.notes,
         "models_last_refreshed_at": entry.models_last_refreshed_at,
         "model_observations": [{"id": item.id, "last_seen": item.last_seen} for item in entry.model_observations],
+        "generation": {k: v for k, v in asdict(entry.generation).items() if v is not None},
+        "rate_limit": asdict(entry.rate_limit),
     }
 
 

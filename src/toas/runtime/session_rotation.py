@@ -27,6 +27,7 @@ from ..graph import (
 from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
 from ..prompts import load_prompt_ref
 from ..transcript import _lcp, extract_transcript_title, parse_transcript, render_transcript
+from .operator_config_endpoint_ops import endpoint_override_commands, model_select_command
 from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_policy_events
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .scratch_retention import prune_continuation_spills
@@ -41,6 +42,7 @@ _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ACTIVE_RUN_STATUSES = {"accepted", "starting", "running", "cancelling"}
 _ACTIVE_QUEUE_STATUSES = {"pending", "running", "blocked", "awaiting_approval"}
 _DELIBERATE_READ_COMMANDS = frozenset({"sed", "head", "tail", "rg", "grep"})
+_SKIP_CONFIG_OVERRIDE_KEYS = frozenset({"llm.target", "llm.targets", "llm.endpoints", "llm.backends", "backend.managed_local", "spill.profiles", "shell.allowed", "shell.allowed_commands"})
 _USER_TOAS_MD_TOKEN = "~/.toas/TOAS.md"
 
 
@@ -454,27 +456,20 @@ def _predecessor_grant_commands(
     from .model_invocation_contracts import _direct_target_selection
 
     commands: list[str] = []
-
-    target = active_target_selection(events, head_id=head_id, lineage_ids=lineage_ids)
-    if not target:
-        target = _direct_target_selection(predecessor_nodes, config=config)
-    if target:
-        commands.append(f"/model select {target}")
+    effective_config = apply_overrides(config, config_overrides) if config_overrides else config
 
     if config_overrides:
+        commands.extend(endpoint_override_commands(config.llm.endpoints, effective_config.llm.endpoints))
         valid_keys = valid_config_keys()
-        skip_keys = {"llm.target", "llm.targets", "llm.backends", "backend.managed_local", "spill.profiles", "shell.allowed", "shell.allowed_commands"}
         for dotted_key, value in sorted(flatten_nested_config(config_overrides).items()):
-            if dotted_key in skip_keys or dotted_key not in valid_keys:
-                continue
-            commands.append(f"/config set {dotted_key} {_format_config_set_value(dotted_key, value)}")
+            if dotted_key not in _SKIP_CONFIG_OVERRIDE_KEYS and dotted_key in valid_keys:
+                commands.append(shlex.join(["/config", "set", dotted_key, _format_config_set_value(dotted_key, value)]))
 
-    resolved = PolicyResolver().resolve_shell_grants(
-        config,
-        events,
-        head_id=head_id,
-        lineage_ids=lineage_ids,
-    )
+    target = active_target_selection(events, head_id=head_id, lineage_ids=lineage_ids) or _direct_target_selection(predecessor_nodes, config=effective_config)
+    if target:
+        commands.append(model_select_command(config, effective_config, target))
+
+    resolved = PolicyResolver().resolve_shell_grants(config, events, head_id=head_id, lineage_ids=lineage_ids)
     configured_set = set(resolved.configured)
     effective_set = set(resolved.effective)
     added = sorted(effective_set - configured_set)

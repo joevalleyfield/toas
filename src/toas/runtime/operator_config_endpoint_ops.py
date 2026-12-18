@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import shlex
 from dataclasses import asdict
 
-from ..config import OperatorConfig
+from ..config import EndpointCatalogEntry, OperatorConfig
 from ..config_parsing import parse_choice_value, parse_optional_bool, parse_optional_int_nonnegative
 from .operator_command_context import OperatorCommandContext
 from .result_nodes import make_result_node
@@ -263,3 +264,65 @@ def endpoint_declaration_update(args: list[str], *, config: OperatorConfig) -> d
         return _endpoint_set_result(args, context=context)[0]["config_update"]
     handlers = {"add": _endpoint_add_result, "set": _endpoint_set_result, "remove": _endpoint_remove_result}
     return handlers[args[1]](args, context=context)[0]["config_update"]
+
+
+_ENDPOINT_SCALAR_FIELDS = ("base_url", "default_model", "api_key_source", "api_key_ref", "provider", "notes")
+_ENDPOINT_GENERATION_FIELDS = (
+    "thinking_mode", "thinking_budget_tokens", "max_tokens", "max_retries",
+    "retry_delay_s", "transport_mode", "effort", "avoid_terms", "id_slot", "cache_prompt",
+)
+_ENDPOINT_RATE_LIMIT_FIELDS = ("min_interval_s", "requests_per_minute")
+
+
+def _format_endpoint_field_value(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return "none"
+    if isinstance(value, (list, tuple)):
+        return ",".join(str(item) for item in value)
+    return str(value)
+
+
+def endpoint_override_commands(
+    base_endpoints: tuple[EndpointCatalogEntry, ...],
+    effective_endpoints: tuple[EndpointCatalogEntry, ...],
+) -> list[str]:
+    """Serialize deliberate endpoint deltas against file config into /config endpoint commands."""
+    base_by_id = {entry.id: entry for entry in base_endpoints}
+    effective_by_id = {entry.id: entry for entry in effective_endpoints}
+    commands = [
+        shlex.join(["/config", "endpoint", "remove", entry.id])
+        for entry in base_endpoints
+        if entry.id not in effective_by_id
+    ]
+    for entry in effective_endpoints:
+        baseline = base_by_id.get(entry.id)
+        if baseline is None:
+            commands.append(shlex.join(["/config", "endpoint", "add", entry.id, entry.base_url]))
+            baseline = EndpointCatalogEntry(id=entry.id, base_url=entry.base_url)
+        field_groups = (
+            ("", _ENDPOINT_SCALAR_FIELDS, baseline, entry),
+            ("generation.", _ENDPOINT_GENERATION_FIELDS, baseline.generation, entry.generation),
+            ("rate_limit.", _ENDPOINT_RATE_LIMIT_FIELDS, baseline.rate_limit, entry.rate_limit),
+        )
+        for prefix, fields, base_obj, curr_obj in field_groups:
+            for field in fields:
+                curr_val = getattr(curr_obj, field)
+                if curr_val != getattr(base_obj, field):
+                    commands.append(
+                        shlex.join([
+                            "/config", "endpoint", "set", f"{entry.id}.{prefix}{field}",
+                            _format_endpoint_field_value(curr_val),
+                        ])
+                    )
+    return commands
+
+
+def model_select_command(base_config: OperatorConfig, effective_config: OperatorConfig, target: str) -> str:
+    """Return canonical /model select command for a continuation policy overlay."""
+    if all(item.id != target for item in base_config.llm.targets):
+        effective_target = next((item for item in effective_config.llm.targets if item.id == target), None)
+        if effective_target is not None and effective_target.endpoint and effective_target.model:
+            return shlex.join(["/model", "select", effective_target.endpoint, effective_target.model])
+    return shlex.join(["/model", "select", target])

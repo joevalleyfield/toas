@@ -1954,3 +1954,174 @@ def test_historical_handoff_interleaved_unadopted_retry_audits_submitted_frontie
         ress = [e for e in read_log(str(journal)) if e.get("kind") == "command_result" and e.get("related_to") in {r["payload"]["id"] for r in reqs}]
         assert len(ress) == 2
         assert not any(e.get("kind") == "tool_request" for e in retry_tail)
+
+
+def test_continuation_policy_skips_models_refresh_dump_and_round_trips_endpoint_model(
+    tmp_path, monkeypatch, capsys,
+):
+    from toas import cli, llm_harness
+    from toas.config import apply_overrides, config_from_discovered_paths
+    from toas.graph import (
+        active_config_overrides,
+        active_target_selection,
+        message_lineage,
+        read_log,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / "toas.toml").write_text(
+        '[[llm.endpoints]]\n'
+        'id = "gw"\n'
+        'base_url = "https://gw.example/v1"\n'
+        '[llm.endpoints.generation]\n'
+        'effort = "high"\n'
+        '[llm.endpoints.rate_limit]\n'
+        'min_interval_s = 1.5\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        llm_harness,
+        "fetch_models",
+        lambda _settings, **_kw: {"data": [{"id": "org/alpha"}, {"id": "org/beta"}]},
+    )
+
+    predecessor = tmp_path / ".toas" / "session.md"
+    predecessor.parent.mkdir()
+    predecessor.write_text("## TOAS:USER\n\n/models refresh gw\n", encoding="utf-8")
+    cli.run_step(session_path=str(predecessor))
+    predecessor.write_text(predecessor.read_text(encoding="utf-8") + "\n## TOAS:USER\n\n/model select gw alpha\n", encoding="utf-8")
+    cli.run_step(session_path=str(predecessor))
+    handoff = _handoff(files="", commands="")
+    predecessor.write_text(
+        predecessor.read_text(encoding="utf-8") + f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n",
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+
+    result = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="refresh-roll")
+    successor = tmp_path / result["successor_path"]
+    staged = successor.read_text(encoding="utf-8")
+    assert "/config set llm.endpoints" not in staged
+    assert "/config endpoint" not in staged
+    assert "/model select gw org/alpha" in staged
+
+    cli.run_step(session_path=str(successor))
+    out = capsys.readouterr().out
+    assert "[ERROR]" not in out
+    events = read_log(str(tmp_path / ".toas" / "events.jsonl"))
+    lineage = message_lineage(events)
+    head_id = lineage[-1]["id"]
+    lineage_ids = {node["id"] for node in lineage}
+    overrides = active_config_overrides(events, head_id=head_id, lineage_ids=lineage_ids)
+    effective = apply_overrides(config_from_discovered_paths(workdir=tmp_path), overrides)
+    selected_id = active_target_selection(events, head_id=head_id, lineage_ids=lineage_ids)
+    selected = next(target for target in effective.llm.targets if target.id == selected_id)
+    assert (selected.endpoint, selected.model) == ("gw", "org/alpha")
+    gw = next(ep for ep in effective.llm.endpoints if ep.id == "gw")
+    assert gw.generation.effort == "high"
+    assert gw.rate_limit.min_interval_s == 1.5
+
+
+def test_continuation_policy_round_trips_endpoint_edits_before_model_select(
+    tmp_path, monkeypatch, capsys,
+):
+    from toas import cli
+    from toas.config import apply_overrides, config_from_discovered_paths
+    from toas.graph import (
+        active_config_overrides,
+        active_target_selection,
+        message_lineage,
+        read_log,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / "toas.toml").write_text(
+        '[[llm.endpoints]]\n'
+        'id = "old_ep"\n'
+        'base_url = "http://127.0.0.1:7000/v1"\n\n'
+        '[[llm.endpoints]]\n'
+        'id = "mod_ep"\n'
+        'base_url = "http://127.0.0.1:7001/v1"\n'
+        '[llm.endpoints.rate_limit]\n'
+        'requests_per_minute = 30\n',
+        encoding="utf-8",
+    )
+
+    predecessor = tmp_path / ".toas" / "session.md"
+    predecessor.parent.mkdir()
+    setup_steps = [
+        "/config endpoint remove old_ep",
+        "/config endpoint add live_ep http://127.0.0.1:9999/v1",
+        "/config endpoint set live_ep.provider openai",
+        "/config endpoint set live_ep.generation.cache_prompt true",
+        "/config endpoint set live_ep.generation.avoid_terms foo,bar",
+        '/config endpoint set mod_ep.notes "custom note"',
+        "/config endpoint set mod_ep.rate_limit.requests_per_minute none",
+        "/config set shell.assistant_timeout_s 19",
+        "/model select live_ep my-model",
+    ]
+    transcript = ""
+    for command in setup_steps:
+        transcript += f"## TOAS:USER\n\n{command}\n\n"
+        predecessor.write_text(transcript, encoding="utf-8")
+        cli.run_step(session_path=str(predecessor))
+        assert "[ERROR]" not in capsys.readouterr().out
+
+    handoff = _handoff(files="", commands="")
+    predecessor.write_text(
+        predecessor.read_text(encoding="utf-8") + f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n",
+        encoding="utf-8",
+    )
+    result = continue_session(workdir=tmp_path, predecessor_path=str(predecessor), accepted_name="endpoint-roll")
+    successor = tmp_path / result["successor_path"]
+    staged = successor.read_text(encoding="utf-8")
+    assert "/config set llm.endpoints" not in staged
+    assert staged.index("/config endpoint add live_ep http://127.0.0.1:9999/v1") < staged.index("/model select live_ep my-model")
+    assert staged.index("/config set shell.assistant_timeout_s 19") < staged.index("/model select live_ep my-model")
+
+    cli.run_step(session_path=str(successor))
+    assert "[ERROR]" not in capsys.readouterr().out
+    successor.write_text(
+        staged + "\n## TOAS:USER\n\n/config show shell.assistant_timeout_s --flat\n",
+        encoding="utf-8",
+    )
+    cli.run_step(session_path=str(successor))
+    out = capsys.readouterr().out
+    assert "[ERROR]" not in out
+    assert "shell.assistant_timeout_s = 19\n" in out
+
+    events = read_log(str(tmp_path / ".toas" / "events.jsonl"))
+    lineage = message_lineage(events)
+    head_id = lineage[-1]["id"]
+    lineage_ids = {node["id"] for node in lineage}
+    overrides = active_config_overrides(events, head_id=head_id, lineage_ids=lineage_ids)
+    effective = apply_overrides(config_from_discovered_paths(workdir=tmp_path), overrides)
+    by_id = {ep.id: ep for ep in effective.llm.endpoints}
+    assert "old_ep" not in by_id
+    assert by_id["live_ep"].provider == "openai"
+    assert by_id["live_ep"].generation.cache_prompt is True
+    assert by_id["live_ep"].generation.avoid_terms == ("foo", "bar")
+    assert by_id["mod_ep"].notes == "custom note"
+    assert by_id["mod_ep"].rate_limit.requests_per_minute is None
+    selected_id = active_target_selection(events, head_id=head_id, lineage_ids=lineage_ids)
+    selected = next(target for target in effective.llm.targets if target.id == selected_id)
+    assert (selected.endpoint, selected.model) == ("live_ep", "my-model")
+
+
+def test_policy_overlay_config_set_policy_update_visible_to_following_command(tmp_path, monkeypatch, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir()
+    session.write_text(
+        "## TOAS:USER\n\n<!-- TOAS:POLICY -->\n/config set shell.assistant_timeout_s 27\n/config show shell.assistant_timeout_s --flat\n<!-- /TOAS:POLICY -->\n",
+        encoding="utf-8",
+    )
+    cli.run_step(session_path=str(session))
+    out = capsys.readouterr().out
+    assert "[ERROR]" not in out
+    assert "shell.assistant_timeout_s = 27\n" in out

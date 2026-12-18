@@ -37,6 +37,7 @@ from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import ReconciliationDiagnostics, ReconciliationHandoff
 from .result_nodes import make_result_node, validate_result_node
+from .step_context_runtime import apply_emitted_config_updates
 from .step_options import feeds_back_tool_errors
 from .toolset_fence_lanes import has_python_toolset_fence, render_python_toolset_calls
 
@@ -1439,14 +1440,11 @@ def _handle_user_or_control_frontier(
             })
             break
         for node in emitted:
-            if isinstance(node, dict) and (node.get("context_update") or node.get("workspace_update")):
-                env = replace(
-                    env,
-                    workspace=env.workspace.with_updates(
-                        context_update=node.get("context_update"),
-                        workspace_update=node.get("workspace_update"),
-                    ),
-                )
+            if isinstance(node, dict):
+                if node.get("context_update") or node.get("workspace_update"):
+                    env = replace(env, workspace=env.workspace.with_updates(context_update=node.get("context_update"), workspace_update=node.get("workspace_update")))
+                if (node.get("_executed_intent") or {}).get("policy_overlay"):
+                    env = replace(env, config=apply_emitted_config_updates(env.config, node))
     return _handle_user_generation_fallback(
         step_mod=env.step_mod,
         frontier=frontier,

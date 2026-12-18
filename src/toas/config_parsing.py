@@ -274,6 +274,7 @@ def parse_config_value(
     if dotted_key.startswith("health_timing.") and dotted_key.endswith("_ms"):
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key in {
+        "llm.endpoints",
         "llm.targets",
         "llm.effort_mappings",
         "llm.wire",
@@ -283,7 +284,10 @@ def parse_config_value(
         "backend.managed_local",
         "spill.profiles",
     }:
-        raise ValueError(f"{dotted_key} cannot be set via /config set; edit toas.toml")
+        raise ValueError(
+            f"{dotted_key} cannot be set via /config set; "
+            f"{ {'llm.endpoints': 'use /config endpoint ... or edit toas.toml'}.get(dotted_key, 'edit toas.toml') }"
+        )
     if dotted_key in {"llm.wire.continuation.strategy", "llm.wire.user_agent"}:
         from .config_llm import validate_user_agent
         from .runtime.continuation_affinity import validate_continuation_strategy

@@ -580,6 +580,11 @@ def test_parse_config_value_llm_backends_unsupported_for_set():
         parse_config_value("llm.backends", "x")
 
 
+def test_parse_config_value_llm_endpoints_unsupported_for_set():
+    with pytest.raises(ValueError, match="llm.endpoints cannot be set via /config set"):
+        parse_config_value("llm.endpoints", "{}")
+
+
 def test_parse_config_value_llm_targets_unsupported_for_set():
     with pytest.raises(ValueError, match="cannot be set via /config set"):
         parse_config_value("llm.targets", "x")

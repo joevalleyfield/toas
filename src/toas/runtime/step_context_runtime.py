@@ -12,6 +12,7 @@ from typing import cast
 from ..config import (
     ConfigDiagnostic,
     OperatorConfig,
+    _nested_override,
     apply_overrides,
     discover_config_paths,
     load_file_config_with_diagnostics,
@@ -431,6 +432,18 @@ def resolve_runtime_generation_context(
         file_config=file_config,
     )
     return operator_config, config_sources, generation_runner, stream_state
+
+
+def apply_emitted_config_updates(config: OperatorConfig, node: dict) -> OperatorConfig:
+    """Apply session config/policy updates emitted by a policy-overlay command to live config."""
+    updated = config
+    config_update = node.get("config_update")
+    if isinstance(config_update, dict) and config_update and "__op__" not in config_update:
+        updated = apply_overrides(updated, config_update)
+    policy_update = node.get("policy_update")
+    if isinstance(policy_update, dict) and policy_update.get("action") == "set" and isinstance(policy_update.get("key"), str):
+        updated = apply_overrides(updated, _nested_override(policy_update["key"], policy_update.get("value")))
+    return updated
 
 
 _merge_nested_dicts = merge_nested_dicts

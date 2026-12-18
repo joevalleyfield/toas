@@ -216,8 +216,8 @@ should return only with a current timing reproduction.
 - **[T261218-search-multi-path-acceptance]** Accept space-separated multi-path list in search tool
 - **[T261218-place-cursor-on-toas-run-when-stepping-from-last-line-in-vim]** Place cursor on /TOAS:RUN when stepping from last line in Vim
 - **[T261218-handle-posix-line-continuations-in-shell-tokens]** Handle POSIX line continuations in shell_tokens
+- **[T261218-continuation-toas-policy-round-trip-for-endpoints-and-model-selection]** Continuation TOAS:POLICY round-trip for endpoints and model selection
 - **[T261217-test-suite-speed-and-timing-ratchet]** Reduce full `scripts/check.sh` runtime from ~105s down toward ~15s (and fast inner-loop runs down toward ~5s) while keeping 100.00% statement coverage...
-- **[T261217-include-omitted-line-range-and-scratch-path-in-spill-omission-dividers]** Status: CLOSED (2026-12-17)
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
