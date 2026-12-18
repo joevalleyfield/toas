@@ -129,7 +129,7 @@ def test_replace_block_mismatch_diagnostics_bounds_large_overlap(tmp_path, monke
     monkeypatch.chdir(tmp_path)
     from toas.tools_cluster.rendering import shape_result_content
 
-    prefix = "x" * 4500
+    prefix = "".join(f"seg{i:04d}_" for i in range(600))
     content = f"{prefix}\nactual_tail\n"
     search_block = f"{prefix}\nexpected_tail\n"
 

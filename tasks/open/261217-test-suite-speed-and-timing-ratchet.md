@@ -63,3 +63,8 @@ adding a deliberate, non-flaky timing ratchet to detect regressions.
   tests (`--scenario` CLI flag on `vim_plugin_real_host_time_limit.py`).
   Full pytest+coverage dropped from `23.45s` to `18.15s` (`5273 passed,
   9 skipped`, 100.00% coverage; entire `check.sh` in `24.53s`).
+- **2026-12-17 (Step 3):** Replaced pathological `"x" * 4500` in
+  `test_replace_block_mismatch_diagnostics_bounds_large_overlap` with a
+  non-degenerate 4,800-char prefix (`1.96s -> 0.24s`) and split
+  `test_user_lane_async_step_double_remove_and_timeout_intact` into two
+  independent parallelizable tests (`2.31s -> 1.25s + 1.02s`).

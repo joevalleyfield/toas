@@ -311,7 +311,7 @@ def test_assistant_lane_shell_double_remove_and_cancel(tmp_path):
         _RUNS.pop(run_cancel.run_id, None)
 
 
-def test_user_lane_async_step_double_remove_and_timeout_intact(tmp_path):
+def test_user_lane_async_step_double_survives_past_timeout(tmp_path):
     runtime = build_request_handler_runtime(cli_module=cli)
     session = tmp_path / "session.md"
     py = sys.executable.replace("\\", "/")
@@ -364,6 +364,11 @@ def test_user_lane_async_step_double_remove_and_timeout_intact(tmp_path):
     )
     assert "exit=0" in proj_text
     assert "user-doubled-ok" in proj_text
+
+
+def test_user_lane_async_step_already_timed_out_intact(tmp_path):
+    runtime = build_request_handler_runtime(cli_module=cli)
+    py = sys.executable.replace("\\", "/")
 
     # 2) USER fenced shell block that times out -> time_limit reports already_timed_out & leaves result intact.
     run2_dir = tmp_path / "run2"
