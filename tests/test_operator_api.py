@@ -143,6 +143,115 @@ def test_bounded_command_failure_feedback(tmp_path, monkeypatch, mode, offline, 
     assert "later-operation" not in outcome.rendered_text
 
 
+@pytest.mark.parametrize(
+    ("fence_body", "mode", "offline", "count", "multi_fence", "recover"),
+    [
+        ("```bash exec\nls absent-feedback-fixture\n```", None, True, 2, False, True),
+        ("```bash\n# toas: exec\nls absent-feedback-fixture\n```", None, True, 2, False, True),
+        ("```bash exec\nls absent-feedback-fixture\n```", None, False, 2, False, False),
+        ("```bash exec\nls absent-feedback-fixture\n```", "enabled", False, 2, False, True),
+        ("```bash exec\nls absent-feedback-fixture\n```", "disabled", True, 2, False, False),
+        ("```bash exec\nls absent-feedback-fixture\n```", None, True, 1, False, False),
+        ("```bash exec\nls absent-feedback-fixture\n```", None, True, 2, True, True),
+        ("```bash exec\nls absent-feedback-fixture\n```", "disabled", True, 2, True, False),
+    ],
+)
+def test_bounded_bash_exec_command_failure_feedback(
+    tmp_path, monkeypatch, fence_body, mode, offline, count, multi_fence, recover
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    config = '[shell]\nallowed = ["ls"]\n'
+    if mode is not None:
+        config += f'[runtime]\ncommand_error_recovery = "{mode}"\n'
+    (workspace / "config.toml").write_text(config, encoding="utf-8")
+    transcript = f"## TOAS:ASSISTANT\n\n{fence_body}\n"
+    if multi_fence:
+        transcript = (
+            "## TOAS:ASSISTANT\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"completed-prefix"}}\n```\n\n'
+            f"{fence_body}\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"later-operation"}}\n```\n'
+        )
+    requests = []
+
+    def generate(messages):
+        requests.append(messages)
+        return {"role": "assistant", "content": "I will take a different approach."}
+
+    outcome = step_bounded(max_turns=count, offline=offline, session_text=transcript, generate=generate)
+    assert outcome.stop_reason == ("quiescent" if recover else "error")
+    assert outcome.turns_executed == (2 if recover else 1)
+    if recover:
+        assert outcome.error is None
+    else:
+        assert isinstance(outcome.error, StepError)
+        assert outcome.error.kind == "command_error"
+        assert outcome.error.recoverable is True
+    assert "[ERROR] shell_script: exit=" in outcome.transcript
+    assert "absent-feedback-fixture" in outcome.transcript
+    assert len(requests) == int(recover)
+    if recover:
+        assert "[ERROR] shell_script: exit=" in requests[0][-1]["content"]
+        assert "absent-feedback-fixture" in requests[0][-1]["content"]
+        if multi_fence:
+            feedback = "\n".join(message["content"] for message in requests[0] if message["role"] == "user")
+            assert feedback.index("completed-prefix") < feedback.index("[ERROR] shell_script:")
+            assert "later-operation" not in feedback
+    records = [json.loads(line) for line in (workspace / "events.jsonl").read_text().splitlines()]
+    results = [record["payload"] for record in records if record.get("kind") == "tool_result"]
+    assert [result["ok"] for result in results] == ([True, False] if multi_fence else [False])
+    assert "later-operation" not in outcome.rendered_text
+
+
+def test_bounded_bash_exec_preserves_non_recoverable_and_continued_boundaries(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "config.toml").write_text('[shell]\nallowed = ["ls"]\n', encoding="utf-8")
+
+    auth_outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text="## TOAS:ASSISTANT\n\n```bash exec\nrm -rf tmp\n```\n",
+        generate=lambda _m: pytest.fail("authorization denial must not invoke model"),
+    )
+    assert auth_outcome.stop_reason == "error"
+    assert isinstance(auth_outcome.error, StepError)
+    assert auth_outcome.error.kind == "authorization"
+    assert auth_outcome.error.recoverable is False
+
+    read_outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text='## TOAS:ASSISTANT\n\n```json exec\n{"tool_name":"read_file","args":{"path":"missing.txt"}}\n```\n',
+        generate=lambda _m: pytest.fail("non-shell tool error must not invoke model"),
+    )
+    assert read_outcome.stop_reason == "error"
+    assert isinstance(read_outcome.error, StepError)
+    assert read_outcome.error.kind == "tool_error"
+    assert read_outcome.error.recoverable is False
+
+    continued_outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text=(
+            "## TOAS:ASSISTANT\n\n"
+            "```bash exec continue_on_error=true\nls absent-continued-fixture\n```\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"continued-suffix"}}\n```\n'
+        ),
+        generate=lambda _m: pytest.fail("multi-fence continue_on_error=true remains non-recoverable"),
+    )
+    assert continued_outcome.stop_reason == "error"
+    assert isinstance(continued_outcome.error, StepError)
+    assert continued_outcome.error.kind == "tool_error"
+    assert continued_outcome.error.recoverable is False
+    assert "continued-suffix" in continued_outcome.rendered_text
+
+
 @pytest.mark.parametrize("max_turns", [None, 1, 2])
 def test_bounded_step_pauses_at_typed_grant_denial(tmp_path, monkeypatch, max_turns):
     monkeypatch.chdir(tmp_path)

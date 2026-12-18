@@ -400,6 +400,35 @@ def test_bounded_step_classifies_structured_tool_auth_and_slash_errors(monkeypat
     assert auth_err.error.kind == "authorization"
     assert auth_err.error.recoverable is False
 
+    # bash exec (shell_script) authorization block stays non-recoverable, while nonzero exit recovers
+    bash_auth_err = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text="## TOAS:ASSISTANT\n\n```bash exec\nrm -rf tmp\n```\n",
+        generate=lambda _m: pytest.fail("bash exec authorization block must not invoke model"),
+    )
+    assert bash_auth_err.completed is False
+    assert bash_auth_err.stop_reason == "error"
+    assert isinstance(bash_auth_err.error, StepError)
+    assert bash_auth_err.error.kind == "authorization"
+    assert bash_auth_err.error.recoverable is False
+
+    seen_requests: list[list[dict]] = []
+    bash_recovered = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text="## TOAS:ASSISTANT\n\n```bash exec\nls absent-bounded-fixture\n```\n",
+        generate=lambda messages: (
+            seen_requests.append(messages),
+            {"role": "assistant", "content": "Recovered from bash exec failure."},
+        )[1],
+    )
+    assert bash_recovered.completed is True
+    assert bash_recovered.stop_reason == "quiescent"
+    assert bash_recovered.error is None
+    assert len(seen_requests) == 1
+    assert "[ERROR] shell_script: exit=" in seen_requests[0][-1]["content"]
+
     # Payload-less slash command error
     slash_err = step_bounded(
         max_turns=2,

@@ -1190,8 +1190,7 @@ def _append_plan_recovery_consequence(
             return False
         failed_result = results[failed_index]
         if _is_completed_shell_result(failed_result):
-            payload = failed_result["payload"]
-            if payload["tool_name"] in {"exec", "shell"} and payload["exit_code"] != 0:
+            if failed_result["payload"]["exit_code"] != 0:
                 failed_result["_completed_command_failure"] = True
             return False
         source = extract_plan_source(frontier_content, plan=plan, isolate_flow=True)

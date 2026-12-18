@@ -251,7 +251,15 @@ def test_authorization_block_uses_free_text_resume(offline_env):
     assert "Skipped mkdir as instructed." in transcript.read_text(encoding="utf-8")
 
 
-def test_layer2_recoverable_command_error_not_double_handled_as_block(offline_env):
+@pytest.mark.parametrize(
+    "assistant_body",
+    [
+        "```yaml\n- tool_name: shell\n  args: {argv: [false]}\n```",
+        "```bash exec\nfalse\n```",
+    ],
+    ids=["yaml_shell", "bash_exec"],
+)
+def test_layer2_recoverable_command_error_not_double_handled_as_block(offline_env, assistant_body):
     _run_cli, workspace, transcript, events = offline_env
     (workspace / "policy.py").unlink()
     (workspace / "config.toml").write_text(
@@ -259,12 +267,7 @@ def test_layer2_recoverable_command_error_not_double_handled_as_block(offline_en
         '[shell]\nallowed_commands = ["false"]\n',
         encoding="utf-8",
     )
-    transcript.write_text(
-        "## TOAS:ASSISTANT\n\n```yaml\n"
-        "- tool_name: shell\n  args: {argv: [false]}\n"
-        "```\n",
-        encoding="utf-8",
-    )
+    transcript.write_text(f"## TOAS:ASSISTANT\n\n{assistant_body}\n", encoding="utf-8")
     sink = workspace / "should-not-exist.json"
 
     # With turns remaining, step_bounded feeds Layer-2 error back to the model.
@@ -282,12 +285,7 @@ def test_layer2_recoverable_command_error_not_double_handled_as_block(offline_en
     assert list_pending_blocks(read_logical_history(str(events))) == []
 
     # Even on a 1-turn budget where StepError(recoverable=True) surfaces, it stays Layer 2 (error), never blocked.
-    transcript.write_text(
-        "## TOAS:ASSISTANT\n\n```yaml\n"
-        "- tool_name: shell\n  args: {argv: [false]}\n"
-        "```\n",
-        encoding="utf-8",
-    )
+    transcript.write_text(f"## TOAS:ASSISTANT\n\n{assistant_body}\n", encoding="utf-8")
     one_turn = run_offline(
         session_path=transcript,
         events_path=events,

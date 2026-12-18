@@ -114,6 +114,30 @@ Verified with public-seam tests in `tests/test_bounded_step.py` and
 end-to-end `python -m toas step 1 --offline` scratch run with literal `[ERROR]`
 in successful tool output.
 
+## Fenced `shell_script` recovery
+
+Extended Layer-2 completed command failure feedback in
+`src/toas/runtime/step_runtime.py` (`_append_plan_recovery_consequence`) to
+mark any `_is_completed_shell_result` with nonzero `exit_code` (adding
+`shell_script` alongside `exec` and `shell`) with
+`_completed_command_failure = True`:
+
+- **Assistant shell fences**: `bash exec` and `# toas: exec` body-marker fences
+  exiting nonzero now feed `[ERROR] shell_script: exit=...` back to the model
+  under `runtime.command_error_recovery` in `step_bounded`, `toas step N --offline`,
+  and `toas offline run`.
+- **Stopped multi-fence plans & boundaries**: Stopped multi-candidate fence
+  turns carry prior successful results plus the terminal `shell_script` failure
+  without running later fences; `command_error_recovery = "disabled"`, budget
+  exhaustion (`max_turns=1`), `continue_on_error=true` multi-fence plans,
+  Layer-3 authorization denials, and non-shell `tool_error`s remain unchanged.
+
+Verified with public-seam tests in `tests/test_operator_api.py`,
+`tests/test_bounded_step.py`, and `tests/test_offline_runner.py`, fresh-process
+CLI runs (`toas step 4 --offline` and `toas offline run --max-turns 4`) against
+a loopback responder, and full `./scripts/check.sh` (100.00% statement coverage,
+`ruff`, `mypy`, workboard invariants, and `scripts/check_metrics.py`).
+
 ## Original Behavior
 
 In the bounded multi-step loop (`operator_api.step_bounded`), an error ends
