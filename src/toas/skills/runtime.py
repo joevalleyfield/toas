@@ -74,6 +74,7 @@ def render_skills_catalog(
     *,
     workspace_root: Path | None = None,
     advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
+    activation_hint: str | None = None,
 ) -> str:
     active_catalog = catalog or discover_skills(workspace_root=workspace_root)
     skills = [active_catalog.skills[name] for name in sorted(advertised_skill_names(active_catalog, advertisement))]
@@ -84,10 +85,12 @@ def render_skills_catalog(
     for skill in skills:
         desc = skill.description if skill.description else "No description."
         lines.append(f"- {skill.name}: {desc}")
-    lines.extend([
-        "Activate a skill on-demand using `/skill <name>` or `operation: skill` with argument `name`.",
-        "```",
-    ])
+    hint = (
+        activation_hint
+        if activation_hint is not None
+        else "Activate a skill on-demand using `/skill <name>` or `operation: skill` with argument `name`."
+    )
+    lines.extend([hint, "```"])
     return "\n".join(lines)
 
 

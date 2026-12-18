@@ -5,10 +5,10 @@ category: protocol
 ---
 ### Multi-operation planning
 
-Use one operation when it is sufficient. Use a top-level YAML list for a short,
-causally coherent plan of structured tools. Put related script commands in one
+Use one operation when it is sufficient. Put a short, causally coherent batch
+of declarative TOAS tool calls in one `python exec toolset=toas` fence. Put related script commands in one
 executable fence when the script can express their dependencies directly. When
-switching between a script fence and a structured tool call, issue the first
+switching between a script fence and a declarative toolset fence, issue the first
 action and wait for its result before issuing the next.
 
 - Keep plans bounded, normally two to four operations.

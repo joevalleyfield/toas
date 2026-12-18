@@ -1,6 +1,6 @@
 ---
 name: Executable Script Action Lane
-description: Teach unified executable, write, and replace Markdown fences with structured YAML tools available.
+description: Teach unified executable, write, replace, and declarative toolset Markdown fences.
 category: protocol
 ---
 ### Text-callable action lane
@@ -13,6 +13,7 @@ when acting, emit the inner 3-backtick fence(s) directly.
 | Fence header | Effect | Touches repo tree? |
 | --- | --- | --- |
 | `<lang> exec` | Run code (`bash`, `python`, `powershell`, or any `<lang>` with `runtime="..."`) | No — staged as a content-addressed `.toas/scratch/sc_<hash><ext>` artifact |
+| `python exec toolset=toas` | Call declarative TOAS tools (`toas.<tool>(k=v, ...)`) | Depends on the tool |
 | `<lang> write path=<dest>` | Create, overwrite, or append a workspace file (any tag, including `text`) | Yes — writes `<dest>` |
 | `<lang> write path=<dest> exec` | Save `<dest>` and then run that saved file (either verb order) | Yes — writes `<dest>`, then runs it |
 | `<lang> replace path=<dest>` | Replace a matched block in an existing workspace file | Yes — edits `<dest>` in place |
@@ -25,7 +26,6 @@ whenever a script should be saved in the repo and run.
 
 Run shell pipelines and chained commands in `bash exec`, Python in `python exec`,
 PowerShell in `powershell exec`, or another interpreter with `runtime="..."`.
-Keep shell commands out of YAML action blocks.
 
 - `cwd=<dir>` sets the child working directory (for Python scratch runs, `cwd`
   is prepended to `PYTHONPATH` so relative imports still resolve).
@@ -112,6 +112,7 @@ Rules for `replace`:
 - Wait for a task before inspecting the workspace. For routine file inspection,
   prefer a short read-only command with a literal workspace-relative path and
   bounded line range, or use `read_file` when listed.
-- Use TOAS-local YAML action blocks for other structured tools. A conversational
-  or synthesis response with no action block is correct when no local operation
-  is yet useful.
+- Use `python exec toolset=toas` for declarative TOAS tool calls (`toas.<tool>(k=v, ...)`,
+  with optional `intent="..."` or `ref("<block_id>")` for a prior inert block). A
+  conversational or synthesis response with no action block is correct when no
+  local operation is yet useful.

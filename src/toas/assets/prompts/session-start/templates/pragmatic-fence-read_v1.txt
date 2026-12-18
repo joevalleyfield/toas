@@ -25,9 +25,8 @@ template:
       options:
         profile: effective
         hidden_tools: effective
-        exclude_tools: [exec, shell_script, python_script, powershell_script]
-        inert_schema: true
-        canonical_arguments_key: arguments
+        exclude_tools: [exec, shell_script, python_script, powershell_script, write_file, replace_block, apply_patch, search, find]
+        format: python_toolset
     - id: action-lane
       asset: protocol/action-lane-fence-read_v1
       when:

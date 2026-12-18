@@ -1,0 +1,264 @@
+"""Declarative toolset-bound Markdown fence parsers and recovery renderers."""
+
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ..graph import normalize_tool_plan
+from .fence_activation import FenceActivation
+from .markdown_fence import MarkdownFence, scan_markdown_fences
+
+
+def is_toolset_fence(activation: FenceActivation) -> bool:
+    """Return True when *activation* is an active declarative toolset fence."""
+    return activation.status == "active" and activation.has_exec and not activation.has_write and bool(activation.toolsets)
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _attach_call_toolsets(
+    plan: list[dict[str, Any]],
+    toolsets: list[str],
+) -> list[dict[str, Any]]:
+    include_explicit = len(set(toolsets)) > 1 or any(ts != "toas" for ts in toolsets)
+    if not include_explicit:
+        return plan
+    return [{**call, "toolset": ts} for call, ts in zip(plan, toolsets, strict=True)]
+
+
+def _parse_json_toolset_body(
+    fence: MarkdownFence,
+    toolsets: tuple[str, ...],
+) -> tuple[list[dict[str, Any]] | None, str | None]:
+    try:
+        parsed = json.loads(fence.body, object_pairs_hook=_reject_duplicate_json_keys)
+    except (TypeError, ValueError):
+        return None, None
+    plan, _ = normalize_tool_plan(parsed)
+    if plan is None:
+        return None, None
+    return _attach_call_toolsets(plan, [toolsets[0]] * len(plan)), None
+
+
+def _parse_yaml_toolset_body(
+    fence: MarkdownFence,
+    toolsets: tuple[str, ...],
+) -> tuple[list[dict[str, Any]] | None, str | None]:
+    try:
+        parsed = yaml.safe_load(fence.body)
+    except yaml.YAMLError:
+        return None, None
+    plan, _ = normalize_tool_plan(parsed)
+    if plan is None:
+        return None, None
+    return _attach_call_toolsets(plan, [toolsets[0]] * len(plan)), None
+
+
+def _resolve_ref_target(
+    block_id: str,
+    *,
+    fence: MarkdownFence | None,
+    content: str | None,
+    workspace_root: Path | None,
+) -> tuple[str | None, str | None]:
+    if content is not None:
+        exclude = fence.opening_offset if fence is not None else -1
+        for candidate in scan_markdown_fences(content):
+            if candidate.opening_offset == exclude:
+                continue
+            for token in candidate.info_tokens[1:]:
+                key, sep, value = token.partition("=")
+                if sep and key == "block_id" and value == block_id:
+                    return candidate.body, None
+    base = (workspace_root / ".toas" / "scratch") if workspace_root is not None else Path(".toas/scratch")
+    scratch_path = base / f"{block_id}.txt"
+    if scratch_path.is_file():
+        return scratch_path.read_text(encoding="utf-8"), None
+    return None, f"ref target {block_id!r} was not found"
+
+
+def _eval_python_arg(
+    node: ast.AST,
+    *,
+    fence: MarkdownFence | None,
+    content: str | None,
+    workspace_root: Path | None,
+) -> tuple[Any, str | None]:
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "ref":
+        if len(node.args) != 1 or node.keywords or not isinstance(node.args[0], ast.Constant) or not isinstance(node.args[0].value, str) or not node.args[0].value.strip():
+            return None, "ref(...) requires a single non-empty string block_id"
+        return _resolve_ref_target(node.args[0].value, fence=fence, content=content, workspace_root=workspace_root)
+    try:
+        return ast.literal_eval(node), None
+    except (ValueError, TypeError):
+        return None, "python exec with toolset= currently supports declarative literal arguments or ref(...) only"
+
+
+def _parse_python_kwargs(
+    keywords: list[ast.keyword],
+    *,
+    fence: MarkdownFence | None,
+    content: str | None,
+    workspace_root: Path | None,
+) -> tuple[dict[str, Any], str | None, str | None]:
+    args: dict[str, Any] = {}
+    intent_value: str | None = None
+    for kw in keywords:
+        key = kw.arg
+        assert key is not None  # guarded by caller
+        value, error = _eval_python_arg(kw.value, fence=fence, content=content, workspace_root=workspace_root)
+        if error is not None:
+            return args, intent_value, error
+        if key in {"intent", "intention"}:
+            if not isinstance(value, str) or not value.strip():
+                return args, intent_value, f"{key} must be a non-empty string"
+            if intent_value is not None:
+                return args, intent_value, "duplicate intent argument"
+            intent_value = value
+        else:
+            args[key] = value
+    return args, intent_value, None
+
+
+def _parse_python_call(
+    call: ast.Call,
+    *,
+    toolsets: tuple[str, ...],
+    fence: MarkdownFence | None,
+    content: str | None,
+    workspace_root: Path | None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    if not isinstance(call.func, ast.Attribute) or not isinstance(call.func.value, ast.Name):
+        return None, "python toolset calls must use <toolset>.<tool>(...) syntax"
+    ns, tool_name = call.func.value.id, call.func.attr
+    if ns not in toolsets:
+        return None, f"toolset {ns!r} is not declared in fence header"
+    if call.args or any(kw.arg is None for kw in call.keywords):
+        return None, "python toolset calls require keyword arguments"
+    args, intent_value, error = _parse_python_kwargs(
+        call.keywords, fence=fence, content=content, workspace_root=workspace_root
+    )
+    if error is not None:
+        return None, error
+    entry: dict[str, Any] = {"tool_name": tool_name, "args": args, "toolset": ns}
+    if intent_value is not None:
+        entry["intention"] = intent_value
+    return entry, None
+
+
+def parse_python_toolset_body(
+    body: str,
+    *,
+    toolsets: tuple[str, ...],
+    fence: MarkdownFence | None = None,
+    content: str | None = None,
+    workspace_root: Path | None = None,
+) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Parse declarative ``<toolset>.<tool>(k=v, ...)`` calls from a Python fence body."""
+    try:
+        tree = ast.parse(body)
+    except SyntaxError as exc:
+        return None, f"python toolset fence syntax error: {exc.msg}"
+    if not tree.body:
+        return None, "python toolset fence is empty"
+
+    raw_calls: list[dict[str, Any]] = []
+    call_toolsets: list[str] = []
+    for stmt in tree.body:
+        if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
+            return None, "python exec with toolset= currently supports declarative literal calls only"
+        parsed_call, error = _parse_python_call(
+            stmt.value, toolsets=toolsets, fence=fence, content=content, workspace_root=workspace_root
+        )
+        if error is not None or parsed_call is None:
+            return None, error
+        call_toolsets.append(parsed_call.pop("toolset"))
+        raw_calls.append(parsed_call)
+
+    return _attach_call_toolsets(raw_calls, call_toolsets), None
+
+
+def parse_toolset_fence_plan(
+    fence: MarkdownFence,
+    activation: FenceActivation,
+    *,
+    content: str | None = None,
+    workspace_root: Path | None = None,
+) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Compile a declarative ``<lang> exec toolset=...`` fence into a canonical plan."""
+    if not is_toolset_fence(activation):
+        return None, None
+    if activation.language == "python":
+        return parse_python_toolset_body(
+            fence.body,
+            toolsets=activation.toolsets,
+            fence=fence,
+            content=content,
+            workspace_root=workspace_root,
+        )
+    if activation.language == "json":
+        return _parse_json_toolset_body(fence, activation.toolsets)
+    if activation.language == "yaml":
+        return _parse_yaml_toolset_body(fence, activation.toolsets)
+    return None, None
+
+
+def render_python_toolset_calls(calls: list[dict[str, Any]], *, staged: bool = False) -> str:
+    """Render normalized tool calls as a ``python exec toolset=...`` (or staged inert) fence."""
+    toolsets: list[str] = []
+    lines: list[str] = []
+    for call in calls:
+        ns = str(call.get("toolset") or "toas")
+        if ns not in toolsets:
+            toolsets.append(ns)
+        parts = [f"{key}={value!r}" for key, value in (call.get("args") or {}).items()]
+        intention = call.get("intention")
+        if isinstance(intention, str) and intention.strip():
+            parts.append(f"intent={intention!r}")
+        lines.append(f"{ns}.{call['tool_name']}({', '.join(parts)})")
+    header_toolset = ",".join(toolsets or ["toas"])
+    verb = "staged" if staged else "exec"
+    body = "\n".join(lines)
+    return f"```python {verb} toolset={header_toolset}\n{body}\n```"
+
+
+def extract_staged_python_toolset_plan(content: str) -> list[dict[str, Any]]:
+    """Extract a single ``python staged toolset=...`` inert remainder fence, if present."""
+    matches: list[tuple[MarkdownFence, tuple[str, ...]]] = []
+    for fence in scan_markdown_fences(content):
+        tokens = fence.info_tokens
+        if len(tokens) < 3 or tokens[0].casefold() != "python" or tokens[1].casefold() != "staged":
+            continue
+        ts_attr = next((t.split("=", 1)[1] for t in tokens[2:] if t.startswith(("toolset=", "toolsets="))), None)
+        if not ts_attr:
+            continue
+        toolsets = tuple(part.strip() for part in ts_attr.split(",") if part.strip())
+        if toolsets:
+            matches.append((fence, toolsets))
+    if len(matches) != 1:
+        return []
+    fence, toolsets = matches[0]
+    plan, error = parse_python_toolset_body(fence.body, toolsets=toolsets, fence=fence, content=content)
+    return plan if error is None and plan is not None else []
+
+
+def has_python_toolset_fence(content: str) -> bool:
+    """Return True when *content* contains an active or staged ``python ... toolset=...`` fence."""
+    for fence in scan_markdown_fences(content):
+        tokens = fence.info_tokens
+        if len(tokens) >= 3 and tokens[0].casefold() == "python" and tokens[1].casefold() in {"exec", "staged"}:
+            if any(token.startswith(("toolset=", "toolsets=")) for token in tokens[2:]):
+                return True
+    return False

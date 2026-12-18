@@ -33,6 +33,7 @@ class ToolRequest:
     stated_intention: str | None = None
     warnings: tuple[str, ...] = ()
     controls: dict[str, Any] = field(default_factory=dict)
+    toolset: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         request: dict[str, Any] = {"tool_name": self.capability, "args": dict(self.arguments)}
@@ -40,6 +41,8 @@ class ToolRequest:
             request["intention"] = self.stated_intention
         if self.warnings:
             request["warnings"] = list(self.warnings)
+        if self.toolset is not None and self.toolset != "toas":
+            request["toolset"] = self.toolset
         for key, value in self.controls.items():
             request[key] = value
         return request
@@ -56,6 +59,7 @@ class ActionPlan:
     plan_position: int | None = None
     selection_id: str | None = None
     toolset: str | None = None
+    language_fence: bool = False
 
     @classmethod
     def from_normalized_plan(
@@ -78,6 +82,7 @@ class ActionPlan:
                 stated_intention=request.get("intention"),
                 warnings=normalize_warnings(request.get("warnings")),
                 controls={key: request[key] for key in controls if request.get(key) is not None},
+                toolset=request.get("toolset") or toolset,
             )
             for request in plan
         )
@@ -89,6 +94,7 @@ class ActionPlan:
             plan_position=plan_position,
             selection_id=selection_id,
             toolset=toolset,
+            language_fence=language_fence,
         )
 
     def as_normalized_plan(self) -> list[dict[str, Any]]:

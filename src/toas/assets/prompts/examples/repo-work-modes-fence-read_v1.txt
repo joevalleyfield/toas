@@ -41,12 +41,8 @@ If `read_file` is listed and you need a source reference for a later edit,
 request a bounded read without line numbers:
 
 ````inert
-```yaml
-- tool_name: read_file
-  args:
-    path: src/example_cli.py
-    end_line: 35
-    show_line_numbers: false
+```python exec toolset=toas
+toas.read_file(path="src/example_cli.py", end_line=35, show_line_numbers=False)
 ```
 ````
 

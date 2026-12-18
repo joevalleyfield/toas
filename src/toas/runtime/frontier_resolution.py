@@ -15,6 +15,11 @@ from ..shell_intent import (
 from ..tools import validate_call
 from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
+from .toolset_fence_lanes import (
+    extract_staged_python_toolset_plan,
+    has_python_toolset_fence,
+    render_python_toolset_calls,
+)
 from .xml_tool_call_lanes import extract_xml_tool_call_plans
 from .yaml_healing import heal_candidate_yaml
 
@@ -157,12 +162,8 @@ def render_plan_recovery(
         remainder_yaml = (
             remainder_source if remainder_source is not None else yaml.safe_dump(remainder, sort_keys=False)
         ).strip()
-        sections.extend(
-            [
-                "Remaining forward plan (staged; not yet executable):",
-                f"```yaml staged\n{remainder_yaml}\n```",
-            ]
-        )
+        staged_block = remainder_yaml if remainder_yaml.startswith("```") else f"```yaml staged\n{remainder_yaml}\n```"
+        sections.extend(["Remaining forward plan (staged; not yet executable):", staged_block])
     rendered = "\n\n".join(sections)
     if retry_note is not None:
         preview_fence = "`" * (max(map(len, re.findall(r"`+", rendered))) + 1)
@@ -170,7 +171,22 @@ def render_plan_recovery(
     return f"Retry failed operation (edit directly, then step):\n\n{rendered}"
 
 
+def render_promoted_staged_plan(frontier_content: str, staged_remainder: list[dict]) -> str:
+    """Render a promoted staged remainder in the frontier's fence syntax."""
+    if has_python_toolset_fence(frontier_content):
+        return render_python_toolset_calls(staged_remainder, staged=False)
+    staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True, isolate_flow=True)
+    return (
+        f"```yaml\n{''.join(staged_source.operation_sources).strip()}\n```"
+        if staged_source is not None
+        else render_plan_as_yaml_preview(staged_remainder, projection_shape="yaml")
+    )
+
+
 def extract_staged_plan(content: str) -> list[dict]:
+    python_staged = extract_staged_python_toolset_plan(content)
+    if python_staged:
+        return python_staged
     matches = [
         fence.body.removesuffix("\n")
         for fence in scan_markdown_fences(content)

@@ -235,8 +235,8 @@ def test_extract_all_fence_plans_matches_per_lane_parsers_and_preserves_order():
     fences = scan_markdown_fences(transcript)
     all_plans = extract_all_fence_plans(transcript)
 
-    # 4 non-YAML active fences: replace, bash exec, python write+exec, json exec
-    assert len(all_plans) == 4
+    # 5 active fences: replace, bash exec, python write+exec, json exec, yaml exec
+    assert len(all_plans) == 5
     offsets = [offset for _, offset, _ in all_plans]
     assert offsets == sorted(offsets)
 
@@ -245,9 +245,10 @@ def test_extract_all_fence_plans_matches_per_lane_parsers_and_preserves_order():
     assert all_plans[1] == (parse_script_exec_fence(fences[2], content=transcript, lane="bash"), fences[2].opening_offset, None)
     assert all_plans[2] == (parse_write_fence(fences[3], content=transcript), fences[3].opening_offset, None)
     assert all_plans[3] == (parse_json_exec_fence(fences[4]), fences[4].opening_offset, "toas")
+    assert all_plans[4] == ([{"tool_name": "echo", "args": {"text": "yaml_lane"}}], fences[5].opening_offset, "toas")
 
-    # YAML exec fence returns None from parse_fence_plan (owned by YAML lane)
-    assert parse_fence_plan(fences[5], content=transcript) is None
+    # YAML exec fence compiles through the unified toolset fence lane
+    assert parse_fence_plan(fences[5], content=transcript) == [{"tool_name": "echo", "args": {"text": "yaml_lane"}}]
 
     # Parity with per-lane extract_fence_plans (also exercises skipping non-matching active lanes)
     assert extract_fence_plans(transcript, "replace") == [(all_plans[0][0], all_plans[0][1])]

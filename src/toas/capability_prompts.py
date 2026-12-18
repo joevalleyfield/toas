@@ -170,6 +170,50 @@ def visible_tool_names(*, profile: str = "core", hidden_tools: tuple[str, ...] =
     return tuple(_visible_tool_names(profile, hidden_tools))
 
 
+def _render_python_toolset_signatures(tools: tuple[str, ...]) -> list[str]:
+    lines = [
+        "### TOAS TOOL DEFINITIONS",
+        "",
+        "Call declarative TOAS tools inside a `python exec toolset=toas` fence using keyword arguments "
+        "(optional `intent=\"...\"`, or `ref(\"<block_id>\")` to reuse a prior inert block):",
+        "",
+        "```python inert",
+    ]
+    for name in tools:
+        tool = REGISTRY[name]
+        params = list(tool.required_args) + [f"{opt}=..." for opt in tool.optional_args]
+        sig = f"toas.{name}({', '.join(params)})"
+        if tool.default_args:
+            sig = f"{sig}  # defaults: {', '.join(tool.default_args)}"
+        lines.append(sig)
+    lines.append("```")
+    return lines
+
+
+def render_python_toolset_definitions(
+    *,
+    profile: str = "core",
+    hidden_tools: tuple[str, ...] = (),
+    skill_advertisement: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
+    shell_allowed_commands: tuple[str, ...] | list[str] | set[str] | None = None,
+) -> str:
+    """Render a YAML-free fence-lane tool inventory using ``python exec toolset=toas``."""
+    tools = visible_tool_names(profile=profile, hidden_tools=hidden_tools)
+    lines = [
+        *_render_python_toolset_signatures(tools),
+        "",
+        _shell_limits(shell_allowed_commands),
+    ]
+    if "skill" in tools or "activate_skill" in tools:
+        from .skills import render_skills_catalog
+
+        hint = (
+            'Activate a skill on-demand using `/skill <name>` or `toas.skill(name="<name>")` inside `python exec toolset=toas`.'
+        )
+        lines.extend(["", "Available Skills:", render_skills_catalog(advertisement=skill_advertisement, activation_hint=hint)])
+    return "\n".join(lines)
+
+
 def render_tool_definitions(
     *,
     profile: str = "core",
@@ -183,6 +227,7 @@ def render_tool_definitions(
     if canonical_arguments_key not in {"arguments", "params", "args"}:
         raise ValueError(f"unsupported canonical arguments key: {canonical_arguments_key}")
 
+    tools = visible_tool_names(profile=profile, hidden_tools=hidden_tools)
     lines = [
         "### TOAS TOOL DEFINITIONS",
         "",
@@ -191,7 +236,7 @@ def render_tool_definitions(
         "```yaml",
         "tools:",
     ]
-    for name in visible_tool_names(profile=profile, hidden_tools=hidden_tools):
+    for name in tools:
         tool = REGISTRY[name]
         required = ", ".join(tool.required_args) if tool.required_args else "none"
         optional = f", optional: {', '.join(tool.optional_args)}" if tool.optional_args else ""
@@ -218,7 +263,6 @@ def render_tool_definitions(
             "`intention` is accepted for `intent`.",
         ]
     )
-    tools = visible_tool_names(profile=profile, hidden_tools=hidden_tools)
     if "skill" in tools or "activate_skill" in tools:
         from .skills import render_skills_catalog
 

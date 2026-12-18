@@ -94,3 +94,19 @@ To fulfill `## Intent` without regressing operator affordances:
 - Render a fence-native capability summary for `code-fences` derived from `FENCE_TOOL_SPECS` plus the effective visible `python exec toolset=toas` (`toas.<tool>(...)`) signatures (keeping `Available Skills:` when `skill` is visible).
 - Preserve the `read_file` → `block_id=ib_...` → `replace search=ib_...` workflow end-to-end inside the fence lane via `python exec toolset=toas` (`toas.read_file(...)`).
 - Drop the uncommitted header-only `read` (`body_arg=None`) and `patch` (`apply_patch`) rows from the working tree so `code-fences` teaches exactly two clean shapes (`<lang> exec|write|replace` for content-bearing tools, `python exec toolset=toas` for declarative tools), and keep Codex-only `apply_patch` out of `diff`-tagged fences.
+
+## Implementation Progress (2026-12-17, Part 2)
+
+Implemented the declarative `<lang> exec toolset=...` lane, MCP-ready `toolset` plumbing, and the YAML-free `code-fences` prompt:
+
+- **Activation (`src/toas/runtime/fence_activation.py`):** Added `REGISTERED_TOOLSETS` (`{"toas"}`) and `TOOLSET_FENCE_LANGUAGES` (`{"yaml", "json", "python"}`), comma-separated `toolset=` parsing with `toolsets=` alias (rejecting headers that set both or combine `write` with `toolset=`), and `FenceActivation.toolsets` property.
+- **Declarative toolset parsers & recovery (`src/toas/runtime/toolset_fence_lanes.py`, `src/toas/runtime/executable_fence_lanes.py`):** Added `python exec toolset=...` static AST extraction (`<ns>.<tool>(k=v, ...)`, reserved `intent=`/`intention=`, explicit `ref("<block_id>")` resolution from same-turn inert blocks or `.toas/scratch/`), unified `yaml exec` and `json exec` into the same dispatch (fixing `yaml exec`), ensured non-literal Python control flow emits an explicit refusal diagnostic rather than falling through to subprocess Python, and added `python exec toolset=...` / `python staged toolset=...` recovery rendering.
+- **MCP readiness (`src/toas/runtime/action_plan.py`, `src/toas/runtime/frontier_resolution.py`, `src/toas/runtime/step_runtime.py`):** Added per-request `ToolRequest.toolset`, decoupled `ActionPlan.language_fence` from `toolset is None`, and wired origin-preserving recovery and staged-plan promotion so failed `python exec toolset=...` batches never leak ` ```yaml ` blocks back into the transcript.
+- **YAML-free `code-fences` prompt (`src/toas/capability_prompts.py`, `src/toas/prompts.py`, `src/toas/skills/runtime.py`, and `code-fences` prompt assets):** Added `render_python_toolset_definitions` (`format: python_toolset`), switched `pragmatic-fence-read_v1.txt` to it (excluding tools already covered by content fences and `exec`), removed all YAML fallback/schema/multi-op prose and `operation: skill` footer hints from `code-fences`, and replaced the YAML `read_file` example with `python exec toolset=toas`.
+
+### Verification (Part 2)
+
+- Added public-seam tests in `tests/test_runtime_toolset_fences.py` covering `toolset=`/`toolsets=` activation, `python exec toolset=toas` (`intent=`, `ref(...)`, multi-toolset MCP propagation, diagnostics without subprocess fallthrough), `yaml exec`/`json exec`, end-to-end `read_file` → `block_id` → `replace search=`, YAML-free failure recovery & staged promotion, and YAML-free `code-fences` rendering.
+- Verified `uv run toas prompt code-fences` contains zero `yaml`/`operation:`/`Schema format:` references.
+- End-to-end fresh-workspace CLI inspection (`TOAS_RPC_MODE=off toas prompt code-fences` + `toas step`) verified `python exec toolset=toas` `toas.read_file` → `block_id=ib_...` → `python replace path=fixture.py search=ib_...` with byte-exact preservation of untouched lines.
+- Full `./scripts/check.sh`: 5,233 passed, 100.00% statement coverage (33,564/33,564), 17 acceptance scenarios passed, `ruff`, `mypy`, workboard invariants, and Pylint design-metric ratchet all passed (3 grandfathered ceilings lowered).

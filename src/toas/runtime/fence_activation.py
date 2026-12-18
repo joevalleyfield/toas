@@ -6,6 +6,9 @@ from dataclasses import dataclass
 
 from .markdown_fence import MarkdownFence
 
+REGISTERED_TOOLSETS: frozenset[str] = frozenset({"toas"})
+TOOLSET_FENCE_LANGUAGES: frozenset[str] = frozenset({"yaml", "json", "python"})
+
 _LANGUAGE_ALIASES = {
     "bash": "bash",
     "json": "json",
@@ -105,6 +108,10 @@ class FenceActivation:
         return "replace" in self.verbs
 
     @property
+    def toolsets(self) -> tuple[str, ...]:
+        return tuple(self.toolset.split(",")) if self.toolset else ()
+
+    @property
     def non_exec_verb(self) -> str | None:
         return next((verb for verb in self.verbs if verb != "exec"), None)
 
@@ -129,9 +136,10 @@ _COMMON_ACTIVATION_ATTRIBUTES: frozenset[str] = frozenset({
     "search",
     "stdin",
     "toolset",
+    "toolsets",
 }) | BOUND_ATTRIBUTES
 
-_NONEMPTY_ACTIVATION_ATTRIBUTES: tuple[str, ...] = ("toolset", "path", "search", "stdin", "out", "err")
+_NONEMPTY_ACTIVATION_ATTRIBUTES: tuple[str, ...] = ("toolset", "toolsets", "path", "search", "stdin", "out", "err")
 
 
 def _verb_specs() -> dict[str, FenceToolSpec]:
@@ -203,24 +211,44 @@ def _parse_activation_attributes(
 ) -> tuple[dict[str, str], dict[str, bool], str | None]:
     parsed: dict[str, str] = {}
     empty_flags = {"append_out": False, "append_err": False}
+    error: str | None = None
     for attr in attr_tokens:
         key, value = attr.split("=", 1)
         if key in parsed:
-            return parsed, empty_flags, "activation form repeats an attribute"
+            error = "activation form repeats an attribute"
+            break
         parsed[key] = value
-    if "persist" in parsed:
-        return (
-            parsed,
-            empty_flags,
-            "persist attribute is retired; use `write path=<dest> exec` to save and run a script",
-        )
-    if set(parsed) - _allowed_attributes():
-        return parsed, empty_flags, "activation form has unknown attributes"
-    req_error = _validate_required_attributes(parsed, non_exec_verbs, verb_specs)
-    if req_error is not None:
-        return parsed, empty_flags, req_error
+    if error is None and "persist" in parsed:
+        error = "persist attribute is retired; use `write path=<dest> exec` to save and run a script"
+    if error is None and (set(parsed) - _allowed_attributes()):
+        error = "activation form has unknown attributes"
+    if error is None:
+        error = _validate_required_attributes(parsed, non_exec_verbs, verb_specs)
+    if error is None and "toolset" in parsed and "toolsets" in parsed:
+        error = "activation form cannot specify both toolset and toolsets"
+    if error is None and "toolsets" in parsed:
+        parsed["toolset"] = parsed.pop("toolsets")
+    if error is None and non_exec_verbs and "toolset" in parsed:
+        error = f"{non_exec_verbs[0]} fence cannot specify toolset"
+    if error is not None:
+        return parsed, empty_flags, error
     append_flags, flag_error = _parse_append_flags(parsed)
     return parsed, append_flags, flag_error
+
+
+def _parse_toolsets(raw: str | None) -> tuple[tuple[str, ...], str | None]:
+    if raw is None:
+        return (), None
+    seen: list[str] = []
+    for part in raw.split(","):
+        name = part.strip()
+        if not name:
+            return (), "toolset value is empty"
+        if name not in REGISTERED_TOOLSETS:
+            return (), "toolset is not registered"
+        if name not in seen:
+            seen.append(name)
+    return tuple(seen), None
 
 
 def _resolve_exec_language(
@@ -235,18 +263,23 @@ def _resolve_exec_language(
         if toolset is None and parsed_attributes.get("runtime"):
             return language, "explicit-runtime", "unregistered language with explicit runtime", None
         return language, predicate, None, "language is not registered"
-    if canonical in {"yaml", "json"}:
-        if toolset not in {None, "toas"}:
-            return canonical, predicate, None, "toolset is not registered"
+    error: str | None = None
+    if canonical in {"yaml", "json"} or toolset is not None:
+        _, error = _parse_toolsets(toolset)
+        if error is None and canonical not in TOOLSET_FENCE_LANGUAGES:
+            error = f"toolset fence is not supported for language {canonical}"
         disallowed = sorted(set(parsed_attributes) - {"toolset"})
-        if disallowed:
-            return (
-                canonical,
-                predicate,
-                None,
-                f"structured {canonical} fence does not accept header attribute(s): {', '.join(disallowed)}",
-            )
-    return canonical, predicate, None, None
+        if error is None and disallowed:
+            kind = "structured" if canonical in {"yaml", "json"} else "toolset"
+            error = f"{kind} {canonical} fence does not accept header attribute(s): {', '.join(disallowed)}"
+    return canonical, predicate, None, error
+
+
+def _resolve_activation_toolset(has_exec: bool, canonical: str, parsed_attributes: Mapping[str, str]) -> str | None:
+    if has_exec and "toolset" in parsed_attributes:
+        toolsets, _ = _parse_toolsets(parsed_attributes["toolset"])
+        return ",".join(toolsets)
+    return "toas" if (has_exec and canonical in {"yaml", "json"}) else None
 
 
 def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
@@ -301,7 +334,7 @@ def classify_fence_activation(fence: MarkdownFence | None) -> FenceActivation:
     else:
         reason = "explicit exec marker"
 
-    toolset = parsed_attributes.get("toolset") or ("toas" if (has_exec and canonical in {"yaml", "json"}) else None)
+    toolset = _resolve_activation_toolset(has_exec, canonical, parsed_attributes)
     return FenceActivation(
         "active",
         canonical,

@@ -189,7 +189,11 @@ def test_pragmatic_fence_read_teaches_shell_without_staging_its_examples():
     assert "### Indented code modification" not in content
     assert "- shell (args:" not in content
     assert "- shell_script (args:" not in content
-    assert "- read_file (args:" in content
+    assert "toas.read_file(" in content
+    assert "python exec toolset=toas" in content
+    assert "Schema format:" not in content
+    assert "```yaml" not in content
+    assert "operation: skill" not in content
     assert select_user_intent_candidates(
         content=content,
         plan=None,

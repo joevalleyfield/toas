@@ -24,6 +24,7 @@ from .frontier_resolution import (
     extract_staged_plan,
     render_plan_as_yaml_preview,
     render_plan_recovery,
+    render_promoted_staged_plan,
 )
 from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences
@@ -34,6 +35,7 @@ from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import ReconciliationDiagnostics, ReconciliationHandoff
 from .result_nodes import make_result_node, validate_result_node
+from .toolset_fence_lanes import has_python_toolset_fence, render_python_toolset_calls
 
 logger = logging.getLogger(__name__)
 
@@ -1076,7 +1078,7 @@ def _handle_plan_frontier(
     bash_denial = False
     retry_content = None
     if (
-        authorization_denied and action_plan is not None and action_plan.toolset is None
+        authorization_denied and action_plan is not None and action_plan.language_fence
         # A compound write-and-run fence cannot retry one operation by replaying the fence.
         and len(plan) == 1 and plan[0]["tool_name"] == "shell_script"
     ):
@@ -1222,6 +1224,9 @@ def _append_plan_recovery_consequence(
             retry_args["patch"] = failed_payload["unapplied_patch"]
             retry_call["args"] = retry_args
             failed_source = None
+        if retry_content is None and has_python_toolset_fence(frontier_content):
+            retry_content = render_python_toolset_calls([retry_call], staged=False)
+            remainder_source = render_python_toolset_calls(remainder, staged=True) if remainder else remainder_source
         consequences.append(
             {
                 "role": "user",
@@ -1240,15 +1245,10 @@ def _append_plan_recovery_consequence(
         )
         return True
     if staged_remainder:
-        staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True, isolate_flow=True)
         consequences.append(
             {
                 "role": "user",
-                "content": (
-                    f"```yaml\n{''.join(staged_source.operation_sources).strip()}\n```"
-                    if staged_source is not None
-                    else render_plan_as_yaml_preview(staged_remainder, projection_shape="yaml")
-                ),
+                "content": render_promoted_staged_plan(frontier_content, staged_remainder),
                 "provenance": {"source": "adopted"},
             }
         )

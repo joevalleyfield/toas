@@ -11,6 +11,7 @@ from .capability_prompts import (
     render_capability_overview,
     render_capability_repo_work,
     render_capability_start_here,
+    render_python_toolset_definitions,
     render_tool_definitions,
     visible_tool_names,
 )
@@ -528,7 +529,7 @@ def _render_v2_dynamic_block(
         options = {}
     if not isinstance(options, dict):
         raise RuntimeError("invalid template v2 renderer options: expected a mapping")
-    allowed = {"canonical_arguments_key", "profile", "hidden_tools", "exclude_tools", "inert_schema"}
+    allowed = {"canonical_arguments_key", "format", "profile", "hidden_tools", "exclude_tools", "inert_schema"}
     unknown = set(options) - allowed
     if unknown:
         raise RuntimeError(f"invalid template v2 renderer options: {', '.join(sorted(unknown))}")
@@ -544,14 +545,10 @@ def _render_v2_dynamic_block(
     inert_schema = options.get("inert_schema", False)
     if not isinstance(inert_schema, bool):
         raise RuntimeError("invalid template v2 renderer inert_schema")
-    return render_tool_definitions(
-        profile=profile,
-        hidden_tools=(*hidden, *excluded),
-        skill_advertisement=skill_advertisement,
-        inert_schema=inert_schema,
-        canonical_arguments_key=str(options.get("canonical_arguments_key", "arguments")),
-        shell_allowed_commands=shell_allowed_commands,
-    )
+    common = {"profile": profile, "hidden_tools": (*hidden, *excluded), "skill_advertisement": skill_advertisement, "shell_allowed_commands": shell_allowed_commands}
+    if options.get("format", "yaml") == "python_toolset":
+        return render_python_toolset_definitions(**common)  # type: ignore[arg-type]
+    return render_tool_definitions(**common, inert_schema=inert_schema, canonical_arguments_key=str(options.get("canonical_arguments_key", "arguments")))  # type: ignore[arg-type]
 
 
 def _render_template_v2(

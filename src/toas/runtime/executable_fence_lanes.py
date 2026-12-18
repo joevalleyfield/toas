@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import shlex
 from collections.abc import Callable
@@ -11,7 +10,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from ..graph import normalize_tool_plan
 from ..tools_cluster.registry import SPILL_CONTROLS, SPILL_MODES
 from .fence_activation import (
     BOUND_ATTRIBUTES,
@@ -21,8 +19,9 @@ from .fence_activation import (
     classify_fence_activation,
 )
 from .markdown_fence import MarkdownFence, scan_markdown_fences
+from .toolset_fence_lanes import is_toolset_fence, parse_toolset_fence_plan
 
-_ACTIVATION_ATTRIBUTES = frozenset({"ref", "search", "stdin", "out", "err", "append_out", "append_err", "toolset"})
+_ACTIVATION_ATTRIBUTES = frozenset({"ref", "search", "stdin", "out", "err", "append_out", "append_err", "toolset", "toolsets"})
 _LINE_NUMBER_PREFIX_RE = re.compile(r"^\s*(\d+): ")
 _BLOCK_ID_FENCE_RE = re.compile(r'(?ms)^(`{3,})[^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*\n(.*?)\n\1$')
 
@@ -243,16 +242,15 @@ def parse_fence_header_tokens(
     return ParsedFenceHeader(bounds, instructions, warnings)
 
 
-def _resolve_lane_key(activation: FenceActivation) -> str | None:
+def _resolve_lane_key(activation: FenceActivation) -> str:
     if activation.has_exec:
-        if activation.language in {"json", "yaml"}:
-            return None
         spec = FENCE_TOOL_SPECS.get(activation.language or "")
         if spec is not None and spec.exec_mode is not None:
             return spec.name
         return "interpreter"
     verb = activation.non_exec_verb
-    return verb if verb in FENCE_TOOL_SPECS else None
+    assert verb is not None
+    return verb
 
 
 def _find_block_id_fence(block_id: str, *, fences: list[MarkdownFence], exclude_offset: int) -> MarkdownFence | None:
@@ -375,9 +373,12 @@ def diagnose_executable_fence(
     workspace_root: Path | None = None,
 ) -> str | None:
     """Return a header-instruction refusal diagnostic for an active fence, or None."""
+    if is_toolset_fence(activation):
+        _, toolset_error = parse_toolset_fence_plan(
+            fence, activation, content=content, workspace_root=workspace_root
+        )
+        return toolset_error
     lane_key = _resolve_lane_key(activation)
-    if lane_key is None:
-        return None
     header_error = parse_fence_header_tokens(
         fence,
         lane_key=lane_key,
@@ -482,24 +483,6 @@ def _compile_single_spec_plan(
     return [call]
 
 
-def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate JSON key: {key}")
-        result[key] = value
-    return result
-
-
-def _parse_json_body(fence: MarkdownFence) -> list[dict[str, Any]] | None:
-    try:
-        parsed = json.loads(fence.body, object_pairs_hook=_reject_duplicate_json_keys)
-    except (TypeError, ValueError):
-        return None
-    plan, _ = normalize_tool_plan(parsed)
-    return plan
-
-
 def _compile_write_plan(
     fence: MarkdownFence,
     activation: FenceActivation,
@@ -533,11 +516,10 @@ def parse_fence_plan(
     resolved = classify_fence_activation(fence) if activation is None else activation
     if resolved.status != "active":
         return None
-    if resolved.language == "json" and resolved.has_exec and not resolved.has_write:
-        return _parse_json_body(fence)
+    if is_toolset_fence(resolved):
+        plan, _ = parse_toolset_fence_plan(fence, resolved, content=content, workspace_root=workspace_root)
+        return plan
     lane_key = _resolve_lane_key(resolved)
-    if lane_key is None:
-        return None
     parsed = parse_fence_header_tokens(
         fence,
         lane_key=lane_key,
@@ -562,10 +544,10 @@ def parse_script_exec_fence(
 ) -> list[dict[str, Any]] | None:
     """Parse a standalone bash/python/powershell/interpreter exec fence; ``lane`` restricts the match."""
     activation = classify_fence_activation(fence)
-    if activation.status != "active" or not activation.has_exec or activation.has_write:
+    if activation.status != "active" or not activation.has_exec or activation.has_write or is_toolset_fence(activation):
         return None
     lane_key = _resolve_lane_key(activation)
-    if lane_key is None or (lane is not None and lane_key != lane):
+    if lane is not None and lane_key != lane:
         return None
     return parse_fence_plan(fence, content=content, activation=activation)
 
@@ -579,7 +561,8 @@ def parse_json_exec_fence(fence: MarkdownFence) -> list[dict[str, Any]] | None:
         or activation.has_write
     ):
         return None
-    return _parse_json_body(fence)
+    plan, _ = parse_toolset_fence_plan(fence, activation)
+    return plan
 
 
 def json_exec_fence_toolset(fence: MarkdownFence) -> str | None:
@@ -618,7 +601,7 @@ def extract_all_fence_plans(content: str) -> list[tuple[list[dict[str, Any]], in
         activation = classify_fence_activation(fence)
         plan = parse_fence_plan(fence, content=content, activation=activation)
         if plan is not None:
-            source = activation.toolset if (activation.language == "json" and activation.has_exec) else None
+            source = activation.toolset if is_toolset_fence(activation) else None
             plans.append((plan, fence.opening_offset, source))
     return plans
 
@@ -635,7 +618,7 @@ def extract_fence_plans(content: str, lane: str) -> list[tuple[list[dict[str, An
         elif lane == "write":
             matched = activation.has_write
         else:
-            matched = _resolve_lane_key(activation) == lane and not activation.has_write
+            matched = _resolve_lane_key(activation) == lane and not activation.has_write and not is_toolset_fence(activation)
         if not matched:
             continue
         plan = parse_fence_plan(fence, content=content, activation=activation)
