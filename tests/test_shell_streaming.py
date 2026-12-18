@@ -498,6 +498,37 @@ def test_completed_process_normalizes_crlf_and_cr_stdout_and_stderr() -> None:
     assert "\r" not in completed.stderr
 
 
+def test_run_streaming_subprocess_normalizes_crlf_in_live_stream_events(tmp_path, capsys) -> None:
+    from toas.runtime.tool_stream_context import tool_stream_emitter
+
+    script = "import sys; sys.stdout.buffer.write(b'out\\r\\n'); sys.stdout.buffer.flush(); sys.stderr.buffer.write(b'err\\r\\n'); sys.stderr.buffer.flush()"
+    events: list[tuple[str, dict]] = []
+    with tool_stream_emitter(lambda kind, payload: events.append((kind, payload))):
+        res = shell_streaming.run_streaming_subprocess(
+            argv=[sys.executable, "-c", script],
+            cwd=tmp_path,
+            timeout_s=5,
+            env=dict(shell_streaming.os.environ),
+        )
+    assert res.returncode == 0
+    by_stream = {"stdout": "", "stderr": ""}
+    for kind, payload in events:
+        assert kind == "tool_progress"
+        by_stream[payload["stream"]] += payload["text"]
+    assert by_stream == {"stdout": "out\n", "stderr": "err\n"}
+
+    res_direct = shell_streaming.run_streaming_subprocess(
+        argv=[sys.executable, "-c", script],
+        cwd=tmp_path,
+        timeout_s=5,
+        env=dict(shell_streaming.os.environ),
+    )
+    assert res_direct.returncode == 0
+    captured = capsys.readouterr()
+    assert captured.out == "out\n"
+    assert captured.err == "err\n"
+
+
 def test_run_streaming_subprocess_with_input(tmp_path) -> None:
     res = shell_streaming.run_streaming_subprocess(
         argv=[

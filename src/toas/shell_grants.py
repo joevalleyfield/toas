@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from .runtime.executable_grants import ExecutableGrantDecision, ExecutableGrantPolicy, Matcher
 from .shell_intent import _scan_shell_line, _shell_command_complete, _ShellScanState
 
-_EXACT_RE = re.compile(r"^[A-Za-z0-9._+/-]+$")
-_PREFIX_RE = re.compile(r"^[A-Za-z0-9._+/-]+$")
+_EXACT_RE = re.compile(r"^(?:[A-Za-z]:[\\/])?[A-Za-z0-9._+/\\-]+$")
+_PREFIX_RE = re.compile(r"^(?:[A-Za-z]:[\\/])?[A-Za-z0-9._+/\\-]+$")
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 
 

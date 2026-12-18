@@ -25,15 +25,21 @@ Before:
     return {'ok': v:true, 'payload': {'stdout': json_encode(l:result) . "\n"}}
   endfunction
   let g:ToasTestLocalHostRequestFn = function('ToasTestRotateRequest')
+  let g:toas_rotate_input_reply = ''
+  function! ToasTestRotateInput(prompt, default) abort
+    return g:toas_rotate_input_reply
+  endfunction
+  let g:ToasTestInputFn = function('ToasTestRotateInput')
 
 After:
   execute 'cd ' . fnameescape(g:toas_rotate_original_cwd)
   delfunction ToasTestRotateRequest
-  unlet! g:ToasTestLocalHostRequestFn g:toas_rotate_calls g:toas_rotate_root g:toas_rotate_before g:toas_rotate_original_cwd
+  delfunction ToasTestRotateInput
+  unlet! g:ToasTestLocalHostRequestFn g:ToasTestInputFn g:toas_rotate_input_reply g:toas_rotate_calls g:toas_rotate_root g:toas_rotate_before g:toas_rotate_original_cwd
   bwipe!
 
 Execute (continue accepts stateless replay controls and opens successor):
-  call feedkeys("\<C-U>edited-name\n", 't')
+  let g:toas_rotate_input_reply = 'edited-name'
   call ToasContinue('--ignore-preceding-graph', '--exclude-tail')
   AssertEqual 2, len(g:toas_rotate_calls)
   AssertEqual 'session_continue', g:toas_rotate_calls[0].op
@@ -52,7 +58,7 @@ Execute (historical handoff pins the same request and preserves unsaved edits):
   let path = expand('%:p')
   let original = readfile(path)
   call append(line('$'), 'Unsaved changes')
-  call feedkeys("\<C-U>selected\n", 't')
+  let g:toas_rotate_input_reply = 'selected'
   call ToasContinue('--handoff', 'n13')
   AssertEqual 'n13', g:toas_rotate_calls[0].payload.handoff_id
   AssertEqual 'n13', g:toas_rotate_calls[1].payload.handoff_id
@@ -74,7 +80,7 @@ Execute (empty edited name cancels without committing or switching buffers):
   let g:toas_active_run_id = ''
   let g:toas_last_run_status = ''
   let g:toas_rotate_before = expand('%:p')
-  call feedkeys("\<C-U>\n", 't')
+  let g:toas_rotate_input_reply = ''
   call ToasContinue()
   AssertEqual 1, len(g:toas_rotate_calls)
   AssertEqual g:toas_rotate_before, expand('%:p')

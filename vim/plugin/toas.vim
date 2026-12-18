@@ -3975,6 +3975,13 @@ function! s:toas_continuation_options(args) abort
   return l:options
 endfunction
 
+function! s:toas_input(prompt, default) abort
+  if exists('g:ToasTestInputFn') && type(g:ToasTestInputFn) == v:t_func
+    return g:ToasTestInputFn(a:prompt, a:default)
+  endif
+  return input(a:prompt, a:default)
+endfunction
+
 function! ToasContinue(...) abort
   if get(g:, 'toas_active_run_id', '') !=# '' && !s:toas_is_terminal_status(get(g:, 'toas_last_run_status', 'running'))
     echoerr 'ToasContinue refused: active run ' . g:toas_active_run_id
@@ -4009,7 +4016,7 @@ function! ToasContinue(...) abort
       throw 'session_continue suggestion returned a different handoff'
     endif
     let l:identity = l:handoff !=# '' ? ' from ' . l:handoff : ''
-    let l:accepted_name = input('TOAS successor name' . l:identity . ': ', l:default_name)
+    let l:accepted_name = s:toas_input('TOAS successor name' . l:identity . ': ', l:default_name)
     if l:accepted_name ==# ''
       call s:toas_notice('session continuation cancelled')
       return

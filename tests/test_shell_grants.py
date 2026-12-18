@@ -167,3 +167,13 @@ def test_segment_shell_script_handles_nested_quotes_and_escaped_prose():
     assert segment_shell_script("echo $(foo \\; bar) && pwd").commands == ("echo", "pwd")
     assert segment_shell_script("echo foo\\ bar || ls\n# comment\necho end").commands == ("echo", "ls", "echo")
     assert shell_tokens("echo a # comment\nls") == ["echo", "a", "ls"]
+
+
+def test_shell_grants_accept_windows_drive_and_backslash_paths():
+    win_py = r"D:\a\toas\toas\.venv\Scripts\python.exe"
+    win_fwd = "C:/Python312/python.exe"
+    assert shell_command_allowed(win_py, [win_py]) is True
+    assert shell_command_allowed(win_fwd, [win_fwd]) is True
+    assert shell_command_allowed(win_py, ["prefix:D:\\a\\toas\\"]) is True
+    with pytest.raises(ValueError, match="invalid exact grant"):
+        normalize_shell_grants(("foo:bar",))

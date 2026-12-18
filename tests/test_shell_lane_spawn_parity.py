@@ -138,7 +138,9 @@ def test_stdin_eof_parity_across_assistant_and_user_lanes(tmp_path: Path) -> Non
     with redirect_tool_streams(frozenset({"stdout"})):
         user_redirected = _run_user_exec(probe_argv, cwd=tmp_path)
 
-    expected = {"isatty": False, "data": ""}
+    with open(os.devnull, "rb") as devnull:
+        expected_isatty = devnull.isatty()
+    expected = {"isatty": expected_isatty, "data": ""}
     for result in (assistant_captured, assistant_streaming, assistant_time_limited, user_lane, user_redirected):
         assert result["ok"] is True
         assert result["exit_code"] == 0

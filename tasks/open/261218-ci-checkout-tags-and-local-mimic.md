@@ -40,3 +40,10 @@ untracked local state, and an already-synced environment.
 
 - 2026-12-18: Updated `.github/workflows/ci.yml`, `scripts/validate_release.py`,
   `tests/test_release_helpers.py`, `scripts/ci_mimic.sh`, and `docs/checks.md`.
+- 2026-12-18: Fixed remaining cross-OS CI failures from run `50345128386`:
+  - Ubuntu Vim 9.1 `session_rotate_action.vader` (`g:ToasTestInputFn` seam in `vim/plugin/toas.vim`).
+  - macOS `streaming_dual_consumer_race.vader` (bounded wait for first 20ms timer tick).
+  - Windows CRLF live stream chunks (`shell_streaming.py:_emit_stream_chunk`),
+    Windows drive-letter/backslash shell grants (`shell_grants.py`), and
+    Windows `NUL` `isatty()` parity (`test_shell_lane_spawn_parity.py`).
+  - Locked in improved design-metric ceilings (`scripts/metrics_baseline.json`).

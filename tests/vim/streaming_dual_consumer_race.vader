@@ -47,6 +47,13 @@ Execute (timer watcher plus manual watch should not lose visible chunks):
   Assert g:toas_race_mid_buf !~# 'fin', g:toas_race_mid_buf
   " Complete remaining watch cycle.
   call ToasWatch(g:toas_test_run_id, '--follow')
+  " Allow the background 20ms timer watcher to dispatch at least one tick on slower CI runners.
+  for _ in range(25)
+    if get(eval(trim(execute('ToasWatchDebug rrace123'))), 'ticks', 0) >= 1
+      break
+    endif
+    sleep 20m
+  endfor
 
 Then:
   let g:toas_race_buf = join(getline(max([1, line('$') - 40]), '$'), "\n")

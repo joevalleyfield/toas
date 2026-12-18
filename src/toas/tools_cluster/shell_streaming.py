@@ -86,7 +86,7 @@ def _emit_stream_chunk(
     chunks_lock: threading.Lock,
     tool_stream_emitter,
 ) -> None:
-    chunk = chunk_b.decode("utf-8", errors="replace")
+    chunk = chunk_b.decode("utf-8", errors="replace").replace("\r\n", "\n")
     _stream_debug(
         "shell_stream_emit",
         {
