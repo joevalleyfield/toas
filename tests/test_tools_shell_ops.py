@@ -383,6 +383,18 @@ def test_validate_shell_script_args_happy_and_errors(tmp_path):
             workspace_path_fn=lambda p: Path(p),
             effective_shell_allowed={"echo"},
         )
+    continued_script, _cwd, _timeout, _env = validate_shell_script_args(
+        {"script": "echo a && \\\n  echo b", "cwd": str(tmp_path)},
+        workspace_path_fn=lambda p: Path(p),
+        effective_shell_allowed={"echo"},
+    )
+    assert continued_script == "echo a && \\\n  echo b"
+    with pytest.raises(RuntimeError, match="tool shell_script disallows command: python"):
+        validate_shell_script_args(
+            {"script": "echo a && \\\n  python -V", "cwd": str(tmp_path)},
+            workspace_path_fn=lambda p: Path(p),
+            effective_shell_allowed={"echo"},
+        )
     long_script = validate_shell_script_args(
         {"script": "echo hi", "cwd": str(tmp_path), "timeout_s": 86400},
         workspace_path_fn=lambda p: Path(p),

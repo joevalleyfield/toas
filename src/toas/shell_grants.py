@@ -193,6 +193,48 @@ def _consume_command_substitution(text: str, start: int) -> int:
     raise ValueError(f"shell_tokens: unclosed command substitution at offset {start}")
 
 
+def _line_continuation_len(text: str, index: int) -> int:
+    if text[index] != "\\":
+        return 0
+    if index + 1 < len(text) and text[index + 1] == "\n":
+        return 2
+    if index + 2 < len(text) and text[index + 1] == "\r" and text[index + 2] == "\n":
+        return 3
+    return 0
+
+
+def _consume_shell_word(script: str, start: int) -> tuple[str, int]:
+    n = len(script)
+    i = start
+    parts: list[str] = []
+    chunk_start = i
+    while i < n:
+        cur = script[i]
+        if cur.isspace() or cur in {"|", "&", ";", "(", ")"}:
+            break
+        cont = _line_continuation_len(script, i)
+        if cont:
+            parts.append(script[chunk_start:i])
+            i += cont
+            chunk_start = i
+            continue
+        if cur == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if cur == "'":
+            i = _consume_single_quoted(script, i)
+            continue
+        if cur == '"':
+            i = _consume_double_quoted(script, i)
+            continue
+        if cur == "$" and i + 1 < n and script[i + 1] == "(":
+            i = _consume_command_substitution(script, i)
+            continue
+        i += 1
+    parts.append(script[chunk_start:i])
+    return "".join(parts), i
+
+
 def shell_tokens(script: str) -> list[str]:
     """Tokenize a shell span with POSIX quote escaping and nested $(...) support."""
     tokens: list[str] = []
@@ -202,6 +244,10 @@ def shell_tokens(script: str) -> list[str]:
         ch = script[i]
         if ch.isspace():
             i += 1
+            continue
+        cont = _line_continuation_len(script, i)
+        if cont:
+            i += cont
             continue
         if ch == "#":
             newline = script.find("\n", i)
@@ -217,25 +263,8 @@ def shell_tokens(script: str) -> list[str]:
             tokens.append(ch)
             i += 1
             continue
-        start = i
-        while i < n:
-            cur = script[i]
-            if cur.isspace() or cur in {"|", "&", ";", "(", ")"}:
-                break
-            if cur == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if cur == "'":
-                i = _consume_single_quoted(script, i)
-                continue
-            if cur == '"':
-                i = _consume_double_quoted(script, i)
-                continue
-            if cur == "$" and i + 1 < n and script[i + 1] == "(":
-                i = _consume_command_substitution(script, i)
-                continue
-            i += 1
-        tokens.append(script[start:i])
+        word, i = _consume_shell_word(script, i)
+        tokens.append(word)
     return tokens
 
 

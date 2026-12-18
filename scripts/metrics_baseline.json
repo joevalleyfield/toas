@@ -500,7 +500,6 @@
     "src/toas/runtime/yaml_healing.py:heal_candidate_yaml:R0915": 88,
     "src/toas/runtime/yaml_healing.py:heal_candidate_yaml:R1260": 24,
     "src/toas/shell_grants.py:ShellScriptCommandSegmenter.segment:R1260": 13,
-    "src/toas/shell_grants.py:shell_tokens:R1260": 13,
     "src/toas/shell_intent.py:_retained_lines_with_offsets:R0912": 13,
     "src/toas/shell_intent.py:_scan_shell_line:R0912": 15,
     "src/toas/shell_intent.py:_scan_shell_line:R1260": 16,

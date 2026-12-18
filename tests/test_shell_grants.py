@@ -169,6 +169,23 @@ def test_segment_shell_script_handles_nested_quotes_and_escaped_prose():
     assert shell_tokens("echo a # comment\nls") == ["echo", "a", "ls"]
 
 
+def test_shell_tokens_and_segmenter_strip_posix_line_continuations():
+    assert shell_tokens("echo a && \\\n  echo b") == ["echo", "a", "&&", "echo", "b"]
+    assert shell_tokens("echo a | \\\n  grep a") == ["echo", "a", "|", "grep", "a"]
+    assert shell_tokens("echo a && \\\necho b") == ["echo", "a", "&&", "echo", "b"]
+    assert shell_tokens("echo a \\\n  b") == ["echo", "a", "b"]
+    assert shell_tokens("ec\\\nho hi") == ["echo", "hi"]
+    assert shell_tokens("echo a && \\\r\n  echo b") == ["echo", "a", "&&", "echo", "b"]
+    assert shell_tokens("ec\\\r\nho hi") == ["echo", "hi"]
+    assert shell_tokens("echo a\\\\\necho b") == ["echo", "a\\\\", "echo", "b"]
+
+    assert segment_shell_script("echo a && \\\n  echo b").commands == ("echo", "echo")
+    assert segment_shell_script("echo a | \\\n  grep a").commands == ("echo", "grep")
+    assert segment_shell_script("if true; then \\\n  echo hi\nfi").commands == ("true", "echo")
+    assert segment_shell_script("\\\necho hi").commands == ("echo",)
+    assert segment_shell_script("echo a && \\\n  python -V").commands == ("echo", "python")
+
+
 def test_shell_grants_accept_windows_drive_and_backslash_paths():
     win_py = r"D:\a\toas\toas\.venv\Scripts\python.exe"
     win_fwd = "C:/Python312/python.exe"
