@@ -41,20 +41,28 @@ endfunction
 
 let g:ToasTestRpcRequestFn = function('s:rpc_case1')
 call s:reset_buffer(['## TOAS:USER', '', 'hello', ''])
-call ToasStep()
-call call(function(s:watch_tick_fn), ['rtrailing1_1', 0])
 normal! G
+call ToasStep()
+call assert_equal(line('$'), line('.'))
+call assert_equal('## /TOAS:RUN rtrailing1_1', getline('.'))
+call call(function(s:watch_tick_fn), ['rtrailing1_1', 0])
+call assert_equal(line('$'), line('.'))
+call assert_equal('## /TOAS:RUN rtrailing1_1', getline('.'))
 call call(function(s:watch_tick_fn), ['rtrailing1_1', 0])
 call assert_equal(['## TOAS:USER', '', 'hello', '', '## TOAS:ASSISTANT', '', 'answer 1', ''], getline(1, '$'))
 call assert_equal(line('$'), line('.'))
 call assert_equal('', getline('.'))
 
-" Stepping again directly should place the next heading after the single blank line
+" Stepping again directly via <leader>s from that last line should place cursor on the new /TOAS:RUN
 " and end again with exactly one trailing blank line.
-call ToasStep()
+execute "normal \\s"
+call assert_equal(line('$'), line('.'))
+call assert_equal('## /TOAS:RUN rtrailing1_2', getline('.'))
 call call(function(s:watch_tick_fn), ['rtrailing1_2', 0])
 call call(function(s:watch_tick_fn), ['rtrailing1_2', 0])
 call assert_equal(['## TOAS:USER', '', 'hello', '', '## TOAS:ASSISTANT', '', 'answer 1', '', '## TOAS:ASSISTANT', '', 'answer 2', ''], getline(1, '$'))
+call assert_equal(line('$'), line('.'))
+call assert_equal('', getline('.'))
 
 " Case 2: Async canonical replacement with 3 trailing newlines + whitespace line
 let s:case2_watch = 0
@@ -155,6 +163,20 @@ call s:reset_buffer(['## TOAS:USER', '', 'before', '', 'tail-line'])
 call cursor(4, 1)
 call ToasStepHere()
 call assert_equal(['## TOAS:USER', '', 'before', '', '## TOAS:ASSISTANT', '', 'here reply', '', 'tail-line'], getline(1, '$'))
+
+" Case 7: Invoking ToasStep from an earlier line does not jump cursor to /TOAS:RUN
+let g:toas_step_nonblocking = 1
+let g:toas_step_lane_order = ['default']
+let s:case1_step = 0
+let g:ToasTestRpcRequestFn = function('s:rpc_case1')
+call s:reset_buffer(['## TOAS:USER', '', 'hello', ''])
+call cursor(2, 1)
+call ToasStep()
+call assert_equal(2, line('.'))
+call call(function(s:watch_tick_fn), ['rtrailing1_1', 0])
+call assert_equal(2, line('.'))
+call call(function(s:watch_tick_fn), ['rtrailing1_1', 0])
+call assert_equal(2, line('.'))
 
 call writefile(v:errors, 'trailing-errors.txt')
 if !empty(v:errors)

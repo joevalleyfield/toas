@@ -2148,9 +2148,15 @@ endfunction
 
 function! s:toas_insert_run_region(run_id, status, insert_after) abort
   let l:bufnr = bufnr('%')
+  let l:old_last = line('$')
   let l:view = winsaveview()
   let l:lines = s:toas_render_run_lines(a:run_id, a:status, '', '')
   call append(a:insert_after, l:lines)
+  if a:insert_after == l:old_last && l:view.lnum == l:old_last
+    let l:view.lnum = a:insert_after + len(l:lines)
+    let l:view.col = 0
+    let l:view.curswant = 0
+  endif
   call winrestview(l:view)
   let s:toas_run_buffers[a:run_id] = l:bufnr
   let s:toas_run_region_cache[a:run_id] = {'start': a:insert_after + 1, 'end': a:insert_after + len(l:lines)}
@@ -2191,7 +2197,7 @@ function! s:toas_relabel_run_region(old_run_id, new_run_id, status) abort
   let l:text = s:toas_run_display_text(a:old_run_id)
   let l:progress = get(s:toas_run_progress, a:old_run_id, '')
   let l:lines = s:toas_render_run_lines(a:new_run_id, a:status, l:text, l:progress)
-  call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:lines, 1)
+  call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:lines, 1, 'last_line')
   return 1
 endfunction
 

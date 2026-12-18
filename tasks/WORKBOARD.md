@@ -227,10 +227,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261218-search-multi-path-acceptance]** Accept space-separated multi-path list in search tool
+- **[T261218-place-cursor-on-toas-run-when-stepping-from-last-line-in-vim]** Place cursor on /TOAS:RUN when stepping from last line in Vim
 - **[T261217-test-suite-speed-and-timing-ratchet]** Reduce full `scripts/check.sh` runtime from ~105s down toward ~15s (and fast inner-loop runs down toward ~5s) while keeping 100.00% statement coverage...
 - **[T261217-include-omitted-line-range-and-scratch-path-in-spill-omission-dividers]** Status: CLOSED (2026-12-17)
 - **[T261217-decompose-state-step-hotspots]** Filed as: `tasks/open/261217-decompose-state-step-hotspots.md` - Status: done (ready for ratchet update at integration) - Goal: Burn down normalized e...
-- **[T261217-body-marker-fence-activation]** Allow executable and materializing Markdown fences to activate via an explicit leading body marker so ordinary ```` ```bash ```` / ```` ```python ````...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

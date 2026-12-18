@@ -40,11 +40,15 @@ call writefile(s:authored, 'session.md')
 botright 9split session.md
 setlocal nowrap nofoldenable scrolloff=0
 normal! G
-ToasStep
+execute "normal \\s"
+call assert_equal(line('$'), line('.'), '<leader>s from last line should place cursor on /TOAS:RUN')
+call assert_equal('## /TOAS:RUN canonviewport', getline('.'))
 
 call s:wait_for_line('streamed 40')
-normal! Gzb
 redraw!
+call assert_equal(line('$'), line('.'), 'Streaming should keep cursor on /TOAS:RUN without extra G')
+call assert_equal('## /TOAS:RUN canonviewport', getline('.'))
+call assert_true(line('w0') > 1, 'Streaming should scroll window automatically while following /TOAS:RUN')
 let s:offset = line('.') - line('w0')
 call assert_true(s:offset > 0, 'Streamed tail should occupy more than one screen row')
 
