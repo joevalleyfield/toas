@@ -7,7 +7,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .shell_ops import PreparedLaunch, ScriptLaunchAuthorizer, prepare_launch, run_subprocess
+from .shell_ops import (
+    PreparedLaunch,
+    ScriptLaunchAuthorizer,
+    prepare_launch,
+    resolve_shell_script_source,
+    run_subprocess,
+    shell_file_launcher_argv,
+    shell_launcher_argv,
+)
 
 _SAFE_EXT_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 
@@ -179,3 +187,16 @@ def execute_staged_script(
     if req.artifact_id is not None:
         result["artifact_id"] = req.artifact_id
     return result
+
+
+def prepare_user_script(args: dict, workdir: Path) -> tuple[Path | None, dict]:
+    """Resolve an explicitly authored script without imposing assistant workspace bounds."""
+    script_path, script = resolve_shell_script_source(
+        args, workspace_path_fn=lambda path: (workdir / Path(path).expanduser()).resolve(),
+    )
+    runtime = args.get("runtime")
+    argv = (shell_file_launcher_argv(script_path, runtime=runtime, workdir=workdir)
+            if script_path is not None else shell_launcher_argv(script, runtime=runtime, workdir=workdir))
+    shell_args = {**args, "argv": argv, "script": script}
+    shell_args.pop("command", None)
+    return script_path, shell_args

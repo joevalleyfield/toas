@@ -105,23 +105,11 @@ exactly one tool request. This covers sequential readable stdout
 reports; labels become part of stdout, and no individual stderr or status
 boundary is recorded.
 
-**Remaining obligation:** Decide the automatic attribution contract before
-instrumenting execution. The launcher uses portable `sh` on macOS; POSIX
-`set -x` writes trace text to stderr, alongside diagnostics, and cannot supply
-command-specific stdout byte ranges when independent child processes write to
-the same stream. Bash-specific tracing cannot be assumed for this lane. A
-post-hoc renderer cannot recover the missing boundaries from the journal.
-
-An idea of mine: try an explicit opt-in report mode limited to synchronous
-foreground command boundaries, with separate raw aggregate streams and
-observed boundary/status metadata. Its first acceptance specimen is the
-relative-path sequence above, including the missing-file case. Before
-implementation, establish whether the operator needs this constrained report or
-arbitrary shell program attribution (including pipelines, background writers,
-and compound commands). The latter requires a stronger execution contract.
-In either case, default and prompted fences should retain whole-script shell
-semantics; trace or labels must be inert on adoption, and spill/redirection
-must continue to represent raw streams. No runtime changes were made.
+At the design boundary, portable `sh` writes `set -x` trace text to stderr
+alongside diagnostics. A post-hoc renderer cannot recover the missing command
+boundaries from an anonymous capture. The operator resolved that question by
+choosing explicit section markers and an independent combined capture axis,
+followed by xtrace enrichment in a second slice.
 
 **Operator design direction (2026-12-18):** Keep the design orthogonal across two
 independent axes, with cross-axis spillover only where physical constraints
@@ -182,3 +170,29 @@ require it:
 Verification: full `scripts/check.sh` passed on macOS (5,242 tests, 47
 skipped, 100% statement coverage, timing ratchet, 17 acceptance cases, Ruff,
 Mypy, workboard invariants, and design-metric ratchet).
+
+## Slice A progress (2026-12-18)
+
+Implemented the stream and explicit-section axes via `streams=separate|combined`,
+`sections=auto|off`, and `max_blocks` (default 20 per stream). Sections share
+capture and rendering across script languages. The final capped block retains
+all remaining headers/output under its own spill bounds. The renderer persists
+raw captured section facts and renders dynamically sized nested inert blocks;
+old journal results without a section setting retain their raw projection.
+Spilled inner block references recover the complete scratch artifact, not its
+bounded preview.
+Combined capture merges at the subprocess pipe and rejects `err=` while `out=`
+retains raw text. Direct shell shorthand retains its existing live-output behavior.
+
+Verified a fresh local CLI combined script with identical section bodies, an
+inline preamble, and an executable-looking Markdown specimen. Adopting the
+result and running `toas step --preview-request` preserved journal bytes;
+a subsequent `/help` appended history without a second tool request, and
+`stdin=<inner block_id>` reproduced the contained text without executing it.
+`docs/capabilities.md` documents the controls. **Remaining:** Slice B's xtrace
+producer, reader attribution, cwd tracking, and role-associated config defaults.
+
+Verification: `scripts/check.sh` passed on macOS with 5,303 tests, 47 skipped,
+100% statement coverage, 17 acceptance cases, timing, Ruff, Mypy, workboard
+invariants, and improved design metrics. `toas prompt code-fences` now exposes
+both controls and the header syntax to the model.

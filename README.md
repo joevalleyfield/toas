@@ -87,7 +87,10 @@ set runtimepath^=/path/to/toas/vim
 Fences such as ```` ```bash exec ```` or ```` ```python exec ```` run directly
 at the frontier and accept attributes like `cwd=`, `stdin=`, `out=`, `err=`,
 `append_out=true`, `append_err=true`, `timeout_s=`, `continue_on_error=true`,
-and spill bounds (`max_lines=`, `max_bytes=`, `max_line_length=`).
+and spill bounds (`max_lines=`, `max_bytes=`, `max_line_length=`). Scripts can
+use `streams=combined` to capture interleaved stdout/stderr and print
+`::toas:section <label>` lines to label subsequent output. See the
+[script output controls](docs/capabilities.md#script-output-attribution).
 
 ### Inspecting, Compacting, and Continuing a Transcript
 

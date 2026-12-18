@@ -20,12 +20,11 @@ from .fence_activation import (
     resolve_fence_activation_tokens,
     resolve_fence_body_text,
 )
-from .markdown_fence import MarkdownFence, scan_markdown_fences
+from .markdown_fence import MarkdownFence, scan_block_reference_fences, scan_markdown_fences
 from .toolset_fence_lanes import is_toolset_fence, parse_toolset_fence_plan
 
 _ACTIVATION_ATTRIBUTES = frozenset({"ref", "search", "stdin", "out", "err", "append_out", "append_err", "toolset", "toolsets"})
 _LINE_NUMBER_PREFIX_RE = re.compile(r"^\s*(\d+): ")
-_BLOCK_ID_FENCE_RE = re.compile(r'(?ms)^(`{3,})[^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*\n(.*?)\n\1$')
 
 
 def _read_text_if_file(path: Path) -> tuple[bool, str | None]:
@@ -69,9 +68,9 @@ def _resolve_fence_stdin(
         if existed:
             return text
         if content:
-            for item in _BLOCK_ID_FENCE_RE.finditer(content):
-                if item.group(2) == block_id:
-                    return item.group(3)
+            for item in scan_block_reference_fences(content):
+                if f"block_id={block_id}" in item.info_tokens and not item.is_spill_preview:
+                    return item.body.removesuffix("\n")
         return None
 
     target = (workspace_root / stdin_val) if workspace_root else Path(stdin_val)
@@ -127,27 +126,24 @@ def _parse_mode(value: str) -> bool:
     raise ValueError(f"mode must be append or overwrite (got {value!r})")
 
 
-def _parse_match_mode(value: str) -> str:
-    folded = value.casefold()
-    if folded not in {"strict", "default", "lax"}:
-        raise ValueError(f"match_mode must be strict, default, or lax (got {value!r})")
-    return folded
-
-
-def _parse_positive_int(name: str, value: str) -> int:
-    if not (value.isascii() and value.isdigit() and int(value) > 0):
-        raise ValueError(f"{name} must be a positive int (got {value!r})")
+def _parse_int(name: str, value: str, *, positive: bool = True) -> int:
+    if not (value.isascii() and value.isdigit() and (not positive or int(value) > 0)):
+        qualifier = "positive" if positive else "non-negative"
+        raise ValueError(f"{name} must be a {qualifier} int (got {value!r})")
     return int(value)
 
 
-def _parse_nonnegative_int(name: str, value: str) -> int:
-    if not (value.isascii() and value.isdigit()):
-        raise ValueError(f"{name} must be a non-negative int (got {value!r})")
-    return int(value)
+def _parse_choice(name: str, choices: tuple[str, ...], value: str) -> str:
+    if value not in choices:
+        raise ValueError(f"{name} must be {', '.join(choices[:-1])}, or {choices[-1]} (got {value!r})")
+    return value
 
 
 _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
     "runtime": _parse_runtime,
+    "streams": partial(_parse_choice, "streams", ("separate", "combined")),
+    "sections": partial(_parse_choice, "sections", ("auto", "off")),
+    "max_blocks": partial(_parse_int, "max_blocks"),
     "cwd": partial(_parse_nonempty, "cwd"),
     "path": partial(_parse_nonempty, "path"),
     "overwrite": partial(_parse_bool, "overwrite"),
@@ -155,10 +151,10 @@ _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
     "append": partial(_parse_bool, "append"),
     "mode": _parse_mode,
     "continue_on_error": partial(_parse_bool, "continue_on_error"),
-    "match_mode": _parse_match_mode,
-    "expected_count": partial(_parse_positive_int, "expected_count"),
-    "search_indent": partial(_parse_nonnegative_int, "search_indent"),
-    "replacement_indent": partial(_parse_nonnegative_int, "replacement_indent"),
+    "match_mode": partial(_parse_choice, "match_mode", ("strict", "default", "lax")),
+    "expected_count": partial(_parse_int, "expected_count"),
+    "search_indent": partial(_parse_int, "search_indent", positive=False),
+    "replacement_indent": partial(_parse_int, "replacement_indent", positive=False),
     "ensure_trailing_newline": partial(_parse_bool, "ensure_trailing_newline"),
 }
 
@@ -292,7 +288,7 @@ def _resolve_explicit_replace_search(
     workspace_root: Path | None,
 ) -> tuple[str | None, str | None]:
     matched = _find_block_id_fence(search_id, fences=fences, exclude_offset=fence.opening_offset)
-    if matched is not None:
+    if matched is not None and not matched.is_spill_preview:
         return (matched.body, None) if matched.body.strip() else (None, f"replace search target {search_id!r} is empty")
     existed, text = _read_text_if_file(_scratch_file_path(search_id, workspace_root))
     if not existed:

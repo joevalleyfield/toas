@@ -209,6 +209,45 @@ Built-in tool layer includes bounded model-addressable capabilities such as:
   - plain single-token `<language>` fences (` ```bash `, ` ```python `, ` ```json `, ` ```yaml `, ` ```rust `, ` ```sql `, etc.) can also activate via a leading comment directive matching `^(?:#|//|--)\s*toas:\s+<directive>` on line 1 (or line 2 when line 1 is a `#!` shebang); the directive line is stripped before execution, materialization, or toolset parsing, while `inert`, `toas-output`, and passive metadata (`block_id=`, `source=`, `search`, etc.) stay inert and conflicting header+body markers fail closed
 - configurable shell runtime (`[runtime] shell_runtime = [...]`) for shell scripts and user commands requiring shell syntax
 
+### Script output attribution
+
+Active script fences (`bash exec`, `python exec`, PowerShell and explicit
+interpreters) accept two independent controls:
+
+- `streams=separate` (default) retains distinct stdout and stderr.
+  `streams=combined` connects both process streams to one pipe, retaining their
+  write order subject to the child process's own buffering. The result retains
+  one whole-script exit status. Use `out=` to capture the raw merged stream;
+  `err=` is invalid in combined mode.
+- `sections=auto` (default) recognizes a complete output line of the form
+  `::toas:section <label>`. The nonempty label applies to subsequent lines until
+  the next header in the same captured stream. `sections=off` keeps such
+  lines verbatim. Output without headers retains its ordinary projection.
+
+For example, a single stateful script can label its reads:
+
+````markdown
+```bash exec streams=combined
+cd project
+printf '%s\n' '::toas:section Configuration'
+cat config.toml
+printf '%s\n' '::toas:section Changes'
+git status --short
+```
+````
+
+The result has a dynamically sized outer inert `toas-output` fence holding
+labeled inner blocks. Inner `block_id` values identify individual sections
+and can be used with `stdin=` or block references. Spilled block references
+retrieve the complete scratch payload, and a missing payload cannot be
+substituted by its preview. Bounds such as `max_lines`
+and `max_bytes` apply independently to each block. `max_blocks=20` is the
+per-stream default; lower or raise it per fence. At the cap the final block
+keeps remaining header lines as raw text, retaining the remaining output under
+its own spill bounds. Redirection to files always saves raw captured text,
+including authored headers. These are explicit report boundaries and do not
+represent per-command exit statuses.
+
 Imported file-like payloads project as Markdown code fences with language, `path=...`, and quiet `source=...` metadata when the renderer can identify a single source.
 
 User-intent shell execution is distinct:

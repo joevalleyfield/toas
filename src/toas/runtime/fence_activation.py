@@ -49,7 +49,7 @@ class FenceToolSpec:
     exec_mode: str | None = None
 
 
-_SCRIPT_ARGS: dict[str, str] = _ident("runtime", "cwd")
+_SCRIPT_ARGS: dict[str, str] = _ident("runtime", "cwd", "streams", "sections", "max_blocks")
 _WRITE_ARGS: dict[str, str] = {
     "path": "path",
     "overwrite": "force",

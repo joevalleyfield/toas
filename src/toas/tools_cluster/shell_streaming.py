@@ -10,12 +10,13 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
 
 from ..runtime.shell_time_limit import wait_for_process_with_time_limit
 from ..runtime.tool_stream_context import current_tool_stream_emitter
+from .registry import SCRIPT_STREAMS
 
 _STREAM_NAMES: tuple[str, str] = ("stdout", "stderr")
 
@@ -39,7 +40,7 @@ class ShellSpawnSpec:
     env: dict[str, str]
     timeout_s: int | None = None
     input_bytes: bytes | None = None
-    merge_stderr: bool = False
+    merge_stderr: bool = field(default_factory=lambda: SCRIPT_STREAMS.get() == "combined")
     unbuffered: bool = False
 
 
@@ -64,7 +65,7 @@ def build_captured_run_kwargs(spec: ShellSpawnSpec) -> dict[str, Any]:
         "cwd": str(spec.cwd),
         "stdin": subprocess.DEVNULL if spec.input_bytes is None else None,
         "input": spec.input_bytes,
-        "capture_output": True,
+        **({"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT} if spec.merge_stderr else {"capture_output": True}),
         "env": spec.env,
         "timeout": spec.timeout_s,
         "check": False,
@@ -327,6 +328,11 @@ def _make_emit_chunk(
 ) -> Callable[[str, bytes], None]:
     tool_stream_emitter = current_tool_stream_emitter()
 
+    if tool_stream_emitter is None and SCRIPT_STREAMS.get() is not None:
+        def local_progress(_kind, payload):
+            print(payload["text"], end="", file=sys.stderr, flush=True)
+        tool_stream_emitter = local_progress
+
     def _emit(stream_name: str, chunk_b: bytes) -> None:
         _emit_stream_chunk(
             stream_name=stream_name,
@@ -400,7 +406,6 @@ def run_streaming_subprocess(
             env=env,
             timeout_s=timeout_s,
             input_bytes=data,
-            merge_stderr=False,
             unbuffered=True,
         )
     )
@@ -446,7 +451,6 @@ def run_captured_subprocess_with_time_limit(
         env=env,
         timeout_s=timeout_s,
         input_bytes=data,
-        merge_stderr=False,
         unbuffered=False,
     )
     proc = spawn_shell_process(spec)

@@ -825,36 +825,34 @@ def _execute_user_shell(
 ) -> list[dict]:
     script_path = None
     if shell_script:
-        from .tools_cluster.shell_ops import resolve_shell_script_source, shell_file_launcher_argv, shell_launcher_argv
+        from .tools_cluster.script_artifact import prepare_user_script
 
-        workdir = Path(base_cwd)
-        runtime = shell_args.get("runtime")
         try:
-            script_path, script = resolve_shell_script_source(
-                shell_args, workspace_path_fn=lambda path: (workdir / Path(path).expanduser()).resolve(),
-            )
-            argv = (
-                shell_file_launcher_argv(script_path, runtime=runtime, workdir=workdir)
-                if script_path is not None
-                else shell_launcher_argv(script, runtime=runtime, workdir=workdir)
-            )
+            script_path, shell_args = prepare_user_script(shell_args, Path(base_cwd))
         except (OSError, RuntimeError, UnicodeError) as exc:
             error = str(exc)
             result = {"tool_name": "shell_script", "ok": False, "summary": error, "error": error}
             attach_call_warnings(result, warnings)
             return [_render_executed_result(result, origin_role=origin_role)]
-        shell_args = {**shell_args, "argv": argv, "script": script}
-        shell_args.pop("command", None)
     effective_env = dict(env_modifiers or {})
 
     def launch(call: dict) -> dict:
-        result = execute_shell_call(
-            call["args"],
-            context="user",
-            base_cwd=base_cwd,
-            env_overrides=effective_env,
-            spill_controls=spill_controls,
-        )
+        from .tools_cluster.registry import SCRIPT_STREAMS, record_script_output_settings, script_output_settings
+
+        settings = script_output_settings(shell_args, call)
+        token = SCRIPT_STREAMS.set(settings["streams"] if spill_controls is not None else None)
+        try:
+            result = execute_shell_call(
+                call["args"],
+                context="user",
+                base_cwd=base_cwd,
+                env_overrides=effective_env,
+                spill_controls=spill_controls,
+            )
+        finally:
+            SCRIPT_STREAMS.reset(token)
+        if spill_controls is not None:
+            record_script_output_settings(result, shell_args, settings)
         if script_path is not None:
             result["tool_name"] = "shell_script"
             result["script_path"] = str(script_path)

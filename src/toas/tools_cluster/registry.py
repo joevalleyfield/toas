@@ -1,6 +1,9 @@
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
+
+from .output_sections import has_output_section
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,10 @@ SPILL_CONTROL_TYPES: dict[str, str] = {
 }
 _NON_NEGATIVE_CONTROLS = frozenset({"head_lines", "tail_lines"})
 _BOUNDING_CONTROLS = {"max_lines", "max_bytes"}
+
+
+_SCRIPT_TOOLS = {"shell_script", "python_script", "powershell_script", "interpreter_script"}
+SCRIPT_STREAMS: ContextVar[str | None] = ContextVar("script_streams", default=None)
 
 
 _TOOL_ALIASES: dict[str, str] = {
@@ -104,6 +111,37 @@ def apply_spill_controls(result: dict[str, Any], declared: Mapping[str, int | st
         result["bounded"] = True
 
 
+_OUTPUT_DEFAULTS = {"streams": "separate", "sections": "auto", "max_blocks": 20}
+
+
+def script_output_settings(args: Mapping[str, Any], call: Mapping[str, Any]) -> dict[str, Any]:
+    settings = {key: args.get(key, default) for key, default in _OUTPUT_DEFAULTS.items()}
+    for key, values in (("streams", ("separate", "combined")), ("sections", ("auto", "off"))):
+        if settings[key] not in values:
+            raise RuntimeError(f"invalid script {key}: expected one of {', '.join(values)}")
+    cap = settings["max_blocks"]
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+        raise RuntimeError("invalid script max_blocks: expected a positive int")
+    if settings["streams"] == "combined" and (call.get("err") or args.get("err")):
+        raise RuntimeError("combined streams cannot use err=; use out= for the combined output")
+    return settings
+
+
+def script_stream_text(value: str) -> str:
+    # Section bodies are importable text; preserve whitespace around candidate markers.
+    if SCRIPT_STREAMS.get() is not None and "::toas:section" in value:
+        return value
+    return value.strip()
+
+
+def record_script_output_settings(result: dict, args: Mapping[str, Any], settings: Mapping[str, Any]) -> None:
+    result.update({key: value for key, value in settings.items() if key in args})
+    if settings["sections"] == "auto" and any(
+        has_output_section(result.get(stream, "")) for stream in ("stdout", "stderr")
+    ):
+        result["sections"] = "auto"
+
+
 def execute_call(registry: Mapping[str, ToolSpec], call: dict) -> dict:
     tool, args = validate_call(registry, call)
     if not tool.spill_controls:
@@ -114,6 +152,16 @@ def execute_call(registry: Mapping[str, ToolSpec], call: dict) -> dict:
             )
         return tool.runner(args)
     declared = extract_spill_controls(call, args, tool_name=tool.name)
-    result = tool.runner({key: value for key, value in args.items() if key not in SPILL_CONTROLS})
+    runner_args = {key: value for key, value in args.items() if key not in SPILL_CONTROLS}
+    if tool.name in _SCRIPT_TOOLS:
+        settings = script_output_settings(args, call)
+        token = SCRIPT_STREAMS.set(settings["streams"])
+        try:
+            result = tool.runner(runner_args)
+        finally:
+            SCRIPT_STREAMS.reset(token)
+        record_script_output_settings(result, args, settings)
+    else:
+        result = tool.runner(runner_args)
     apply_spill_controls(result, declared)
     return result

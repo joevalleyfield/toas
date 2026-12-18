@@ -32,7 +32,7 @@ from ..shell_grants import (
     shell_command_decision,
     shell_tokens,
 )
-from .registry import apply_spill_controls, extract_spill_controls
+from .registry import apply_spill_controls, extract_spill_controls, script_stream_text
 from .rendering import get_active_spill_policy
 from .shell_streaming import (
     ShellSpawnSpec,
@@ -323,8 +323,8 @@ def run_subprocess(
 
 
 def _shape_subprocess_result(*, argv: list[str], cwd: Path, completed: subprocess.CompletedProcess) -> dict:
-    stdout = completed.stdout.strip()
-    stderr = completed.stderr.strip()
+    stdout = script_stream_text(completed.stdout)
+    stderr = script_stream_text(completed.stderr)
     parts = [f"exit={completed.returncode}"]
     if stdout:
         parts.append(f"stdout:\n{stdout}")

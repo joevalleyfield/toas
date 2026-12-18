@@ -11,7 +11,7 @@ import yaml
 
 from ..graph import normalize_tool_plan
 from .fence_activation import FenceActivation, resolve_fence_body_text
-from .markdown_fence import MarkdownFence, scan_markdown_fences
+from .markdown_fence import MarkdownFence, scan_block_reference_fences, scan_markdown_fences
 
 
 def is_toolset_fence(activation: FenceActivation) -> bool:
@@ -75,8 +75,8 @@ def _resolve_ref_target(
 ) -> tuple[str | None, str | None]:
     if content is not None:
         exclude = fence.opening_offset if fence is not None else -1
-        for candidate in scan_markdown_fences(content):
-            if candidate.opening_offset == exclude:
+        for candidate in scan_block_reference_fences(content):
+            if candidate.opening_offset == exclude or candidate.is_spill_preview:
                 continue
             for token in candidate.info_tokens[1:]:
                 key, sep, value = token.partition("=")

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 _OPENING_RE = re.compile(r"^(?P<indent> {0,3})(?P<ticks>`{3,})(?P<info>[^\r\n]*)$")
 _CLOSING_RE = re.compile(r"^(?P<indent> {0,3})(?P<ticks>`{3,})[ \t]*$")
@@ -36,6 +36,10 @@ class MarkdownFence:
     opening_line: int
     closing_line: int
     fence_length: int
+
+    @property
+    def is_spill_preview(self) -> bool:
+        return "toas-output" in self.info_tokens and any(token.startswith("mode=") for token in self.info_tokens)
 
 
 def parse_attribute_spans(
@@ -152,3 +156,25 @@ def scan_markdown_fences(content: str) -> list[MarkdownFence]:
         index += 1
 
     return fences
+
+
+def scan_block_reference_fences(content: str) -> list[MarkdownFence]:
+    """Expose only addressable inner fences of a structured output envelope."""
+    fences = scan_markdown_fences(content)
+    nested = []
+    for outer in fences:
+        if "toas-output" not in outer.info_tokens or "sections=auto" not in outer.info_tokens:
+            continue
+        body_start = outer.closing_offset - len(outer.body)
+        for inner in scan_markdown_fences(outer.body):
+            if "toas-output" in inner.info_tokens and any(token.startswith("block_id=") for token in inner.info_tokens):
+                nested.append(replace(inner,
+                    opening_offset=body_start + inner.opening_offset,
+                    info_offset=body_start + inner.info_offset,
+                    opening_line_end=body_start + inner.opening_line_end,
+                    closing_offset=body_start + inner.closing_offset,
+                    closing_line_end=body_start + inner.closing_line_end,
+                    opening_line=outer.opening_line + inner.opening_line,
+                    closing_line=outer.opening_line + inner.closing_line,
+                ))
+    return sorted([*fences, *nested], key=lambda fence: fence.opening_offset)

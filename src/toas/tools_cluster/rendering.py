@@ -151,6 +151,22 @@ def redirect_target_display(target: str) -> str:
     return target if target.isprintable() else json.dumps(target)
 
 
+def _render_shell_stream(result: dict, *, stream: str, tool_name: str, spill: "SpillRequest") -> str:
+    from functools import partial
+
+    from .output_sections import render_sectioned_output
+
+    content = result[stream]
+    renderer = partial(render_fenced_output, kind=stream, source=f"tool.{tool_name}", spill=spill)
+    if result.get("sections") == "auto":
+        if sectioned := render_sectioned_output(content, stream=stream, tool_name=tool_name,
+                max_blocks=result.get("max_blocks", 20), render_block=renderer, fence_for=_sized_backtick_fence):
+            return sectioned
+    if stream == "stdout" and result.get("streams") != "combined" and (import_block := render_shell_stdout_import_block(result)) is not None:
+        return import_block
+    return renderer(content=content)
+
+
 def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[str]:
     lines = [f"[{status}] {tool_name}: {result['summary']}"]
     if script_path := result.get("script_path"):
@@ -174,34 +190,14 @@ def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[st
         target = result["out_target"]
         lines.append(f"stdout redirected to {redirect_target_display(target)}")
     elif result.get("stdout"):
-        lines.append("stdout:")
-        rendered_stdout = render_shell_stdout_import_block(result)
-        if rendered_stdout is not None:
-            lines.append(rendered_stdout)
-        else:
-            lines.append(
-                render_fenced_output(
-                    content=result["stdout"],
-                    kind="stdout",
-                    source=f"tool.{tool_name}",
-                    potency="inert",
-                    spill=spill,
-                )
-            )
+        lines.append("combined output:" if result.get("streams") == "combined" else "stdout:")
+        lines.append(_render_shell_stream(result, stream="stdout", tool_name=tool_name, spill=spill))
     if result.get("err_redirected"):
         target = result["err_target"]
         lines.append(f"stderr redirected to {redirect_target_display(target)}")
     elif result.get("stderr"):
         lines.append("stderr:")
-        lines.append(
-            render_fenced_output(
-                content=result["stderr"],
-                kind="stderr",
-                source=f"tool.{tool_name}",
-                potency="inert",
-                spill=spill,
-            )
-        )
+        lines.append(_render_shell_stream(result, stream="stderr", tool_name=tool_name, spill=spill))
     return lines
 
 
