@@ -3,7 +3,7 @@ FKA:
 AKA: test speed; pytest xdist check.sh; slow test marker; test timing ratchet
 Legacy index:
 
-keywords: tooling, perf, testing, ci, ratchet, governance
+keywords: historical, tooling, perf, testing, ci, ratchet, governance
 
 # Test Suite Speed And Timing Ratchet
 
@@ -75,3 +75,30 @@ adding a deliberate, non-flaky timing ratchet to detect regressions.
   `test_shell_time_limit.py`, and 4 individual real-timer/e2e tests.
   Fast inner loop (`pytest -n auto -m "not acceptance and not slow" --no-cov`)
   ran `5129 passed, 8 skipped in 6.19s` (slowest non-slow test: `0.68s`).
+- **2026-12-17 (Step 5):** Added `--timing-report=<path>` collector in
+  `tests/conftest.py` and `scripts/check_test_timing.py`, wired into
+  `scripts/check.sh`. Enforces generous budgets (`max_fast=1.5s`,
+  `max_slow=5.0s`, `max_wall=35.0s` for `workers >= 4`), gating locally on
+  multi-core hosts (`mode=gate`) and warning on CI or serial runs (`mode=warn`),
+  overridable via `TOAS_TIMING_RATCHET=gate|warn|off`.
+  Verified full `scripts/check.sh` passed in `24.89s` total (`5274 passed,
+  9 skipped`, 100.00% coverage in `18.16s`, timing ratchet `max_fast=0.72s/1.5s`,
+  `max_slow=2.27s/5.0s`, `wall=17.39s/35.0s`).
+
+## Closure (2026-12-17)
+
+Completed all five steps:
+1. Fixed `cli_state_step.py` lazy-import monkeypatch leak and parallelized
+   `scripts/check.sh` with a CPU-count xdist heuristic (`104.68s -> 23.45s`).
+2. Split monolithic Vader (`9.33s`) and real-host Vim time-limit (`7.06s`)
+   tests into parallel items (`23.45s -> 18.15s`).
+3. Tightened the pathological `"x" * 4500` diff fixture (`1.96s -> 0.24s`) and
+   split the sequential user time-limit test (`2.31s -> 1.25s + 1.02s`).
+4. Registered and applied `@pytest.mark.slow` (145 slow tests) for a `~6s`
+   fast inner loop (`5129` tests, `max_fast=0.72s`).
+5. Added zero-overhead timing reporting and `scripts/check_test_timing.py`
+   ratchet to `scripts/check.sh`.
+
+## Release Note
+
+none

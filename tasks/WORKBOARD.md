@@ -152,7 +152,6 @@ Neither dated vote is a literal current queue.
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
 - **[T261217-attributed-multi-command-shell-output]** Preserve per-command output attribution when a shell fence runs multiple commands—especially stateful sequences where earlier lines set working direct...
 - **[T261217-body-marker-fence-activation]** Allow executable and materializing Markdown fences to activate via an explicit leading body marker so ordinary ```` ```bash ```` / ```` ```python ````...
-- **[T261217-test-suite-speed-and-timing-ratchet]** Reduce full `scripts/check.sh` runtime from ~105s down toward ~15s (and fast inner-loop runs down toward ~5s) while keeping 100.00% statement coverage...
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -217,11 +216,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261217-test-suite-speed-and-timing-ratchet]** Reduce full `scripts/check.sh` runtime from ~105s down toward ~15s (and fast inner-loop runs down toward ~5s) while keeping 100.00% statement coverage...
 - **[T261217-include-omitted-line-range-and-scratch-path-in-spill-omission-dividers]** Status: CLOSED (2026-12-17)
 - **[T261217-decompose-state-step-hotspots]** Filed as: `tasks/open/261217-decompose-state-step-hotspots.md` - Status: done (ready for ratchet update at integration) - Goal: Burn down normalized e...
 - **[T261216-windows-ci-parity-and-cross-platform-guidance]** Windows CI parity and cross-platform guidance
 - **[T261216-thread-typed-frontier-context-in-step-runtime]** Thread typed frontier context in step_runtime
-- **[T261216-state-stream-artifact-capture]** State-step duplicates destination resolution and descriptor construction for stdout and stderr. Verified at baseline `1a62bda3`: each copy separately ...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

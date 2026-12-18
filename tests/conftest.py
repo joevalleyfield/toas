@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import builtins
+import json
 import os
 import shlex
 import shutil
 import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -55,6 +57,49 @@ def pytest_addoption(parser):
         default=None,
         help="Fail if number of measured files below 100%% coverage exceeds this cap.",
     )
+    parser.addoption(
+        "--timing-report",
+        action="store",
+        default=None,
+        help="Write a JSON timing report (wall_s, workers, per-test durations and slow flags).",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if not hasattr(config, "workerinput") and config.getoption("--timing-report", default=None):
+        config.pluginmanager.register(_TimingCollector(config), "_toas_timing_collector")
+
+
+class _TimingCollector:
+    def __init__(self, config: pytest.Config) -> None:
+        self._config = config
+        self._start = time.monotonic()
+        self._records: list[dict[str, object]] = []
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.when != "call":
+            return
+        props = dict(getattr(report, "user_properties", ()))
+        self._records.append(
+            {
+                "nodeid": report.nodeid,
+                "duration_s": round(float(report.duration), 4),
+                "slow": bool(props.get("toas_slow", False)),
+            }
+        )
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:  # noqa: ARG002
+        out_path = self._config.getoption("--timing-report", default=None)
+        if not out_path:
+            return
+        numprocesses = self._config.getoption("numprocesses", default=None)
+        workers = int(numprocesses) if isinstance(numprocesses, int) and numprocesses > 0 else 1
+        payload = {
+            "wall_s": round(time.monotonic() - self._start, 3),
+            "workers": workers,
+            "tests": self._records,
+        }
+        Path(out_path).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
@@ -92,12 +137,13 @@ def pytest_terminal_summary(
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Auto-mark real Vim / PTY test files as slow so inner-loop runs stay fast."""
+    """Auto-mark real Vim / PTY test files as slow and record slow flag for timing reports."""
     slow = pytest.mark.slow
     for item in items:
         path = Path(str(item.path))
         if path.name.startswith("test_vim_") or "vim" in path.parent.parts:
             item.add_marker(slow)
+        item.user_properties.append(("toas_slow", item.get_closest_marker("slow") is not None))
 
 
 @pytest.fixture(scope="session", autouse=True)

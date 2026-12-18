@@ -13,12 +13,15 @@ fi
 # Use the portable runner so this script works in Codex Cloud and other clean
 # environments. Local contributors may still invoke .codex-local/bin/uvt
 # directly when they need the declutter-managed developer environment.
+TIMING_REPORT="$(mktemp "${TMPDIR:-/tmp}/toas-pytest-timing.XXXXXX")"
+trap 'rm -f "$TIMING_REPORT"' EXIT
 PYTEST_WORKERS="${TOAS_PYTEST_WORKERS:-$(uv run python -c 'import os; n = os.cpu_count() or 1; print(min(max(1, n - 2 if n > 4 else n), 12))')}"
 if [[ "$PYTEST_WORKERS" -gt 1 ]]; then
-    uv run pytest -n "$PYTEST_WORKERS"
+    uv run pytest -n "$PYTEST_WORKERS" --timing-report="$TIMING_REPORT"
 else
-    uv run pytest
+    uv run pytest --timing-report="$TIMING_REPORT"
 fi
+uv run python scripts/check_test_timing.py "$TIMING_REPORT"
 uv run pytest tests/acceptance -m acceptance --no-cov -q
 uv run ruff check src tests
 uv run mypy
