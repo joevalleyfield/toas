@@ -27,14 +27,15 @@
   by the operator, never overwriting `operator` claims) plus a projection
   setting controlling which claim provenance tiers enter `llm-input`.
 - **Attributed multi-command shell output (`261217-attributed-multi-command-shell-output`).**
-  Operator design direction: keep stream capture (`separate` vs. `combined`
-  unsplit) orthogonal to boundary extraction (`unsplit`, defined `headers` spec,
-  and `xtrace` via one shared extractor producing multiple inert attributed
-  blocks inside one `## RESULT`), coupling axes only where constraints apply
-  (`xtrace` -> `combined`, never contaminating `out=`/`err=`). Split into
-  Slice A (combined stream + shared extractor + header spec) and Slice B
-  (`xtrace` producer + role/fence config); trace retention, spill granularity,
-  and defaults stay open for trials.
+  Operator-confirmed design: orthogonal stream capture (`separate` | `combined`
+  unsplit) and boundary extraction (`unsplit`, free-text `headers` `auto`|`off`,
+  and `xtrace` via POSIX `PS4` sharing one extractor), rendering **nested**
+  attributed inner blocks (`cat`/`sed -n`/`head`/`tail` + explicit headers,
+  with `cd`-tracked `path=` and inner `block_id`s) inside one outer `toas-output`
+  fence while keeping ordinary commands inline and silent commands omitted
+  ("silence is golden"), with per-block spill + `max_blocks`. Split into Slice A
+  (combined stream + extractor + free-text headers + nested renderer) and Slice B
+  (`xtrace` producer + reader enrichment + role/fence config).
 - **Release review.** `0.0.8.0` is current (`1d` since tag, below scheduling
   thresholds); design debt (`403.45`) is below the next release ceiling (`437.97`).
 

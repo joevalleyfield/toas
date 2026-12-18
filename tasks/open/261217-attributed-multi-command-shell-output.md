@@ -128,35 +128,56 @@ independent axes, with cross-axis spillover only where physical constraints
 require it:
 
 1. **Stream-capture axis:**
-   - `separate` (current default): distinct `stdout` and `stderr` blocks.
+   - `separate` (default): distinct `stdout` and `stderr` blocks.
    - `combined` (`stderr` merged into `stdout` in chronological order): available
      even when **unsplit**.
 2. **Output boundary-extraction axis (one shared extractor):**
    - `unsplit`: raw output, no splitting.
-   - `headers`: a defined extractable header specification that any script,
-     model, or operator can print into output; works with either `separate` or
-     `combined` streams.
-   - `xtrace`: `set -x` + structured `PS4` feeding the **same** shared output
-     boundary extractor (solving the operator burden of hand-authoring headers).
-     Because POSIX `xtrace` writes to `stderr`, `xtrace` implies `combined`
-     stream capture and cannot contaminate explicit `out=`/`err=` redirected
-     files.
-3. **Result & projection shape:**
+   - `headers` (`auto` default, `off` override): a defined free-text header spec
+     (e.g. `::toas:section <label>`, optional `key=val` metadata deferred) that
+     any script, model, or operator can print into output (works across `bash`,
+     `python`, etc., and with either `separate` or `combined` streams). Under
+     `auto`, well-formed headers are extracted when present and output without
+     headers is untouched; `off` leaves even well-formed headers completely raw
+     for inspecting scripts/logs.
+   - `xtrace`: `set -x` + structured POSIX `PS4` (`+::toas:xtrace: `, where only
+     the leading `+` repeats for nesting depth) feeding the **same** shared
+     output boundary extractor. Because POSIX `xtrace` writes to `stderr`,
+     `xtrace` implies `combined` stream capture and never contaminates explicit
+     `out=`/`err=` redirected files.
+3. **Nested result shape & "silence is golden":**
    - One `## RESULT` (one `tool_request` / `tool_result`, whole-script exit
-     status) containing multiple inert fenced blocks (each with its own command
-     label/attribution and `block_id`, keeping block bodies pure output).
+     status) rendered as **one outer `toas-output` fence** (dynamic backtick
+     length `max_inner + 1`, e.g. 4-backtick outer around 3-backtick inner, or
+     5-outer/4-inner when `cat`ting Markdown).
+   - Ordinary shell commands (`echo`, `git status`, etc.) stay **inline in the
+     outer fence** (with `$ cmd` lines when `xtrace` is on)—avoiding per-command
+     fence explosion.
+   - Explicit `::toas:section <label>` headers and **recognized readers** (`cat`,
+     `sed -n <range>p`, `head`, `tail`, etc.) render as **nested inner fences**
+     with rich attribution (`path=`, `lines=`, inferred `lang`, `block_id=`,
+     pure output body). TOAS's `block_id` scanner descends into `toas-output` so
+     inner blocks stay addressable/importable while remaining inert to intent
+     extraction.
+   - **Silence is golden + `cd` path harvesting:** zero-output commands emit
+     nothing, while silent `cd` updates the extractor's tracked cwd so
+     downstream relative reader paths resolve to workspace-relative `path=`
+     metadata.
+   - **Per-block spill + `max_blocks` cap:** noisy outputs spill independently
+     so they never crowd out small outputs next to them, with a block cap to
+     bound loops.
    - Controlled via per-fence opt-in/opt-out and persistent config (including
      role-associated defaults for user vs. assistant).
-4. **Recommended slice split (keep open questions explicit):**
+4. **Slice split:**
    - **Slice A:** Stream-capture axis (`combined` unsplit) + shared output
-     boundary extractor + defined extractable header spec + multi-block
-     rendering inside one `## RESULT`.
-   - **Slice B:** `xtrace` producer (`PS4` with trace depth, combined-stream
-     constraint, `out=`/`err=` guard) feeding Slice A's extractor, plus
-     role/fence config controls.
-   - **Still open to settle with concrete trials:** how much `xtrace` output to
-     retain vs. fold/strip (silent commands like `cd`, nested `++` depth lines),
-     per-block vs. whole-result spill, and final defaults.
+     boundary extractor + free-text `::toas:section <label>` header spec
+     (`auto` default, `off` override) + nested outer/inner fence renderer
+     (dynamic backtick lengths, inner `block_id` discovery, per-block spill +
+     `max_blocks`).
+   - **Slice B:** `xtrace` producer (`PS4='+::toas:xtrace: '`, `cd` cwd
+     tracking, recognized reader enrichment, nested `++` depth filtering,
+     `out=`/`err=` guard) feeding Slice A's extractor, plus per-fence and
+     role-associated config controls and default selection.
 
 Verification: full `scripts/check.sh` passed on macOS (5,242 tests, 47
 skipped, 100% statement coverage, timing ratchet, 17 acceptance cases, Ruff,
