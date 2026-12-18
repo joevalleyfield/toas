@@ -13,6 +13,7 @@ from .config import apply_overrides, config_from_discovered_paths
 from .graph import active_config_overrides
 from .operator_api import StepOutcome
 from .runtime import state_step as state_step_mod
+from .runtime import step_runtime as step_runtime_mod
 from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
 from .runtime.policy_loader import resolve_executable_grant_policy
 from .runtime.state_step import (
@@ -40,7 +41,6 @@ from .runtime.step_options import (
     StateStepRequest,
     StateTurnHints,
 )
-from .runtime.step_runtime import _frontier_has_callable_intent
 from .tools_cluster.rendering import active_spill_policy
 from .transcript import parse_transcript
 
@@ -188,7 +188,7 @@ def _preview_unresolved_intent(part: _StatePartition, cleaned_input_turns: list[
         active_config_overrides(events, head_id=preview_head_id),
     )
     prefix_messages = [t for t in part.prefix_turns if t.get("role") not in {"state", "state-diff"}]
-    if not _frontier_has_callable_intent(
+    if not step_runtime_mod._frontier_has_callable_intent(
         step_mod=step_mod,
         frontier=cleaned_input_turns[-1],
         working=[*prefix_messages, *cleaned_input_turns],

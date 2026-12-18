@@ -1,0 +1,59 @@
+Filed as: 261217-test-suite-speed-and-timing-ratchet
+FKA:
+AKA: test speed; pytest xdist check.sh; slow test marker; test timing ratchet
+Legacy index:
+
+keywords: tooling, perf, testing, ci, ratchet, governance
+
+# Test Suite Speed And Timing Ratchet
+
+Reduce full `scripts/check.sh` runtime from ~105s down toward ~15s (and fast
+inner-loop runs down toward ~5s) while keeping 100.00% statement coverage and
+adding a deliberate, non-flaky timing ratchet to detect regressions.
+
+## Current Reality
+
+- `scripts/check.sh` runs all 5,233 pytest tests serially with coverage (~105s
+  on macOS), making the 17 `--no-cov` acceptance tests (1.75s) faster than
+  the "fast" unit/integration suite.
+- Running pytest under `pytest-xdist` exposed a lazy-import monkeypatch leak in
+  `src/toas/cli_state_step.py` (10 failures in
+  `tests/test_cli_session_commands_state_step.py` under default `--dist load`).
+- Two monolithic Vim tests (`test_vim_vader_unit_suite` at ~9.3s and
+  `test_real_host_time_limit_keys` at ~7.1s) cap parallel wall time even with
+  many workers.
+- There is no `slow` marker separating pure-Python fast tests from real
+  Vim/subprocess/timer tests, and no timing ratchet to catch newly introduced
+  slow tests.
+
+## Desired Reality
+
+- `scripts/check.sh` runs pytest in parallel using a CPU-count heuristic (never
+  hardcoding a fixed worker count) with 100.00% merged coverage.
+- Monolithic Vim/time-limit tests are split into independent parametrized cases
+  so parallel workers clear the critical path quickly.
+- Needlessly long CPU/timer outliers are tightened where the contract allows.
+- Genuine slow/subprocess/Vim/real-timer tests carry `@pytest.mark.slow` so an
+  inner-loop `pytest -m "not slow"` run completes in ~4–6s while `check.sh`
+  still runs the full suite at 100% coverage.
+- A timing ratchet detects newly slow tests (and optionally gates wall time on
+  this host) without causing flaky CI failures on slower hosted runners.
+
+## Plan
+
+1. Fix the `cli_state_step.py` xdist monkeypatch leak and enable CPU-heuristic
+   parallel pytest in `scripts/check.sh`.
+2. Split `test_vim_vader_unit.py` and `test_vim_plugin_real_host_time_limit.py`
+   into parallelizable parametrized tests.
+3. Tighten remaining 1–2s CPU/timer outliers where safe.
+4. Register and apply `@pytest.mark.slow` for a ~4–6s fast inner loop.
+5. Add a deliberate test-timing ratchet script and wire it into `scripts/check.sh`.
+
+## Progress
+
+- **2026-12-17 (Step 1):** Fixed lazy-import monkeypatch leak in
+  `src/toas/cli_state_step.py` (`step_runtime_mod._frontier_has_callable_intent`)
+  and enabled CPU-heuristic xdist parallelism in `scripts/check.sh`
+  (`TOAS_PYTEST_WORKERS` override, otherwise `min(max(1, n - 2 if n > 4 else n), 12)`).
+  Measured full pytest+coverage time dropped from `104.68s` to `23.45s`
+  (`5233 passed, 9 skipped`, 100.00% coverage).
