@@ -149,6 +149,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261215-settled-claims-and-frontier-pinned-invariants]** Settled claims and frontier-pinned invariants
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
+- **[T261218-keyed-toml-table-for-llm-endpoints]** Keyed TOML table for llm.endpoints
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
