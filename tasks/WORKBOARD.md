@@ -7,14 +7,12 @@
 
 ### Current focus — 2026-12-18
 
-- **Next focus — attributed multi-command shell output Slice A (`261217-attributed-multi-command-shell-output`).**
-  Operator-confirmed design split: Slice A implements the `combined` unsplit
-  stream-capture axis, shared boundary extractor with free-text
-  `::toas:section <label>` headers (`auto` default, `off` override), and
-  **nested** outer `toas-output` / inner attributed block rendering (dynamic
-  backtick length, inner `block_id` scanning, per-block spill + `max_blocks`);
-  Slice B adds `xtrace` (`PS4='+::toas:xtrace: '`, `cd` cwd tracking,
-  recognized reader enrichment, `out=`/`err=` guard) and role/fence config.
+- **Next focus — attributed multi-command shell output Slice B (`261217-attributed-multi-command-shell-output`).**
+  Slice A landed (`f019abe7`): combined capture, automatic explicit section
+  boundaries, nested inert addressable blocks, independent spill bounds, and
+  full-payload references. Fresh CLI adoption preserved the journal prefix.
+  Next: xtrace producer, cwd tracking, recognized reader enrichment,
+  redirect guard, and role-associated defaults.
 - **Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
   Broad Layer-2 tool-error recovery landed (`189f9c7e`): offline/bounded runs
   under `runtime.command_error_recovery` now feed all model-recoverable
@@ -34,8 +32,8 @@
   (`operator` vs `model`), allow `model`-attributed claims without overwriting
   `operator` claims, support operator retire/promote, and gate `llm-input`
   provenance tiers via a projection setting.
-- **Release review.** `0.0.8.0` is current (`1d` since tag, `12` feat/fix, `12`
-  closed tasks — below scheduling thresholds); design debt (`403.37`) is below
+- **Release review.** `0.0.8.0` is current (`1d` since tag, `16` feat/fix, `14`
+  closed tasks — below scheduling thresholds); design debt (`403.28`) is below
   the next release ceiling (`437.97`).
 
 ### Queue reading
