@@ -7,21 +7,32 @@
 
 ### Current focus — 2026-12-18
 
-- **Attributed shell output (boundary verified).** Ordinary and prompted shell
-  fences share one shell, preserving cwd and variables. Identical output from
-  successive reads loses command provenance. Explicit authored labels work
-  for readable stdout and remain inert upon adoption. Automatic attribution
-  remains open pending the scope decision in
-  [attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md#verified-boundary-2026-12-18).
-  Decided (cycle) to preserve existing whole-script execution and status.
-- **Next focus.** Reconcile the independently verified
-  [inline transcript subchannels](open/261205-inline-transcript-subchannels.md)
-  closure on local bookmark `toas-pm-cycle-261217-subchannels`, then audit
+- **Inline transcript subchannels (reconciled & closed).** Integrated the
+  verified closure and `README.md` subchannel workflow note from
+  `toas-pm-cycle-261217-subchannels` onto the primary line (`1db65005`) and
+  retired the local bookmark. See
+  [inline transcript subchannels](closed/261205-inline-transcript-subchannels.md).
+- **Fenced `shell_script` offline recovery (fixed, `fac21e0c`).** Fixed
+  `src/toas/runtime/step_runtime.py` (`_append_plan_recovery_consequence`) so
+  nonzero-exit `shell_script` (`bash exec` / `# toas: exec`) results mark
+  `_completed_command_failure = True` and feed back to the model under
+  `runtime.command_error_recovery` in `step_bounded`, `toas step N --offline`,
+  and `toas offline run`. Keeps
+  [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md)
+  open for its remaining Open Fronts (multi-failure `continue_on_error`,
+  additional failure classes).
+- **Next focus.** Triage or integrate local bookmark
+  `toas-pm-cycle-261217-delegation-policy`
+  ([skill-delegated isolated inference](open/261204-skill-delegated-isolated-inference.md)
+  Slice 3a), keep
   [settled claims](open/261215-settled-claims-and-frontier-pinned-invariants.md)
-  and [continue on error in multi-step offline](open/261127-continue-on-error-in-multistep-offline.md).
-- **Release review.** `0.0.8.0` is current (under one day since tag).
-  Below scheduling thresholds; design debt (`403.53`) is below the next
-  release ceiling (`437.97`).
+  (verified for operator-confirmed claims) conditional on a concrete trace
+  where assistant prose drops a model hypothesis, and settle the automatic
+  attribution contract on
+  [attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md).
+- **Release review.** `0.0.8.0` is current (`1d` since tag; 33 commits, 11
+  feat/fix, 12 closed tasks). Below scheduling thresholds; design debt
+  (`403.46`) is below the next release ceiling (`437.97`).
 
 ### Queue reading
 
