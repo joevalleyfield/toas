@@ -104,6 +104,25 @@ def test_adapt_call_for_execution_resolves_supported_path_tools(tmp_path):
         assert adapted["args"]["path"] == str((base / "x/y.txt").resolve())
 
 
+def test_adapt_call_for_execution_resolves_multi_path_search(tmp_path):
+    base = tmp_path / "base"
+    (base / "src").mkdir(parents=True)
+    (base / "tests").mkdir(parents=True)
+    (base / "dir with space").mkdir(parents=True)
+
+    space_call = {"tool_name": "search", "args": {"query": "x", "path": "src tests"}}
+    adapted_space = adapt_call_for_execution(space_call, default_shell_cwd=str(base), default_shell_env=None)
+    assert adapted_space["args"]["path"] == [str((base / "src").resolve()), str((base / "tests").resolve())]
+
+    list_call = {"tool_name": "search", "args": {"query": "x", "path": ["src", "tests"]}}
+    adapted_list = adapt_call_for_execution(list_call, default_shell_cwd=str(base), default_shell_env=None)
+    assert adapted_list["args"]["path"] == [str((base / "src").resolve()), str((base / "tests").resolve())]
+
+    single_space_call = {"tool_name": "search", "args": {"query": "x", "path": "dir with space"}}
+    adapted_single = adapt_call_for_execution(single_space_call, default_shell_cwd=str(base), default_shell_env=None)
+    assert adapted_single["args"]["path"] == str((base / "dir with space").resolve())
+
+
 def test_adapt_call_for_execution_ignores_unsupported_or_non_string_paths(tmp_path):
     base = tmp_path / "base"
     base.mkdir()

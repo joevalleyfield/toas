@@ -1363,6 +1363,26 @@ def test_search_tool_uses_rg_and_returns_matches(tmp_path, monkeypatch):
     assert len(content["matches"]) == 2
 
 
+def test_search_tool_space_separated_paths_enforce_workspace_boundary(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    outside = tmp_path / "outside"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir(parents=True)
+    outside.mkdir()
+    (repo / "src" / "a.py").write_text("target = 1\n", encoding="utf-8")
+    (repo / "tests" / "b.py").write_text("target = 2\n", encoding="utf-8")
+    (outside / "secret.py").write_text("target = 3\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+
+    out = execute_call({"tool_name": "search", "args": {"query": "target", "path": "src tests"}})
+    assert out["ok"] is True
+    assert out["summary"] == "2 matches"
+    assert len(out["matches"]) == 2
+
+    with pytest.raises(RuntimeError, match="path outside workspace"):
+        execute_call({"tool_name": "search", "args": {"query": "target", "path": f"src {outside}"}})
+
+
 def test_search_tool_uses_assistant_timeout_when_omitted(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     seen = {}

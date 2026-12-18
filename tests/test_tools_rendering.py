@@ -830,6 +830,30 @@ def test_search_native_absolute_paths_render_grouped_workspace_relative_refs(tmp
     assert result.count("block_id=ib_") == 1
 
 
+def test_search_multi_path_renders_grouped_common_base_relative_refs(tmp_path):
+    src_file = tmp_path / "src" / "a.py"
+    test_file = tmp_path / "tests" / "b.py"
+    result = shape_result_content({
+        "tool_name": "search", "ok": True, "summary": "2 matches",
+        "path": "src tests",
+        "paths": [str(tmp_path / "src"), str(tmp_path / "tests")],
+        "matches": [f"{src_file}:10:hit one", f"{test_file}:4:hit two"],
+        "content": f"{src_file}:10:hit one\n{test_file}:4:hit two",
+    })
+    assert "src/a.py\n    10: hit one" in result
+    assert "tests/b.py\n    4: hit two" in result
+    assert result.count("block_id=ib_") == 1
+
+    # Incompatible path roots (commonpath ValueError) fall back gracefully.
+    mixed = shape_result_content({
+        "tool_name": "search", "ok": True, "summary": "1 matches",
+        "path": ["/abs/a", "rel/b"],
+        "matches": ["/abs/a/x.py:1:hit"],
+        "content": "/abs/a/x.py:1:hit",
+    })
+    assert "/abs/a/x.py\n    1: hit" in mixed
+
+
 def test_parse_search_match_returns_none_when_no_colon_separator():
     assert _parse_search_match("nodivider") is None
 

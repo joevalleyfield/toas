@@ -409,8 +409,72 @@ def test_run_search_validates_and_runs(tmp_path):
         run_search({"query": "a", "path": str(path), "limit": False}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="path must be a string"):
         run_search({"query": "a", "path": 1}, workspace_path_fn=lambda p: Path(p))
+    with pytest.raises(RuntimeError, match="path must be a string"):
+        run_search({"query": "a", "path": []}, workspace_path_fn=lambda p: Path(p))
+    with pytest.raises(RuntimeError, match="path must be a string"):
+        run_search({"query": "a", "path": [""]}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="regex must be a bool"):
         run_search({"query": "a", "path": str(path), "regex": "no"}, workspace_path_fn=lambda p: Path(p))
+
+
+def test_run_search_accepts_space_separated_and_list_paths(tmp_path):
+    dir_a = tmp_path / "src"
+    dir_b = tmp_path / "tests"
+    dir_space = tmp_path / "my dir"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    dir_space.mkdir()
+    (dir_a / "a.txt").write_text("needle in src\n", encoding="utf-8")
+    (dir_b / "b.txt").write_text("needle in tests\n", encoding="utf-8")
+    (dir_space / "c.txt").write_text("needle in spaced dir\n", encoding="utf-8")
+
+    resolve = lambda p: (tmp_path / p).resolve() if not Path(p).is_absolute() else Path(p).resolve()
+
+    space_out = run_search({"query": "needle", "path": "src tests"}, workspace_path_fn=resolve)
+    assert space_out["ok"] is True
+    assert space_out["paths"] == [str(dir_a.resolve()), str(dir_b.resolve())]
+    assert len(space_out["matches"]) == 2
+    assert any("a.txt:1:needle in src" in m for m in space_out["matches"])
+    assert any("b.txt:1:needle in tests" in m for m in space_out["matches"])
+
+    quoted_out = run_search({"query": "needle", "path": '"my dir" tests'}, workspace_path_fn=resolve)
+    assert quoted_out["ok"] is True
+    assert quoted_out["paths"] == [str(dir_space.resolve()), str(dir_b.resolve())]
+    assert any("c.txt:1:needle in spaced dir" in m for m in quoted_out["matches"])
+    assert any("b.txt:1:needle in tests" in m for m in quoted_out["matches"])
+
+    list_out = run_search({"query": "needle", "path": ["src", "my dir"]}, workspace_path_fn=resolve)
+    assert list_out["ok"] is True
+    assert list_out["paths"] == [str(dir_a.resolve()), str(dir_space.resolve())]
+    assert len(list_out["matches"]) == 2
+
+    # Existing single path with spaces must NOT be split.
+    single_space = run_search({"query": "needle", "path": "my dir"}, workspace_path_fn=resolve)
+    assert single_space["ok"] is True
+    assert "paths" not in single_space
+    assert len(single_space["matches"]) == 1
+    assert "c.txt:1:needle in spaced dir" in single_space["matches"][0]
+
+
+def test_run_search_fallback_supports_multiple_paths_and_unclosed_quote(monkeypatch, tmp_path):
+    (tmp_path / "a.txt").write_text("needle\n", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("needle\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "toas.tools_cluster.basic_ops.subprocess.run",
+        lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("rg missing")),
+    )
+    resolve = lambda p: (tmp_path / p).resolve() if not Path(p).is_absolute() else Path(p).resolve()
+
+    out = run_search({"query": "needle", "path": "a.txt b.txt"}, workspace_path_fn=resolve)
+    assert out["ok"] is True
+    assert len(out["matches"]) == 2
+    assert out["paths"] == [str((tmp_path / "a.txt").resolve()), str((tmp_path / "b.txt").resolve())]
+
+    # Unclosed quote falls back to single nonexistent path without crashing.
+    bad_quote = run_search({"query": "needle", "path": '"unclosed quote'}, workspace_path_fn=resolve)
+    assert bad_quote["ok"] is True
+    assert bad_quote["matches"] == []
+    assert "paths" not in bad_quote
 
 
 def test_run_search_regex_error_hint(tmp_path):

@@ -14,6 +14,7 @@ from uuid import uuid4
 from ..config import SpillPolicy
 from ..runtime.action_plan import normalize_warnings
 from ..shell_grants import compound_shell_command_count
+from .search_paths import search_render_base
 from .spill_ops import extract_spill_preview
 
 _SINGLE_TURN_EPHEMERAL: ContextVar[bool] = ContextVar("toas_single_turn_ephemeral", default=False)
@@ -744,12 +745,11 @@ def render_search_excerpt_blocks(result: dict) -> list[str]:
     if not isinstance(matches, list):
         content = result.get("content")
         matches = content.splitlines() if isinstance(content, str) else []
-
     if not matches:
         return []
 
     groups: dict[str, list[tuple[int, str]]] = {}
-    search_base = result.get("path", ".")
+    search_base = search_render_base(result)
 
     for raw_match in matches:
         parsed = _parse_search_match(raw_match)

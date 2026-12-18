@@ -190,11 +190,20 @@ def _run_single_worker_call(
         diag = f"turn {turn}: rejected disallowed tool '{tool_name}'"
         return rendered, diag, {"tool_name": tool_name, "status": "rejected", "diagnostic": diag}
     call_args = call.get("args", {})
-    if isinstance(call_args, Mapping) and isinstance(call_args.get("path"), str):
-        if is_parent_history_path(Path(call_args["path"])):
-            rendered = f"[ERROR] {tool_name}: parent history file is not accessible to delegated worker"
-            diag = f"turn {turn}: blocked access to parent history path '{call_args['path']}'"
-            return rendered, diag, {"tool_name": tool_name, "status": "blocked", "diagnostic": diag}
+    if isinstance(call_args, Mapping):
+        from ..tools_cluster.search_paths import split_search_path_tokens
+
+        raw_path = call_args.get("path")
+        path_candidates: list[str] = []
+        if isinstance(raw_path, str):
+            path_candidates = split_search_path_tokens(raw_path) if tool_name == "search" else [raw_path]
+        elif tool_name == "search" and isinstance(raw_path, list):
+            path_candidates = [item for item in raw_path if isinstance(item, str)]
+        for candidate in path_candidates:
+            if is_parent_history_path(Path(candidate)):
+                rendered = f"[ERROR] {tool_name}: parent history file is not accessible to delegated worker"
+                diag = f"turn {turn}: blocked access to parent history path '{raw_path}'"
+                return rendered, diag, {"tool_name": tool_name, "status": "blocked", "diagnostic": diag}
     try:
         rendered = shape_result_content(execute_call(call))
         return rendered, None, {"tool_name": tool_name, "status": "ok", "output_preview": sanitize_text(rendered, limit=240)}

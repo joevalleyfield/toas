@@ -173,6 +173,34 @@ def test_delegate_skill_permission_narrowing_and_runtime_rejection(tmp_path: Pat
     assert "blocked access to parent history path 'events.jsonl'" in diags
 
 
+def test_delegate_skill_blocks_parent_history_in_multi_path_search(tmp_path: Path):
+    _write_skill(tmp_path, "searcher", frontmatter="delegatable: true\nallowed_tools: [search]")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("ok\n", encoding="utf-8")
+
+    responses = iter([
+        "```yaml\noperation: search\narguments:\n  query: secret\n  path: src .toas/events.jsonl\n```",
+        "```yaml\noperation: search\narguments:\n  query: secret\n  path:\n    - src\n    - .toas/events.jsonl\n```",
+        "All checks finished safely.",
+    ])
+    observed_feedback: list[str] = []
+
+    def stand_in(messages: list[dict[str, str]]) -> str:
+        if len(messages) > 2:
+            observed_feedback.append(messages[-1]["content"])
+        return next(responses)
+
+    result = dsw.run_delegate_skill_tool(
+        {"name": "searcher", "task": "Search", "allowed_tools": ["search"]},
+        workspace_root=tmp_path,
+        parent_allowed_tools=["search"],
+        model_runner=stand_in,
+    )
+    assert result["ok"] is True
+    assert "parent history file is not accessible" in observed_feedback[0]
+    assert "parent history file is not accessible" in observed_feedback[1]
+
+
 def test_delegate_skill_not_delegatable_blocked(tmp_path: Path):
     _write_skill(tmp_path, "in-thread-only", frontmatter="delegatable: false")
 

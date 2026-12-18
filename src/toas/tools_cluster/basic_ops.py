@@ -11,6 +11,7 @@ from typing import Any
 from ..runtime.rendering_edges import apply_newline_style
 from ..runtime.session_file_edges import read_text_preserve_newlines
 from .file_write_edges import write_text_with_tool_newline_policy
+from .search_paths import collect_search_candidates, resolve_search_paths
 from .spill_ops import parse_spill_spec
 
 
@@ -263,14 +264,9 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
         raise RuntimeError("invalid arguments for tool search: query must be a non-empty string")
 
     path_arg = args.get("path", ".")
-    if not isinstance(path_arg, str):
-        raise RuntimeError("invalid arguments for tool search: path must be a string")
-
-    explicit_limit = args.get("limit") is not None
     limit = args.get("limit", 20)
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
         raise RuntimeError("invalid arguments for tool search: limit must be a positive int")
-    bounded_flag = {"bounded": True} if explicit_limit else {}
     regex = args.get("regex", False)
     if not isinstance(regex, bool):
         raise RuntimeError("invalid arguments for tool search: regex must be a bool")
@@ -278,13 +274,16 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
     if timeout_s is not None and (not isinstance(timeout_s, int) or timeout_s <= 0):
         raise RuntimeError("invalid arguments for tool search: timeout_s must be a positive int")
 
-    path = workspace_path_fn(path_arg)
+    paths = resolve_search_paths(path_arg, workspace_path_fn=workspace_path_fn)
+    extra_fields: dict[str, Any] = {"bounded": True} if args.get("limit") is not None else {}
+    if len(paths) > 1:
+        extra_fields["paths"] = [str(p) for p in paths]
     command = ["rg", "-n", "--color=never"]
     if limit is not None:
         command.extend(["--max-count", str(limit)])
     if not regex:
         command.append("-F")
-    command.extend([query, str(path)])
+    command.extend([query, *(str(p) for p in paths)])
     try:
         completed = subprocess.run(
             command,
@@ -312,10 +311,10 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
             "matches": matches,
             "stderr": stderr,
             "content": output,
-            **bounded_flag,
+            **extra_fields,
         }
     except FileNotFoundError:
-        matches = _fallback_search_matches(path=path, query=query, regex=regex, limit=limit)
+        matches = _fallback_search_matches(paths=paths, query=query, regex=regex, limit=limit)
         output = "\n".join(matches)
         return {
             "tool_name": "search",
@@ -326,7 +325,7 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
             "path": path_arg,
             "matches": matches,
             "content": output,
-            **bounded_flag,
+            **extra_fields,
         }
     if completed.returncode not in (0, 1):
         stderr = _captured_text(completed.stderr).strip() or "rg failed"
@@ -348,7 +347,7 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
         "path": path_arg,
         "matches": matches,
         "content": output,
-        **bounded_flag,
+        **extra_fields,
     }
 
 
@@ -358,7 +357,7 @@ def _captured_text(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _fallback_search_matches(*, path: Path, query: str, regex: bool, limit: int | None) -> list[str]:
+def _fallback_search_matches(*, paths: list[Path], query: str, regex: bool, limit: int | None) -> list[str]:
     pattern: re.Pattern[str] | None = None
     if regex:
         try:
@@ -369,16 +368,8 @@ def _fallback_search_matches(*, path: Path, query: str, regex: bool, limit: int 
                 "hint: query was treated as regex; set regex=false for literal matching"
             ) from exc
 
-    candidates: list[Path]
-    if path.is_file():
-        candidates = [path]
-    elif path.is_dir():
-        candidates = [candidate for candidate in path.rglob("*") if candidate.is_file()]
-    else:
-        return []
-
     results: list[str] = []
-    for candidate in sorted(candidates):
+    for candidate in collect_search_candidates(paths):
         try:
             content = candidate.read_text(encoding="utf-8", errors="replace")
         except OSError:

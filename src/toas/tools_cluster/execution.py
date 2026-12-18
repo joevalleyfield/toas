@@ -18,6 +18,7 @@ from ..runtime.tool_stream_context import (
     redirect_tool_streams,
 )
 from .rendering import redirect_target_display
+from .search_paths import adapt_search_path_arg
 
 _IO_CHANNELS = (("stdout", "out"), ("stderr", "err"))
 
@@ -94,6 +95,27 @@ def apply_io_redirection(
     return output
 
 
+_SINGLE_PATH_TOOLS = {
+    "read_file",
+    "find",
+    "write_file",
+    "get_structure",
+    "code_survey",
+    "replace_range",
+    "replace_block",
+}
+
+
+def _adapt_path_arg(tool_name: object, args: dict, base: Path) -> None:
+    if tool_name == "search":
+        adapted = adapt_search_path_arg(args.get("path"), base=base)
+        if adapted is not None:
+            args["path"] = adapted
+    elif tool_name in _SINGLE_PATH_TOOLS and isinstance(args.get("path"), str):
+        candidate = Path(args["path"]).expanduser()
+        args["path"] = str(candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve())
+
+
 def adapt_call_for_execution(
     raw_call: dict,
     *,
@@ -133,20 +155,8 @@ def adapt_call_for_execution(
             if process_env:
                 args["env"] = {key: value for key, value in process_env.items() if value is not None}
 
-        if base is not None and raw_call.get("tool_name") in {
-            "read_file",
-            "search",
-            "find",
-            "write_file",
-            "get_structure",
-            "code_survey",
-            "replace_range",
-            "replace_block",
-        } and isinstance(args.get("path"), str):
-            path_arg = args["path"]
-            candidate = Path(path_arg).expanduser()
-            resolved = candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
-            args["path"] = str(resolved)
+        if base is not None:
+            _adapt_path_arg(raw_call.get("tool_name"), args, base)
 
         if args != raw_call["args"]:
             call = {**raw_call, "args": args}
