@@ -7,34 +7,24 @@
 
 ### Current focus — 2026-12-18
 
-- **Next focus — attributed multi-command shell output Slice B (`261217-attributed-multi-command-shell-output`).**
-  Slice A landed (`f019abe7`): combined capture, automatic explicit section
-  boundaries, nested inert addressable blocks, independent spill bounds, and
-  full-payload references. Fresh CLI adoption preserved the journal prefix.
-  Next: xtrace producer, cwd tracking, recognized reader enrichment,
-  redirect guard, and role-associated defaults.
-- **Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
-  Broad Layer-2 tool-error recovery landed (`189f9c7e`): offline/bounded runs
-  under `runtime.command_error_recovery` now feed all model-recoverable
-  assistant failures (`read_file`, `replace_block`, partial `apply_patch`,
-  `write_file`, `search`, `find`, script fences, unknown tools, and validation
-  errors) back to the model without interactive retry staging, while preserving
-  single-step retry staging and Layer-3 authorization blocks. Open fronts
-  remain for `continue_on_error=true` multi-failure plans and permanent
-  generation/transport failure loops.
-- **Delegated skill worker (`261204-skill-delegated-isolated-inference`).**
+- **Next focus — Delegated skill worker Slice 3c (`261204-skill-delegated-isolated-inference`).**
   Slice 3a routing/policy narrowing landed (`eaf8e8c6`), and Slice 3b was
   dropped as a filesystem-read-ban blocker (R2 is prompt/context isolation
   plus recursion guard). Next slice: Slice 3c (write-capable delegation in
-  shared and isolated workspaces with recursion guard).
+  shared and isolated workspaces, effective policy integration, recursion guard,
+  and explicit artifact handoff).
 - **Settled claims (`261215-settled-claims-and-frontier-pinned-invariants`).**
   Operator-confirmed next slice: preserve explicit claim attribution
   (`operator` vs `model`), allow `model`-attributed claims without overwriting
   `operator` claims, support operator retire/promote, and gate `llm-input`
   provenance tiers via a projection setting.
-- **Release review.** `0.0.8.0` is current (`1d` since tag, `16` feat/fix, `14`
-  closed tasks — below scheduling thresholds); design debt (`403.28`) is below
-  the next release ceiling (`437.97`).
+- **Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
+  Broad Layer-2 tool-error recovery landed (`189f9c7e`). Open fronts remain
+  for `continue_on_error=true` multi-failure plans and permanent
+  generation/transport failure loops.
+- **Release review.** `0.0.8.0` is current (`1d` since tag, below scheduling
+  thresholds); design debt (`402.78`) is below the next release ceiling
+  (`437.97`).
 
 ### Queue reading
 
