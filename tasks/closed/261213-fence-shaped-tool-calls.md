@@ -3,7 +3,7 @@ FKA:
 AKA: fence-shaped tool calls
 Legacy index:
 
-keywords: surface, implementation, active, usability, markdown, transcript
+keywords: surface, historical, usability, markdown, transcript
 
 Related: `260803-language-exec-fenced-block-lane`; `261213-unify-fence-verbs-and-prompt`; `261213-code-fence-native-replace-block-lane`
 
@@ -110,3 +110,16 @@ Implemented the declarative `<lang> exec toolset=...` lane, MCP-ready `toolset` 
 - Verified `uv run toas prompt code-fences` contains zero `yaml`/`operation:`/`Schema format:` references.
 - End-to-end fresh-workspace CLI inspection (`TOAS_RPC_MODE=off toas prompt code-fences` + `toas step`) verified `python exec toolset=toas` `toas.read_file` → `block_id=ib_...` → `python replace path=fixture.py search=ib_...` with byte-exact preservation of untouched lines.
 - Full `./scripts/check.sh`: 5,233 passed, 100.00% statement coverage (33,564/33,564), 17 acceptance scenarios passed, `ruff`, `mypy`, workboard invariants, and Pylint design-metric ratchet all passed (3 grandfathered ceilings lowered).
+
+## Closure
+
+Closed on `ba84ca1b`. Original `## Intent` is now satisfied end-to-end:
+
+- Content-bearing tools use `<lang> exec`, `<lang> write`, `<lang> write exec`, and `<lang> replace` (short args in header, raw unescaped payload in body, additional long args by inert block reference).
+- Declarative / no-content tools use `<lang> exec toolset=...` (`toolsets=` accepted as a parser alias), starting with `python exec toolset=toas` (`toas.<tool>(k=v, intent="...", arg=ref("<block_id>"))`), with `yaml exec` and `json exec` unified into the same dispatch and legacy bare ` ```yaml ` quarantined as an unadvertised compatibility lane.
+- `toas prompt code-fences` renders a YAML-free fence-native capability inventory with zero `yaml`, `Schema format:`, or `operation:` references.
+- Verified in unit/integration tests (`./scripts/check.sh`, 5,233 passed, 100.00% statement coverage), fresh-workspace CLI replay (`toas.read_file` → `block_id=ib_...` → `replace search=`), and a live Qwen 4 A3B operator session (`.toas/session-261217-2109-check-code-fences-prompt.md`) where Qwen emitted `python exec toolset=toas` (`toas.skill(...)`) cleanly on the first try and switched smoothly into `bash exec`.
+
+## Release Note
+
+Active Markdown fences now cover both content-bearing tools (`exec`, `write`, `replace`) and declarative TOAS tool calls (`python exec toolset=toas` with keyword arguments, `intent=`, and `ref("<block_id>")`), allowing the `code-fences` prompt to drop all YAML fallback advertisement while preserving `read_file` → `block_id` → `replace search=` and YAML-free failure recovery.
