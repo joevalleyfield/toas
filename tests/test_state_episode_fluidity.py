@@ -431,6 +431,17 @@ def test_approve_directive_grants_relative_slash_path_as_exact_and_non_exact_as_
     assert grant["payload"]["value"] == ["./scripts/check.sh", "glob:./my scripts/check.sh"]
 
 
+def test_pending_shell_commands_wraps_non_exact_tokens_as_glob():
+    from toas.runtime.state_step import pending_shell_commands
+
+    assert pending_shell_commands(
+        [
+            {"tool_name": "shell", "args": {"argv": ["./scripts/check.sh"]}},
+            {"tool_name": "shell", "args": {"argv": ["./my scripts/check.sh"]}},
+        ]
+    ) == ("./scripts/check.sh", "glob:./my scripts/check.sh")
+
+
 def test_approve_directive_noop_when_already_allowed(tmp_path, monkeypatch):
     _, session_path = _setup_session(tmp_path, monkeypatch)
     transcript = (
