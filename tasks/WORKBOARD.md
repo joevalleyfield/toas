@@ -26,10 +26,11 @@
   Operator-confirmed: keep open for attributed `model` claims (droppable/promotable
   by the operator, never overwriting `operator` claims) plus a projection
   setting controlling which claim provenance tiers enter `llm-input`.
-- **On hold for operator discussion.**
-  [Attributed multi-command shell output](open/261217-attributed-multi-command-shell-output.md)
-  is held while evaluating real-world `xtrace` / stream-interleaving tradeoffs
-  (do not narrow out `xtrace` or close prematurely).
+- **Attributed multi-command shell output (`261217-attributed-multi-command-shell-output`).**
+  Operator-confirmed: use portable `xtrace` (`set -x` / `PS4`) with a combined
+  chronological stream controlled by per-fence opt-in/opt-out and persistent
+  (including role-associated) config, preserving separate `stdout`/`stderr` when
+  off and never contaminating `out=`/`err=` redirections.
 - **Release review.** `0.0.8.0` is current (`1d` since tag, below scheduling
   thresholds); design debt (`403.45`) is below the next release ceiling (`437.97`).
 
