@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 from toas.experiments.state_execution import (
     INITIAL_STATE,
     SOURCE_ROOT,

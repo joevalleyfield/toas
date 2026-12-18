@@ -5520,6 +5520,7 @@ def test_user_bash_write_exec_runs_saved_path(monkeypatch, tmp_path, capsys, app
     assert journal.read_bytes().startswith(b"\n")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("destination", ["", " out=timeout.txt"])
 def test_user_bash_timeout_records_failed_result_and_stops_plan(monkeypatch, tmp_path, capsys, destination):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")

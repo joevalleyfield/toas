@@ -9,7 +9,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import pytest
+
 from toas.cli_demo_async_client import AsyncHostClient
+
+pytestmark = pytest.mark.slow
 
 _STREAM_GATE = threading.Event()
 _FIRST_CHUNK_SENT = threading.Event()

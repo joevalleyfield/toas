@@ -234,6 +234,7 @@ def test_openai_and_gemini_usage_cached_tokens_extraction():
     assert stream_kwargs["extra_headers"] == {"x-session-id": "ses_2"}
 
 
+@pytest.mark.slow
 def test_step_e2e_openai_and_gemini_continuation_carriers_and_cached_tokens(tmp_path: Path, monkeypatch, capsys):
     # 1. OpenAI loopback server verifying both header + body carriers + cached_tokens in llm_call
     openai_body = json.dumps(

@@ -91,6 +91,15 @@ def pytest_terminal_summary(
     terminalreporter.line(failure, red=True)
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Auto-mark real Vim / PTY test files as slow so inner-loop runs stay fast."""
+    slow = pytest.mark.slow
+    for item in items:
+        path = Path(str(item.path))
+        if path.name.startswith("test_vim_") or "vim" in path.parent.parts:
+            item.add_marker(slow)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def fence_live_workspace_step_calls() -> None:
     """Fail fast if a test invokes step from the live repo working directory."""

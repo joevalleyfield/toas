@@ -68,3 +68,10 @@ adding a deliberate, non-flaky timing ratchet to detect regressions.
   non-degenerate 4,800-char prefix (`1.96s -> 0.24s`) and split
   `test_user_lane_async_step_double_remove_and_timeout_intact` into two
   independent parallelizable tests (`2.31s -> 1.25s + 1.02s`).
+- **2026-12-17 (Step 4):** Registered `@pytest.mark.slow` in `pyproject.toml`,
+  auto-marked Vim/PTY tests in `tests/conftest.py`, and tagged
+  `test_state_execution_experiment.py`,
+  `test_runtime_host_stdio_llm_standin_integration.py`,
+  `test_shell_time_limit.py`, and 4 individual real-timer/e2e tests.
+  Fast inner loop (`pytest -n auto -m "not acceptance and not slow" --no-cov`)
+  ran `5129 passed, 8 skipped in 6.19s` (slowest non-slow test: `0.68s`).

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 from toas import cli
 from toas.runtime.async_activity_store_api import (
     _RUNS,

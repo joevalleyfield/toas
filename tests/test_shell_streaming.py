@@ -517,6 +517,7 @@ def test_run_streaming_subprocess_with_input(tmp_path) -> None:
     assert res.stderr == ""
 
 
+@pytest.mark.slow
 def test_run_streaming_subprocess_times_out_when_child_does_not_read_input(tmp_path) -> None:
     with pytest.raises(RuntimeError, match="timed out after 1s"):
         shell_streaming.run_streaming_subprocess(

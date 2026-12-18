@@ -49,6 +49,7 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 markers = [
     "acceptance: long-horizon acceptance scenarios",
+    "slow: real subprocess, Vim, or wall-clock timer tests (excluded from fast inner loop)",
     "S1: acceptance scenario id S1",
     "S2: acceptance scenario id S2",
     "S3: acceptance scenario id S3",

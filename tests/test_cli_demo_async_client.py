@@ -1479,6 +1479,7 @@ class TestRunDemoAsyncStdio:
         assert result == 3
         assert "timed out" in capsys.readouterr().out
 
+    @pytest.mark.slow
     def test_subscribe_remaining_deadline_returns_3(self, tmp_path: Path, capsys):
         """subscribe mode returns immediately when the computed wait deadline has elapsed."""
         from toas.cli_demo_async_client import _run_demo_async_stdio
