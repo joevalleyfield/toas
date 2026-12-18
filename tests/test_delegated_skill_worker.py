@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import http.server
 import json
+import sys
+import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from toas.llm import BackendResponse
+from toas.cli import main as cli_main
+from toas.graph import read_log
+from toas.llm import BackendResponse, Settings
 from toas.runtime import delegated_skill_worker as dsw
 from toas.tools import (
     execute_call,
+    execute_plan,
     shape_result_content,
     workspace_policy,
 )
@@ -267,11 +273,11 @@ def test_delegate_skill_handoff_variants_and_default_runner(tmp_path: Path, monk
     assert res_blocked["worker_summary"] == "Missing schema"
     assert res_blocked["outputs"] == {"needed": ["schema.json"]}
 
-    # Default model runner calls toas.llm.call_backend
-    captured: list[list[dict[str, str]]] = []
+    # Default model runner calls toas.llm.call_backend with resolved Settings
+    captured: list[tuple[list[dict[str, str]], Settings | None]] = []
 
-    def fake_call_backend(messages: list[dict[str, str]]) -> BackendResponse:
-        captured.append(messages)
+    def fake_call_backend(messages: list[dict[str, str]], *, settings: Settings | None = None) -> BackendResponse:
+        captured.append((messages, settings))
         return BackendResponse(
             content="Default runner succeeded.",
             reasoning_content=None,
@@ -288,7 +294,8 @@ def test_delegate_skill_handoff_variants_and_default_runner(tmp_path: Path, monk
     assert res_default["ok"] is True
     assert res_default["worker_summary"] == "Default runner succeeded."
     assert len(captured) == 1
-    assert "...[truncated]" not in captured[0][1]["content"]
+    assert captured[0][1] is not None
+    assert "...[truncated]" not in captured[0][0][1]["content"]
 
 
 @pytest.mark.parametrize(
@@ -454,3 +461,315 @@ def test_delegate_skill_trace_opt_in_opt_out_and_error_records(tmp_path: Path):
     assert failed_lines[1]["error"] == "offline"
     assert failed_lines[1]["response"] is None
     assert failed_lines[2]["status"] == "failed"
+
+
+def _start_openai_capture_server(responses: list[str]):
+    captured: list[dict[str, Any]] = []
+    idx = 0
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            nonlocal idx
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            captured.append(
+                {
+                    "path": self.path,
+                    "authorization": self.headers.get("Authorization", ""),
+                    "body": json.loads(raw.decode("utf-8")) if raw else {},
+                }
+            )
+            content = responses[min(idx, len(responses) - 1)]
+            idx += 1
+            payload = json.dumps(
+                {
+                    "id": f"chatcmpl-{idx}",
+                    "object": "chat.completion",
+                    "model": captured[-1]["body"].get("model", "stub"),
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, captured
+
+
+def test_delegate_skill_step_and_execute_plan_use_configured_endpoint_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+):
+    _write_skill(tmp_path, "inspector", frontmatter="allowed_tools: [read_file, search]")
+    (tmp_path / "app.py").write_text("VALUE = 42\n", encoding="utf-8")
+    (tmp_path / ".toas").mkdir()
+    session_file = tmp_path / ".toas" / "session.md"
+    session_file.write_text("## TOAS:USER\nPARENT_ONLY_PROMPT: please inspect app.py\n", encoding="utf-8")
+
+    server, captured = _start_openai_capture_server(
+        [
+            (
+                "Delegating inspection.\n"
+                "```yaml\n"
+                "operation: delegate_skill\n"
+                "arguments:\n"
+                "  name: inspector\n"
+                "  task: Read app.py and report VALUE\n"
+                "  context_files:\n"
+                "    - app.py\n"
+                "```"
+            ),
+            "```yaml\noperation: read_file\narguments:\n  path: app.py\n```",
+            '```json\n{"status": "completed", "summary": "VALUE is 42", "outputs": {"value": 42}}\n```',
+            '```json\n{"status": "completed", "summary": "Direct plan OK", "outputs": {"ok": true}}\n```',
+        ]
+    )
+    try:
+        base_url = f"http://127.0.0.1:{server.server_port}/v1"
+        (tmp_path / ".toas" / "config.toml").write_text(
+            "[runtime]\n"
+            'streaming_mode = "disabled"\n\n'
+            "[llm]\n"
+            'target = "worker-route"\n\n'
+            "[[llm.endpoints]]\n"
+            'id = "local_ep"\n'
+            f'base_url = "{base_url}"\n'
+            'default_model = "configured-worker-model"\n'
+            'api_key_source = "env"\n'
+            'api_key_ref = "DELEGATED_ENDPOINT_KEY"\n\n'
+            "[llm.targets.worker-route]\n"
+            'endpoint = "local_ep"\n'
+            'model = "configured-worker-model"\n',
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("DELEGATED_ENDPOINT_KEY", "cfg-secret-key")
+        monkeypatch.setenv("TOAS_RPC_MODE", "off")
+        monkeypatch.chdir(tmp_path)
+
+        # Turn 1: user frontier -> parent LLM call -> emits delegate_skill plan.
+        # Turn 2: assistant frontier -> executes delegate_skill -> worker calls loopback endpoint.
+        monkeypatch.setattr(sys, "argv", ["toas", "step"])
+        cli_main()
+        out1 = capsys.readouterr().out
+        session_file.write_text(session_file.read_text(encoding="utf-8") + "\n" + out1, encoding="utf-8")
+        cli_main()
+        out2 = capsys.readouterr().out
+
+        assert len(captured) == 3
+        for req in captured:
+            assert req["authorization"] == "Bearer cfg-secret-key"
+            assert req["body"]["model"] == "configured-worker-model"
+
+        # Worker requests are isolated from parent session text
+        worker_first_messages = captured[1]["body"]["messages"]
+        assert "PARENT_ONLY_PROMPT" not in json.dumps(worker_first_messages)
+        assert "VALUE = 42" in captured[2]["body"]["messages"][-1]["content"]
+
+        assert "[OK] delegate_skill: inspector [completed]: VALUE is 42" in out2
+
+        events = read_log(str(tmp_path / ".toas" / "events.jsonl"))
+        tool_results = [e for e in events if e.get("kind") == "tool_result"]
+        assert len(tool_results) == 1
+        run_id = tool_results[0]["payload"]["run_id"]
+        trace_file = tmp_path / ".toas" / "delegations" / f"{run_id}.jsonl"
+        assert trace_file.is_file()
+        trace_kinds = [json.loads(line)["kind"] for line in trace_file.read_text(encoding="utf-8").splitlines()]
+        assert trace_kinds == ["start", "turn", "turn", "handoff"]
+
+        # Direct execute_plan also resolves .toas/config.toml route without outer step_runtime
+        [direct_result] = execute_plan(
+            [{"tool_name": "delegate_skill", "args": {"name": "inspector", "task": "Direct route check"}}],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(tmp_path)],
+        )
+        assert direct_result["ok"] is True
+        assert direct_result["worker_summary"] == "Direct plan OK"
+        assert len(captured) == 4
+        assert captured[3]["authorization"] == "Bearer cfg-secret-key"
+        assert captured[3]["body"]["model"] == "configured-worker-model"
+    finally:
+        server.shutdown()
+
+
+def test_delegate_skill_capability_advertisement_hidden_tools(tmp_path: Path):
+    _write_skill(tmp_path, "auditor", frontmatter="allowed_tools: [read_file, search]")
+    _write_skill(tmp_path, "open-worker")
+    (tmp_path / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / ".toas").mkdir()
+    (tmp_path / ".toas" / "config.toml").write_text(
+        '[capability_advertisement]\nhidden_tools = ["search", "write_file"]\n',
+        encoding="utf-8",
+    )
+
+    responses = iter(
+        [
+            "```yaml\noperation: search\narguments:\n  query: x\n  path: .\n```",
+            "Finished after rejection.",
+        ]
+    )
+    observed_feedback: list[str] = []
+
+    def stand_in(messages: list[dict[str, str]]) -> str:
+        if len(messages) > 2:
+            observed_feedback.append(messages[-1]["content"])
+        return next(responses)
+
+    with dsw.delegated_model_runner(stand_in):
+        [res_explicit] = execute_plan(
+            [
+                {
+                    "tool_name": "delegate_skill",
+                    "args": {
+                        "name": "auditor",
+                        "task": "Audit workspace",
+                        "allowed_tools": ["read_file", "search"],
+                    },
+                }
+            ],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(tmp_path)],
+        )
+    assert res_explicit["ok"] is True
+    assert res_explicit["allowed_tools"] == ["read_file"]
+    assert "tool not permitted for delegated worker" in observed_feedback[0]
+    diags = "\n".join(res_explicit["diagnostics"])
+    assert "stripped disallowed tool 'search'" in diags
+    assert "rejected disallowed tool 'search'" in diags
+
+    with dsw.delegated_model_runner(lambda _m: "done"):
+        [res_default] = execute_plan(
+            [{"tool_name": "delegate_skill", "args": {"name": "open-worker", "task": "Check defaults"}}],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(tmp_path)],
+        )
+    assert res_default["ok"] is True
+    assert res_default["allowed_tools"] == ["code_survey", "find", "get_structure", "read_file"]
+
+
+def test_delegate_skill_capability_advertisement_allowlist_and_denylist(tmp_path: Path):
+    _write_skill(tmp_path, "allowed-one", frontmatter="aliases: [allowed-alias]")
+    _write_skill(tmp_path, "denied-one")
+    (tmp_path / ".toas").mkdir()
+
+    called = 0
+
+    def counting_runner(_messages: list[dict[str, str]]) -> str:
+        nonlocal called
+        called += 1
+        return "Completed by worker."
+
+    # 1. skill_denylist blocks delegation with blocked status + trace handoff
+    (tmp_path / ".toas" / "config.toml").write_text(
+        '[capability_advertisement]\nskill_denylist = ["denied-one"]\n',
+        encoding="utf-8",
+    )
+    with dsw.delegated_model_runner(counting_runner):
+        [res_denied] = execute_plan(
+            [{"tool_name": "delegate_skill", "args": {"name": "denied-one", "task": "Should be blocked"}}],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(tmp_path)],
+        )
+    assert called == 0
+    assert res_denied["ok"] is False
+    assert res_denied["status"] == "blocked"
+    assert res_denied["turns_used"] == 0
+    assert "skill_denylist" in res_denied["worker_summary"]
+    assert any("skill_denylist" in d for d in res_denied["diagnostics"])
+    denied_trace = [
+        json.loads(line)
+        for line in (tmp_path / res_denied["trace_path"]).read_text(encoding="utf-8").splitlines()
+    ]
+    assert [rec["kind"] for rec in denied_trace] == ["start", "handoff"]
+    assert denied_trace[-1]["status"] == "blocked"
+
+    # 2. skill_allowlist blocks unlisted skill and allows canonical/aliased listed skill
+    (tmp_path / ".toas" / "config.toml").write_text(
+        '[capability_advertisement]\nskill_allowlist = ["allowed-one"]\n',
+        encoding="utf-8",
+    )
+    with dsw.delegated_model_runner(counting_runner):
+        [res_unlisted] = execute_plan(
+            [{"tool_name": "delegate_skill", "args": {"name": "denied-one", "task": "Not in allowlist"}}],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(tmp_path)],
+        )
+        [res_alias] = execute_plan(
+            [{"tool_name": "delegate_skill", "args": {"name": "allowed-alias", "task": "Allowed via alias"}}],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(tmp_path)],
+        )
+    assert res_unlisted["ok"] is False
+    assert res_unlisted["status"] == "blocked"
+    assert "skill_allowlist" in res_unlisted["worker_summary"]
+    unlisted_trace = [
+        json.loads(line)
+        for line in (tmp_path / res_unlisted["trace_path"]).read_text(encoding="utf-8").splitlines()
+    ]
+    assert [rec["kind"] for rec in unlisted_trace] == ["start", "handoff"]
+    assert unlisted_trace[-1]["status"] == "blocked"
+
+    assert called == 1
+    assert res_alias["ok"] is True
+    assert res_alias["skill"] == "allowed-one"
+
+
+def test_delegate_skill_step_respects_transcript_endpoint_model_and_hidden_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+):
+    _write_skill(tmp_path, "inspector", frontmatter="allowed_tools: [read_file, search]")
+    (tmp_path / ".toas").mkdir()
+    server, captured = _start_openai_capture_server(
+        ['```json\n{"status": "completed", "summary": "Alt route ok", "outputs": {"ok": true}}\n```']
+    )
+    try:
+        alt_url = f"http://127.0.0.1:{server.server_port}/v1"
+        (tmp_path / ".toas" / "config.toml").write_text(
+            "[runtime]\n"
+            'streaming_mode = "disabled"\n\n'
+            "[capability_advertisement]\n"
+            'hidden_tools = ["search"]\n\n'
+            "[llm]\n"
+            'base_url = "http://127.0.0.1:1/v1"\n'
+            'model = "unused-default"\n\n'
+            "[[llm.endpoints]]\n"
+            'id = "alt_ep"\n'
+            f'base_url = "{alt_url}"\n'
+            'default_model = "ep-default"\n'
+            'api_key_source = "env"\n'
+            'api_key_ref = "ALT_EP_KEY"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / ".toas" / "session.md").write_text(
+            "## TOAS:USER\n/endpoint alt_ep\n\n"
+            "## TOAS:USER\n/model alt-model\n\n"
+            "## TOAS:USER\n"
+            "```yaml\n"
+            "operation: delegate_skill\n"
+            "arguments:\n"
+            "  name: inspector\n"
+            "  task: Verify alt route\n"
+            "```\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("ALT_EP_KEY", "alt-secret")
+        monkeypatch.setenv("TOAS_RPC_MODE", "off")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["toas", "step"])
+
+        cli_main()
+        out = capsys.readouterr().out
+        assert "[OK] delegate_skill: inspector [completed]: Alt route ok" in out
+        assert "allowed_tools:\n- read_file" in out
+        assert "stripped disallowed tool 'search'" in out
+        assert len(captured) == 1
+        assert captured[0]["authorization"] == "Bearer alt-secret"
+        assert captured[0]["body"]["model"] == "alt-model"
+    finally:
+        server.shutdown()

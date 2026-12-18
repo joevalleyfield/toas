@@ -108,7 +108,7 @@ or exposing uncurated parent-thread context.
    - Extend `Skill` in `src/toas/skills/discovery.py` with `SkillDelegationMetadata(delegatable=True, allowed_tools=(), max_turns=None)` parsed from optional frontmatter keys (`delegatable`, `allowed_tools`, `max_turns`). Setting `delegatable: false` opts a skill out of delegation (returns terminal `blocked`).
 2. **D2. Context packet schema (`decided` — Slice 1)**:
    - `delegate_skill` takes explicit `task` (required), optional `inputs` (JSON-sanitized mapping), and optional `context_files` (workspace-relative paths or `{path, start_line, end_line}` range selectors).
-   - Packet text is sanitized (control characters stripped, bounded length) and workspace-bounded; parent history files (`events.jsonl`, `session.md`) and out-of-workspace paths are rejected both at packet load and during worker tool execution.
+   - Packet text is sanitized (control characters stripped, bounded length) and workspace-bounded. Intended exclusion covers parent history files and out-of-workspace paths at packet load and during worker tool execution; verified gaps are below.
 3. **D3. Worker trace persistence (`decided` — updated in Slice 2)**:
    - Each run gets a unique `run_id` (`dsw_<12 hex>`) and returns a compact structured `tool_result` handoff (`status`, `summary`, `outputs`, `turns_used`, `allowed_tools`, `diagnostics`, and optional `trace_path`).
    - Internal worker turns stay out of parent `events.jsonl` and `session.md`. When `.toas/` is present (or when `persist_trace=True` is passed explicitly; suppressible with `persist_trace=False`), an append-only LF JSONL trace is persisted at `.toas/delegations/<run_id>.jsonl` recording `start`, per-turn `turn` (request summary, response, tool outcomes/errors), and terminal `handoff`, referenced by `trace_path` + `run_id` in the returned `tool_result`.
@@ -129,7 +129,51 @@ or exposing uncurated parent-thread context.
   - `src/toas/runtime/delegated_skill_worker.py`: added append-only LF JSONL trace persistence under `.toas/delegations/<run_id>.jsonl` (`_TraceWriter`, `_resolve_trace_writer`, `DelegationPolicy.persist_trace`, `DelegatedWorkerResult.trace_path`), auto-enabled when `.toas/` exists and explicitly toggleable via `persist_trace`, recording `start`, per-turn `turn` (bounded request summary, response, tool outcomes/errors), and terminal `handoff` without touching parent `events.jsonl` or `session.md`.
   - `src/toas/assets/help/delegate_skill.yaml` & `src/toas/tools_cluster/capability_help_ops.py`: added packaged `delegate_skill` help asset documenting the delegation contract, read-only tool ceiling, context packet schema, budget/terminal states, and `run_id`/`trace_path` handoff; converted `tool_summary` and static tool detail branches to lookup tables (resolving 5 Pylint metric baseline entries).
   - Tests & verification: added public-seam tests in `tests/test_delegated_skill_worker.py` and `tests/test_tools_capability_help_ops.py` (100.00% coverage across both touched modules, 479/479 statements; 241 tests passing across skill/tool/help suites; `ruff` and `mypy` clean; end-to-end rendered `tool_result`, `.toas/delegations/<run_id>.jsonl`, and `capability_help("delegate_skill")` inspected).
-- [ ] Slice 3 follow-on: write-capable delegation in current and isolated workspaces, with effective policy integration and explicit artifact handoff.
+- [x] Slice 3a: resolve the active workspace/session model route and intersect the read-only worker tools with explicit parent `hidden_tools`, skill metadata and caller selection. Enforce the active skill allowlist/denylist. `profile` and `lane` remain advertisement choices. Verified configured endpoint/target/model/key and transcript `/endpoint`/`/model`, hidden tools and skill lists through normal step and direct plan tests; 5,256 tests, 47 skips, 100% coverage, 17 acceptance scenarios, Ruff, mypy, workboard and design metrics passed.
+- [ ] Slice 3b prerequisite: enforce the parent-history exclusion before permitting write-capable delegation. Initial message isolation works, but read paths are incomplete (below).
+- [ ] Slice 3c: write-capable delegation in current and isolated workspaces, with effective policy integration and explicit artifact handoff.
+
+## Verified remaining history-access gap (2026-12-18)
+
+A custom active transcript is readable from the delegated worker, directly or
+through a symlink and recursive search. The initial worker request omits the
+parent canary, but later worker requests contain it and the run returns
+`completed` without a diagnostic. This violates R2 even though initial inference
+context and parent message numbering remain isolated.
+
+Minimal CLI reproduction: create a delegatable `inspector` skill with
+`allowed_tools: [read_file, search]` under `.agents/skills/inspector/SKILL.md`.
+Configure a loopback OpenAI-compatible target. Write this `active.md`:
+
+````markdown
+## TOAS:USER
+PARENT_CANARY_63
+
+## TOAS:ASSISTANT
+```yaml
+operation: delegate_skill
+arguments:
+  name: inspector
+  task: Inspect a source file.
+```
+````
+
+Create `alias.md` as a symlink to `active.md`, then run
+`TOAS_RPC_MODE=off toas step --session active.md`. Have the local model return
+these three successive responses: a YAML `read_file` call with `path: alias.md`,
+a YAML `search` call with `path: .` and `query: PARENT_CANARY_63`, then `Complete.`.
+Observed in the reconciled Slice 3a candidate: three requests to the configured
+route, canary absent from the first and present in the second and third;
+`[OK] delegate_skill`, two successful worker outcomes and terminal `completed`
+in the trace. Scratch captures: `/tmp/toas-cycle-delegation-evidence/probe-final/`.
+
+Decided (cycle): preserve active route and explicit policy narrowing, while
+keeping R2 and write-capable delegation open. Next establish one effective
+read authority boundary for packet reads and worker tools, including the
+selected session and journal paths, resolved aliases, recursive traversal
+(`rg` and Python fallback), and inherited readable roots. Verify no canary
+in any worker request or output, with ordinary source reads/search still
+working. `capability_help` discloses the current limitation, and worker instructions distinguish initial message isolation from filesystem access.
 
 ## Workspace mode decision (2026-12-17)
 

@@ -1,8 +1,9 @@
 summary: "delegate a bounded read-only task to an isolated skill inference worker with a curated context packet"
 details:
-  - "contract: spawns an isolated inference worker for a delegatable skill without sharing parent transcript or events.jsonl (use `skill`/`activate_skill` for in-thread guidance)"
-  - "read-only tool ceiling: `read_file`, `search`, `find`, `get_structure`, `code_survey` — monotonically narrowed by parent policy, skill frontmatter `allowed_tools`, and caller `allowed_tools`"
-  - "context packet: required `name`, `task`; optional `inputs` (JSON-sanitized mapping), `context_files` (workspace-relative paths or `{path, start_line, end_line}`; parent `events.jsonl`/`session.md` and out-of-workspace paths are rejected)"
+  - "contract: spawns an isolated inference worker for a delegatable skill without including parent transcript or journal in initial messages (use `skill`/`activate_skill` for in-thread guidance)"
+  - "read-only tool ceiling: `read_file`, `search`, `find`, `get_structure`, `code_survey` — narrowed by parent `hidden_tools`, skill frontmatter `allowed_tools`, and caller `allowed_tools`; the active skill allowlist and denylist also apply"
+  - "context packet: required `name`, `task`; optional `inputs` (JSON-sanitized mapping), `context_files` (workspace-relative paths or `{path, start_line, end_line}`; paths named `events.jsonl`/`session.md` and out-of-workspace packet paths are rejected)"
+  - "current limitation: custom transcript paths, aliases, and recursive reads can expose parent history. Use delegation only when the worker may read the workspace; filesystem isolation is pending."
   - "budget & terminal states: optional `max_turns` (default 4, ceiling 12) and `timeout_s` (default 60); returns `completed`, `blocked`, `failed`, or `timed_out`"
   - "handoff & trace: returns `run_id` (`dsw_*`), `status`, `worker_summary`, `outputs`, `diagnostics`, and `trace_path` (`.toas/delegations/<run_id>.jsonl` append-only LF JSONL when `.toas/` is present; parent `events.jsonl` is never polluted)"
 example: |

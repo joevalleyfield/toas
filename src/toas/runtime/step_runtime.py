@@ -16,6 +16,7 @@ from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 from ..tools_cluster.rendering import active_spill_policy
 from ..transcript import _lcp, _normalize_anchor_index, _normalize_bind_index
 from .action_plan import ActionPlan
+from .delegated_skill_worker import delegation_runtime_context
 from .environment_policy import active_provenance_env
 from .executable_fence_lanes import parse_script_exec_fence
 from .executable_grants import ExecutionSessionContext
@@ -863,7 +864,11 @@ def _execute_frontier_consequences(
     )
     from .shell_runtime import active_shell_runtime
 
-    with active_shell_runtime(env.config.runtime.shell_runtime), active_spill_policy(env.config.spill):
+    with (
+        active_shell_runtime(env.config.runtime.shell_runtime),
+        active_spill_policy(env.config.spill),
+        delegation_runtime_context(operator_config=env.config, working=env.working, events=env.events),
+    ):
         should_return_early = _route_frontier_consequence_path(
             env,
             frontier=frontier,
@@ -1703,24 +1708,15 @@ def run_step(  # noqa: PLR0913
     ):
         consequences, should_return_early = _execute_frontier_consequences(
             FrontierRunEnv(
-                step_mod=step_mod,
-                events=durable_events,
-                working=handoff.working_for_frontier,
-                transcript=transcript,
-                execute=execute,
-                generate=generate,
-                config=config,
-                config_sources=config_sources,
-                already_executed_indices=already_executed_indices,
+                step_mod=step_mod, events=durable_events, working=handoff.working_for_frontier,
+                transcript=transcript, execute=execute, generate=generate, config=config,
+                config_sources=config_sources, already_executed_indices=already_executed_indices,
                 workspace=CommandWorkspaceState(
-                    command_cwd=command_cwd,
-                    previous_command_cwd=previous_command_cwd,
-                    workspace_mode=workspace_mode,
-                    workspace_roots=workspace_roots,
+                    command_cwd=command_cwd, previous_command_cwd=previous_command_cwd,
+                    workspace_mode=workspace_mode, workspace_roots=workspace_roots,
                 ),
             ),
-            stream_stdout_enabled=stream_stdout_enabled,
-            preview=preview,
+            stream_stdout_enabled=stream_stdout_enabled, preview=preview,
         )
     if callable_intent_present and not consequences and not preview:
         _append_frontier_debug(

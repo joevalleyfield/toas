@@ -14,7 +14,7 @@ from ..backend_policy import (
 from ..capability_prompts import tool_summary, visible_tool_names
 from ..cli_streaming import StreamPresenter
 from ..config import EndpointRateLimitPolicy, OperatorConfig
-from ..graph import active_policy_state, read_log, write_llm_call_record
+from ..graph import active_policy_state, message_lineage, read_log, write_llm_call_record
 from ..llm import (
     PermanentGenerationError,
     Settings,
@@ -451,3 +451,38 @@ def resolve_model_invocation(
         history=tuple(working), target_id=route.active_target_id, endpoint_id=route.resolved_endpoint_id,
         rate_limit=route.rate_limit, native_tool_advertisement=native_tool_advertisement,
     )
+
+
+def resolve_active_model_settings(
+    *,
+    workspace_root: Path,
+    operator_config: OperatorConfig | None = None,
+    working: list[dict] | None = None,
+    events: list[dict] | None = None,
+) -> Settings:
+    """Resolve active Settings for a workspace/session using the canonical route contract."""
+    from .policy_edges import load_operator_config_for_workdir, settings_for_runtime
+
+    if events is None:
+        events_path = workspace_root / ".toas" / "events.jsonl"
+        resolved_events = read_log(str(events_path)) if events_path.exists() else []
+    else:
+        resolved_events = list(events)
+    resolved_working = list(working) if working is not None else (message_lineage(resolved_events) if resolved_events else [])
+    if operator_config is None:
+        operator_config = load_operator_config_for_workdir(workspace_root)
+    lineage_ids = {m["id"] for m in resolved_working if isinstance(m.get("id"), str)} or None
+    session_overrides = (
+        active_policy_state(resolved_events, lineage_ids=lineage_ids)["config_overrides"]
+        if resolved_events
+        else {}
+    )
+    base_settings, settings_sources = settings_for_runtime(operator_config, session_overrides=session_overrides)
+    return _resolve_invocation_route(
+        working=resolved_working,
+        events=resolved_events,
+        operator_config=operator_config,
+        base_settings=base_settings,
+        settings_sources=settings_sources,
+        resolvers=_RouteResolvers(policy=generation_policy_from_config(operator_config)),
+    ).selected_settings

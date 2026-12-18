@@ -14,6 +14,7 @@ from .graph import active_config_overrides
 from .operator_api import StepOutcome
 from .runtime import state_step as state_step_mod
 from .runtime import step_runtime as step_runtime_mod
+from .runtime.delegated_skill_worker import delegation_runtime_context
 from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
 from .runtime.policy_loader import resolve_executable_grant_policy
 from .runtime.state_step import (
@@ -339,7 +340,12 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
             if env.approved
             else resolve_executable_grant_policy(workspace_root=Path.cwd(), config=env.operator_config)
         )
-        with active_spill_policy(env.operator_config.spill):
+        with (
+            active_spill_policy(env.operator_config.spill),
+            delegation_runtime_context(
+                operator_config=env.operator_config, working=env.state_lineage, events=env.events,
+            ),
+        ):
             results = step_mod._execute_plan(
                 [call],
                 origin_role="assistant",
