@@ -374,18 +374,76 @@ def test_bounded_step_classifies_structured_tool_auth_and_slash_errors(monkeypat
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     _setup_workspace(tmp_path)
 
-    # Non-recoverable tool failure (missing file)
-    tool_err = step_bounded(
+    # Model-recoverable non-shell tool failure (missing file) feeds back in offline mode
+    read_requests: list[list[dict]] = []
+    tool_recovered = step_bounded(
         max_turns=2,
         offline=True,
         session_text="## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args: {path: does-not-exist.txt}\n```\n",
-        generate=lambda _m: pytest.fail("non-recoverable tool error must not invoke model"),
+        generate=lambda messages: (
+            read_requests.append(messages),
+            {"role": "assistant", "content": "Recovered from missing read_file target."},
+        )[1],
     )
-    assert tool_err.completed is False
-    assert tool_err.stop_reason == "error"
-    assert isinstance(tool_err.error, StepError)
-    assert tool_err.error.kind == "tool_error"
-    assert tool_err.error.recoverable is False
+    assert tool_recovered.completed is True
+    assert tool_recovered.stop_reason == "quiescent"
+    assert tool_recovered.error is None
+    assert "Retry failed operation" not in (tool_recovered.rendered_text or "")
+    assert len(read_requests) == 1
+    assert "[ERROR] read_file:" in read_requests[0][-1]["content"]
+
+    # Budget cutoff on 1-turn offline run surfaces recoverable=True without staging interactive retry
+    tool_cutoff = step_bounded(
+        max_turns=1,
+        offline=True,
+        session_text="## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args: {path: does-not-exist.txt}\n```\n",
+        generate=lambda _m: pytest.fail("budget-cutoff step must not invoke model"),
+    )
+    assert tool_cutoff.completed is False
+    assert tool_cutoff.stop_reason == "error"
+    assert isinstance(tool_cutoff.error, StepError)
+    assert tool_cutoff.error.kind == "command_error"
+    assert tool_cutoff.error.recoverable is True
+    assert "Retry failed operation" not in (tool_cutoff.rendered_text or "")
+
+    # Policy ExecutableGrantDenied stays Layer-3 authorization even when pause_on_grant_denial=False
+    (tmp_path / ".toas" / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False)\n",
+        encoding="utf-8",
+    )
+    grant_auth_err = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text="## TOAS:ASSISTANT\n\n```yaml\n- tool_name: python_script\n  args: {script: 'print(1)'}\n```\n",
+        generate=lambda _m: pytest.fail("policy grant denial must not invoke model"),
+    )
+    assert grant_auth_err.completed is False
+    assert grant_auth_err.stop_reason == "error"
+    assert isinstance(grant_auth_err.error, StepError)
+    assert grant_auth_err.error.kind == "authorization"
+    assert grant_auth_err.error.recoverable is False
+    (tmp_path / ".toas" / "policy.py").unlink()
+
+    # Assistant near-miss malformed YAML and unsupported executable fence recover in offline mode
+    for bad_turn, expected_err in [
+        ("```yaml\noperation:\n  invalid: [\n```", "[ERROR] callable-looking assistant block is not valid YAML"),
+        ("```ruby exec\nputs 'hi'\n```", "[ERROR] executable fence `ruby exec`:"),
+    ]:
+        seen: list[list[dict]] = []
+        recovered_syntax = step_bounded(
+            max_turns=2,
+            offline=True,
+            session_text=f"## TOAS:ASSISTANT\n\n{bad_turn}\n",
+            generate=lambda messages, _seen=seen: (
+                _seen.append(messages),
+                {"role": "assistant", "content": "Fixed formatting."},
+            )[1],
+        )
+        assert recovered_syntax.completed is True
+        assert recovered_syntax.stop_reason == "quiescent"
+        assert len(seen) == 1
+        assert expected_err in seen[0][-1]["content"]
 
     # Layer-3 authorization block (disallowed shell command) is not recoverable even in offline mode
     auth_err = step_bounded(

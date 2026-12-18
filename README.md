@@ -141,10 +141,10 @@ pending shell batches with `/approve`, and return to ordinary chat with `/done`
 toas step 5 --offline
 ```
 
-Runs up to `N` local steps, feeding stopped-plan command failures back to the
-model (`runtime.command_error_recovery = "offline"` by default), stopping on
-quiescence, and pausing cleanly on executable grant denials for external
-decision handoff.
+Runs up to `N` local steps, feeding stopped-plan model-recoverable tool and
+command failures back to the model (`runtime.command_error_recovery = "offline"`
+by default), stopping on quiescence, and pausing cleanly on authorization
+blocks and executable grant denials for external decision handoff.
 
 For a durable pause you can answer from a fresh process, use the offline
 runner:

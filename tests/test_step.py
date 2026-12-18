@@ -1433,7 +1433,7 @@ please run this
     new_nodes, out = step(transcript, [])
 
     expected_error = (
-        "[ERROR] echo: "
+        "[ERROR] echo:\n"
         "```text toas-output kind=result source=tool.echo potency=inert status=error\n"
         "invalid arguments for tool echo: missing text\n"
         "next valid shape:\n"

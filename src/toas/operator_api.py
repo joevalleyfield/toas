@@ -57,10 +57,8 @@ from .runtime.model_invocation_contracts import (
 )
 from .runtime.policy import PolicyResolver, transcript_shell_policy_events
 from .runtime.policy_edges import settings_for_runtime
-from .runtime.presentation_edges import (
-    format_heads_row,
-    format_recent_event_row,
-)
+from .runtime.presentation_edges import format_heads_row, format_recent_event_row
+from .runtime.step_options import bounded_turn_feedback
 from .tools_cluster.event_graph import (
     ConsequenceProjection,
     Graph,
@@ -384,7 +382,6 @@ def step_bounded(
     rendered_parts: list[str] = []
 
     effective_limit = max_turns if max_turns is not None else 1
-    feedback_mode = "offline" if offline else "plain"
     while turns_executed < effective_limit:
         if is_cancelled is not None and is_cancelled():
             return StepOutcome(
@@ -412,7 +409,7 @@ def step_bounded(
             session_text=current_session_text,
             max_turns=1,
             pause_on_grant_denial=pause_on_grant_denial,
-            command_error_feedback=feedback_mode if turns_executed + 1 < effective_limit else None,
+            command_error_feedback=bounded_turn_feedback(offline=offline, turns_executed=turns_executed, effective_limit=effective_limit),
             stream_stdout_enabled=stream_stdout_enabled,
             stream_thinking_enabled=stream_thinking_enabled,
             stream_prompt_progress_enabled=stream_prompt_progress_enabled,

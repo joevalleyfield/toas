@@ -840,6 +840,16 @@ def render_replace_block_success(result: dict, *, status: str, tool_name: str) -
     return base
 
 
+def _format_status_header(result: dict, *, status: str, tool_name: str, detail: object) -> str:
+    intention = result.get("intention")
+    if not isinstance(intention, str) or not intention.strip():
+        intention = result.get("intent")
+    separator = "\n" if isinstance(detail, str) and detail.startswith(("```", "~~~")) else " "
+    if isinstance(intention, str) and intention.strip():
+        return f"[{status}] {tool_name} ({intention.strip()}):{separator}{detail}"
+    return f"[{status}] {tool_name}:{separator}{detail}"
+
+
 def render_default_success(result: dict, *, status: str, tool_name: str) -> str:
     summary = result.get("summary") or ""
     content = result.get("content")
@@ -861,12 +871,7 @@ def render_default_success(result: dict, *, status: str, tool_name: str) -> str:
             detail = content
     else:
         detail = summary or content or ""
-    intention = result.get("intention")
-    if not isinstance(intention, str) or not intention.strip():
-        intention = result.get("intent")
-    if isinstance(intention, str) and intention.strip():
-        return f"[{status}] {tool_name} ({intention.strip()}): {detail}"
-    return f"[{status}] {tool_name}: {detail}"
+    return _format_status_header(result, status=status, tool_name=tool_name, detail=detail)
 
 
 def render_default_error(result: dict, *, status: str, tool_name: str) -> str:
@@ -887,12 +892,7 @@ def render_default_error(result: dict, *, status: str, tool_name: str) -> str:
                 status="error",
                 spill=SpillRequest(spill_mode=spill_mode),
             )
-    intention = result.get("intention")
-    if not isinstance(intention, str) or not intention.strip():
-        intention = result.get("intent")
-    if isinstance(intention, str) and intention.strip():
-        return f"[{status}] {tool_name} ({intention.strip()}): {detail}"
-    return f"[{status}] {tool_name}: {detail}"
+    return _format_status_header(result, status=status, tool_name=tool_name, detail=detail)
 
 
 def _repair_hint_for_error(*, tool_name: str, detail: str) -> str | None:

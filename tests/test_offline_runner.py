@@ -256,8 +256,9 @@ def test_authorization_block_uses_free_text_resume(offline_env):
     [
         "```yaml\n- tool_name: shell\n  args: {argv: [false]}\n```",
         "```bash exec\nfalse\n```",
+        "```yaml\n- tool_name: read_file\n  args: {path: absent-offline-file.txt}\n```",
     ],
-    ids=["yaml_shell", "bash_exec"],
+    ids=["yaml_shell", "bash_exec", "yaml_read_file"],
 )
 def test_layer2_recoverable_command_error_not_double_handled_as_block(offline_env, assistant_body):
     _run_cli, workspace, transcript, events = offline_env

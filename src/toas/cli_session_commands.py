@@ -42,6 +42,8 @@ from .runtime.step_options import (
     StateTurnHints,
     StreamCallbacks,
     StreamOptions,
+    resolve_command_error_recovery_state,
+    tool_error_feedback_scope,
 )
 from .runtime.step_result_runtime import persist_step_outputs_runtime
 from .tools_cluster.rendering import active_single_turn_ephemeral, collect_result_spill_telemetry
@@ -275,33 +277,20 @@ def run_step(
             if pause_on_grant_denial:
                 raise ValueError("pausing on an executable grant denial requires a conventional transcript")
             return _run_state_step(
-            deps=deps,
-            events_path=events_path,
-            session_path=resolved_session_path,
-            normalized_transcript=normalized_transcript,
-            session_newline=session_newline,
-            events=events,
-            turns=turns,
-            state_index=state_turn_indices[-1],
-            preview=preview,
-            preview_request_pretty=preview_request_pretty,
-            preview_response=preview_response,
-            infer_from=infer_from,
-            on_projection_nodes=on_projection_nodes,
-            on_projection_delta=on_projection_delta,
-            generate_override=generate_override,
-            on_llm_answer_delta=on_llm_answer_delta,
-            on_llm_reasoning_delta=on_llm_reasoning_delta,
-            on_llm_prompt_progress=on_llm_prompt_progress,
-            on_llm_stream_open=on_llm_stream_open,
-            on_llm_completion=on_llm_completion,
-            stream_stdout_enabled=stream_stdout_enabled,
-            stream_thinking_enabled=stream_thinking_enabled,
-            stream_prompt_progress_enabled=stream_prompt_progress_enabled,
-            llm_stream_mode=llm_stream_mode,
-            debug_prompt_progress_enabled=debug_prompt_progress_enabled,
-            debug_prompt_progress_file=debug_prompt_progress_file,
-        )
+                deps=deps, events_path=events_path, session_path=resolved_session_path,
+                normalized_transcript=normalized_transcript, session_newline=session_newline,
+                events=events, turns=turns, state_index=state_turn_indices[-1],
+                preview=preview, preview_request_pretty=preview_request_pretty, preview_response=preview_response,
+                infer_from=infer_from, on_projection_nodes=on_projection_nodes,
+                on_projection_delta=on_projection_delta, generate_override=generate_override,
+                on_llm_answer_delta=on_llm_answer_delta, on_llm_reasoning_delta=on_llm_reasoning_delta,
+                on_llm_prompt_progress=on_llm_prompt_progress, on_llm_stream_open=on_llm_stream_open,
+                on_llm_completion=on_llm_completion, stream_stdout_enabled=stream_stdout_enabled,
+                stream_thinking_enabled=stream_thinking_enabled,
+                stream_prompt_progress_enabled=stream_prompt_progress_enabled, llm_stream_mode=llm_stream_mode,
+                debug_prompt_progress_enabled=debug_prompt_progress_enabled,
+                debug_prompt_progress_file=debug_prompt_progress_file,
+            )
     if infer_from is not None:
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
     runtime_ctx = _build_runtime_context(
@@ -382,7 +371,17 @@ def run_step(
         build_kwargs["on_marker_decorations"] = on_marker_decorations
     step_kwargs = _build_step_kwargs(**build_kwargs)
 
-    with collect_result_spill_telemetry(), executable_grant_pause(pause_on_grant_denial):
+    with (
+        collect_result_spill_telemetry(),
+        executable_grant_pause(pause_on_grant_denial),
+        tool_error_feedback_scope(
+            resolve_command_error_recovery_state(
+                command_error_feedback,
+                offline,
+                getattr(getattr(operator_config, "runtime", None), "command_error_recovery", "offline"),
+            )[0]
+        ),
+    ):
         append_set, stdout_set = deps.step_fn(normalized_transcript, runtime_ctx["log"], **step_kwargs)
     if preview_mode:
         if not preview_captured:
@@ -437,8 +436,11 @@ def run_step(
 
     if (
         step_error is not None and step_error.recoverable
-        and command_error_feedback is not None
-        and operator_config.runtime.command_error_recovery in {"enabled", command_error_feedback}
+        and resolve_command_error_recovery_state(
+            command_error_feedback,
+            offline,
+            getattr(getattr(operator_config, "runtime", None), "command_error_recovery", "offline"),
+        )[1]
     ):
         step_error = None
 
@@ -473,12 +475,12 @@ def _classify_step_error(append_set: list[dict], stdout_set: list[dict]) -> tupl
                 message = content if isinstance(content, str) and content else str(payload.get("error") or "tool error")
                 if payload.get("failure_kind") == "authorization":
                     return StepError(message, kind="authorization"), None, None
-                if _can_feed_back_command_error(appended_results, stdout_set):
-                    return StepError(message, kind="command_error", recoverable=True), None, None
-                return StepError(message, kind="tool_error"), None, None
+                recoverable = _can_feed_back_command_error(appended_results, stdout_set)
+                return StepError(message, kind="command_error" if recoverable else "tool_error", recoverable=recoverable), None, None
             continue
         if isinstance(content, str) and content.startswith("[ERROR]"):
-            return StepError(content, kind="step_error"), None, None
+            recoverable = _can_feed_back_command_error(appended_results, stdout_set)
+            return StepError(content, kind="command_error" if recoverable else "step_error", recoverable=recoverable), None, None
     return None, None, None
 
 
@@ -712,10 +714,7 @@ def _close_state_episode_handoff(
     from .operator_api import StepOutcome
     from .runtime.state_step import close_state_episode
 
-    handoff_body = close_state_episode(
-        events_path=events_path, turns=turns, state_index=state_index,
-        parsed_turn=parsed_turn, preview=preview,
-    )
+    handoff_body = close_state_episode(events_path=events_path, turns=turns, state_index=state_index, parsed_turn=parsed_turn, preview=preview)
     rendered_handoff = f"## TOAS:ASSISTANT\n\n{handoff_body}\n"
     prefix = "" if not normalized_transcript or normalized_transcript.endswith("\n\n") else "\n"
     output_chunk = prefix + rendered_handoff
@@ -725,13 +724,8 @@ def _close_state_episode_handoff(
         print(output_chunk, end="")
         sys.stdout.flush()
     return StepOutcome(
-        completed=True,
-        quiescent=True,
-        has_executable_content=False,
-        stop_reason="quiescent",
-        turns_executed=1,
-        rendered_text=output_chunk,
-        transcript=normalized_transcript + prefix + rendered_handoff,
+        completed=True, quiescent=True, has_executable_content=False, stop_reason="quiescent",
+        turns_executed=1, rendered_text=output_chunk, transcript=normalized_transcript + prefix + rendered_handoff,
     )
 
 

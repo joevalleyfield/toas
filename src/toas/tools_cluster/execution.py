@@ -324,7 +324,9 @@ def execute_plan_calls(
                     else None
                 )
                 failure_kind, outcome = (
-                    ("authorization", "blocked") if grant_denial else _classify_runtime_failure(str(exc))
+                    ("authorization", "blocked")
+                    if grant_denial or isinstance(exc, ExecutableGrantDenied)
+                    else _classify_runtime_failure(str(exc))
                 )
                 error_result = _raised_failure_result(
                     call=call,

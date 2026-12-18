@@ -36,6 +36,7 @@ from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import ReconciliationDiagnostics, ReconciliationHandoff
 from .result_nodes import make_result_node, validate_result_node
+from .step_options import feeds_back_tool_errors
 from .toolset_fence_lanes import has_python_toolset_fence, render_python_toolset_calls
 
 logger = logging.getLogger(__name__)
@@ -943,6 +944,13 @@ def _working_with_transcript_tail_frontier(
     return reconstructed_working[:-1] + [transcript_tail]
 
 
+def _make_assistant_tool_error_node(message: str, *, origin_role: str = "assistant") -> dict:
+    node = make_result_node(message, origin_role=origin_role, origin_kind="tool_call")
+    if feeds_back_tool_errors() and origin_role == "assistant":
+        node["_completed_command_failure"] = True
+    return node
+
+
 def _route_frontier_consequence_path(
     env: FrontierRunEnv,
     *,
@@ -987,13 +995,7 @@ def _route_frontier_consequence_path(
         for candidate in unsupported:
             language = candidate["value"].get("language") or "unknown"
             reason = candidate["value"].get("reason") or "unsupported executable fence"
-            consequences.append(
-                make_result_node(
-                    f"[ERROR] executable fence `{language} exec`: {reason}",
-                    origin_role="assistant",
-                    origin_kind="tool_call",
-                )
-            )
+            consequences.append(_make_assistant_tool_error_node(f"[ERROR] executable fence `{language} exec`: {reason}"))
         assistant_candidates = [candidate for candidate in assistant_candidates if candidate["kind"] != "unsupported_exec"]
         if not assistant_candidates:
             return False
@@ -1007,9 +1009,8 @@ def _route_frontier_consequence_path(
                     plan=candidate["value"],
                     action_plan=_action_plan_from_candidate(candidate=candidate, frontier=frontier),
                     plan_index=plan_index,
-                    following_candidates=(
-                        assistant_candidates[plan_index + 1 :] if candidate.get("toolset", "toas") is None else None
-                    ),
+                    following_candidates=assistant_candidates[plan_index + 1 :]
+                    if (candidate.get("toolset", "toas") is None or feeds_back_tool_errors()) else None,
                 ),
             ):
                 break
@@ -1120,25 +1121,24 @@ def _handle_plan_frontier(
         )
     if recovery_staged:
         return False
-    repair_frontier = _build_plan_repair_frontier(results=results, plan_size=len(plan))
-    if repair_frontier is not None:
-        consequences.append(repair_frontier)
+    if not (feeds_back_tool_errors() and failed_index is not None and not authorization_denied):
+        repair_frontier = _build_plan_repair_frontier(results=results, plan_size=len(plan))
+        if repair_frontier is not None:
+            consequences.append(repair_frontier)
     if _should_auto_stage_assistant_shell_block(
-        step_mod=env.step_mod,
-        frontier_role=frontier["role"],
-        plan=plan,
-        results=results,
-        config=env.config,
+        step_mod=env.step_mod, frontier_role=frontier["role"], plan=plan, results=results, config=env.config,
     ):
         consequences.append(_build_assistant_auto_staged_plan(step_mod=env.step_mod, plan=plan, config=env.config))
-    # A language fence runs as its own plan. Carry a completed failure's
+    # A language fence runs as its own plan. Carry a recoverable failure's
     # stop boundary across the later candidates in the same assistant turn.
     return bool(
         plan_call.following_candidates
         and failed_index is not None
-        and _is_completed_shell_result(results[failed_index])
-        and results[failed_index]["payload"]["exit_code"] != 0
         and not authored_plan[failed_index].get("continue_on_error")
+        and (
+            (feeds_back_tool_errors() and not authorization_denied)
+            or (_is_completed_shell_result(results[failed_index]) and results[failed_index]["payload"]["exit_code"] != 0)
+        )
     )
 
 
@@ -1197,6 +1197,13 @@ def _append_plan_recovery_consequence(
         if _is_completed_shell_result(failed_result):
             if failed_result["payload"]["exit_code"] != 0:
                 failed_result["_completed_command_failure"] = True
+            return False
+        if (
+            feeds_back_tool_errors()
+            and failed_result.get("origin_role") == "assistant"
+            and (failed_result.get("payload") or {}).get("failure_kind") != "authorization"
+        ):
+            failed_result["_completed_command_failure"] = True
             return False
         source = extract_plan_source(frontier_content, plan=plan, isolate_flow=True)
         if source is not None:
@@ -1686,16 +1693,14 @@ def run_step(  # noqa: PLR0913
         config=config,
     )
     if callable_near_miss_error and not callable_intent_present:
-        consequences = [
-            make_result_node(
-                callable_near_miss_error,
-                origin_role=handoff.frontier["role"] if isinstance(handoff.frontier, dict) else "user",
-                origin_kind="tool_call",
-            )
-        ]
         consequences = _decorate_result_telemetry(
             new_from_transcript=handoff_new,
-            consequences=consequences,
+            consequences=[
+                _make_assistant_tool_error_node(
+                    callable_near_miss_error,
+                    origin_role=handoff.frontier["role"] if isinstance(handoff.frontier, dict) else "user",
+                )
+            ],
             frontier=handoff.frontier,
             working=handoff.working_for_frontier,
             events=durable_events,
@@ -1736,16 +1741,9 @@ def run_step(  # noqa: PLR0913
         )
         raise RuntimeError("callable frontier produced no consequences")
     consequences = _decorate_result_telemetry(
-        new_from_transcript=handoff_new,
-        consequences=consequences,
-        frontier=handoff.frontier,
-        working=handoff.working_for_frontier,
-        events=durable_events,
-        config=config,
+        new_from_transcript=handoff_new, consequences=consequences, frontier=handoff.frontier,
+        working=handoff.working_for_frontier, events=durable_events, config=config,
     )
-    if should_return_early:
-        return handoff_new + consequences, consequences
-
     return handoff_new + consequences, consequences
 
 

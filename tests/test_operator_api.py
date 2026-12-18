@@ -224,32 +224,273 @@ def test_bounded_bash_exec_preserves_non_recoverable_and_continued_boundaries(tm
     assert auth_outcome.error.kind == "authorization"
     assert auth_outcome.error.recoverable is False
 
+    read_requests: list[list[dict]] = []
     read_outcome = step_bounded(
         max_turns=2,
         offline=True,
         session_text='## TOAS:ASSISTANT\n\n```json exec\n{"tool_name":"read_file","args":{"path":"missing.txt"}}\n```\n',
-        generate=lambda _m: pytest.fail("non-shell tool error must not invoke model"),
+        generate=lambda messages: (
+            read_requests.append(messages),
+            {"role": "assistant", "content": "Recovered from missing file."},
+        )[1],
     )
-    assert read_outcome.stop_reason == "error"
-    assert isinstance(read_outcome.error, StepError)
-    assert read_outcome.error.kind == "tool_error"
-    assert read_outcome.error.recoverable is False
+    assert read_outcome.stop_reason == "quiescent"
+    assert read_outcome.error is None
+    assert "Retry failed operation" not in (read_outcome.rendered_text or "")
+    assert len(read_requests) == 1
+    assert "[ERROR] read_file:" in read_requests[0][-1]["content"]
 
-    continued_outcome = step_bounded(
-        max_turns=2,
-        offline=True,
-        session_text=(
+    for continued_session in (
+        (
             "## TOAS:ASSISTANT\n\n"
             "```bash exec continue_on_error=true\nls absent-continued-fixture\n```\n\n"
             '```json exec\n{"tool_name":"echo","args":{"text":"continued-suffix"}}\n```\n'
         ),
-        generate=lambda _m: pytest.fail("multi-fence continue_on_error=true remains non-recoverable"),
+        (
+            "## TOAS:ASSISTANT\n\n"
+            "```yaml\n"
+            "- tool_name: read_file\n"
+            "  continue_on_error: true\n"
+            "  args: {path: missing.txt}\n"
+            "- tool_name: echo\n"
+            "  args: {text: continued-suffix}\n"
+            "```\n"
+        ),
+    ):
+        continued_outcome = step_bounded(
+            max_turns=2,
+            offline=True,
+            session_text=continued_session,
+            generate=lambda _m: pytest.fail("multi-fence continue_on_error=true remains non-recoverable"),
+        )
+        assert continued_outcome.stop_reason == "error"
+        assert isinstance(continued_outcome.error, StepError)
+        assert continued_outcome.error.kind == "tool_error"
+        assert continued_outcome.error.recoverable is False
+        assert "continued-suffix" in (continued_outcome.rendered_text or "")
+
+
+@pytest.mark.parametrize(
+    ("tool_case", "expected_error_prefix"),
+    [
+        (
+            "- tool_name: read_file\n  args: {path: missing.txt}\n",
+            "[ERROR] read_file:",
+        ),
+        (
+            "- tool_name: replace_block\n  args:\n    path: target.txt\n    search_block: \"hello\\nline_two\"\n    replacement_block: 'updated'\n    match_mode: strict\n",
+            "[ERROR] replace_block:",
+        ),
+        (
+            "- tool_name: apply_patch\n  args:\n    atomic: false\n    patch: |\n      *** Begin Patch\n      *** Update File: target.txt\n      @@\n      -    hello\n      +    hello_patched\n      *** Update File: target.txt\n      @@\n      -definitely_missing_hunk\n      +nope\n      *** End Patch\n",
+            "[ERROR] apply_patch:",
+        ),
+        (
+            "- tool_name: write_file\n  args:\n    path: target.txt\n    content: 'overwrite without force'\n",
+            "[ERROR] write_file:",
+        ),
+        (
+            "- tool_name: search\n  args: {query: '(', regex: true}\n",
+            "[ERROR] search:",
+        ),
+        (
+            "- tool_name: find\n  args: {path: missing_dir}\n",
+            "[ERROR] find:",
+        ),
+        (
+            "- tool_name: python_script\n  args: {script: 'import sys; print(\"py_err\", file=sys.stderr); sys.exit(2)'}\n",
+            "[ERROR] python_script:",
+        ),
+        (
+            "- tool_name: powershell_script\n  args: {script: 'Write-Output 1', runtime: ['definitely-missing-pwsh-xyz']}\n",
+            "[ERROR] powershell_script:",
+        ),
+        (
+            "- tool_name: interpreter_script\n  args: {language: custom, runtime: ['definitely-missing-interp-xyz'], script: '1'}\n",
+            "[ERROR] interpreter_script:",
+        ),
+        (
+            "- tool_name: unknown_tool_xyz\n  args: {}\n",
+            "[ERROR] unknown_tool_xyz:",
+        ),
+        (
+            "- tool_name: read_file\n  args: {}\n",
+            "[ERROR] read_file:",
+        ),
+        (
+            "- tool_name: exec\n  args: {argv: ['definitely_missing_exe_xyz']}\n",
+            "[ERROR] exec:",
+        ),
+    ],
+    ids=[
+        "read_file",
+        "replace_block",
+        "apply_patch_partial",
+        "write_file",
+        "search",
+        "find",
+        "python_script",
+        "powershell_script",
+        "interpreter_script",
+        "unknown_tool",
+        "validation_missing_arg",
+        "exec_launch_failure",
+    ],
+)
+def test_bounded_offline_recovers_all_non_shell_and_launch_tool_errors(tmp_path, monkeypatch, tool_case, expected_error_prefix):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "config.toml").write_text('[shell]\nallowed = ["definitely_missing_exe_xyz"]\n', encoding="utf-8")
+    (tmp_path / "target.txt").write_text("    hello\n    line_two\n", encoding="utf-8")
+
+    operations = (
+        "- tool_name: echo\n  args: {text: completed-prefix}\n"
+        + tool_case
+        + "- tool_name: echo\n  args: {text: later-operation}\n"
     )
-    assert continued_outcome.stop_reason == "error"
-    assert isinstance(continued_outcome.error, StepError)
-    assert continued_outcome.error.kind == "tool_error"
-    assert continued_outcome.error.recoverable is False
-    assert "continued-suffix" in continued_outcome.rendered_text
+    transcript = f"## TOAS:ASSISTANT\n\n```yaml\n{operations}```\n"
+    requests: list[list[dict]] = []
+
+    def generate(messages):
+        requests.append(messages)
+        return {"role": "assistant", "content": "Self-corrected from tool error."}
+
+    outcome = step_bounded(max_turns=2, offline=True, session_text=transcript, generate=generate)
+    assert outcome.stop_reason == "quiescent"
+    assert outcome.turns_executed == 2
+    assert outcome.error is None
+    assert "Retry failed operation" not in (outcome.rendered_text or "")
+    assert "## TOAS:USER\n\n/heal " not in (outcome.rendered_text or "")
+    assert "later-operation" not in (outcome.rendered_text or "")
+    assert len(requests) == 1
+    feedback = "\n".join(msg["content"] for msg in requests[0] if msg["role"] == "user")
+    assert "completed-prefix" in feedback
+    assert expected_error_prefix in feedback
+    assert feedback.index("completed-prefix") < feedback.index(expected_error_prefix)
+    assert "later-operation" not in feedback
+
+    records = [json.loads(line) for line in (workspace / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    results = [record["payload"] for record in records if record.get("kind") == "tool_result"]
+    assert [result["ok"] for result in results] == [True, False]
+
+
+def test_bounded_multi_fence_non_shell_failure_stops_later_fences_and_feeds_back(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / ".toas").mkdir()
+    transcript = (
+        "## TOAS:ASSISTANT\n\n"
+        '```json exec\n{"tool_name":"echo","args":{"text":"fence-prefix"}}\n```\n\n'
+        '```json exec\n{"tool_name":"read_file","args":{"path":"missing.txt"}}\n```\n\n'
+        '```json exec\n{"tool_name":"echo","args":{"text":"fence-later"}}\n```\n'
+    )
+    requests: list[list[dict]] = []
+
+    outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text=transcript,
+        generate=lambda msgs: (requests.append(msgs), {"role": "assistant", "content": "Handled fence failure."})[1],
+    )
+    assert outcome.stop_reason == "quiescent"
+    assert outcome.turns_executed == 2
+    assert "fence-later" not in (outcome.rendered_text or "")
+    assert "Retry failed operation" not in (outcome.rendered_text or "")
+    assert len(requests) == 1
+    feedback = "\n".join(msg["content"] for msg in requests[0] if msg["role"] == "user")
+    assert "fence-prefix" in feedback
+    assert "[ERROR] read_file:" in feedback
+    assert feedback.index("fence-prefix") < feedback.index("[ERROR] read_file:")
+
+
+@pytest.mark.parametrize(
+    ("mode", "offline", "max_turns", "expect_recover", "expect_retry_staged"),
+    [
+        (None, True, 2, True, False),
+        ("enabled", False, 2, True, False),
+        (None, False, 2, False, True),
+        ("disabled", True, 2, False, True),
+        ("enabled", False, 1, False, True),
+        (None, False, 1, False, True),
+    ],
+)
+def test_non_shell_recovery_config_and_interactive_single_step_matrix(
+    tmp_path, monkeypatch, mode, offline, max_turns, expect_recover, expect_retry_staged
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    if mode is not None:
+        (workspace / "config.toml").write_text(f'[runtime]\ncommand_error_recovery = "{mode}"\n', encoding="utf-8")
+    transcript = "## TOAS:ASSISTANT\n\n```yaml\n- tool_name: read_file\n  args: {path: absent.txt}\n```\n"
+    requests: list[list[dict]] = []
+
+    outcome = step_bounded(
+        max_turns=max_turns,
+        offline=offline,
+        session_text=transcript,
+        generate=lambda msgs: (requests.append(msgs), {"role": "assistant", "content": "Recovered."})[1],
+    )
+    assert outcome.stop_reason == ("quiescent" if expect_recover else "error")
+    assert len(requests) == int(expect_recover)
+    assert ("Retry failed operation" in (outcome.rendered_text or "")) is expect_retry_staged
+
+
+def test_user_authored_non_shell_tool_failure_remains_non_recoverable_offline(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / ".toas").mkdir()
+    outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text="## TOAS:USER\n\n```yaml\n- tool_name: read_file\n  args: {path: absent.txt}\n```\n",
+        generate=lambda _m: pytest.fail("user-authored tool error must not invoke model"),
+    )
+    assert outcome.stop_reason == "error"
+    assert isinstance(outcome.error, StepError)
+    assert outcome.error.kind == "tool_error"
+    assert outcome.error.recoverable is False
+
+
+def test_bounded_offline_multiline_error_recovery_preserves_subsequent_assistant_turns(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / ".toas").mkdir()
+    target = tmp_path / "target.py"
+    target.write_text("    def f():\n        return 1\n", encoding="utf-8")
+    transcript = (
+        "## TOAS:USER\n\nUpdate target.py.\n\n"
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: replace_block\n"
+        "  args:\n    path: target.py\n    search_block: \"def f():\\n    return 1\"\n"
+        "    replacement_block: \"def f():\\n    return 2\"\n    match_mode: strict\n"
+        "```\n"
+    )
+    replies = [
+        {
+            "role": "assistant",
+            "content": (
+                "```yaml\n- tool_name: replace_block\n  args:\n    path: target.py\n"
+                "    search_block: \"    def f():\\n        return 1\"\n"
+                "    replacement_block: \"    def f():\\n        return 2\"\n"
+                "    ensure_trailing_newline: false\n```"
+            ),
+        },
+        {"role": "assistant", "content": "Updated target.py to return 2."},
+    ]
+    outcome = step_bounded(
+        max_turns=4,
+        offline=True,
+        session_text=transcript,
+        generate=lambda _m: replies.pop(0),
+    )
+    assert outcome.stop_reason == "quiescent"
+    assert outcome.turns_executed == 4
+    assert outcome.error is None
+    assert target.read_text(encoding="utf-8") == "    def f():\n        return 2\n"
 
 
 @pytest.mark.parametrize("max_turns", [None, 1, 2])

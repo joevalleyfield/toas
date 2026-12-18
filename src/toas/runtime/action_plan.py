@@ -74,7 +74,11 @@ class ActionPlan:
         toolset: str | None = None,
         language_fence: bool = False,
     ) -> ActionPlan:
-        controls = (*SPILL_CONTROLS, *_FENCE_OUTPUT_CONTROLS) if language_fence else SPILL_CONTROLS
+        controls = (
+            (*SPILL_CONTROLS, "continue_on_error", *_FENCE_OUTPUT_CONTROLS)
+            if language_fence
+            else (*SPILL_CONTROLS, "continue_on_error")
+        )
         requests = tuple(
             ToolRequest(
                 capability=str(request["tool_name"]),

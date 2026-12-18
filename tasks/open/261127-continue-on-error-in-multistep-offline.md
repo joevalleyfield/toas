@@ -138,6 +138,43 @@ CLI runs (`toas step 4 --offline` and `toas offline run --max-turns 4`) against
 a loopback responder, and full `./scripts/check.sh` (100.00% statement coverage,
 `ruff`, `mypy`, workboard invariants, and `scripts/check_metrics.py`).
 
+## Broad Layer-2 tool-error recovery
+
+Expanded Layer-2 model-recoverable failure feedback in offline/bounded runs
+under `runtime.command_error_recovery` (`"offline"` default and `"enabled"`)
+beyond shell nonzero exits to all model-recoverable assistant tool failures:
+
+- **Recovery scope (`step_options.py`, `operator_api.py`, `cli_session_commands.py`, `step_runtime.py`)**:
+  `bounded_turn_feedback` and `resolve_command_error_recovery_state` activate
+  `tool_error_feedback_scope` for offline runs and `"enabled"` bounded runs while
+  leaving interactive single-step retry staging (`toas step`, `offline=False`)
+  unchanged. When active, `_append_plan_recovery_consequence` skips staging
+  `"Retry failed operation"` and marks assistant non-authorization failures
+  (including `read_file`, `replace_block`, partial `apply_patch`, `write_file`,
+  `search`, `find`, `python_script`, `powershell_script`, `interpreter_script`,
+  shell launch failures, unknown tools, validation errors, assistant malformed
+  YAML near-misses, and unsupported executable fences) for model feedback;
+  `_handle_plan_frontier` suppresses `/heal` frontier staging and stops
+  subsequent `following_candidates` on uncontinued failures.
+- **Boundary & rendering fixes (`execution.py`, `action_plan.py`, `rendering.py`)**:
+  `ExecutableGrantDenied` classifies as `failure_kind="authorization"` even when
+  `pause_on_grant_denial=False` so policy denials remain Layer-3 halts;
+  `ActionPlan.from_normalized_plan` preserves `continue_on_error`; and
+  `render_default_error` / `render_default_success` separate header lines from
+  fenced blocks with `\n` so multiline `[ERROR]` results no longer mis-open
+  fences across subsequent `## TOAS:ASSISTANT` turns in `parse_transcript`.
+- **Docs & tests**: Updated `src/toas/assets/help/config.yaml`,
+  `src/toas/cli_usage.py`, and `README.md`; replaced `read_file`
+  `recoverable=False` assertions in `tests/test_bounded_step.py` and
+  `tests/test_operator_api.py`; and added coverage across all tool failure
+  classes, multi-op/multi-fence boundaries, config/interactive matrices,
+  multiline error round-trips, `run_offline`, and `ExecutableGrantDenied`.
+
+Verified with full `./scripts/check.sh` (100.00% statement coverage, `ruff`,
+`mypy`, acceptance tests, workboard invariants, timing ratchet, and
+`scripts/check_metrics.py`) plus fresh-process `toas step 4 --offline` and
+`toas offline run --max-turns 4` CLI runs against a loopback responder.
+
 ## Original Behavior
 
 In the bounded multi-step loop (`operator_api.step_bounded`), an error ends

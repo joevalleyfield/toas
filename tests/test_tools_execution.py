@@ -554,6 +554,23 @@ def test_execute_plan_calls_attaches_call_warnings_to_result():
     ]
 
 
+def test_execute_plan_calls_classifies_executable_grant_denied_without_pause():
+    from toas.runtime.executable_grants import ExecutableGrantDecision, ExecutableGrantDenied
+
+    def _deny(_call):
+        raise ExecutableGrantDenied(
+            "python_script",
+            ["python", "x.py"],
+            ExecutableGrantDecision(allowed=False, source="default", prefix="python"),
+        )
+
+    result = execute_plan_calls([{"tool_name": "python_script", "args": {}}], execute_call=_deny)[0]
+    assert result["ok"] is False
+    assert result["failure_kind"] == "authorization"
+    assert result["outcome"] == "blocked"
+    assert "grant_denial" not in result
+
+
 
 
 
