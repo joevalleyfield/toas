@@ -143,7 +143,11 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
+- **[T261219-code-fences-prompt-sections-default]** Reflect Effective `shell.assistant_sections` Default in `code-fences` Prompt
 - **[T261219-practitioner-narrative-guides]** Practitioner narrative guides
+- **[T261219-unify-kind-file-fence-headers]** Unify `kind=file` Fence Header Rendering Across `read_file`, `$ cat`, and `xtrace`
+- **[T261219-xml-tool-call-bash-exec-repair]** Repair/Normalize Malformed `<tool_call><function=bash exec>` Misfires
+- **[T261219-xtrace-pipeline-attribution]** Preserve Pipeline Context in `sections=xtrace` Output Headings
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
