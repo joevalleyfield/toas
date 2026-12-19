@@ -2125,7 +2125,12 @@ def test_gemini_rest_json_chunk_error(monkeypatch):
 def test_gemini_rest_finish_reason_and_errors(monkeypatch):
     from urllib import request
 
-    from toas.llm import GeminiRESTDriver, PermanentGenerationError, Settings
+    from toas.llm import (
+        GeminiRESTDriver,
+        PermanentGenerationError,
+        Settings,
+        TransientGenerationError,
+    )
     
     # 1. Blocked finishReason
     response_payload = {
@@ -2142,7 +2147,27 @@ def test_gemini_rest_finish_reason_and_errors(monkeypatch):
     monkeypatch.setattr(request, "urlopen", lambda req: MockResponse())
     driver = GeminiRESTDriver()
     settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled", llm_model="gemini-1.5-flash")
-    with pytest.raises(PermanentGenerationError, match="Gemini generation stopped: SAFETY"):
+    with pytest.raises(PermanentGenerationError, match="Gemini generation stopped: SAFETY$"):
+        driver.call([{"role": "user", "content": "hi"}], settings=settings)
+
+    # 1b. Transient function-call finishReasons preserve finishMessage when present
+    response_payload = {
+        "candidates": [{
+            "content": {"parts": []},
+            "finishReason": "MALFORMED_FUNCTION_CALL",
+            "finishMessage": "  Malformed function call: call:default_api:read_file{}  ",
+        }]
+    }
+    with pytest.raises(
+        TransientGenerationError,
+        match=r"Gemini generation stopped: MALFORMED_FUNCTION_CALL: Malformed function call: call:default_api:read_file\{\}$",
+    ):
+        driver.call([{"role": "user", "content": "hi"}], settings=settings)
+
+    response_payload = {
+        "candidates": [{"content": {"parts": []}, "finishReason": "UNEXPECTED_TOOL_CALL", "finishMessage": "   "}]
+    }
+    with pytest.raises(TransientGenerationError, match="Gemini generation stopped: UNEXPECTED_TOOL_CALL$"):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
     # 2. Payload error response
@@ -2203,7 +2228,12 @@ def test_gemini_rest_tool_calls(monkeypatch):
 def test_gemini_rest_streaming_errors_inside_stream(monkeypatch):
     from urllib import request
 
-    from toas.llm import GeminiRESTDriver, PermanentGenerationError, Settings
+    from toas.llm import (
+        GeminiRESTDriver,
+        PermanentGenerationError,
+        Settings,
+        TransientGenerationError,
+    )
     
     # 1. Error block inside data chunk
     class MockResponse1:
@@ -2230,7 +2260,30 @@ def test_gemini_rest_streaming_errors_inside_stream(monkeypatch):
             pass
 
     monkeypatch.setattr(request, "urlopen", lambda req: MockResponse2())
-    with pytest.raises(PermanentGenerationError, match="Gemini generation stopped: RECITATION"):
+    with pytest.raises(PermanentGenerationError, match="Gemini generation stopped: RECITATION$"):
+        driver.call([{"role": "user", "content": "hi"}], settings=settings)
+
+    # 3. Transient MALFORMED_FUNCTION_CALL inside stream candidate preserves finishMessage
+    class MockResponse3:
+        def __iter__(self):
+            payload = {
+                "candidates": [{
+                    "content": {"parts": []},
+                    "finishReason": "MALFORMED_FUNCTION_CALL",
+                    "finishMessage": "Malformed function call: call:default_api:bash{}",
+                }]
+            }
+            return iter([f"data: {json.dumps(payload)}\n".encode()])
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+    monkeypatch.setattr(request, "urlopen", lambda req: MockResponse3())
+    with pytest.raises(
+        TransientGenerationError,
+        match=r"Gemini generation stopped: MALFORMED_FUNCTION_CALL: Malformed function call: call:default_api:bash\{\}$",
+    ):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
 

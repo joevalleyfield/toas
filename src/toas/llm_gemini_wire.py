@@ -5,6 +5,20 @@ import json
 import time
 from typing import Any
 
+_NORMAL_FINISH_REASONS = frozenset({"STOP", "MAX_TOKENS"})
+_TRANSIENT_FINISH_REASONS = frozenset({"MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL"})
+
+
+def classify_gemini_finish_error(candidate: dict[str, Any]) -> tuple[bool, str] | None:
+    finish_reason = candidate.get("finishReason")
+    if not finish_reason or finish_reason in _NORMAL_FINISH_REASONS:
+        return None
+    detail = f"Gemini generation stopped: {finish_reason}"
+    finish_message = candidate.get("finishMessage")
+    if isinstance(finish_message, str) and finish_message.strip():
+        detail = f"{detail}: {finish_message.strip()}"
+    return finish_reason in _TRANSIENT_FINISH_REASONS, detail
+
 
 def extract_gemini_model_version(payload: dict[str, Any], fallback: str | None = None) -> str | None:
     raw = payload.get("modelVersion")

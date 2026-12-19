@@ -1301,11 +1301,7 @@ class GeminiRESTDriver:
                             continue
 
                         candidate = candidates[0]
-
-                        # Check finishReason
-                        finish_reason = candidate.get("finishReason")
-                        if finish_reason and finish_reason not in {"STOP", "MAX_TOKENS", None}:
-                            raise PermanentGenerationError(f"Gemini generation stopped: {finish_reason}")
+                        self._raise_for_finish_reason(candidate)
 
                         content_obj = candidate.get("content", {})
                         parts = content_obj.get("parts", [])
@@ -1390,9 +1386,7 @@ class GeminiRESTDriver:
                     raise PermanentGenerationError("Gemini response has no candidates")
 
                 candidate = candidates[0]
-                finish_reason = candidate.get("finishReason")
-                if finish_reason and finish_reason not in {"STOP", "MAX_TOKENS", None}:
-                    raise PermanentGenerationError(f"Gemini generation stopped: {finish_reason}")
+                self._raise_for_finish_reason(candidate)
 
                 content_obj = candidate.get("content", {})
                 parts = content_obj.get("parts", [])
@@ -1431,6 +1425,11 @@ class GeminiRESTDriver:
                 raise TransientGenerationError(str(exc)) from exc
 
     _convert_openai_to_gemini = staticmethod(llm_gemini_wire.convert_openai_to_gemini)
+
+    def _raise_for_finish_reason(self, candidate: dict[str, Any]) -> None:
+        if failure := llm_gemini_wire.classify_gemini_finish_error(candidate):
+            is_transient, detail = failure
+            raise (TransientGenerationError if is_transient else PermanentGenerationError)(detail)
 
     def _handle_http_error(self, exc: error.HTTPError) -> NoReturn:
         try:

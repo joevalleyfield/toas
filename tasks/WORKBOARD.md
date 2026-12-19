@@ -151,6 +151,7 @@ Neither dated vote is a literal current queue.
 - **[T261219-compound-file-slice-reader-enrichment-for-xtrace-pipelines]** Compound file-slice reader enrichment for xtrace pipelines
 - **[T261219-configurable-outer-fence-visibility-for-silent-xtrace-commands]** Configurable outer-fence visibility for silent xtrace commands
 - **[T261219-practitioner-narrative-guides]** Practitioner narrative guides
+- **[T261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient]** Surface Gemini finishMessage and classify malformed function calls as transient
 - **[T261219-unify-kind-file-fence-headers]** Unify `kind=file` Fence Header Rendering Across `read_file`, `$ cat`, and `xtrace`
 <!-- WORKBOARD:NOW:END -->
 
