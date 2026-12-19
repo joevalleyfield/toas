@@ -32,6 +32,31 @@ Observed twice on 2026-12-19 in `../transcript-tree/.toas/session-261219-1706-pi
 
 ## Evidence
 
+### Additional `MALFORMED_FUNCTION_CALL` captures (2026-12-19)
+
+1. `run d5c4f3d2dbed` (event 422, `error_class: "transient"`): repeated the self-correction pattern inside the native call token:
+
+````text
+Gemini generation stopped: MALFORMED_FUNCTION_CALL: Malformed function call: call:bash exec
+cat README.md
+rg -n "noise_rules|rules|init|scan" tests/test_transcript_tree.py | head -n 40
+```
+Wait — remember to emit normal markdown code fences, not `<tool_call>` syntax. Let's emit a proper `bash exec` fence. ```bash exec
+cat README.md
+rg -n "def test_" tests/test_transcript_tree.py
+```
+````
+
+2. `run 20d40f77f226` (event 430, post-reload onto `srtxoppq` with `toolConfig: NONE`, `error_class: "transient"`):
+
+```text
+Gemini generation stopped: MALFORMED_FUNCTION_CALL: Malformed function call: call:default_api:shell_script{command:``}
+```
+
+Key takeaways from these captures:
+- `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` does **not** mask `<|call|>` at decode time on `gemini-4-helium`.
+- `finishMessage` recovery can only salvage self-corrected fence captures (`e737227afd2c`, `d5c4f3d2dbed`), not empty stubs (`20d40f77f226`), though salvaging self-corrected fences avoids paying for a second input read when a valid fence is already present.
+
 ### Empty completion under `toolConfig: NONE` (2026-12-19)
 
 In `../transcript-tree/.toas/events.jsonl` (`run 011811d734f5`), after enabling `toolConfig: NONE`, `gemini-4-helium` ran for 12s with `thinking=on` and returned empty answer content without `tool_calls`. Because `GeminiRESTDriver` lacked an empty-content guard, `_reconcile_typed_completion` raised `RuntimeError: stream invariant violated: typed generation completion has no answer content` before any `llm_call` audit entry was recorded.
