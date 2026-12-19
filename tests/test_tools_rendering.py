@@ -317,6 +317,12 @@ def test_shape_result_content_read_and_search_success():
         "```"
     )
 
+    python_range = shape_result_content({
+        "tool_name": "read_file", "ok": True, "summary": "a.py:2-3",
+        "path": "a.py", "content": "beta\ngamma\n",
+    })
+    assert '```python toas-output kind=file source=workspace potency=inert path=a.py:2-3' in python_range
+
     search_with_content = shape_result_content(
         {
             "tool_name": "search",

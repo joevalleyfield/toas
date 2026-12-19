@@ -53,12 +53,14 @@ class PipelineSpec:
     start_line: int
     end_line: int
     stages: tuple[PipelineStage, ...]
+    ordinary_pipe: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "start_line": self.start_line,
             "end_line": self.end_line,
             "stages": [stage.to_dict() for stage in self.stages],
+            "ordinary_pipe": self.ordinary_pipe,
         }
 
     @classmethod
@@ -67,6 +69,7 @@ class PipelineSpec:
             start_line=int(raw["start_line"]),
             end_line=int(raw["end_line"]),
             stages=tuple(PipelineStage.from_dict(item) for item in raw["stages"]),
+            ordinary_pipe=bool(raw.get("ordinary_pipe")),
         )
 
 
@@ -223,7 +226,7 @@ def _build_stage(raw_tokens: list[_Tok]) -> PipelineStage | None:
     )
 
 
-def _flush_pipeline(raw_stages: list[list[_Tok]], out: list[PipelineSpec]) -> None:
+def _flush_pipeline(raw_stages: list[list[_Tok]], out: list[PipelineSpec], ordinary_pipe: bool) -> None:
     if len(raw_stages) < 2:
         tokens = [tok for tok in raw_stages[0] if tok.text != "\n"]
         while tokens and tokens[0].text in _PREFIX_KEYWORDS:
@@ -233,7 +236,7 @@ def _flush_pipeline(raw_stages: list[list[_Tok]], out: list[PipelineSpec]) -> No
         return
     stages = tuple(stage for raw in raw_stages if (stage := _build_stage(raw)) is not None)
     if len(stages) >= 2:
-        out.append(PipelineSpec(stages[0].start_line, stages[-1].end_line, stages))
+        out.append(PipelineSpec(stages[0].start_line, stages[-1].end_line, stages, ordinary_pipe))
 
 
 def _update_nesting(tok: _Tok, prev_text: str | None, state: list[int], kw_stack: list[str]) -> None:
@@ -256,11 +259,13 @@ def _extract_from_tokens(tokens: list[_Tok], out: list[PipelineSpec]) -> None:
     depth = [0, 0]  # [paren_depth, brace_depth]
     kw_stack: list[str] = []
     expect_stage = False
+    ordinary_pipe = True
     prev_text: str | None = "\n"
 
     for tok in tokens:
         if depth == [0, 0] and not kw_stack:
             if tok.text in {"|", "|&"}:
+                ordinary_pipe = ordinary_pipe and tok.text == "|"
                 stages.append([])
                 expect_stage = True
                 prev_text = tok.text
@@ -268,15 +273,16 @@ def _extract_from_tokens(tokens: list[_Tok], out: list[PipelineSpec]) -> None:
             if tok.text == "\n" and expect_stage:
                 continue
             if tok.text in _STATEMENT_BREAKS:
-                _flush_pipeline(stages, out)
+                _flush_pipeline(stages, out, ordinary_pipe)
                 stages, expect_stage, prev_text = [[]], False, tok.text
+                ordinary_pipe = True
                 continue
         expect_stage = False
         _update_nesting(tok, prev_text, depth, kw_stack)
         stages[-1].append(tok)
         prev_text = tok.text
 
-    _flush_pipeline(stages, out)
+    _flush_pipeline(stages, out, ordinary_pipe)
 
 
 def extract_script_pipelines(script: str) -> tuple[PipelineSpec, ...]:

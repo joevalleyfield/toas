@@ -448,8 +448,8 @@ def test_xtrace_pipeline_attribution_end_to_end_and_reprojection(role, monkeypat
     assert '$ printf 2\\n1\\n3\\n | grep -v 2 | sort\n1\n3' in out or "$ printf '2\\n1\\n3\\n' | grep -v 2 | sort\n1\n3" in out
     assert '$ (echo z; echo a) | sort\na\nz' in out
     assert '$ { echo y; echo x; } | sort\nx\ny' in out
-    assert '$ cat src/a.py | head -1\ndef group_a():' in out
-    assert 'kind=file' not in out
+    assert 'kind=file source="cat src/a.py | head -1" potency=inert path=src/a.py line_start=1 line_end=1 block_id=ib_' in out
+    assert out.count('kind=file') == 1
     assert 'mkdir -p outdir |' not in out
     assert '[preceding assignment trace] TAG=ok\n$ printf' in out and '| cat\nok' in out
     assert '::toas:xtrace:' not in out
@@ -612,3 +612,46 @@ def test_xtrace_pipeline_parser_and_correlation_edges():
         pipelines=ml_pipes,
     )
     assert ml_out[0].command == 'printf a | cat'
+
+
+def test_contiguous_pipeline_reader_blocks_and_transformed_output(monkeypatch, capsys):
+    monkeypatch.setenv('TOAS_RPC_MODE', 'off')
+    Path('src').mkdir()
+    Path('src/a.py').write_text('c\nb\na\nd\n', encoding='utf-8')
+    authored = (
+        '## TOAS:USER\n```bash exec sections=xtrace\n'
+        'cd src\n'
+        'cat a.py | head\n'
+        'cat a.py | head -n 2\n'
+        'cat a.py | tail -n +3\n'
+        "cat a.py | sed -n '2,3p'\n"
+        "cat a.py | sed -n '2,$p'\n"
+        'cat a.py | sort\n'
+        'cat -n a.py | head -2\n'
+        'cat a.py | head -c 3\n'
+        'cat a.py |& head -1\n'
+        'cat a.py | head -1 < a.py\n'
+        "cat a.py | sed -n '3,2p'\n"
+        '```\n'
+    )
+    out = _step(authored, capsys)
+    blocks = re.findall(r'```python toas-output kind=file[^\n]*path=src/a.py line_start=(\d+) line_end=(\d+) block_id=(ib_[a-f0-9]+)\n([^`]+)```', out)
+    assert [(start, end, body) for start, end, _, body in blocks] == [
+        ('1', '4', 'c\nb\na\nd\n'), ('1', '2', 'c\nb\n'),
+        ('3', '4', 'a\nd\n'), ('2', '3', 'b\na\n'), ('2', '4', 'b\na\nd\n'),
+    ]
+    assert out.count('kind=file') == 5
+    assert '$ cat a.py | sort' in out
+    assert '$ cat -n a.py | head -2' in out
+    assert '$ cat a.py | head -c 3' in out
+    assert not extract_all_fence_plans(out)
+    plan = extract_all_fence_plans(out + f'\n```bash exec stdin={blocks[3][2]}\ncat\n```\n')
+    assert plan[0][0][0]['args']['input'] == 'b\na\n'
+    journal = Path('.toas/events.jsonl').read_bytes()
+    Path('src/a.py').write_text('changed after capture\n', encoding='utf-8')
+    _step(authored + '\n' + out + '\n## TOAS:USER\n\n/help\n', capsys)
+    cli.run_transcript()
+    reprojection = capsys.readouterr().out
+    assert all(block_id in reprojection for _, _, block_id, _ in blocks)
+    assert 'changed after capture' not in reprojection
+    assert Path('.toas/events.jsonl').read_bytes().startswith(journal)

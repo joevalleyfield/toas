@@ -41,3 +41,13 @@ Audit all consumers of `kind=file` fence attributes (spill previews,
 `state_step` artifact expansion, `replace search=ib_...`, `vim/syntax/toas_transcript.vim`),
 settle the canonical `kind=file` header contract, and converge `rendering.py` and
 `output_sections.py` onto one shared formatter.
+
+## Progress (2026-12-19)
+
+Ranged `read_file` rendering now selects language from the actual path, including
+Python source. Existing range-bearing path summaries and import block IDs are
+preserved. The compound reader task used the shared `render_import_block`
+formatter. Remaining work is the canonical explicit path/range contract across
+legacy `path=...:N-M`, `line_start`/`line_end`, and spill preview `lines=...`;
+retain references to IDs already emitted in transcripts and distinguish preview
+line offsets from source line bounds.

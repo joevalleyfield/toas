@@ -240,7 +240,11 @@ interpreters) accept two independent controls:
   The captured combined stream retains its original trace markers. Recognized
   file readers (`cat`, `head`, `tail`, `sed -n`) render as nested
   `kind=file` inert blocks with `path=`, `line_start=`/`line_end=` (when
-  bounded), inferred language, and `block_id=`. Explicit `::toas:section <label>`
+  bounded), inferred language, and `block_id=`. An ordinary two-stage pipeline
+  from `cat <file>` into `head` (positive line count), `tail -n +N`, or
+  `sed -n` with a contiguous line range also retains that file identity.
+  Transformations, byte slices, redirections, and `|&` remain ordinary output.
+  Explicit `::toas:section <label>`
   headers continue to work inside `xtrace` streams.
 - Persistent role defaults live at `shell.user_sections` and
   `shell.assistant_sections` (`auto | off | xtrace`, both defaulting to `auto`

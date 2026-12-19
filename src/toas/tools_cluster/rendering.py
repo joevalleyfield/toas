@@ -211,15 +211,15 @@ def render_read_file_success(
     scratch_dir: Path | None = None,
 ) -> str:
     path = str(result["path"])
-    rendered_path = str(result.get("summary") or path)
     content = str(result.get("display_content", result["content"]))
     is_scratch = Path(path).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
     spill = SpillRequest.from_result(result, bounded=is_scratch)
     with _limits_report() as seen:
         block = render_import_block(
             content=content,
-            path=rendered_path,
+            path=str(result.get("summary") or path),
             source="workspace",
+            language=infer_fence_language(path),
             line_start=result.get("line_start"),
             line_end=result.get("line_end"),
             allow_spill=allow_spill,
