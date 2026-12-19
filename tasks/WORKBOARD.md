@@ -1,20 +1,18 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-18
+> **Last Sync:** 2026-12-19
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-18
+### Current focus — 2026-12-19
 
-- **Next focus — Release review (`0.0.8.0` → next tag).** Closing
-  `261204-skill-delegated-isolated-inference` (`8cc05018`) brings the count
-  since `0.0.8.0` to `20` closed tasks, tripping the release review threshold
-  with the 3.4% design-debt gate already ready (`397.84 <= 437.97`).
-- **Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
-  Broad Layer-2 tool-error recovery landed (`189f9c7e`). Open fronts remain
-  for `continue_on_error=true` multi-failure plans and permanent
-  generation/transport failure loops.
+- **Next focus — Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
+  Broad Layer-2 recovery landed (`189f9c7e`). Verify whether a continued
+  multi-operation plan with several recoverable failures reaches the next
+  model turn with all results and no replayed side effects. Deliver the fix
+  if needed; treat permanent generation/transport failure separately unless
+  it prevents this workflow.
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
   fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
