@@ -419,19 +419,26 @@ Context assembly lens workflow:
   - compare folded vs expanded budget counters in output (`text_budget_chars`, `depth_counts`, `hidden_refs`) before deciding whether to refine lens artifacts
 
 Settled claims:
-- Step `/claim set <id> "<text>"` in a `TOAS:CONTROL` turn to pin a
-  convention for ordinary model calls on that branch. Use the same ID to
-  correct it and `/claim retire <id>` to retire it. IDs start with an ASCII
-  alphanumeric character and may also contain `.`, `_`, and `-`.
+- Step `/claim set <id> "<text>"` in a `TOAS:CONTROL` turn to pin an
+  operator-confirmed claim for ordinary model calls on that branch. Use the same
+  ID to correct it, `/claim promote <id>` to promote an active model-proposed
+  claim to `operator` authority, and `/claim retire <id>` to retire any active
+  claim. IDs start with an ASCII alphanumeric character and may also contain
+  `.`, `_`, and `-`.
+- Models can emit `model`-attributed proposals via the `claim` tool
+  (`action`: `set` or `retire`, `claim_id`, `text` for `set`). Model calls
+  always record `authority = "model"` and cannot overwrite, retire, or promote
+  `operator`-confirmed claims.
 - The journal appends each applied mutation as a `claim_delta` related to the
-  adopted control message. Branches that share that message inherit the delta,
-  and automatic journal rollover retains the active branch's deltas.
-- Ordinary generation and `toas llm-input --envelope` show the folded claims
-  after the latest user content, including tool spill previews. An input that
-  ends with a native tool result shows the claims in a following user message.
-  The core `llm-input` view and transcript remain as authored. Models can
-  discuss proposals in their response text, and only explicitly stepped
-  operator control turns can pin, correct, or retire a claim.
+  adopted control or model-call frontier message. Branches that share that
+  message inherit the delta, and automatic journal rollover retains the active
+  branch's deltas.
+- `prompt.settled_claims` (`off`, `operator` default, or `all`) governs which
+  claim tiers appear in ordinary generation and `toas llm-input --envelope`.
+  When `all` is selected, operator-confirmed claims and unconfirmed
+  model-proposed claims render in separate clearly labeled blocks after the
+  latest user content (or in a following user message after native tool
+  results). The core `llm-input` view and transcript remain as authored.
 
 LLM-input projection guardrails:
 - `toas llm-input` reflects the shared core model-visible conversation-body

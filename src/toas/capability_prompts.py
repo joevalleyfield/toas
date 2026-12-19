@@ -14,6 +14,7 @@ _CORE_TOOLS = (
     "shell_script",
     "capability_help",
     "capture_task_thread",
+    "claim",
     "skill",
 )
 _DEBUG_TOOLS = ("capability_help", "echo_block", "get_structure", "code_survey", "replace_range")
@@ -33,6 +34,7 @@ _TOOL_SUMMARIES: dict[str, str] = {
     "replace_block": "replace a block of text in a workspace file; writes obey tool_writes.newline_style",
     "apply_patch": "apply structured multi-file patches with strict context matching; add/update writes obey tool_writes.newline_style",
     "capture_task_thread": "synchronously defer side threads, cleanup, risks, or blockers to the task tracker",
+    "claim": "propose, update, or retire a model-attributed branch claim (action: set or retire)",
     "skill": "activate an agent skill on-demand to load its instructions and companion scripts",
     "activate_skill": "activate an agent skill on-demand to load its instructions and companion scripts",
     "delegate_skill": "delegate a bounded task to an isolated skill inference worker with a curated context packet",
@@ -131,6 +133,13 @@ _TOOL_SHAPE_HINTS: dict[str, str] = {
         "    evidence: \"duplicate logic in cli.py and operator_api.py\"\n"
         "    active_task_id: 677\n"
         "    scope_hint: \"micro\""
+    ),
+    "claim": (
+        "- operation: claim\n"
+        "  arguments:\n"
+        "    action: set\n"
+        "    claim_id: coordinate_order\n"
+        "    text: \"dataset_b stores (lat, lon) while dataset_a stores (lon, lat)\""
     ),
     "skill": "- operation: skill\n  arguments:\n    name: record-task",
     "activate_skill": "- operation: skill\n  arguments:\n    name: record-task",
@@ -309,43 +318,47 @@ Task Capture Policy (when using `capture_task_thread`):
     )
 
 
+_REPO_WORK_CAPABILITY_LINES: tuple[tuple[frozenset[str], tuple[str, ...]], ...] = (
+    (frozenset({"read_file"}), (
+        "- `read_file` for reading workspace files (`arguments.path`), optionally windowed by "
+        "`arguments.start_line`/`arguments.end_line`, optionally spill-bounded by "
+        "`max_lines`/`max_bytes`/`max_line_length` on the call envelope, and optionally numbered with `arguments.show_line_numbers`.",
+    )),
+    (frozenset({"search"}), ("- `search` for searching workspace text (`arguments.query`, optional `arguments.path`) when explicit structured matches/limits are needed.",)),
+    (frozenset({"find"}), ("- `find` for listing workspace files or directories (`arguments.path`, optional `arguments.pattern`, `arguments.kind`, `arguments.max_depth`, `arguments.limit`).",)),
+    (frozenset({"exec", "shell_script"}), (
+        "- `shell` for bounded workspace-local commands (`arguments.argv` list[str], not `command`).",
+        "- for fast first-pass repo discovery, prefer `$ rg ...` via user-shell shorthand before switching to structured `search`.",
+    )),
+    (frozenset({"shell_script"}), ("- `shell_script` for bounded multiline/pipeline shell text (`arguments.script`).",)),
+    (frozenset({"replace_block"}), ("- `replace_block` for targeted text replacements (`arguments.path`, `arguments.search_block`, `arguments.replacement_block`).",)),
+    (frozenset({"apply_patch"}), ("- `apply_patch` for structured multi-file edits (`arguments.patch`); strict context matching, no silent relocation on mismatch.",)),
+    (frozenset({"code_survey"}), ("- `code_survey` for ranked module/function/class size diagnostics (`arguments.path`, optional `arguments.top_n`).",)),
+    (frozenset({"write_file"}), ("- `write_file` for explicit file creation, append, or overwrite (`arguments.path`, `arguments.content`, optional `arguments.append`, optional `arguments.force`).",)),
+    (frozenset({"write_file", "replace_range", "replace_block", "apply_patch"}), (
+        "- file-writing tools honor `tool_writes.newline_style`: `auto` preserves an existing file's newline style and defaults new files to LF; `lf` and `crlf` force those styles.",
+    )),
+    (frozenset({"capture_task_thread"}), ("- `capture_task_thread` for synchronously deferring side threads, cleanup, blockers, or missing tests (`arguments.title`, `arguments.kind`).",)),
+    (frozenset({"claim"}), ("- `claim` for proposing, updating, or retiring a model-attributed branch claim (`arguments.action` `set`|`retire`, `arguments.claim_id`, `arguments.text` for `set`; never modifies operator claims).",)),
+    (frozenset({"capability_help"}), (
+        "- `capability_help` for compact on-demand tool/policy detail by topic or tool name (`arguments.topic`).",
+        "- if argument shape is uncertain before first callable action, run `capability_help` first (for example topic `shell`).",
+    )),
+)
+
+
 def render_capability_repo_work(
     *,
     profile: str = "core",
     hidden_tools: tuple[str, ...] = (),
 ) -> str:
     visible = set(_visible_tool_names(profile, hidden_tools))
-    lines: list[str] = []
-    if "read_file" in visible:
-        lines.append(
-            "- `read_file` for reading workspace files (`arguments.path`), optionally windowed by "
-            "`arguments.start_line`/`arguments.end_line`, optionally spill-bounded by "
-            "`max_lines`/`max_bytes`/`max_line_length` on the call envelope, and optionally numbered with `arguments.show_line_numbers`."
-        )
-    if "search" in visible:
-        lines.append("- `search` for searching workspace text (`arguments.query`, optional `arguments.path`) when explicit structured matches/limits are needed.")
-    if "find" in visible:
-        lines.append("- `find` for listing workspace files or directories (`arguments.path`, optional `arguments.pattern`, `arguments.kind`, `arguments.max_depth`, `arguments.limit`).")
-    if "exec" in visible or "shell_script" in visible:
-        lines.append("- `shell` for bounded workspace-local commands (`arguments.argv` list[str], not `command`).")
-        lines.append("- for fast first-pass repo discovery, prefer `$ rg ...` via user-shell shorthand before switching to structured `search`.")
-    if "shell_script" in visible:
-        lines.append("- `shell_script` for bounded multiline/pipeline shell text (`arguments.script`).")
-    if "replace_block" in visible:
-        lines.append("- `replace_block` for targeted text replacements (`arguments.path`, `arguments.search_block`, `arguments.replacement_block`).")
-    if "apply_patch" in visible:
-        lines.append("- `apply_patch` for structured multi-file edits (`arguments.patch`); strict context matching, no silent relocation on mismatch.")
-    if "code_survey" in visible:
-        lines.append("- `code_survey` for ranked module/function/class size diagnostics (`arguments.path`, optional `arguments.top_n`).")
-    if "write_file" in visible:
-        lines.append("- `write_file` for explicit file creation, append, or overwrite (`arguments.path`, `arguments.content`, optional `arguments.append`, optional `arguments.force`).")
-    if {"write_file", "replace_range", "replace_block", "apply_patch"} & visible:
-        lines.append("- file-writing tools honor `tool_writes.newline_style`: `auto` preserves an existing file's newline style and defaults new files to LF; `lf` and `crlf` force those styles.")
-    if "capture_task_thread" in visible:
-        lines.append("- `capture_task_thread` for synchronously deferring side threads, cleanup, blockers, or missing tests (`arguments.title`, `arguments.kind`).")
-    if "capability_help" in visible:
-        lines.append("- `capability_help` for compact on-demand tool/policy detail by topic or tool name (`arguments.topic`).")
-        lines.append("- if argument shape is uncertain before first callable action, run `capability_help` first (for example topic `shell`).")
+    lines = [
+        line
+        for tools_set, group in _REPO_WORK_CAPABILITY_LINES
+        if tools_set & visible
+        for line in group
+    ]
     lines.append("- transcript/history inspection through transcript projection, LLM-input projection, and history/head controls.")
     template = _load_template("repo-work_v1")
     return template.format(capability_lines="\n".join(lines))

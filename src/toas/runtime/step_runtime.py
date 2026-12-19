@@ -37,6 +37,7 @@ from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import ReconciliationDiagnostics, ReconciliationHandoff
 from .result_nodes import make_result_node, validate_result_node
+from .settled_claims import active_claim_branch
 from .step_context_runtime import apply_emitted_config_updates
 from .step_options import feeds_back_tool_errors
 from .toolset_fence_lanes import has_python_toolset_fence, render_python_toolset_calls
@@ -868,16 +869,12 @@ def _execute_frontier_consequences(
     from .shell_runtime import active_shell_runtime
 
     with (
-        active_shell_runtime(env.config.runtime.shell_runtime),
-        active_spill_policy(env.config.spill),
+        active_shell_runtime(env.config.runtime.shell_runtime), active_spill_policy(env.config.spill),
         delegation_runtime_context(operator_config=env.config, working=env.working, events=env.events),
+        active_claim_branch(working=env.working, events=env.events),
     ):
         should_return_early = _route_frontier_consequence_path(
-            env,
-            frontier=frontier,
-            consequences=consequences,
-            intents=intents,
-            preview=preview,
+            env, frontier=frontier, consequences=consequences, intents=intents, preview=preview,
         )
     diagnostic_notice = (env.config_sources or {}).get("__diagnostics__")
     if diagnostic_notice and not _has_config_diagnostic(

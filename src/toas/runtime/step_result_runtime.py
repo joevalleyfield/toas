@@ -4,9 +4,10 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..graph import append_nodes, maybe_seal_hot_journal, read_log, write_staged_recovery_record
+from ..graph import maybe_seal_hot_journal, read_log, write_staged_recovery_record
 from ..graph_journal_lock_edges import journal_write_lock
 from .policy import SHELL_DECLARATION_PREFIX, session_shell_grant_edit
+from .settled_claims import append_claim_deltas
 from .step_generation_runtime import StepCliDeps
 
 _DURABLE_SIDE_EFFECT_KEYS = {
@@ -164,11 +165,7 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
             lineage=materialized_lineage,
             frontier=frontier,
         )
-        append_nodes(str(events_path), [
-            {"kind": "claim_delta", "related_to": source_message_id, "payload": node["claim_delta"]}
-            for node in result_nodes
-            if "claim_delta" in node
-        ])
+        append_claim_deltas(events_path=events_path, source_message_id=source_message_id, result_nodes=result_nodes)
         deps.apply_result_side_effects(
             events_path=events_path,
             result_nodes=result_nodes,

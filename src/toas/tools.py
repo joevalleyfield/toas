@@ -20,6 +20,7 @@ from .runtime.executable_grants import (
     ExecutionSessionContext,
 )
 from .runtime.operator_command_registry import get_default_operator_command_registry
+from .runtime.settled_claims import run_claim_tool
 from .shell_grants import (
     normalize_shell_grants,
     segment_shell_script,
@@ -683,12 +684,7 @@ def _run_replace_block(args: dict) -> dict:
 
 
 REGISTRY = {
-    "echo": Tool(
-        name="echo",
-        required_args=("text",),
-        runner=_run_echo,
-        arg_types={"text": "str"},
-    ),
+    "echo": Tool("echo", ("text",), _run_echo, arg_types={"text": "str"}),
     "exec": Tool(
         name="exec",
         required_args=("argv",),
@@ -799,21 +795,8 @@ REGISTRY = {
             "force": "bool",
         },
     ),
-    "echo_block": Tool(
-        name="echo_block",
-        required_args=("block",),
-        runner=_run_echo_block,
-        spill_controls=True,
-        arg_types={"block": "str"},
-    ),
-    "capability_help": Tool(
-        name="capability_help",
-        required_args=(),
-        runner=_run_capability_help,
-        spill_controls=True,
-        optional_args=("topic",),
-        arg_types={"topic": "str"},
-    ),
+    "echo_block": Tool("echo_block", ("block",), _run_echo_block, spill_controls=True, arg_types={"block": "str"}),
+    "capability_help": Tool("capability_help", (), _run_capability_help, optional_args=("topic",), arg_types={"topic": "str"}, spill_controls=True),
     "procedure": Tool(
         name="procedure",
         required_args=("name",),
@@ -907,6 +890,7 @@ REGISTRY = {
             "capture_id": "str",
         },
     ),
+    "claim": Tool("claim", ("action", "claim_id"), run_claim_tool, optional_args=("text",), arg_types={"action": "str", "claim_id": "str", "text": "str"}),
     "skill": Tool(
         name="skill",
         required_args=("name",),

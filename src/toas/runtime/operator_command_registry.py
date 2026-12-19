@@ -198,7 +198,7 @@ def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
     from .source_reference_operations import handle_source_reference_commands
 
     core_descriptors = (
-        OperatorCommandDescriptor("claim", "Pin, correct, or retire an operator-confirmed claim", CLAIM_USAGE, "context", handle_claim_command),
+        OperatorCommandDescriptor("claim", "Pin, correct, promote, or retire a branch claim", CLAIM_USAGE, "context", handle_claim_command),
         OperatorCommandDescriptor("config", "Inspect or update operator configuration", _CONFIG_USAGE, "configuration", lambda args, context, step_mod: _handle_config_command(args, step_mod=step_mod, context=context), source="command.config", fenced=True, help_handler=lambda context, step_mod: step_mod.render_help_config()),
         OperatorCommandDescriptor("help", "Display session help or topic documentation", "usage: /help [topic]", "help", lambda args, context, step_mod: _handle_help_command(args, step_mod=step_mod, context=context), source="command.help", fenced=True),
         OperatorCommandDescriptor("run", "Execute selected assistant plan or operations", "usage: /run [pN|pN..|pN.oM|pN.oM..|oM|oM..]", "execution", lambda args, context, step_mod: handle_source_reference_commands("run", args, step_mod=step_mod, context=context)),

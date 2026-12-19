@@ -10,7 +10,7 @@ import yaml
 from ..assets.loader import load_packaged_asset
 
 CAPABILITY_TOPICS: dict[str, tuple[str, ...]] = {
-    "core": ("read_file", "search", "find", "replace_block", "apply_patch", "exec", "shell_script", "procedure"),
+    "core": ("read_file", "search", "find", "replace_block", "apply_patch", "exec", "shell_script", "procedure", "claim"),
     "editing": ("read_file", "search", "find", "replace_block", "apply_patch", "replace_range", "write_file"),
     "shell": ("exec", "shell_script"),
     "debug": ("capability_help", "echo_block", "get_structure", "code_survey", "replace_range"),
@@ -85,6 +85,13 @@ TOOL_EXAMPLES: dict[str, str] = {
         "    top_n: 15"
     ),
     "capability_help": '- operation: capability_help\n  arguments:\n    topic: core',
+    "claim": (
+        "- operation: claim\n"
+        "  arguments:\n"
+        "    action: set\n"
+        "    claim_id: coordinate_order\n"
+        '    text: "dataset_b stores (lat, lon) while dataset_a stores (lon, lat)"'
+    ),
     "procedure": '- operation: procedure\n  arguments:\n    name: repo_discovery_triage_v1',
 }
 
@@ -131,6 +138,7 @@ _TOOL_SUMMARIES: dict[str, str] = {
     "capability_help": "return capability/tool detail by topic or tool name",
     "procedure": "load and execute a named reusable procedure asset",
     "capture_task_thread": "synchronously defer side threads, cleanup, risks, or blockers to the task tracker",
+    "claim": "propose, update, or retire a model-attributed branch claim (action: set or retire)",
     "python_script": "run Python scripts inside the workspace",
     "powershell_script": "run PowerShell scripts inside the workspace",
     "interpreter_script": "run language scripts via configured runtime inside the workspace",
@@ -140,6 +148,10 @@ _TOOL_SUMMARIES: dict[str, str] = {
 _STATIC_TOOL_DETAILS: dict[str, tuple[str, ...]] = {
     "capability_help": (
         "  topics: core, editing, shell, debug, all, operator-commands, config, config.<topic>, or any single tool name",
+    ),
+    "claim": (
+        "  callable shape: use `arguments.action` (`set` or `retire`), `arguments.claim_id`, and `arguments.text` (required for `set`)",
+        "  authority: tool calls always record `authority=model` and cannot overwrite, retire, or promote operator-confirmed claims",
     ),
     "apply_patch": (
         "  callable shape: use `arguments.patch` with *** Begin Patch / *** End Patch envelope",

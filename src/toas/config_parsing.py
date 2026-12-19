@@ -9,6 +9,7 @@ from .shell_grants import normalize_shell_grants
 
 ADVERTISEMENT_LANES = ("text-callable", "native", "none")
 REASONING_ROUNDTRIP_MODES = ("off", "same_route")
+SETTLED_CLAIMS_MODES = ("off", "operator", "all")
 
 _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "generation.thinking_mode": ("disabled", "enabled"),
@@ -32,6 +33,7 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "prompt.mode": ("direct", "mimic"),
     "prompt.ingress": ("text-callable", "native", "none"),
     "prompt.output_profile": ("intention-tail", "plain"),
+    "prompt.settled_claims": SETTLED_CLAIMS_MODES,
     "tool_writes.newline_style": ("auto", "lf", "crlf"),
     "session.continuation_name_format": ("datetime-slug", "datetime", "date-slug", "slug"),
     "session.telemetry_decorations": ("off", "compact", "inline", "comment"),

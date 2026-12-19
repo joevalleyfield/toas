@@ -33,6 +33,7 @@ tools:
 - capability_help (args: none, optional: topic)
 - capture_task_thread (args: title, kind, optional: evidence, blocks_progress, active_task_id, scope_hint, capture_id)
   defaults: evidence="", blocks_progress=false, active_task_id=null, scope_hint="", capture_id=null
+- claim (args: action, claim_id, optional: text)
 - skill (args: name, optional: arguments)
   defaults: arguments=""
 ```

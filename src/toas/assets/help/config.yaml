@@ -132,6 +132,25 @@ topics:
           - "toas graph [--projection ...]  inspect history topology"
           - "toas transcript [anchor]  reconstruct transcript-shaped context"
           - "toas llm-input [anchor] [--envelope]  audit model-visible input"
+  - id: claims
+    aliases: [claim, settled_claims, settled-claims]
+    summary: "Branch-scoped claims pin operator-confirmed facts and model-proposed hypotheses near the frontier."
+    facets:
+      plain:
+        summary: "Operator /claim set|retire|promote commands in TOAS:CONTROL manage authoritative claims, while the model claim tool records model-attributed proposals. prompt.settled_claims controls whether off, operator (default), or all tiers enter llm-input --envelope and live generation."
+        next_actions:
+          - "/claim set <id> \"<text>\"  (in TOAS:CONTROL) pin an operator-confirmed claim"
+          - "/claim promote <id>        (in TOAS:CONTROL) promote a model claim to operator authority"
+          - "/claim retire <id>         (in TOAS:CONTROL) retire an active operator or model claim"
+          - "/config set prompt.settled_claims all"
+          - "toas llm-input --envelope"
+      config:
+        summary: "Configure which claim provenance tiers are projected after the final user or tool frontier: off, operator (default, operator-confirmed only), or all (operator-confirmed plus model-proposed unconfirmed claims)."
+        related_keys: [prompt.settled_claims]
+        next_actions:
+          - "/config values prompt.settled_claims"
+          - "/config set prompt.settled_claims all"
+          - "toas llm-input --envelope"
   - id: capabilities
     aliases: [capability, tools]
     summary: "Callable capabilities have separate identity, configuration, runtime visibility, argument shape, and operating policy."
@@ -280,3 +299,4 @@ key_descriptions:
   spill.max_preview_bytes: "Maximum byte budget for spilled preview bodies."
   spill.elide_duplicates: "Collapses consecutive repeated lines in spill previews when enabled."
   spill.profiles: "Named spill profiles from toas.toml / .toas/config.toml, including [spill.profiles.bounded] (default 500 lines / 50000 bytes) for implicitly bounded commands; unset fields fall through to the base policy."
+  prompt.settled_claims: "Controls which branch-folded claim tiers enter live model input and toas llm-input --envelope: off, operator (default, operator-confirmed claims only), or all (operator-confirmed plus model-proposed unconfirmed claims)."

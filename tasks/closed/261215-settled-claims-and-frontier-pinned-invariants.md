@@ -46,7 +46,7 @@ trailer and `state-step`:
       real multi-turn data-analysis session and record where drift still occurs.
 - [x] Stage 2 operator slice: Step explicit controls to pin, correct, and retire
       operator-confirmed claims in ordinary conversations.
-- [ ] Stage 2 model-attributed claims & projection control (operator-confirmed,
+- [x] Stage 2 model-attributed claims & projection control (operator-confirmed,
       2026-12-18): Preserve explicit claim attribution (`operator` vs `model`),
       allow models to emit `model`-attributed claims without overwriting or
       promoting `operator` claims, let the operator drop (`/claim retire`) or
@@ -112,3 +112,38 @@ that both tool results and their call IDs precede the claim block.
 The operator workflow is implemented. Durable model proposals remain contingent
 on an observed need. Successor-session handoff and structured state episodes
 have their own projection contracts and are outside this slice.
+
+## Stage 2 Model-Attributed Claims & Projection Control
+
+- **Model tool (`claim`)**: Registered in `src/toas/tools.py` and advertised in
+  core capabilities (`src/toas/capability_prompts.py`,
+  `src/toas/tools_cluster/capability_help_ops.py`,
+  `src/toas/prompts/session-start/templates/pragmatic-default_v2.golden.md`).
+  Accepts `action` (`set` | `retire`), `claim_id`, and `text` (for `set`). Tool
+  calls always record `authority = "model"`, reject explicit `authority`
+  arguments, and fail cleanly when attempting to overwrite or retire an
+  `operator`-confirmed claim or retire an absent claim.
+- **Branch-scoped anchoring & defense-in-depth**: `step_result_runtime.py`
+  persists `claim_delta` records from both `TOAS:CONTROL` `/claim` results and
+  succeeded `claim` tool results anchored to `source_message_id` (including the
+  assistant frontier message). `fold_settled_claims` folds deltas across all
+  branch message IDs (`control`, `assistant`, `user`) in lineage order and
+  enforces that `model` deltas never overwrite or retire `operator` claims.
+- **Operator controls (`/claim set`, `/claim retire`, `/claim promote`)**:
+  `handle_claim_command` in `src/toas/runtime/settled_claims.py` supports
+  promoting active `model` claims to `operator` authority (`action="promote"`),
+  retiring active `operator` or `model` claims, and reporting missing or
+  already-operator IDs cleanly without writing spurious records.
+- **Projection gate (`prompt.settled_claims`)**: Added `prompt.settled_claims`
+  (`off` | `operator` | `all`, default `operator`) to `PromptPolicy` and
+  `defaults.toml` (`PromptPolicy.__post_init__` validates choices). Both
+  `toas llm-input --envelope` and live generation share
+  `_project_invocation_messages` -> `project_settled_claims`, keeping
+  `operator` claims under `Operator-confirmed claims for this branch` and
+  unconfirmed `model` claims under a separate
+  `Model-proposed claims for this branch (unconfirmed)` block when `all` is
+  enabled.
+
+## Release Note
+
+Added durable `model`-attributed branch claims via the core `claim` tool, operator `/claim promote <id>` and `/claim retire <id>` controls, and the `prompt.settled_claims` (`off` | `operator` | `all`) projection setting governing both live model calls and `toas llm-input --envelope`.

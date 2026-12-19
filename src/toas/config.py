@@ -152,11 +152,16 @@ class PromptPolicy:
     constraints: tuple[str, ...] = ()
     ingress: str = "text-callable"
     output_profile: str = "intention-tail"
+    settled_claims: str = "operator"
+
+    def __post_init__(self) -> None:
+        if self.settled_claims not in config_parsing.SETTLED_CLAIMS_MODES:
+            raise ValueError(
+                f"prompt.settled_claims: expected {'|'.join(config_parsing.SETTLED_CLAIMS_MODES)}, got {self.settled_claims!r}"
+            )
 
 
-DEFAULT_RESTORATION_COMPACTORS: dict[str, str] = {
-    "py": 'rg -n -A3 "def |class |import" {file}',
-}
+DEFAULT_RESTORATION_COMPACTORS: dict[str, str] = {"py": 'rg -n -A3 "def |class |import" {file}'}
 
 
 @dataclass(frozen=True)
@@ -392,35 +397,19 @@ def apply_overrides(config: OperatorConfig, nested: dict) -> "OperatorConfig":
             config,
             nested,
             classes={
-                "OperatorConfig": OperatorConfig,
-                "ExtractionPolicy": ExtractionPolicy,
-                "GenerationPolicy": GenerationPolicy,
-                "TargetGenerationOverrides": TargetGenerationOverrides,
-                "TargetCatalogEntry": TargetCatalogEntry,
-                "EndpointCatalogEntry": EndpointCatalogEntry,
-                "EndpointRateLimitPolicy": EndpointRateLimitPolicy,
-                "EndpointModelObservation": EndpointModelObservation,
-                "LLMPolicy": LLMPolicy,
-                "LLMWirePolicy": LLMWirePolicy,
-                "LLMContinuationPolicy": LLMContinuationPolicy,
-                "RuntimePolicy": RuntimePolicy,
-                "HealthTimingPolicy": HealthTimingPolicy,
-                "StoragePolicy": StoragePolicy,
-                "ShellPolicy": ShellPolicy,
-                "EnvironmentPolicy": EnvironmentPolicy,
-                "EnvironmentProfile": EnvironmentProfile,
+                "OperatorConfig": OperatorConfig, "ExtractionPolicy": ExtractionPolicy, "GenerationPolicy": GenerationPolicy,
+                "TargetGenerationOverrides": TargetGenerationOverrides, "TargetCatalogEntry": TargetCatalogEntry,
+                "EndpointCatalogEntry": EndpointCatalogEntry, "EndpointRateLimitPolicy": EndpointRateLimitPolicy,
+                "EndpointModelObservation": EndpointModelObservation, "LLMPolicy": LLMPolicy, "LLMWirePolicy": LLMWirePolicy,
+                "LLMContinuationPolicy": LLMContinuationPolicy, "RuntimePolicy": RuntimePolicy,
+                "HealthTimingPolicy": HealthTimingPolicy, "StoragePolicy": StoragePolicy, "ShellPolicy": ShellPolicy,
+                "EnvironmentPolicy": EnvironmentPolicy, "EnvironmentProfile": EnvironmentProfile,
                 "RuntimeEnvironmentBinding": RuntimeEnvironmentBinding,
-                "CapabilityAdvertisementPolicy": CapabilityAdvertisementPolicy,
-                "PromptPolicy": PromptPolicy,
-                "SessionPolicy": SessionPolicy,
-                "ToolWritePolicy": ToolWritePolicy,
-                "BackendStartupPolicy": BackendStartupPolicy,
-                "BackendManagedLocalPolicy": BackendManagedLocalPolicy,
-                "BackendPolicy": BackendPolicy,
-                "DiagnosticsPolicy": DiagnosticsPolicy,
-                "SpillPolicy": SpillPolicy,
-                "SpillProfile": SpillProfile,
-                "WorkspacePolicy": WorkspacePolicy,
+                "CapabilityAdvertisementPolicy": CapabilityAdvertisementPolicy, "PromptPolicy": PromptPolicy,
+                "SessionPolicy": SessionPolicy, "ToolWritePolicy": ToolWritePolicy,
+                "BackendStartupPolicy": BackendStartupPolicy, "BackendManagedLocalPolicy": BackendManagedLocalPolicy,
+                "BackendPolicy": BackendPolicy, "DiagnosticsPolicy": DiagnosticsPolicy,
+                "SpillPolicy": SpillPolicy, "SpillProfile": SpillProfile, "WorkspacePolicy": WorkspacePolicy,
             },
         ),
     )

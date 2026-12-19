@@ -109,6 +109,7 @@ native_echo = false
 mode = "direct"
 ingress = "text-callable"
 output_profile = "intention-tail"
+settled_claims = "operator"
 
 [session]
 transcript_path = ".toas/session.md"

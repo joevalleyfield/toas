@@ -125,8 +125,11 @@ from the workspace journal. See the
 To keep a confirmed convention visible after long tool results, put
 `/claim set coordinates "A uses longitude, latitude"` in a
 `## TOAS:CONTROL` turn and step it. Use `/claim set` with the same ID to
-correct the text or `/claim retire coordinates` to remove it from the branch.
-Inspect the projected claims on a user frontier with `toas llm-input --envelope`.
+correct the text, `/claim promote <id>` to promote a model-proposed `claim`
+tool entry to operator authority, or `/claim retire coordinates` to remove it
+from the branch. Control which claim tiers enter model input with
+`prompt.settled_claims` (`off`, `operator` default, or `all`), and inspect the
+projected claims on a user frontier with `toas llm-input --envelope`.
 
 In-transcript operator commands: `/prompt <ref>` (shortcuts: `default`,
 `code-fences`, `state-swe`, `state-triage`), `/compact [--verbose]`,

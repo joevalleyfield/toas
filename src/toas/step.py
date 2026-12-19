@@ -40,6 +40,7 @@ from .runtime.result_nodes import (
     projection_lane_for_result_origin,
     validate_result_node,
 )
+from .runtime.settled_claims import CLAIM_USAGE
 from .shell_intent import (
     extract_loose_command as _extract_loose_command,
 )
@@ -102,6 +103,7 @@ SLASH_COMMANDS = [
     ("workspace", "/workspace [add|remove|reset|mode]",         "inspect or modify workspace roots and mode"),
     ("session",   "/session [show|slot <n>|name <id>|path <relative_path>]", "inspect or set transcript working-file location"),
     ("lens",      "/lens [list|packet [--folded] [--mode <manual|auto_frontier|auto_signals|auto>] [--expand <ids_csv>]|doctor|set <title> <distillation> <source_ids_csv> [use_when]|set --title <title> --source <ids_csv> [--distillation <text>] [--use-when <text>]|remove <title>|reset]", "inspect or modify durable context lens artifacts"),
+    ("claim",     CLAIM_USAGE.removeprefix("usage: "),            "pin, correct, promote, or retire a branch claim (TOAS:CONTROL only)"),
     ("prompt",    "/prompt [ref_or_prefix]",                    "browse or render prompt assets (fragments and templates; leaf renders, non-leaf lists children)"),
     ("prompts",   "/prompts [prefix]",                          "compat alias for /prompt"),
     ("endpoint",  "/endpoint [id]",                             "select endpoint intent in transcript state or list endpoints"),
@@ -307,9 +309,6 @@ def render_help_config(query: str | None = None) -> str:
 
 def render_help_topic(query: str) -> str | None:
     return _render_plain_help_asset(query)
-
-
-
 
 _RESULT_BLOCK_RE = re.compile(
     r"(?ms)^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?\n\n(.*?)(?=\n#{2,3} (?:TOAS:(?:SYSTEM|USER|ASSISTANT)|RESULT)(?:[ \t]+[^\r\n]*)?\n|\Z)"

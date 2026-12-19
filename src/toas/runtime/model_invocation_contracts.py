@@ -371,7 +371,12 @@ def _project_invocation_messages(
             provider=selected_settings.llm_provider,
         )
     packet = build_context_packet(working=working, project_messages_fn=projection, events=events, config=operator_config)
-    return project_settled_claims(shape_messages_for_packet(packet), working=working, events=events)
+    return project_settled_claims(
+        shape_messages_for_packet(packet),
+        working=working,
+        events=events,
+        mode=operator_config.prompt.settled_claims,
+    )
 
 
 def project_model_input_envelope(
