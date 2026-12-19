@@ -258,3 +258,10 @@ The release debt gate reported 491.49, a 5.91% reduction. The local routine
 gate passed with 5,038 tests, 100.00% statement coverage, and 17 acceptance
 passes. See the [release notes](../../docs/releases/0.0.7.0.md) and
 [review record](../recurring/runs/2026-12-15-release-review-weekly-tagged-lane.md).
+
+## Latest release review — 2026-12-19
+
+The review for `0.0.9.0` follows the volume tripwire (20 closures). The local
+routine gate and release debt gate passed with a 12.25% reduction. See the
+[release notes](../../docs/releases/0.0.9.0.md) and
+[review record](../recurring/runs/2026-12-19-release-review-weekly-tagged-lane.md).
