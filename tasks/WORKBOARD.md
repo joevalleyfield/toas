@@ -10,24 +10,22 @@
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
   fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
-- **Transcript walkthrough & execution recovery.** Bootstrap prompts now
-  self-delimit after their final instruction (`0f2eebcd`), so adjacent user
-  turns coalesce without placing the opening request in the intention tail.
-  Decided (cycle): prioritize `261219-xml-tool-call-bash-exec-repair` next to
-  reduce manual recovery after actual model protocol collisions; preserve
-  original model-call evidence and require explicit adoption/step before
-  execution. `261219-unify-kind-file-fence-headers` and
-  `261219-xtrace-pipeline-attribution` remain concrete follow-ons, alongside
+- **Transcript walkthrough & execution recovery.** Malformed
+  `<tool_call><function=<lang> exec ...>` recovery landed (`1dedb277`),
+  normalizing generation output while preserving raw `llm_call` text and
+  supporting `/extract` repair on existing assistant turns. Concrete next
+  follow-ons: `261219-unify-kind-file-fence-headers` and
+  `261219-xtrace-pipeline-attribution`, alongside
   `261219-practitioner-narrative-guides` and
   `260813-transcript-highlighting-design`.
-- **Next release burn-down (`0.0.9.0` -> next tag).** `PromptRenderOptions`
-  consolidation reduced design-metric debt from `397.56` to `393.70` versus the
-  next release threshold `<= 384.31` (9.39 remaining). After the walkthrough
-  recovery follow-on, or when the release tripwire requires it, pursue a bounded decomposition of `state_step.py` under the existing
-  architecture/release coordination, reducing repeated logic while preserving
-  state-mode semantics. Rolling failure memory awaits an operator trace showing
-  forgotten failures; cross-route reasoning requires a concrete route/endpoint
-  need.
+- **Next release burn-down (`0.0.9.0` -> next tag).** Design-metric debt
+  stands at `391.67` versus the next release target `<= 384.31` (7.36
+  remaining). Next or when the release tripwire triggers, pursue a bounded
+  decomposition of `state_step.py` (or `graph.py` / `llm.py`) under the
+  existing architecture/release coordination, collapsing repeated logic while
+  preserving state-mode semantics. Rolling failure memory awaits an operator
+  trace showing forgotten failures; cross-route reasoning requires a concrete
+  route/endpoint need.
 
 ### Queue reading
 
