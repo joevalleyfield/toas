@@ -12,6 +12,9 @@ from .async_activity_store_api import _RUNS, AsyncRun
 from .async_activity_store_impl import _RUNS_LOCK, _TERMINAL_RUN_STATUSES
 
 _ACTIVE_SHELL_RUN: ContextVar[AsyncRun | None] = ContextVar("TOAS_ACTIVE_SHELL_RUN", default=None)
+_ACTIVE_EXECUTION_LIMIT: ContextVar[tuple[Callable[[], float | None], Callable[[], bool]] | None] = ContextVar(
+    "TOAS_ACTIVE_EXECUTION_LIMIT", default=None
+)
 _WAIT_POLL_SLICE_S = 0.05
 
 
@@ -101,17 +104,48 @@ def active_shell_run(run: AsyncRun | None) -> Iterator[None]:
         _ACTIVE_SHELL_RUN.reset(token)
 
 
+@contextmanager
+def active_execution_limit(
+    *,
+    remaining_s_fn: Callable[[], float | None],
+    is_cancelled_fn: Callable[[], bool],
+) -> Iterator[None]:
+    token = _ACTIVE_EXECUTION_LIMIT.set((remaining_s_fn, is_cancelled_fn))
+    try:
+        yield
+    finally:
+        _ACTIVE_EXECUTION_LIMIT.reset(token)
+
+
+def current_active_run() -> AsyncRun | None:
+    return _ACTIVE_SHELL_RUN.get()
+
+
 def has_active_shell_run() -> bool:
-    return _ACTIVE_SHELL_RUN.get() is not None
+    return _ACTIVE_SHELL_RUN.get() is not None or _ACTIVE_EXECUTION_LIMIT.get() is not None
 
 
 def register_live_shell_time_limit(timeout_s: int | float | None) -> LiveShellTimeLimit | None:
     run = _ACTIVE_SHELL_RUN.get()
-    if run is None:
+    limit = _ACTIVE_EXECUTION_LIMIT.get()
+    if run is None and limit is None:
         return None
-    controller = LiveShellTimeLimit(timeout_s=timeout_s, is_cancelled_fn=lambda: run.cancel_requested)
-    with run.lock:
-        run.meta["shell_time_limit"] = controller
+    effective_timeout: int | float | None = timeout_s
+    cancel_fns: list[Callable[[], bool]] = []
+    if run is not None:
+        cancel_fns.append(lambda: run.cancel_requested)
+    if limit is not None:
+        remaining_fn, limit_cancelled = limit
+        if (rem := remaining_fn()) is not None:
+            effective_timeout = rem if effective_timeout is None else min(float(effective_timeout), max(0.0, rem))
+        cancel_fns.append(limit_cancelled)
+    controller = LiveShellTimeLimit(
+        timeout_s=effective_timeout,
+        is_cancelled_fn=lambda: any(fn() for fn in cancel_fns),
+    )
+    if run is not None:
+        with run.lock:
+            run.meta["shell_time_limit"] = controller
     return controller
 
 

@@ -35,6 +35,7 @@ class SkillDelegationMetadata:
     delegatable: bool = True
     allowed_tools: tuple[str, ...] = ()
     max_turns: int | None = None
+    max_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,10 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     return data, body
 
 
+def _parse_positive_int(raw: Any) -> int | None:
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0 else None
+
+
 def _parse_delegation_metadata(metadata: dict[str, Any]) -> SkillDelegationMetadata:
     raw_delegatable = metadata.get("delegatable")
     delegatable = raw_delegatable if isinstance(raw_delegatable, bool) else True
@@ -113,9 +118,12 @@ def _parse_delegation_metadata(metadata: dict[str, Any]) -> SkillDelegationMetad
     tools_seq = (raw_tools,) if isinstance(raw_tools, str) else raw_tools if isinstance(raw_tools, (list, tuple)) else ()
     allowed_tools = tuple(dict.fromkeys(item.strip() for item in tools_seq if isinstance(item, str) and item.strip()))
 
-    raw_turns = metadata.get("max_turns")
-    max_turns = raw_turns if isinstance(raw_turns, int) and not isinstance(raw_turns, bool) and raw_turns > 0 else None
-    return SkillDelegationMetadata(delegatable=delegatable, allowed_tools=allowed_tools, max_turns=max_turns)
+    return SkillDelegationMetadata(
+        delegatable=delegatable,
+        allowed_tools=allowed_tools,
+        max_turns=_parse_positive_int(metadata.get("max_turns")),
+        max_tokens=_parse_positive_int(metadata.get("max_tokens")),
+    )
 
 
 def _parse_skill_file(skill_file: Path, skill_dir: Path, scope: str) -> Skill | None:

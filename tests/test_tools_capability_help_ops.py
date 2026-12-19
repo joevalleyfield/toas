@@ -223,6 +223,7 @@ def test_capability_help_delegate_skill_renders_contract_and_trace_handoff():
     assert "`delegate_skill`:" in content
     assert "required args: name, task" in content
     assert "read_file" in content and "code_survey" in content
+    assert "max_tokens" in content and "cancelled" in content
     assert "context_files" in content and "events.jsonl" in content
     assert "run_id" in content and "trace_path" in content
     assert ".toas/delegations/<run_id>.jsonl" in content

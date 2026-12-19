@@ -917,12 +917,12 @@ REGISTRY = {
         name="delegate_skill",
         required_args=("name", "task"),
         runner=_run_delegate_skill,
-        optional_args=("inputs", "context_files", "allowed_tools", "max_turns", "timeout_s", "write_enabled", "workspace"),
+        optional_args=("inputs", "context_files", "allowed_tools", "max_turns", "max_tokens", "timeout_s", "write_enabled", "workspace"),
         default_args=("inputs={}", "context_files=[]", "max_turns=4", "timeout_s=60"),
         arg_types={
             "name": "str", "task": "str", "inputs": "dict[str, Any]",
             "context_files": "list[Any]", "allowed_tools": "list[str]",
-            "max_turns": "int", "timeout_s": "float", "write_enabled": "bool", "workspace": "str",
+            "max_turns": "int", "max_tokens": "int", "timeout_s": "float", "write_enabled": "bool", "workspace": "str",
         },
     ),
 }

@@ -10,9 +10,16 @@ from typing import Any
 
 import yaml
 
-from ..config import CapabilityAdvertisementPolicy
+from ..config import CapabilityAdvertisementPolicy, OperatorConfig
+from ..graph import active_policy_state, message_lineage, read_log
 from ..skills.discovery import Skill, SkillCatalog
 from ..skills.runtime import advertised_skill_names
+from ..step import resolve_selected_endpoint
+from .model_targets import (
+    resolve_endpoint_generation,
+    resolve_model_target,
+    resolve_target_generation,
+)
 
 READ_ONLY_DELEGATION_TOOLS: frozenset[str] = frozenset({"read_file", "search", "find", "get_structure", "code_survey"})
 WRITE_DELEGATION_TOOLS = frozenset({"write_file", "replace_range", "replace_block", "apply_patch", "exec"})
@@ -24,6 +31,7 @@ MAX_PACKET_TEXT_CHARS = 8000
 MAX_CONTEXT_FILE_CHARS = 4000
 _PARENT_HISTORY_NAMES: frozenset[str] = frozenset({"events.jsonl", "session.md"})
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_HANDOFF_FENCE_RE = re.compile(r"(?ms)```(?:json|ya?ml)\s*\n(.*?)^```[ \t]*$")
 
 
 @dataclass(frozen=True)
@@ -46,6 +54,7 @@ class DelegationPolicy:
     rejected_tools: tuple[str, ...]
     max_turns: int
     timeout_s: float
+    max_tokens: int | None = None
     persist_trace: bool | None = None
     blocked_reason: str | None = None
     execution_root: Path | None = None
@@ -62,6 +71,23 @@ def is_parent_history_path(path: Path) -> bool:
     return path.name in _PARENT_HISTORY_NAMES
 
 
+def blocked_history_path(call: Mapping[str, Any], tool_name: str) -> Any:
+    call_args = call.get("args", {})
+    if isinstance(call_args, Mapping):
+        from ..tools_cluster.search_paths import split_search_path_tokens
+
+        raw_path = call_args.get("path")
+        path_candidates: list[str] = []
+        if isinstance(raw_path, str):
+            path_candidates = split_search_path_tokens(raw_path) if tool_name == "search" else [raw_path]
+        elif tool_name == "search" and isinstance(raw_path, list):
+            path_candidates = [item for item in raw_path if isinstance(item, str)]
+        for candidate in path_candidates:
+            if is_parent_history_path(Path(candidate)):
+                return raw_path
+    return None
+
+
 def _resolve_bounded_read_path(raw_path: str, *, workspace_root: Path) -> Path:
     root = workspace_root.resolve()
     candidate = Path(raw_path).expanduser()
@@ -73,7 +99,7 @@ def _resolve_bounded_read_path(raw_path: str, *, workspace_root: Path) -> Path:
     return resolved
 
 
-def _parse_optional_line(value: Any, *, field_name: str) -> int | None:
+def _parse_optional_positive_int(value: Any, *, field_name: str) -> int | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
@@ -94,8 +120,8 @@ def _parse_context_files(raw_files: Any) -> tuple[ContextFileSpec, ...]:
             raw_path = entry.get("path")
             if not isinstance(raw_path, str) or not raw_path.strip():
                 raise RuntimeError("invalid arguments for tool delegate_skill: context_files entry requires path")
-            start_line = _parse_optional_line(entry.get("start_line"), field_name="start_line")
-            end_line = _parse_optional_line(entry.get("end_line"), field_name="end_line")
+            start_line = _parse_optional_positive_int(entry.get("start_line"), field_name="start_line")
+            end_line = _parse_optional_positive_int(entry.get("end_line"), field_name="end_line")
             specs.append(ContextFileSpec(path=raw_path.strip(), start_line=start_line, end_line=end_line))
         else:
             raise RuntimeError("invalid arguments for tool delegate_skill: context_files items must be path strings or mappings")
@@ -160,38 +186,82 @@ def _narrow_allowed_tools(
     return tuple(sorted(effective)), tuple(rejected)
 
 
+def resolve_parent_max_tokens(
+    *,
+    workspace_root: Path,
+    operator_config: OperatorConfig,
+    working: list[dict[str, Any]] | None = None,
+    events: list[dict[str, Any]] | None = None,
+) -> int | None:
+    """Resolve the active parent/target/endpoint output-token cap without resolving secrets."""
+    if events is None:
+        events_path = workspace_root / ".toas" / "events.jsonl"
+        resolved_events = read_log(str(events_path)) if events_path.exists() else []
+    else:
+        resolved_events = list(events)
+    resolved_working = list(working) if working is not None else (message_lineage(resolved_events) if resolved_events else [])
+    lineage_ids = {m["id"] for m in resolved_working if isinstance(m.get("id"), str)}
+    target_id = (
+        (active_policy_state(resolved_events, lineage_ids=lineage_ids)["target"] if resolved_events else "")
+        or operator_config.llm.target
+    )
+    if target_id and (target := resolve_model_target(operator_config, target_id)) is not None:
+        return resolve_target_generation(operator_config, target).max_tokens or None
+    endpoint_id = resolve_selected_endpoint(resolved_working)
+    if endpoint_id and (ep := next((e for e in operator_config.llm.endpoints if e.id == endpoint_id), None)) is not None:
+        return resolve_endpoint_generation(operator_config, ep).max_tokens or None
+    return operator_config.generation.max_tokens or None
+
+
+def _resolve_effective_max_tokens(
+    *, parent_max_tokens: int | None, skill_max_tokens: int | None, requested_max_tokens: Any,
+) -> int | None:
+    limits = [
+        limit
+        for limit in (
+            parent_max_tokens if parent_max_tokens is not None and parent_max_tokens > 0 else None,
+            skill_max_tokens,
+            _parse_optional_positive_int(requested_max_tokens, field_name="max_tokens"),
+        )
+        if limit is not None
+    ]
+    return min(limits) if limits else None
+
+
 def resolve_delegation_policy(
     *, skill: Skill, parent_allowed_tools: Iterable[str] | None = None,
-    requested_tools: Iterable[str] | None = None, requested_max_turns: int | None = None,
-    args: Mapping[str, Any], execution_root: Path | None = None,
+    args: Mapping[str, Any], execution_root: Path | None = None, parent_max_tokens: int | None = None,
 ) -> DelegationPolicy:
-    requested_timeout_s = args.get("timeout_s")
-    persist_trace = args.get("persist_trace")
     skill_delegation = skill.delegation
     allowed_tools, rejected_tools = _narrow_allowed_tools(
-        parent_allowed_tools, skill_delegation.allowed_tools or None, requested_tools,
+        parent_allowed_tools, skill_delegation.allowed_tools or None, args.get("allowed_tools"),
         ceiling=DELEGATION_TOOLS if args.get("write_enabled") else READ_ONLY_DELEGATION_TOOLS,
     )
 
     turn_limits = [MAX_DELEGATION_TURNS_CEILING]
     if skill_delegation.max_turns is not None:
         turn_limits.append(skill_delegation.max_turns)
-    if requested_max_turns is not None:
-        if isinstance(requested_max_turns, bool) or not isinstance(requested_max_turns, int) or requested_max_turns < 1:
-            raise RuntimeError("invalid arguments for tool delegate_skill: max_turns must be a positive int")
-        turn_limits.append(requested_max_turns)
+    if (parsed_turns := _parse_optional_positive_int(args.get("max_turns"), field_name="max_turns")) is not None:
+        turn_limits.append(parsed_turns)
     elif skill_delegation.max_turns is None:
         turn_limits.append(DEFAULT_DELEGATION_MAX_TURNS)
 
-    timeout_s = DEFAULT_DELEGATION_TIMEOUT_S if requested_timeout_s is None else requested_timeout_s
+    timeout_s = DEFAULT_DELEGATION_TIMEOUT_S if args.get("timeout_s") is None else args["timeout_s"]
     if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
         raise RuntimeError("invalid arguments for tool delegate_skill: timeout_s must be a positive number")
+    persist_trace = args.get("persist_trace")
     if persist_trace is not None and not isinstance(persist_trace, bool):
         raise RuntimeError("invalid arguments for tool delegate_skill: persist_trace must be a bool")
 
     return DelegationPolicy(
         allowed_tools=allowed_tools, rejected_tools=rejected_tools,
-        max_turns=min(turn_limits), timeout_s=float(timeout_s), persist_trace=persist_trace, execution_root=execution_root,
+        max_turns=min(turn_limits), timeout_s=float(timeout_s),
+        max_tokens=_resolve_effective_max_tokens(
+            parent_max_tokens=parent_max_tokens,
+            skill_max_tokens=skill_delegation.max_tokens,
+            requested_max_tokens=args.get("max_tokens"),
+        ),
+        persist_trace=persist_trace, execution_root=execution_root,
     )
 
 
@@ -213,6 +283,25 @@ def _render_context_files(specs: tuple[ContextFileSpec, ...], *, workspace_root:
     return "\n\n".join(blocks), diagnostics
 
 
+def parse_terminal_handoff(content: str) -> tuple[str, str, dict[str, Any]]:
+    for match in reversed(list(_HANDOFF_FENCE_RE.finditer(content))):
+        try:
+            parsed = yaml.safe_load(match.group(1))
+        except yaml.YAMLError:
+            continue
+        if not isinstance(parsed, dict):
+            continue
+        raw_status = str(parsed.get("status", "completed")).strip().lower()
+        status = raw_status if raw_status in {"completed", "blocked"} else "completed"
+        raw_summary = parsed.get("summary")
+        summary = sanitize_text(str(raw_summary), limit=400) if raw_summary else sanitize_text(content, limit=400)
+        raw_outputs = parsed.get("outputs")
+        outputs = dict(raw_outputs) if isinstance(raw_outputs, dict) else {}
+        return status, summary, outputs
+    summary = sanitize_text(content, limit=400) or "completed with empty response"
+    return "completed", summary, {}
+
+
 def build_worker_messages(
     *, skill: Skill, packet: DelegationContextPacket, policy: DelegationPolicy, workspace_root: Path,
 ) -> tuple[list[dict[str, str]], list[str]]:
@@ -224,6 +313,7 @@ def build_worker_messages(
         f"Execution workspace: {workspace_root}.",
         "If you use exec, honor workspace and parent session boundaries. Include paths changed by shell commands in your final outputs.artifacts list.",
         f"Turn budget: {policy.max_turns} turns.",
+        *([f"Output token budget per turn: {policy.max_tokens} tokens."] if policy.max_tokens is not None else ()),
         "To call a permitted tool, emit a single fenced ```yaml block with `operation` and `arguments`.",
         'When finished, do NOT emit a tool call. Return a concise final response or a fenced ```json block with `{"status": "completed"|"blocked", "summary": "...", "outputs": {...}}`.',
         "", f"## Skill Instructions ({skill.name})", skill.content,

@@ -363,7 +363,7 @@ def test_parse_skill_file_delegation_metadata(tmp_path: Path):
     skill_dir.mkdir()
     skill_file = skill_dir / "SKILL.md"
     skill_file.write_text(
-        "---\nname: delegated-skill\ndelegatable: false\nallowed_tools: [read_file, search, read_file]\nmax_turns: 3\n---\nBody",
+        "---\nname: delegated-skill\ndelegatable: false\nallowed_tools: [read_file, search, read_file]\nmax_turns: 3\nmax_tokens: 512\n---\nBody",
         encoding="utf-8",
     )
     skill = _parse_skill_file(skill_file, skill_dir, scope="workspace")
@@ -371,10 +371,11 @@ def test_parse_skill_file_delegation_metadata(tmp_path: Path):
     assert skill.delegation.delegatable is False
     assert skill.delegation.allowed_tools == ("read_file", "search")
     assert skill.delegation.max_turns == 3
+    assert skill.delegation.max_tokens == 512
 
-    # String allowed_tools and invalid max_turns/delegatable fall back safely
+    # String allowed_tools and invalid max_turns/max_tokens/delegatable fall back safely
     skill_file.write_text(
-        "---\nname: delegated-skill\ndelegatable: yes\nallowed_tools: read_file\nmax_turns: -1\n---\nBody",
+        "---\nname: delegated-skill\ndelegatable: yes\nallowed_tools: read_file\nmax_turns: -1\nmax_tokens: true\n---\nBody",
         encoding="utf-8",
     )
     skill_fallback = _parse_skill_file(skill_file, skill_dir, scope="workspace")
@@ -382,3 +383,4 @@ def test_parse_skill_file_delegation_metadata(tmp_path: Path):
     assert skill_fallback.delegation.delegatable is True
     assert skill_fallback.delegation.allowed_tools == ("read_file",)
     assert skill_fallback.delegation.max_turns is None
+    assert skill_fallback.delegation.max_tokens is None

@@ -13,6 +13,12 @@ from typing import TYPE_CHECKING, Any, NoReturn, Protocol, cast
 from urllib import error, request
 
 from . import llm_gemini_wire
+from .llm_request_controls import (
+    abort_stream_safely,
+    close_stream_safely,
+    current_request_timeout,
+    urlopen_request,
+)
 
 if TYPE_CHECKING:
     from openai import DefaultHttpxClient, OpenAI
@@ -398,16 +404,6 @@ def _raise_debug_forced_generation_error() -> None:
     raise PermanentGenerationError(raw)
 
 
-def _close_stream_safely(stream: object) -> None:
-    close_fn = getattr(stream, "close", None)
-    if not callable(close_fn):
-        return
-    try:
-        close_fn()
-    except Exception:
-        return
-
-
 def _usage_field(obj: object, key: str) -> object:
     return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
 
@@ -544,6 +540,8 @@ def _request_headers(settings: Settings) -> dict[str, str]:
 def _apply_optional_openai_kwargs(request_kwargs: dict[str, Any], *, max_tokens: int | None, settings: Settings) -> None:
     if max_tokens is not None:
         request_kwargs["max_tokens"] = max_tokens
+    if (timeout_s := current_request_timeout()) is not None:
+        request_kwargs["timeout"] = timeout_s
     if headers := _request_headers(settings):
         request_kwargs["extra_headers"] = headers
 
@@ -623,9 +621,9 @@ def _stream_backend_response(
                 },
             )
         stream = client.chat.completions.create(**_apply_debug_request_shape_probe(request_kwargs))
-        if on_stream_open is not None:
-            on_stream_open(lambda: _close_stream_safely(stream))
         try:
+            if on_stream_open is not None:
+                on_stream_open(lambda: abort_stream_safely(stream))
             raw_index = 0
             chunk_count = 0
             last_chunk_at = time.monotonic()
@@ -677,7 +675,7 @@ def _stream_backend_response(
                     len(acc.reasoning_parts),
                 )
         finally:
-            _close_stream_safely(stream)
+            close_stream_safely(stream)
 
     try:
         _consume_stream(reasoning_enabled=request_reasoning)
@@ -1267,11 +1265,9 @@ class GeminiRESTDriver:
             req = request.Request(url, data=json.dumps(gemini_payload).encode("utf-8"), headers=headers, method="POST")
 
             if on_stream_open:
-                # Stream open callback
                 on_stream_open(lambda: None)  # no-op cancel since urlopen is synchronous
-
             try:
-                with request.urlopen(req) as resp:
+                with urlopen_request(req) as resp:
                     stream_content_parts: list[str] = []
                     stream_reasoning_parts: list[str] = []
                     stream_tool_calls: list[dict[str, Any]] = []
@@ -1380,7 +1376,7 @@ class GeminiRESTDriver:
             req = request.Request(url, data=json.dumps(gemini_payload).encode("utf-8"), headers=headers, method="POST")
 
             try:
-                with request.urlopen(req) as resp:
+                with urlopen_request(req) as resp:
                     resp_data = json.loads(resp.read().decode("utf-8"))
 
                 duration_ms = int((time.monotonic() - started) * 1000)

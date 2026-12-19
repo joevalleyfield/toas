@@ -301,11 +301,22 @@ def test_delegate_skill_handoff_variants_and_default_runner(tmp_path: Path, monk
     assert res_blocked["worker_summary"] == "Missing schema"
     assert res_blocked["outputs"] == {"needed": ["schema.json"]}
 
-    # Default model runner calls toas.llm.call_backend with resolved Settings
-    captured: list[tuple[list[dict[str, str]], Settings | None]] = []
+    # Default model runner calls toas.llm.call_backend with resolved Settings and max_tokens
+    captured: list[tuple[list[dict[str, str]], Settings | None, int | None]] = []
 
-    def fake_call_backend(messages: list[dict[str, str]], *, settings: Settings | None = None) -> BackendResponse:
-        captured.append((messages, settings))
+    def fake_call_backend(
+        messages: list[dict[str, str]],
+        *,
+        settings: Settings | None = None,
+        max_tokens: int | None = None,
+        on_delta=None,
+        on_stream_open=None,
+    ) -> BackendResponse:
+        captured.append((messages, settings, max_tokens))
+        if on_stream_open is not None:
+            on_stream_open(lambda: None)
+        if on_delta is not None:
+            on_delta("Default runner succeeded.")
         return BackendResponse(
             content="Default runner succeeded.",
             reasoning_content=None,
@@ -316,13 +327,15 @@ def test_delegate_skill_handoff_variants_and_default_runner(tmp_path: Path, monk
 
     monkeypatch.setattr(dsw, "call_backend", fake_call_backend)
     res_default = dsw.run_delegate_skill_tool(
-        {"name": "reviewer", "task": "Run default"},
+        {"name": "reviewer", "task": "Run default", "max_tokens": 321},
         workspace_root=tmp_path,
     )
     assert res_default["ok"] is True
+    assert res_default["max_tokens"] == 321
     assert res_default["worker_summary"] == "Default runner succeeded."
     assert len(captured) == 1
     assert captured[0][1] is not None
+    assert captured[0][2] == 321
     assert "...[truncated]" not in captured[0][0][1]["content"]
 
 
@@ -340,6 +353,10 @@ def test_delegate_skill_handoff_variants_and_default_runner(tmp_path: Path, monk
         ({"name": "v", "task": "ok", "context_files": [{"path": "a.txt", "end_line": True}]}, "end_line must be a positive int"),
         ({"name": "v", "task": "ok", "allowed_tools": "read_file"}, "allowed_tools must be a list"),
         ({"name": "v", "task": "ok", "max_turns": 0}, "max_turns must be a positive int"),
+        ({"name": "v", "task": "ok", "max_tokens": True}, "max_tokens must be a positive int"),
+        ({"name": "v", "task": "ok", "max_tokens": 0}, "max_tokens must be a positive int"),
+        ({"name": "v", "task": "ok", "max_tokens": -5}, "max_tokens must be a positive int"),
+        ({"name": "v", "task": "ok", "max_tokens": "100"}, "max_tokens must be a positive int"),
         ({"name": "v", "task": "ok", "timeout_s": 0}, "timeout_s must be a positive number"),
         ({"name": "v", "task": "ok", "persist_trace": "yes"}, "persist_trace must be a bool"),
     ],
@@ -924,3 +941,412 @@ def test_delegation_exec_without_explicit_environment_policy(tmp_path):
     with workspace_policy(roots=[str(tmp_path)], base=str(tmp_path)), dsw.delegated_model_runner(lambda _m: next(replies)):
         result = execute_call({"tool_name": "delegate_skill", "args": {"name": "worker", "task": "Check", "write_enabled": True, "allowed_tools": ["exec"]}})
     assert result["ok"]
+
+
+def test_delegate_skill_independent_max_tokens_budget_and_narrowing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+):
+    _write_skill(tmp_path, "capped-skill", frontmatter="max_tokens: 400")
+    _write_skill(tmp_path, "open-skill")
+    (tmp_path / ".toas").mkdir()
+    server, captured = _start_openai_capture_server(
+        [
+            (
+                "```yaml\n"
+                "operation: delegate_skill\n"
+                "arguments:\n"
+                "  name: open-skill\n"
+                "  task: Use tighter worker budget\n"
+                "  max_tokens: 128\n"
+                "```"
+            ),
+            "Worker done.",
+            "Parent resumed.",
+        ]
+    )
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/v1"
+        (tmp_path / ".toas" / "config.toml").write_text(
+            "[runtime]\nstreaming_mode = \"disabled\"\n"
+            "[generation]\nmax_tokens = 2000\n"
+            f"[llm]\nbase_url = \"{url}\"\nmodel = \"parent-model\"\n"
+            "[[llm.endpoints]]\nid = \"ep1\"\n"
+            f"base_url = \"{url}\"\ndefault_model = \"ep-model\"\n"
+            "[llm.endpoints.generation]\nmax_tokens = 600\n"
+            "[llm.targets.t1]\nendpoint = \"ep1\"\n"
+            "[llm.targets.t1.generation]\nmax_tokens = 350\n",
+            encoding="utf-8",
+        )
+        session = tmp_path / ".toas" / "session.md"
+        session.write_text("## TOAS:USER\nStart parent turn\n", encoding="utf-8")
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("TOAS_RPC_MODE", "off")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["toas", "step", "--max-turns", "3"])
+        cli_main()
+        out = capsys.readouterr().out
+        assert "[OK] delegate_skill: open-skill [completed]: Worker done." in out
+        assert "max_tokens: 128" in out
+        assert len(captured) == 3
+        assert captured[0]["body"]["max_tokens"] == 2000
+        assert captured[1]["body"]["max_tokens"] == 128
+        assert captured[2]["body"]["max_tokens"] == 2000
+
+        # Parent cap + skill cap + target/endpoint cap cannot be escalated
+        res_skill_cap = dsw.run_delegate_skill_tool(
+            {"name": "capped-skill", "task": "Escalate", "max_tokens": 900},
+            workspace_root=tmp_path,
+            model_runner=lambda _m: "ok",
+        )
+        assert res_skill_cap["max_tokens"] == 400
+
+        (tmp_path / ".toas" / "config.toml").write_text(
+            "[generation]\nmax_tokens = 250\n", encoding="utf-8",
+        )
+        res_parent_cap = dsw.run_delegate_skill_tool(
+            {"name": "capped-skill", "task": "Escalate past parent", "max_tokens": 900},
+            workspace_root=tmp_path,
+            model_runner=lambda _m: "ok",
+        )
+        assert res_parent_cap["max_tokens"] == 250
+
+        # Target and /endpoint generation max_tokens resolve cleanly without secrets
+        from toas.config import EndpointCatalogEntry, OperatorConfig, TargetCatalogEntry
+        from toas.config_llm import LLMPolicy, TargetGenerationOverrides
+        from toas.runtime.delegated_skill_policy import resolve_parent_max_tokens
+
+        cfg_target = OperatorConfig(
+            llm=LLMPolicy(
+                target="t1",
+                endpoints=(EndpointCatalogEntry(id="ep1", base_url="http://127.0.0.1:1/v1", generation=TargetGenerationOverrides(max_tokens=600)),),
+                targets=(TargetCatalogEntry(id="t1", endpoint="ep1", generation=TargetGenerationOverrides(max_tokens=333)),),
+            )
+        )
+        assert resolve_parent_max_tokens(workspace_root=tmp_path, operator_config=cfg_target, working=[], events=[]) == 333
+        cfg_ep = OperatorConfig(
+            llm=LLMPolicy(
+                endpoints=(EndpointCatalogEntry(id="ep1", base_url="http://127.0.0.1:1/v1", generation=TargetGenerationOverrides(max_tokens=444)),),
+            )
+        )
+        assert resolve_parent_max_tokens(
+            workspace_root=tmp_path, operator_config=cfg_ep, working=[{"role": "user", "content": "/endpoint ep1"}], events=[],
+        ) == 444
+    finally:
+        server.shutdown()
+
+
+def _start_stalling_openai_server(*, streaming: bool, delay_s: float = 3.0) -> tuple[http.server.ThreadingHTTPServer, threading.Event]:
+    import time
+
+    opened = threading.Event()
+
+    class StallingServer(http.server.ThreadingHTTPServer):
+        daemon_threads = True
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            if length:
+                self.rfile.read(length)
+            if streaming:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b'data: {"choices":[{"delta":{"content":"partial "}}]}\n\n')
+                self.wfile.flush()
+                opened.set()
+                time.sleep(delay_s)
+            else:
+                opened.set()
+                time.sleep(delay_s)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    server = StallingServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, opened
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+def test_delegate_skill_in_flight_http_timeout_aborts_promptly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, streaming: bool):
+    import time
+
+    _write_skill(tmp_path, "inspector")
+    (tmp_path / ".toas").mkdir()
+    server, opened = _start_stalling_openai_server(streaming=streaming, delay_s=4.0)
+    try:
+        (tmp_path / ".toas" / "config.toml").write_text(
+            f"[runtime]\nstreaming_mode = \"{'enabled' if streaming else 'disabled'}\"\n"
+            f"[llm]\nbase_url = \"http://127.0.0.1:{server.server_port}/v1\"\nmodel = \"test\"\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        started = time.monotonic()
+        result = dsw.run_delegate_skill_tool(
+            {"name": "inspector", "task": "Read stalled endpoint", "timeout_s": 0.18},
+            workspace_root=tmp_path,
+        )
+        elapsed = time.monotonic() - started
+        assert opened.is_set()
+        assert elapsed < 1.5
+        assert result["ok"] is False
+        assert result["status"] == "timed_out"
+        assert result["turns_used"] == 1
+        assert any("timed out" in d or "timeout" in d for d in result["diagnostics"])
+        trace_records = [json.loads(line) for line in (tmp_path / result["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        assert [rec["kind"] for rec in trace_records] == ["start", "turn", "handoff"]
+        assert trace_records[1]["error"] == "timed out on turn"
+        assert trace_records[-1]["status"] == "timed_out"
+    finally:
+        server.shutdown()
+
+
+def test_delegate_skill_in_flight_async_run_cancellation_preserves_parent_and_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    import time
+
+    from toas.runtime import async_activity_store_impl as store
+    from toas.runtime.async_activity_store_api import AsyncRun, cancel_async_step
+    from toas.runtime.shell_time_limit import active_shell_run
+
+    _write_skill(tmp_path, "inspector")
+    (tmp_path / ".toas").mkdir()
+    session_file = tmp_path / ".toas" / "session.md"
+    session_file.write_text(
+        "## TOAS:USER\nKeep parent aligned.\n\n"
+        "## TOAS:ASSISTANT\n```yaml\noperation: delegate_skill\narguments:\n  name: inspector\n  task: Stream until cancelled\n  timeout_s: 10\n```\n",
+        encoding="utf-8",
+    )
+    server, opened = _start_stalling_openai_server(streaming=True, delay_s=4.0)
+    run = AsyncRun(run_id="dsw-cancel-stream", workdir=str(tmp_path), process=None)
+    store.register_run(run)
+    try:
+        (tmp_path / ".toas" / "config.toml").write_text(
+            "[runtime]\nstreaming_mode = \"enabled\"\n"
+            f"[llm]\nbase_url = \"http://127.0.0.1:{server.server_port}/v1\"\nmodel = \"test\"\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("TOAS_RPC_MODE", "off")
+        monkeypatch.chdir(tmp_path)
+
+        out_box: list[Any] = []
+        def _run_step() -> None:
+            with active_shell_run(run):
+                from toas.operator_api import step_once
+                out_box.append(step_once(session_path=str(session_file), stream_stdout_enabled=False))
+
+        worker = threading.Thread(target=_run_step, daemon=True)
+        worker.start()
+        assert opened.wait(timeout=2.0)
+        # Wait briefly so on_stream_open registers cancel_closer on AsyncRun
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not callable(run.meta.get("cancel_closer")):
+            time.sleep(0.01)
+        assert callable(run.meta.get("cancel_closer"))
+        assert cancel_async_step({"run_id": run.run_id})["status"] == "cancelling"
+        assert cancel_async_step({"run_id": run.run_id})["status"] == "cancelled"
+        worker.join(timeout=2.0)
+        assert not worker.is_alive()
+
+        assert len(out_box) == 1
+        assert "inspector [cancelled]" in out_box[0].rendered_text
+        events = read_log(str(tmp_path / ".toas" / "events.jsonl"))
+        tool_results = [e for e in events if e.get("kind") == "tool_result"]
+        assert len(tool_results) == 1
+        payload = tool_results[0]["payload"]
+        assert payload["status"] == "cancelled"
+        assert payload["ok"] is False
+        trace_records = [json.loads(line) for line in (tmp_path / payload["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        assert [rec["kind"] for rec in trace_records] == ["start", "turn", "handoff"]
+        assert trace_records[-1]["status"] == "cancelled"
+    finally:
+        store._RUNS.pop(run.run_id, None)
+        server.shutdown()
+
+
+def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
+    import time
+
+    _write_skill(tmp_path, "worker")
+    (tmp_path / ".toas").mkdir()
+    (tmp_path / "a.txt").write_text("alpha\n", encoding="utf-8")
+
+    # 1. Pre-turn cancellation via delegation_runtime_context
+    with dsw.delegation_runtime_context(is_cancelled=lambda: True):
+        res_pre = dsw.run_delegate_skill_tool(
+            {"name": "worker", "task": "Pre-cancelled"},
+            workspace_root=tmp_path,
+            model_runner=lambda _m: "should not run",
+        )
+    assert res_pre["status"] == "cancelled"
+    assert res_pre["turns_used"] == 0
+
+    # 2. In-flight slow custom runner cancelled via is_cancelled
+    flag = {"cancelled": False}
+    entered = threading.Event()
+
+    def _slow_runner(_m: list[dict[str, str]]) -> str:
+        entered.set()
+        time.sleep(2.0)
+        return "late"
+
+    def _trigger_cancel() -> None:
+        entered.wait(timeout=1.0)
+        flag["cancelled"] = True
+
+    threading.Thread(target=_trigger_cancel, daemon=True).start()
+    with dsw.delegation_runtime_context(is_cancelled=lambda: flag["cancelled"]):
+        res_mid = dsw.run_delegate_skill_tool(
+            {"name": "worker", "task": "Mid-cancelled", "timeout_s": 5.0},
+            workspace_root=tmp_path,
+            model_runner=_slow_runner,
+        )
+    assert res_mid["status"] == "cancelled"
+    assert res_mid["turns_used"] == 1
+
+    # 3. Cancelled during active exec subprocess (ShellRunCancelled) -> kills child and stops plan
+    from toas.runtime import async_activity_store_impl as store
+    from toas.runtime.async_activity_store_api import AsyncRun, cancel_async_step
+    from toas.runtime.shell_time_limit import active_shell_run
+
+    exec_run = AsyncRun(run_id="dsw-exec-cancel", workdir=str(tmp_path), process=None)
+    store.register_run(exec_run)
+    try:
+        exec_plan = (
+            "```yaml\n"
+            f"- operation: exec\n  arguments:\n    argv: [{json.dumps(sys.executable)}, -c, \"import time; time.sleep(5)\"]\n"
+            "- operation: write_file\n  arguments:\n    path: after_cancel.txt\n    content: nope\n"
+            "```"
+        )
+        timer = threading.Timer(0.15, lambda: cancel_async_step({"run_id": exec_run.run_id}))
+        timer.start()
+        with active_shell_run(exec_run), dsw.delegated_model_runner(lambda _m: exec_plan):
+            [res_exec_cancel] = execute_plan(
+                [{
+                    "tool_name": "delegate_skill",
+                    "args": {
+                        "name": "worker", "task": "Run shell then write",
+                        "write_enabled": True, "allowed_tools": ["exec", "write_file"], "timeout_s": 5.0,
+                    },
+                }],
+                default_shell_cwd=str(tmp_path),
+                workspace_roots=[str(tmp_path)],
+                shell_allowed_commands=[sys.executable],
+            )
+        timer.cancel()
+        assert res_exec_cancel["status"] == "cancelled"
+        assert not (tmp_path / "after_cancel.txt").exists()
+        trace = [json.loads(line) for line in (tmp_path / res_exec_cancel["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        assert trace[1]["tool_outcomes"][0]["status"] == "cancelled"
+    finally:
+        store._RUNS.pop(exec_run.run_id, None)
+
+    # 4. Timeout during active exec subprocess without AsyncRun (active_execution_limit)
+    exec_to_plan = (
+        "```yaml\n"
+        f"- operation: exec\n  arguments:\n    argv: [{json.dumps(sys.executable)}, -c, \"import time; time.sleep(5)\"]\n"
+        "- operation: write_file\n  arguments:\n    path: after_timeout.txt\n    content: nope\n"
+        "```"
+    )
+    with dsw.delegated_model_runner(lambda _m: exec_to_plan):
+        [res_exec_to] = execute_plan(
+            [{
+                "tool_name": "delegate_skill",
+                "args": {
+                    "name": "worker", "task": "Run slow shell",
+                    "write_enabled": True, "allowed_tools": ["exec", "write_file"], "timeout_s": 0.15,
+                },
+            }],
+            default_shell_cwd=str(tmp_path),
+            workspace_roots=[str(tmp_path)],
+            shell_allowed_commands=[sys.executable],
+        )
+    assert res_exec_to["status"] == "timed_out"
+    assert not (tmp_path / "after_timeout.txt").exists()
+
+    # 5. Timeout between tools in a multi-tool plan
+    ticks = iter([0.0, 1.0, 2.0])
+    with workspace_policy(roots=[str(tmp_path)], mode="strict", base=str(tmp_path)):
+        res_between = dsw.run_delegate_skill_tool(
+            {"name": "worker", "task": "Multi-tool timeout", "write_enabled": True, "allowed_tools": ["read_file", "write_file"], "timeout_s": 1.5},
+            workspace_root=tmp_path,
+            model_runner=lambda _m: (
+                "```yaml\n"
+                "- operation: read_file\n  arguments:\n    path: a.txt\n"
+                "- operation: write_file\n  arguments:\n    path: never.txt\n    content: nope\n"
+                "```"
+            ),
+            clock=lambda: next(ticks),
+        )
+    assert res_between["status"] == "timed_out"
+    assert not (tmp_path / "never.txt").exists()
+
+    # 6. Timeout when custom model_runner sleeps past deadline or raises TimeoutError
+    res_sleep_to = dsw.run_delegate_skill_tool(
+        {"name": "worker", "task": "Slow runner timeout", "timeout_s": 0.08},
+        workspace_root=tmp_path,
+        model_runner=lambda _m: (time.sleep(0.5), "late")[1],
+    )
+    assert res_sleep_to["status"] == "timed_out"
+
+    def _raise_timeout(_m: list[dict[str, str]]) -> str:
+        raise TimeoutError("request timed out")
+
+    res_exc_to = dsw.run_delegate_skill_tool(
+        {"name": "worker", "task": "TimeoutError", "timeout_s": 5.0},
+        workspace_root=tmp_path,
+        model_runner=_raise_timeout,
+    )
+    assert res_exc_to["status"] == "timed_out"
+
+    # 7. Default runner streaming delta check and pre-cancelled on_stream_open
+    monkeypatch_ctx = pytest.MonkeyPatch()
+    pre_run = AsyncRun(run_id="dsw-pre-open-cancel", workdir=str(tmp_path), process=None)
+    pre_run.cancel_requested = False
+    closed = {"count": 0}
+
+    def _cancel_on_stream_call(messages: list[dict[str, str]], *, settings=None, max_tokens=None, on_delta=None, on_stream_open=None):
+        pre_run.cancel_requested = True
+        if on_stream_open is not None:
+            on_stream_open(lambda: closed.__setitem__("count", closed["count"] + 1))
+        if on_delta is not None:  # pragma: no cover
+            on_delta("chunk")
+        return BackendResponse(content="chunk", reasoning_content=None, model="m", usage=None, duration_ms=1)
+
+    monkeypatch_ctx.setattr(dsw, "call_backend", _cancel_on_stream_call)
+    try:
+        with active_shell_run(pre_run):
+            res_open_cancel = dsw.run_delegate_skill_tool(
+                {"name": "worker", "task": "Cancel at open"},
+                workspace_root=tmp_path,
+            )
+    finally:
+        monkeypatch_ctx.undo()
+    assert res_open_cancel["status"] == "cancelled"
+    assert closed["count"] == 1
+
+    # 8. Streaming on_delta abort when cancellation flips mid-stream
+    delta_flag = {"cancelled": False}
+
+    def _cancel_on_delta_call(messages: list[dict[str, str]], *, settings=None, max_tokens=None, on_delta=None, on_stream_open=None):
+        if on_stream_open is not None:
+            on_stream_open(lambda: None)
+        delta_flag["cancelled"] = True
+        if on_delta is not None:
+            on_delta("chunk")
+        return BackendResponse(content="chunk", reasoning_content=None, model="m", usage=None, duration_ms=1)
+
+    monkeypatch_ctx2 = pytest.MonkeyPatch()
+    monkeypatch_ctx2.setattr(dsw, "call_backend", _cancel_on_delta_call)
+    try:
+        with dsw.delegation_runtime_context(is_cancelled=lambda: delta_flag["cancelled"]):
+            res_delta_cancel = dsw.run_delegate_skill_tool(
+                {"name": "worker", "task": "Cancel on delta"},
+                workspace_root=tmp_path,
+            )
+    finally:
+        monkeypatch_ctx2.undo()
+    assert res_delta_cancel["status"] == "cancelled"

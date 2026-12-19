@@ -3,7 +3,7 @@ FKA:
 AKA: skill-delegated isolated inference worker
 Legacy index:
 
-keywords: active, feature, skills, delegation, inference-worker, context-isolation, permissions, handoff
+keywords: historical, feature, skills, delegation, inference-worker, context-isolation, permissions, handoff
 
 Related: `261106-standard-agent-skills-integration`; `261106-skill-specialization-and-script-distillation`; `260509-multi-operator-orchestration`; `260626-transcript-parallelism-design-pressures`; `260626-events-jsonl-multiplicity-and-merge-provenance`
 
@@ -142,7 +142,17 @@ Decided (cycle): `write_enabled: true` plus explicit `allowed_tools` enables fil
 
 Verified through normal CLI `step --session active.md` with a controlled model route in both workspace modes: the worker wrote `task.md`, the result included its workspace and artifact, a custom transcript write and a nested delegation were rejected, the initial request omitted the parent canary, and parent durable history had one delegation result with a separate trace. Direct-plan verification confirmed parent-hidden tools and executable grants and the child CLI recursion guard.
 
-Remaining R4/R6 obligation: existing timeout checks occur between worker turns and after inference returns; hard request cancellation and independent output-token budgets remain unimplemented. Keep the task open until those terminal semantics are settled.
+- [x] Slice 4 (2026-12-19): Hard in-flight cancellation, deadline enforcement, and independent output-token budgets (`R4`/`R6` completion):
+  - `src/toas/llm_request_controls.py` & `src/toas/llm.py`: added `active_request_timeout` context propagation for OpenAI and Gemini REST requests and `abort_stream_safely` socket-shutdown + stream close for live stream interruption without changing normal keep-alive pooling.
+  - `src/toas/runtime/shell_time_limit.py`: added `current_active_run()` and `active_execution_limit(...)` so worker `exec` subprocesses enforce both worker `timeout_s` deadlines and parent `AsyncRun` cancellation (`ShellRunCancelled`).
+  - `src/toas/runtime/delegated_skill_execution.py` & `src/toas/runtime/delegated_skill_worker.py`: added `"cancelled"` to `TERMINAL_STATUSES`, wired `AsyncRun` `register_cancel_closer` / `cancel_requested` and `DelegationRuntimeContext.is_cancelled` into in-flight model and tool calls, added timer/waiter deadline abort (`timed_out`), and recorded explicit terminal `turn` + `handoff` trace records and `tool_result` without silent retries or parent transcript corruption.
+  - `src/toas/skills/discovery.py`, `src/toas/runtime/delegated_skill_policy.py`, `src/toas/tools.py`: added `max_tokens` (`SkillDelegationMetadata.max_tokens`, `DelegationPolicy.max_tokens`, `delegate_skill` tool schema, `DelegatedWorkerResult.max_tokens`, and trace metadata), validated as positive int, independent of parent generation settings and narrowed against parent/target/endpoint `generation.max_tokens` and skill frontmatter `max_tokens` so it cannot escalate, forwarded to `call_backend(..., max_tokens=...)`.
+  - `src/toas/assets/help/delegate_skill.yaml` & `docs/capabilities.md`: updated operator help and capability docs for `max_tokens`, in-flight timeout/cancellation, and `cancelled` terminal status.
+  - Verified with unit/integration tests (`tests/test_delegated_skill_worker.py`, `tests/test_skills_discovery.py`, `tests/test_tools_capability_help_ops.py`: 241 targeted tests, 100.00% coverage across touched modules), end-to-end CLI `toas step` artifact inspection against controlled loopback HTTP responders (live `max_tokens=150` override and live streaming mid-request `timed_out` abort), and full `./scripts/check.sh`.
+
+## Release Note
+
+`delegate_skill` now enforces in-flight request/subprocess cancellation (`cancelled`) and wall-clock timeouts (`timed_out`) via stream/socket abort and `AsyncRun` cancel propagation, and supports an independent `max_tokens` output-token budget narrowed against skill frontmatter and parent generation limits without escalation.
 
 ## Slice 3c current scope (operator-confirmed 2026-12-18)
 
