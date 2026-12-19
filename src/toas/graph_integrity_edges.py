@@ -10,7 +10,7 @@ from pathlib import Path
 from .graph_message_edges import message_channel as _message_channel
 
 _VIRTUAL_ROOT_SENTINEL_ID = "n0"
-_REPAIR_ROTATE_HINT = "rotate to a fresh journal or repair the duplicate entries before continuing"
+_REPAIR_ROTATE_HINT = "rotate to a fresh journal or repair with 'toas stitch --in-place' before continuing"
 
 
 class JournalIntegrityError(ValueError):

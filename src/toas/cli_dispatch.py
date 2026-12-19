@@ -337,6 +337,12 @@ def _handle_spill(argv: list[str], deps: DispatchDeps) -> None:
     deps.run_spill(argv[1:])
 
 
+def _handle_stitch(argv: list[str], _deps: DispatchDeps) -> None:
+    from .cli_stitch_commands import run_cli_stitch
+
+    run_cli_stitch(argv[1:])
+
+
 def _handle_reasoning(argv: list[str], _deps: DispatchDeps) -> None:
     if len(argv) > 2:
         raise SystemExit("usage: toas reasoning [message_ref]")
@@ -385,6 +391,7 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "spill": _handle_spill,
     "decision": _handle_decision,
     "offline": _handle_offline,
+    "stitch": _handle_stitch,
     "reasoning": _handle_reasoning,
 }
 

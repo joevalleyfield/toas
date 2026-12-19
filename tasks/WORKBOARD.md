@@ -143,6 +143,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
+- **[T261219-duplicate-sibling-history-stitcher]** Duplicate-Sibling History Stitcher (`toas stitch`)
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

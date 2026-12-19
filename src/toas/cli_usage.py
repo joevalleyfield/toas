@@ -147,6 +147,13 @@ DIFF_USAGE = "usage: toas diff <head_a> <head_b> [--full]"
 INDEX_USAGE = "usage: toas index [rebuild]"
 
 
+STITCH_USAGE = (
+    "usage: toas stitch [events_path] [--output <path> | --in-place] [--no-backup]\n\n"
+    "collapse duplicate sibling messages, reparent distinct descendants, and remap non-message references\n"
+    "dry-run by default; --in-place writes a timestamped backup and rebuilds events.idx when present"
+)
+
+
 DAEMON_USAGE = "usage: toas daemon [start|stop|status]"
 
 
@@ -224,6 +231,7 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "ancestry": ANCESTRY_USAGE,
     "diff": DIFF_USAGE,
     "index": INDEX_USAGE,
+    "stitch": STITCH_USAGE,
     "daemon": DAEMON_USAGE,
     "service": DAEMON_USAGE,
     "host": HOST_USAGE,
