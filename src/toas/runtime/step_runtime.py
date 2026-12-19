@@ -10,7 +10,14 @@ from typing import Any
 
 import yaml
 
-from ..config import OperatorConfig, apply_overrides, config_from_discovered_paths
+from ..config import (
+    OperatorConfig,
+    _nested_override,
+    apply_overrides,
+    config_from_discovered_paths,
+)
+from ..config_overrides import delete_config_override, merge_config_updates
+from ..config_parsing import config_set_value, endpoint_config_field
 from ..graph import normalize_tool_plan
 from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 from ..tools_cluster.registry import active_shell_sections_policy
@@ -186,33 +193,6 @@ def _resolve_execution_dependencies(
     return generate_fn, execute_fn
 
 
-def _deep_merge_config_overrides(base: dict, update: dict) -> dict:
-    merged = dict(base)
-    for key, value in update.items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _deep_merge_config_overrides(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
-
-
-def _deep_delete_config_override(nested: dict, dotted_key: str) -> dict:
-    result = dict(nested)
-    parts = dotted_key.split(".", 1)
-    if len(parts) == 1:
-        result.pop(parts[0], None)
-        return result
-    section, remainder = parts
-    value = result.get(section)
-    if isinstance(value, dict):
-        child = _deep_delete_config_override(value, remainder)
-        if child:
-            result[section] = child
-        else:
-            result.pop(section, None)
-    return result
-
-
 def _apply_live_config_update(*, config, baseline_config, overrides: dict, update: dict):
     operation = update.get("__op__")
     if operation == "restore":
@@ -221,9 +201,9 @@ def _apply_live_config_update(*, config, baseline_config, overrides: dict, updat
         dotted_key = update.get("key")
         if not isinstance(dotted_key, str) or not dotted_key:
             return config, overrides
-        remaining = _deep_delete_config_override(overrides, dotted_key)
+        remaining = delete_config_override(overrides, dotted_key)
         return apply_overrides(baseline_config, remaining), remaining
-    merged = _deep_merge_config_overrides(overrides, update)
+    merged = merge_config_updates(overrides, update)
     return apply_overrides(config, update), merged
 
 
@@ -640,8 +620,7 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
                     ):
                         continue
                     if action == "set":
-                        section, key = key.split(".", 1)
-                        update = {section: {key: payload["value"]}}
+                        update = _nested_override(key, payload["value"])
                     else:
                         update = {"__op__": action, "key": key}
                 else:
@@ -662,14 +641,13 @@ def _branch_config_from_direct_declarations(*, step_mod, working: list[dict], ba
             except ValueError:
                 continue
             update = None
-            if len(args) == 4 and args[1] == "set" and args[2] in step_mod.valid_config_keys():
+            if len(args) == 4 and args[1] == "set" and (args[2] in step_mod.valid_config_keys() or endpoint_config_field(args[2]) is not None):
                 try:
                     updated = step_mod.apply_dotted_override(config, args[2], args[3])
                 except ValueError:
                     continue
-                section, key = args[2].split(".", 1)
-                update = {section: {key: step_mod.flatten_config(updated)[args[2]]}}
-            elif len(args) == 3 and args[1] == "unset" and args[2] in step_mod.valid_config_keys():
+                update = _nested_override(args[2], config_set_value(args[2], args[3], step_mod.flatten_config(updated)))
+            elif len(args) == 3 and args[1] == "unset" and (args[2] in step_mod.valid_config_keys() or endpoint_config_field(args[2]) is not None):
                 update = {"__op__": "unset", "key": args[2]}
             elif len(args) == 2 and args[1] == "restore":
                 update = {"__op__": "restore"}

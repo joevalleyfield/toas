@@ -3381,8 +3381,7 @@ def test_config_endpoint_add_and_set():
 """
     _, out = step(transcript, [])
     endpoints = out[0]["config_update"]["llm"]["endpoints"]
-    assert endpoints[0]["id"] == "local"
-    assert endpoints[0]["base_url"] == "http://localhost:8080/v1"
+    assert endpoints["local"]["base_url"] == "http://localhost:8080/v1"
 
 
 def test_config_show_labels_runtime_vs_startup_only():

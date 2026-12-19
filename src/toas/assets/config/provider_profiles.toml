@@ -1,6 +1,6 @@
 # Packaged opt-in LLM provider wire profiles.
 #
-# Endpoints opt in explicitly via `profile = "<name>"` on `[[llm.endpoints]]`.
+# Endpoints opt in explicitly via `profile = "<name>"` on `[llm.endpoints.<id>]`.
 # Endpoints without `profile` are never mutated, protecting strict or custom proxies.
 # Any field set explicitly on the endpoint or under `[llm.wire.*]` overrides the
 # corresponding profile value; profile-supplied values report

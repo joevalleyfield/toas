@@ -521,7 +521,7 @@ def test_config_endpoint_set_generation_and_rate_limit():
         context=ctx,
     )
     assert "updated endpoint vllm.generation.transport_mode" in r1[0]["content"]
-    assert r1[0]["config_update"]["llm"]["endpoints"][0]["generation"]["transport_mode"] == "single_user_blob"
+    assert r1[0]["config_update"]["llm"]["endpoints"]["vllm"]["generation"]["transport_mode"] == "single_user_blob"
 
     # 2. /config endpoint <id> set rate_limit.min_interval_s <seconds>
     r2 = _handle_config_command(
@@ -530,7 +530,7 @@ def test_config_endpoint_set_generation_and_rate_limit():
         context=ctx,
     )
     assert "updated endpoint vllm.rate_limit.min_interval_s" in r2[0]["content"]
-    assert r2[0]["config_update"]["llm"]["endpoints"][0]["rate_limit"]["min_interval_s"] == 1.5
+    assert r2[0]["config_update"]["llm"]["endpoints"]["vllm"]["rate_limit"]["min_interval_s"] == 1.5
 
     # 3. /config endpoint <id> set rate_limit.requests_per_minute <rpm>
     r3 = _handle_config_command(
@@ -539,7 +539,7 @@ def test_config_endpoint_set_generation_and_rate_limit():
         context=ctx,
     )
     assert "updated endpoint vllm.rate_limit.requests_per_minute" in r3[0]["content"]
-    assert r3[0]["config_update"]["llm"]["endpoints"][0]["rate_limit"]["requests_per_minute"] == 120
+    assert r3[0]["config_update"]["llm"]["endpoints"]["vllm"]["rate_limit"]["requests_per_minute"] == 120
 
     # 4. Alternative syntax: /config endpoint set <id>.<field> <val>
     r4 = _handle_config_command(
@@ -548,7 +548,7 @@ def test_config_endpoint_set_generation_and_rate_limit():
         context=ctx,
     )
     assert "updated endpoint vllm.rate_limit.min_interval_s" in r4[0]["content"]
-    assert r4[0]["config_update"]["llm"]["endpoints"][0]["rate_limit"]["min_interval_s"] == 2.0
+    assert r4[0]["config_update"]["llm"]["endpoints"]["vllm"]["rate_limit"]["min_interval_s"] == 2.0
 
 
 def test_endpoint_and_target_toml_roundtrip(tmp_path):
@@ -602,7 +602,7 @@ def test_endpoint_set_validation_errors():
 
     # thinking_budget_tokens validation
     res_tb = _handle_config_command(["endpoint", "set", "ep1", "generation.thinking_budget_tokens", "100"], step_mod=step_mod, context=ctx)
-    assert res_tb[0]["config_update"]["llm"]["endpoints"][0]["generation"]["thinking_budget_tokens"] == 100
+    assert res_tb[0]["config_update"]["llm"]["endpoints"]["ep1"]["generation"]["thinking_budget_tokens"] == 100
     with pytest.raises(ValueError, match="generation.thinking_budget_tokens: expected int"):
         _handle_config_command(["endpoint", "ep1", "set", "generation.thinking_budget_tokens", "bad"], step_mod=step_mod, context=ctx)
     with pytest.raises(ValueError, match="generation.thinking_budget_tokens: expected >= 0"):
@@ -610,7 +610,7 @@ def test_endpoint_set_validation_errors():
 
     # retry_delay_s validation
     res_rd = _handle_config_command(["endpoint", "ep1", "set", "generation.retry_delay_s", "0.5"], step_mod=step_mod, context=ctx)
-    assert res_rd[0]["config_update"]["llm"]["endpoints"][0]["generation"]["retry_delay_s"] == 0.5
+    assert res_rd[0]["config_update"]["llm"]["endpoints"]["ep1"]["generation"]["retry_delay_s"] == 0.5
     with pytest.raises(ValueError, match="generation.retry_delay_s: expected float"):
         _handle_config_command(["endpoint", "ep1", "set", "generation.retry_delay_s", "bad"], step_mod=step_mod, context=ctx)
     with pytest.raises(ValueError, match="generation.retry_delay_s: expected >= 0"):
@@ -618,13 +618,13 @@ def test_endpoint_set_validation_errors():
 
     # avoid_terms
     res_avoid = _handle_config_command(["endpoint", "ep1", "set", "generation.avoid_terms", "foo, bar"], step_mod=step_mod, context=ctx)
-    assert res_avoid[0]["config_update"]["llm"]["endpoints"][0]["generation"]["avoid_terms"] == ["foo", "bar"]
+    assert res_avoid[0]["config_update"]["llm"]["endpoints"]["ep1"]["generation"]["avoid_terms"] == ["foo", "bar"]
 
     # id_slot & cache_prompt on endpoint
     res_slot = _handle_config_command(["endpoint", "ep1", "set", "generation.id_slot", "3"], step_mod=step_mod, context=ctx)
-    assert res_slot[0]["config_update"]["llm"]["endpoints"][0]["generation"]["id_slot"] == 3
+    assert res_slot[0]["config_update"]["llm"]["endpoints"]["ep1"]["generation"]["id_slot"] == 3
     res_cache = _handle_config_command(["endpoint", "ep1", "set", "generation.cache_prompt", "true"], step_mod=step_mod, context=ctx)
-    assert res_cache[0]["config_update"]["llm"]["endpoints"][0]["generation"]["cache_prompt"] is True
+    assert res_cache[0]["config_update"]["llm"]["endpoints"]["ep1"]["generation"]["cache_prompt"] is True
 
     # id_slot & cache_prompt on target
     target_cfg = OperatorConfig(
@@ -654,7 +654,7 @@ def test_endpoint_set_validation_errors():
 
     # requests_per_minute unset / none
     res_none = _handle_config_command(["endpoint", "ep1", "set", "rate_limit.requests_per_minute", "none"], step_mod=step_mod, context=ctx)
-    assert res_none[0]["config_update"]["llm"]["endpoints"][0]["rate_limit"]["requests_per_minute"] is None
+    assert res_none[0]["config_update"]["llm"]["endpoints"]["ep1"]["rate_limit"]["requests_per_minute"] is None
 
     # unknown field
     with pytest.raises(ValueError, match="endpoint field must be one of"):
@@ -682,10 +682,10 @@ def test_endpoint_declaration_update():
         ),
     )
     up1 = endpoint_declaration_update(["endpoint", "ep1", "set", "rate_limit.min_interval_s", "2.5"], config=config)
-    assert up1["llm"]["endpoints"][0]["rate_limit"]["min_interval_s"] == 2.5
+    assert up1["llm"]["endpoints"]["ep1"]["rate_limit"]["min_interval_s"] == 2.5
 
     up2 = endpoint_declaration_update(["endpoint", "set", "ep1.rate_limit.min_interval_s", "3.0"], config=config)
-    assert up2["llm"]["endpoints"][0]["rate_limit"]["min_interval_s"] == 3.0
+    assert up2["llm"]["endpoints"]["ep1"]["rate_limit"]["min_interval_s"] == 3.0
 
 
 def test_config_target_show_and_set_variants_and_errors():
@@ -946,7 +946,7 @@ def test_effort_is_settable_per_endpoint_and_per_target_with_validation():
 
     ep = _handle_config_command(["endpoint", "ep1", "set", "generation.effort", "high"], step_mod=step_mod, context=ctx)
     assert "updated endpoint ep1.generation.effort" in ep[0]["content"]
-    assert ep[0]["config_update"]["llm"]["endpoints"][0]["generation"]["effort"] == "high"
+    assert ep[0]["config_update"]["llm"]["endpoints"]["ep1"]["generation"]["effort"] == "high"
 
     with pytest.raises(ValueError, match="expected unset|low|medium|high"):
         _handle_config_command(["endpoint", "ep1", "set", "generation.effort", "bogus"], step_mod=step_mod, context=ctx)

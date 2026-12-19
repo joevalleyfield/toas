@@ -15,6 +15,7 @@ from ..config_assets import (
     DEFAULT_CONFIG_ASSET_SOURCE,
     apply_provider_profile_sources,
     default_asset_has_key,
+    flatten_endpoint_fields,
     load_default_config_nested,
 )
 from ..graph import POLICY_SCOPES, active_config_overrides, read_log
@@ -122,6 +123,19 @@ def _target_toml_lines(targets: object) -> list[str]:
     return lines
 
 
+def _endpoint_toml_lines(config: OperatorConfig) -> list[str]:
+    lines = ["[llm.endpoints]", "__replace__ = true", ""]
+    for endpoint in config.llm.endpoints:
+        data = asdict(endpoint)
+        data.pop("id")
+        if profile := config.llm.wire.endpoint_profiles.get(endpoint.id):
+            data["profile"] = profile
+        lines.append(f"[llm.endpoints.{_toml_table_key(endpoint.id)}]")
+        lines.extend(f"{key} = {_toml_literal(value)}" for key, value in data.items())
+        lines.append("")
+    return lines
+
+
 def serialize_operator_config_toml(config: OperatorConfig) -> str:
     nested = asdict(config)
     lines: list[str] = []
@@ -129,13 +143,14 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
         values = nested[section]
         lines.append(f"[{section}]")
         for key, value in values.items():
-            if (section == "llm" and key in {"targets", "effort_mappings", "wire"}) or (
+            if (section == "llm" and key in {"endpoints", "targets", "effort_mappings", "wire"}) or (
                 section in {"capability_advertisement", "generation"} and value is None
             ):
                 continue
             lines.append(f"{key} = {_toml_literal(value)}")
         lines.append("")
         if section == "llm":
+            lines.extend(_endpoint_toml_lines(config))
             lines.extend(_target_toml_lines(values.get("targets")))
             for endpoint, models in config.llm.effort_mappings.items():
                 for model, mapping in models.items():
@@ -161,7 +176,7 @@ def build_config_sources(
 ) -> dict[str, str]:
     defaults_nested = load_default_config_nested()
     sources: dict[str, str] = {}
-    for key in valid_config_keys():
+    for key in dict.fromkeys([*valid_config_keys(), *flatten_endpoint_fields(operator_config)]):
         lookup_key = (
             "shell.allowed_commands"
             if (key == "shell.allowed" and (not policy_sources or "shell.allowed" not in policy_sources))

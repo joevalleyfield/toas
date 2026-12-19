@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import shlex
-from dataclasses import asdict
 
 from ..config import EndpointCatalogEntry, OperatorConfig
-from ..config_parsing import parse_choice_value, parse_optional_bool, parse_optional_int_nonnegative
+from ..config_parsing import endpoint_config_address, normalize_endpoint_set_value
 from .operator_command_context import OperatorCommandContext
 from .result_nodes import make_result_node
 
@@ -24,52 +23,8 @@ _ENDPOINT_SET_USAGE = (
     "environment-variable auth: set NAME.api_key_ref ENV_VAR_NAME "
     "(api_key_source defaults to env; api_key_ref defaults to TOAS_LLM_API_KEY)"
 )
-_ENDPOINT_SETTABLE_FIELDS = {
-    "base_url",
-    "default_model",
-    "api_key_source",
-    "api_key_ref",
-    "provider",
-    "models",
-    "notes",
-    "generation.thinking_mode",
-    "generation.thinking_budget_tokens",
-    "generation.max_tokens",
-    "generation.max_retries",
-    "generation.retry_delay_s",
-    "generation.transport_mode",
-    "generation.effort",
-    "generation.avoid_terms",
-    "generation.id_slot",
-    "generation.cache_prompt",
-    "rate_limit.min_interval_s",
-    "rate_limit.requests_per_minute",
-}
-
-
 def _result_node(content: str, *, step_mod, context: OperatorCommandContext, **fields) -> dict:
     return make_result_node(content, origin_role=context.frontier_role, origin_kind="slash_command", **fields)
-
-
-def endpoint_list_dicts(*, context: OperatorCommandContext) -> list[dict]:
-    return [
-        {
-            "id": endpoint.id,
-            "base_url": endpoint.base_url,
-            "default_model": endpoint.default_model,
-            "models": list(endpoint.models),
-            "api_key_source": endpoint.api_key_source,
-            "api_key_ref": endpoint.api_key_ref,
-            "provider": endpoint.provider,
-            "tags": list(endpoint.tags),
-            "notes": endpoint.notes,
-            "models_last_refreshed_at": endpoint.models_last_refreshed_at,
-            "model_observations": [{"id": item.id, "last_seen": item.last_seen} for item in endpoint.model_observations],
-            "generation": {k: v for k, v in asdict(endpoint.generation).items() if v is not None},
-            "rate_limit": asdict(endpoint.rate_limit),
-        }
-        for endpoint in context.config.llm.endpoints
-    ]
 
 
 def _endpoint_list_result(args: list[str], *, step_mod=None, context: OperatorCommandContext) -> list[dict]:
@@ -90,9 +45,8 @@ def _endpoint_add_result(args: list[str], *, step_mod=None, context: OperatorCom
     base_url = args[3].strip()
     if not endpoint_id or not base_url:
         raise ValueError("endpoint NAME/BASE_URL must be non-empty")
-    endpoints_updated = [entry for entry in endpoint_list_dicts(context=context) if entry["id"] != endpoint_id]
-    endpoints_updated.append({
-        "id": endpoint_id,
+    endpoints_updated = {endpoint_id: {
+        "__op__": "replace",
         "base_url": base_url,
         "default_model": "",
         "models": [],
@@ -102,7 +56,7 @@ def _endpoint_add_result(args: list[str], *, step_mod=None, context: OperatorCom
         "tags": [],
         "notes": "",
         "models_last_refreshed_at": "",
-    })
+    }}
     return [_result_node(
         f"added endpoint {endpoint_id}\n"
         f"next: /models refresh {endpoint_id}\n"
@@ -118,63 +72,8 @@ def _endpoint_remove_result(args: list[str], *, step_mod=None, context: Operator
     if len(args) != 3:
         raise ValueError("usage: /config endpoint remove NAME")
     endpoint_id = args[2].strip()
-    endpoints_updated = [entry for entry in endpoint_list_dicts(context=context) if entry["id"] != endpoint_id]
+    endpoints_updated = {endpoint_id: {"__op__": "unset"}}
     return [_result_node(f"removed endpoint {endpoint_id}", step_mod=step_mod, context=context, config_update={"llm": {"endpoints": endpoints_updated}})]
-
-
-def _normalize_endpoint_set_value(field: str, raw_value: str) -> tuple[str, object]:
-    canonical_field = field
-    if field == "models":
-        return canonical_field, [part.strip() for part in raw_value.split(",") if part.strip()]
-    if field == "api_key_source":
-        value = raw_value.strip().lower()
-        if value not in {"env", "keyring"}:
-            raise ValueError("endpoint api_key_source must be env|keyring")
-        return canonical_field, value
-    if field in {"generation.thinking_budget_tokens", "generation.max_tokens", "generation.max_retries"}:
-        try:
-            int_val = int(raw_value)
-        except ValueError as exc:
-            raise ValueError(f"{field}: expected int") from exc
-        if int_val < 0:
-            raise ValueError(f"{field}: expected >= 0")
-        return canonical_field, int_val
-    if field == "generation.retry_delay_s":
-        try:
-            parsed_value = float(raw_value)
-        except ValueError as exc:
-            raise ValueError(f"{field}: expected float") from exc
-        if parsed_value < 0:
-            raise ValueError(f"{field}: expected >= 0")
-        return canonical_field, parsed_value
-    if field == "generation.avoid_terms":
-        return canonical_field, [part.strip() for part in raw_value.split(",") if part.strip()]
-    if field == "generation.id_slot":
-        return canonical_field, parse_optional_int_nonnegative(raw_value, dotted_key=field)
-    if field == "generation.cache_prompt":
-        return canonical_field, parse_optional_bool(raw_value, dotted_key=field)
-    if field in {"generation.thinking_mode", "generation.transport_mode", "generation.effort"}:
-        return canonical_field, parse_choice_value(raw_value, dotted_key=field)
-    if field == "rate_limit.min_interval_s":
-        try:
-            parsed_value = float(raw_value)
-        except ValueError as exc:
-            raise ValueError(f"{field}: expected float") from exc
-        if parsed_value < 0:
-            raise ValueError(f"{field}: expected >= 0")
-        return canonical_field, parsed_value
-    if field == "rate_limit.requests_per_minute":
-        stripped = raw_value.strip().lower()
-        if stripped in {"", "none", "null", "unset"}:
-            return canonical_field, None
-        try:
-            rpm_value = int(raw_value)
-        except ValueError as exc:
-            raise ValueError(f"{field}: expected int") from exc
-        if rpm_value <= 0:
-            raise ValueError(f"{field}: expected > 0")
-        return canonical_field, rpm_value
-    return canonical_field, raw_value
 
 
 def _endpoint_set_result(args: list[str], *, step_mod=None, context: OperatorCommandContext) -> list[dict]:
@@ -190,28 +89,21 @@ def _endpoint_set_result(args: list[str], *, step_mod=None, context: OperatorCom
         endpoint_target = args[2]
         if "." not in endpoint_target:
             raise ValueError(_ENDPOINT_SET_USAGE)
-        endpoint_id, field = endpoint_target.split(".", 1)
+        endpoint_id, field = endpoint_config_address(f"llm.endpoints.{endpoint_target}") or tuple(endpoint_target.split(".", 1))
         endpoint_id = endpoint_id.strip()
         field = field.strip()
         raw_value = args[3]
     else:
         raise ValueError(_ENDPOINT_SET_USAGE)
 
-    endpoints_updated = endpoint_list_dicts(context=context)
-    for item in endpoints_updated:
-        if item["id"] != endpoint_id:
-            continue
-        if field not in _ENDPOINT_SETTABLE_FIELDS:
-            allowed = "base_url|default_model|api_key_source|api_key_ref|provider|models|notes|generation.<trait>|rate_limit.<trait>"
-            raise ValueError(f"endpoint field must be one of {allowed}")
-        canonical_field, value = _normalize_endpoint_set_value(field, raw_value)
-        if "." in canonical_field:
-            prefix, sub = canonical_field.split(".", 1)
-            item.setdefault(prefix, {})[sub] = value
-        else:
-            item[canonical_field] = value
-        return [_result_node(f"updated endpoint {endpoint_id}.{canonical_field}", step_mod=step_mod, context=context, config_update={"llm": {"endpoints": endpoints_updated}})]
-    raise ValueError(f"unknown endpoint id: {endpoint_id}")
+    if not any(item.id == endpoint_id for item in context.config.llm.endpoints):
+        raise ValueError(f"unknown endpoint id: {endpoint_id}")
+    canonical_field, value = normalize_endpoint_set_value(field, raw_value)
+    item = {canonical_field: value}
+    if "." in canonical_field:
+        prefix, sub = canonical_field.split(".", 1)
+        item = {prefix: {sub: value}}
+    return [_result_node(f"updated endpoint {endpoint_id}.{canonical_field}", step_mod=step_mod, context=context, config_update={"llm": {"endpoints": {endpoint_id: item}}})]
 
 
 def _endpoint_capture_result(args: list[str], *, step_mod, context: OperatorCommandContext) -> list[dict]:
@@ -219,9 +111,8 @@ def _endpoint_capture_result(args: list[str], *, step_mod, context: OperatorComm
         raise ValueError("usage: /config endpoint capture NAME")
     endpoint_id = args[2].strip()
     settings = step_mod.Settings.from_env()
-    endpoints_updated = [entry for entry in endpoint_list_dicts(context=context) if entry["id"] != endpoint_id]
-    endpoints_updated.append({
-        "id": endpoint_id,
+    endpoints_updated = {endpoint_id: {
+        "__op__": "replace",
         "base_url": settings.llm_base_url,
         "default_model": settings.llm_model,
         "models": [settings.llm_model] if settings.llm_model else [],
@@ -231,7 +122,7 @@ def _endpoint_capture_result(args: list[str], *, step_mod, context: OperatorComm
         "tags": [],
         "notes": "captured from current TOAS_LLM_* runtime",
         "models_last_refreshed_at": "",
-    })
+    }}
     return [_result_node(f"captured endpoint {endpoint_id} from current runtime", step_mod=step_mod, context=context, config_update={"llm": {"endpoints": endpoints_updated}})]
 
 
@@ -287,6 +178,7 @@ def _format_endpoint_field_value(value: object) -> str:
 def endpoint_override_commands(
     base_endpoints: tuple[EndpointCatalogEntry, ...],
     effective_endpoints: tuple[EndpointCatalogEntry, ...],
+    endpoint_edits: object = None,
 ) -> list[str]:
     """Serialize deliberate endpoint deltas against file config into /config endpoint commands."""
     base_by_id = {entry.id: entry for entry in base_endpoints}
@@ -298,6 +190,8 @@ def endpoint_override_commands(
     ]
     for entry in effective_endpoints:
         baseline = base_by_id.get(entry.id)
+        if isinstance(endpoint_edits, dict) and endpoint_edits.get(entry.id, {}).get("__op__") == "replace":
+            baseline = None
         if baseline is None:
             commands.append(shlex.join(["/config", "endpoint", "add", entry.id, entry.base_url]))
             baseline = EndpointCatalogEntry(id=entry.id, base_url=entry.base_url)

@@ -291,6 +291,45 @@ Shell grant policy:
 - Layers apply from built-in defaults, packaged baseline defaults (`asset:defaults.toml`), and opt-in packaged endpoint provider profiles (`asset:provider_profiles.toml:<name>`) through global, user, workspace, session, and
   transient policy.
 
+### Endpoint configuration across scopes
+
+Use named TOML tables for endpoints. A higher-precedence file can override just
+one field while inheriting the URL, credentials, and other configured routes:
+
+```toml
+[llm.endpoints.gateway]
+base_url = "http://localhost:8080/v1"
+api_key_ref = "GATEWAY_KEY"
+
+[llm.endpoints.gateway.generation]
+effort = "low"
+```
+
+From a USER or CONTROL turn, set a field with
+`/config set llm.endpoints.gateway.generation.effort high`. Add `--scope user`
+or `--scope workspace` to write to that file; session is the default. Inspect
+winning values with `/config show llm.endpoints.gateway --sources` and remove
+one scoped override with `/config unset llm.endpoints.gateway.generation.effort`.
+`/config endpoint set gateway.generation.effort high` uses the same field
+validation. `/config set llm.endpoints '{"gateway":{"notes":"local gateway"}}'`
+applies a keyed JSON delta. `/models refresh gateway` records only the refreshed
+model catalog fields for that endpoint in the session.
+
+Use `/config endpoint remove gateway` to hide an inherited endpoint for the
+session, or declare the following tombstone in a config file at the desired
+scope:
+
+```toml
+[llm.endpoints.gateway]
+__op__ = "unset"
+```
+
+Legacy `[[llm.endpoints]]` arrays still load as full catalog snapshots, including
+historical journal updates. A scoped edit to such a file converts it to keyed
+tables with `llm.endpoints.__replace__ = true`, preserving its previous snapshot
+meaning. `/config save` also emits keyed tables with that full-snapshot marker;
+ordinary new configuration files can omit the marker to inherit other endpoints.
+
 ## Offline Block and Resume
 
 `toas offline run` drives bounded steps and adopts the resulting transcript.

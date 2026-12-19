@@ -89,9 +89,8 @@ from toas.runtime.operator_config_endpoint_ops import (
     _endpoint_list_result,
     _endpoint_remove_result,
     _endpoint_set_result,
-    _normalize_endpoint_set_value,
     config_endpoint_result,
-    endpoint_list_dicts,
+    normalize_endpoint_set_value,
 )
 from toas.runtime.replay_queue_edges import (
     entry_for_call,
@@ -594,9 +593,9 @@ def test_prompt_workspace_models_refresh_merges_endpoint_catalog(monkeypatch):
     out = handle_prompt_workspace_commands("models", ["refresh", "local"], step_mod=step_mod, context=_ctx(config=config))
 
     assert "added new (1 added), 2 known" in out[0]["content"]
-    assert out[0]["config_update"]["llm"]["endpoints"][0]["models"] == ["old", "new"]
-    assert out[0]["config_update"]["llm"]["endpoints"][0]["models_last_refreshed_at"]
-    assert out[0]["config_update"]["llm"]["endpoints"][0]["model_observations"]
+    assert out[0]["config_update"]["llm"]["endpoints"]["local"]["models"] == ["old", "new"]
+    assert out[0]["config_update"]["llm"]["endpoints"]["local"]["models_last_refreshed_at"]
+    assert out[0]["config_update"]["llm"]["endpoints"]["local"]["model_observations"]
 
 
 def test_prompt_workspace_models_refresh_reports_empty_delta(monkeypatch):
@@ -2445,7 +2444,7 @@ def test_config_set_unset_restore_load_save_backend(monkeypatch, tmp_path):
     assert out[0]["config_save"]["path"] == "out.toml"
 
     out = handle_config_help_commands("config", ["endpoint", "add", "b1", "http://x"], step_mod=step_mod, context=_ctx(config=cfg))
-    assert out[0]["config_update"]["llm"]["endpoints"][0]["id"] == "b1"
+    assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["__op__"] == "replace"
     cfg_with_backend = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
     out = handle_config_help_commands("config", ["endpoint", "set", "b1.default_model", "m2"], step_mod=step_mod, context=_ctx(config=cfg_with_backend))
     assert "updated endpoint" in out[0]["content"]
@@ -2585,7 +2584,7 @@ def test_config_endpoint_authoring_uses_endpoint_vocabulary_over_compat_storage(
         "then: use a selection command from the discovered model list\n"
         "if authentication is required: /config endpoint set local.api_key_ref ENV_VAR_NAME (defaults to TOAS_LLM_API_KEY)"
     )
-    assert added["config_update"]["llm"]["endpoints"][0]["id"] == "local"
+    assert added["config_update"]["llm"]["endpoints"]["local"]["base_url"]
 
     cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="local", base_url="http://localhost:8080/v1"),)))
     listed = handle_config_help_commands("config", ["endpoint", "list"], step_mod=step_mod, context=_ctx(config=cfg))[0]
@@ -2596,7 +2595,7 @@ def test_config_endpoint_authoring_uses_endpoint_vocabulary_over_compat_storage(
         "config", ["endpoint", "set", "local.default_model", "qwen3.6"], step_mod=step_mod, context=_ctx(config=cfg)
     )[0]
     assert updated["content"] == "updated endpoint local.default_model"
-    assert updated["config_update"]["llm"]["endpoints"][0]["default_model"] == "qwen3.6"
+    assert updated["config_update"]["llm"]["endpoints"]["local"]["default_model"] == "qwen3.6"
 
     captured = handle_config_help_commands(
         "config", ["endpoint", "capture", "local"], step_mod=step_mod, context=_ctx(config=cfg)
@@ -2636,8 +2635,8 @@ def test_config_endpoint_bootstrap_refreshes_promotes_and_selects(monkeypatch):
         context=_ctx(),
     )[0]
     assert "endpoint bootstrap complete" in promoted["content"]
-    assert promoted["config_update"]["llm"]["endpoints"][0]["id"] == "local"
-    assert promoted["config_update"]["llm"]["endpoints"][0]["models"] == ["qwen3.6", "llama/3"]
+    assert promoted["config_update"]["llm"]["endpoints"]["local"]["base_url"]
+    assert promoted["config_update"]["llm"]["endpoints"]["local"]["models"] == ["qwen3.6", "llama/3"]
     assert promoted["config_update"]["llm"]["targets"] == {
         "local-qwen3.6": {"endpoint": "local", "model": "qwen3.6"},
             "local-3": {"endpoint": "local", "model": "llama/3"},
@@ -2892,7 +2891,6 @@ def test_operator_config_endpoint_ops_helper_branches(monkeypatch):
     import toas.step as step_mod
 
     empty_ctx = _ctx(config=OperatorConfig())
-    assert endpoint_list_dicts(context=empty_ctx) == []
     assert _endpoint_list_result(["endpoint", "list"], context=empty_ctx)[0]["content"] == "no configured endpoints"
     with pytest.raises(ValueError, match="usage: /config endpoint list"):
         _endpoint_list_result(["endpoint", "list", "extra"], context=empty_ctx)
@@ -2912,9 +2910,9 @@ def test_operator_config_endpoint_ops_helper_branches(monkeypatch):
     with pytest.raises(ValueError, match="usage: /config endpoint capture"):
         _endpoint_capture_result(["endpoint", "capture"], step_mod=step_mod, context=ctx)
 
-    assert _normalize_endpoint_set_value("models", "a, b , ,c") == ("models", ["a", "b", "c"])
-    assert _normalize_endpoint_set_value("api_key_source", "ENV") == ("api_key_source", "env")
-    assert _normalize_endpoint_set_value("notes", "x") == ("notes", "x")
+    assert normalize_endpoint_set_value("models", "a, b , ,c") == ("models", ["a", "b", "c"])
+    assert normalize_endpoint_set_value("api_key_source", "ENV") == ("api_key_source", "env")
+    assert normalize_endpoint_set_value("notes", "x") == ("notes", "x")
 
     monkeypatch.setattr(step_mod, "Settings", type("S", (), {"from_env": staticmethod(lambda: type("SS", (), {"llm_base_url": "u", "llm_model": "m"})())}))
     out = _endpoint_capture_result(["endpoint", "capture", "capt"], step_mod=step_mod, context=ctx)

@@ -459,7 +459,7 @@ def _predecessor_grant_commands(
     effective_config = apply_overrides(config, config_overrides) if config_overrides else config
 
     if config_overrides:
-        commands.extend(endpoint_override_commands(config.llm.endpoints, effective_config.llm.endpoints))
+        commands.extend(endpoint_override_commands(config.llm.endpoints, effective_config.llm.endpoints, config_overrides.get("llm", {}).get("endpoints")))
         valid_keys = valid_config_keys()
         for dotted_key, value in sorted(flatten_nested_config(config_overrides).items()):
             if dotted_key not in _SKIP_CONFIG_OVERRIDE_KEYS and dotted_key in valid_keys:

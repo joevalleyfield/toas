@@ -154,6 +154,20 @@ def apply_provider_profiles_to_llm(
     return endpoint_profiles, base_carriers, base_user_agents
 
 
+def flatten_endpoint_fields(config: Any) -> dict[str, object]:
+    from dataclasses import asdict
+
+    result: dict[str, object] = {}
+    for endpoint in config.llm.endpoints:
+        prefix = f"llm.endpoints.{endpoint.id}"
+        for key, value in asdict(endpoint).items():
+            if isinstance(value, dict):
+                result.update({f"{prefix}.{key}.{field}": item for field, item in value.items()})
+            else:
+                result[f"{prefix}.{key}"] = value
+    return result
+
+
 def flatten_provider_profile_fields(config: Any) -> dict[str, object]:
     """Emit flat dotted keys for profile-managed endpoint fields when profiles are active."""
     endpoint_profiles = config.llm.wire.endpoint_profiles
@@ -189,6 +203,13 @@ def _raw_endpoint_and_source(
         if not isinstance(llm_dict, dict):
             continue
         raw_eps = llm_dict.get("endpoints", llm_dict.get("backends"))
+        if isinstance(raw_eps, dict):
+            item = raw_eps.get(endpoint_id)
+            if isinstance(item, dict) and item.get("profile"):
+                source = fallback_src
+                if fallback_src == "config_file":
+                    source = (file_key_sources or {}).get(f"llm.endpoints.{endpoint_id}.profile", (file_key_sources or {}).get("llm.endpoints", fallback_src))
+                return item, source
         if not isinstance(raw_eps, (list, tuple)):
             continue
         for item in raw_eps:
@@ -235,12 +256,12 @@ def _endpoint_profile_sources(
     section_tags: dict[str, str] = {}
     if profile.provider:
         out[f"llm.endpoints.{endpoint_id}.provider"] = (
-            ep_src if str(raw_ep.get("provider", "")).strip() else profile_src
+            _explicit_wire_key_source(f"llm.endpoints.{endpoint_id}.provider", source_inputs=source_inputs) or (ep_src if str(raw_ep.get("provider", "")).strip() else profile_src)
         )
     raw_gen: dict[str, Any] = raw_ep["generation"] if isinstance(raw_ep.get("generation"), dict) else {}
     for gen_field in profile.generation:
         out[f"llm.endpoints.{endpoint_id}.generation.{gen_field}"] = (
-            ep_src if raw_gen.get(gen_field) is not None else profile_src
+            _explicit_wire_key_source(f"llm.endpoints.{endpoint_id}.generation.{gen_field}", source_inputs=source_inputs) or (ep_src if raw_gen.get(gen_field) is not None else profile_src)
         )
     for section_key, has_field, inline_override in (
         (

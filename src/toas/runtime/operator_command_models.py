@@ -182,26 +182,6 @@ def _endpoint_runtime_settings(endpoint: Any, context: OperatorCommandContext, s
     )
 
 
-def _endpoint_dict(entry: Any) -> dict[str, Any]:
-    from dataclasses import asdict
-
-    return {
-        "id": entry.id,
-        "base_url": entry.base_url,
-        "default_model": entry.default_model,
-        "models": list(entry.models),
-        "api_key_source": entry.api_key_source,
-        "api_key_ref": entry.api_key_ref,
-        "provider": entry.provider,
-        "tags": list(entry.tags),
-        "notes": entry.notes,
-        "models_last_refreshed_at": entry.models_last_refreshed_at,
-        "model_observations": [{"id": item.id, "last_seen": item.last_seen} for item in entry.model_observations],
-        "generation": {k: v for k, v in asdict(entry.generation).items() if v is not None},
-        "rate_limit": asdict(entry.rate_limit),
-    }
-
-
 def handle_models_command(args: list[str], context: OperatorCommandContext, step_mod: Any) -> Any:
     """Handle /models command."""
     if not args:
@@ -268,10 +248,11 @@ def _handle_models_refresh(args: list[str], *, step_mod: Any, context: OperatorC
         observed_at=refreshed_at,
     )
     updated_endpoint = replace(updated_endpoint, models_last_refreshed_at=refreshed_at)
-    endpoints = [
-        _endpoint_dict(updated_endpoint if entry.id == endpoint_id else entry)
-        for entry in context.config.llm.endpoints
-    ]
+    endpoints = {endpoint_id: {
+        "models": list(updated_endpoint.models),
+        "models_last_refreshed_at": refreshed_at,
+        "model_observations": [{"id": item.id, "last_seen": item.last_seen} for item in updated_endpoint.model_observations],
+    }}
     observed = observation.get("models", ())
     added = [model_id for model_id in observed if model_id not in endpoint.models]
     content = (

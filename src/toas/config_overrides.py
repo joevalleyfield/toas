@@ -5,6 +5,8 @@ from .config_llm import merge_user_agents, validate_user_agent
 from .config_parsing import (
     ADVERTISEMENT_LANES,
     REASONING_ROUNDTRIP_MODES,
+    config_key_parts,
+    endpoint_config_address,
     validate_generation_values,
 )
 from .generation_effort import merge_effort_mappings
@@ -23,18 +25,12 @@ def deep_merge(base: dict, override: dict) -> dict:
 
 def _target_map(value: object) -> dict[str, dict]:
     if isinstance(value, dict):
-        return {
-            str(target_id).strip(): dict(item)
-            for target_id, item in value.items()
-            if str(target_id).strip() and isinstance(item, dict)
-        }
-    if isinstance(value, (list, tuple)):
-        return {
-            str(item.get("id", "")).strip(): dict(item)
-            for item in value
-            if isinstance(item, dict) and str(item.get("id", "")).strip()
-        }
-    return {}
+        pairs = list(value.items())
+    elif isinstance(value, (list, tuple)):
+        pairs = [(item.get("id", ""), item) for item in value if isinstance(item, dict)]
+    else:
+        return {}
+    return {str(key).strip(): dict(item) for key, item in pairs if str(key).strip() and isinstance(item, dict)}
 
 
 def _merge_named_target_maps(base: object, override: object) -> object:
@@ -48,11 +44,95 @@ def _merge_named_target_maps(base: object, override: object) -> object:
         if item.get("__op__") == "unset":
             merged.pop(normalized_id, None)
             continue
-        if normalized_id in merged:
+        if normalized_id in merged and item.get("__op__") != "replace":
             merged[normalized_id] = deep_merge(merged[normalized_id], item)
         else:
             merged[normalized_id] = dict(item)
     return merged
+
+
+def endpoint_snapshot_map(value: list | tuple) -> dict:
+    """Represent a legacy replacement catalog using the keyed table format."""
+    return {"__replace__": True, **{endpoint_id: {key: item[key] for key in item if key != "id"} for endpoint_id, item in _target_map(value).items()}}
+
+
+def merge_config_updates(base: dict, update: dict) -> dict:
+    """Accumulate sparse endpoint edits without reinterpreting historical snapshots."""
+    merged = deep_merge(base, update)
+    incoming = _as_dict(update.get("llm")).get("endpoints")
+    if not isinstance(incoming, dict):
+        return merged
+    if incoming.get("__replace__") is True:
+        merged["llm"]["endpoints"] = incoming
+        return merged
+    prior = _as_dict(base.get("llm")).get("endpoints", {})
+    if isinstance(prior, (list, tuple)):
+        prior = endpoint_snapshot_map(prior)
+    endpoints = dict(prior)
+    for endpoint_id, edit in _target_map(incoming).items():
+        previous = _as_dict(endpoints.get(endpoint_id))
+        if previous.get("__op__") == "unset":
+            edit = {"__op__": "replace", **edit}
+        if edit.get("__op__") in {"unset", "replace"}:
+            endpoints[endpoint_id] = dict(edit)
+        else:
+            endpoints[endpoint_id] = deep_merge(previous, edit)
+    merged["llm"]["endpoints"] = endpoints
+    return merged
+
+
+def deep_delete(base: dict, dotted_key: str) -> dict:
+    parts = config_key_parts(dotted_key)
+
+    result = dict(base)
+    stack: list[tuple[dict, str]] = []
+    current = result
+    for part in parts[:-1]:
+        value = current.get(part)
+        if not isinstance(value, dict):
+            return result
+        stack.append((current, part))
+        current = dict(value)
+        stack[-1][0][part] = current
+
+    current.pop(parts[-1], None)
+    for parent, part in reversed(stack):
+        child = parent.get(part)
+        if isinstance(child, dict) and not child:
+            parent.pop(part, None)
+    return result
+
+
+def delete_config_override(base: dict, dotted_key: str) -> dict:
+    """Relinquish one override, including fields carried by an old snapshot."""
+    address = endpoint_config_address(dotted_key)
+    if address is None:
+        return deep_delete(base, dotted_key)
+    endpoints = _as_dict(base.get("llm")).get("endpoints", {})
+    if isinstance(endpoints, (list, tuple)):
+        endpoints = endpoint_snapshot_map(endpoints)
+        base = deep_merge(base, {"llm": {"endpoints": endpoints}})
+    endpoint_id, field = address
+    prior = _as_dict(endpoints.get(endpoint_id))
+    if prior and (endpoints.get("__replace__") is True or prior.get("__op__") == "replace"):
+        # The rest of a historical snapshot still has replacement semantics.
+        inherited = sorted(set(prior.get("__inherit__", [])) | {field})
+        remaining = deep_delete(base, dotted_key)
+        return deep_merge(remaining, {"llm": {"endpoints": {endpoint_id: {"__inherit__": inherited}}}})
+    return deep_delete(base, dotted_key)
+
+
+def _inherit_snapshot_fields(item: dict, baseline: dict) -> dict:
+    result = dict(item)
+    for dotted_field in item.get("__inherit__", []):
+        prefix, _, field = dotted_field.partition(".")
+        if field:
+            inherited = _as_dict(baseline.get(prefix))
+            if field in inherited:
+                result[prefix] = {field: inherited[field], **_as_dict(result.get(prefix))}
+        elif prefix in baseline:
+            result.setdefault(prefix, baseline[prefix])
+    return result
 
 
 def _as_dict(val: object) -> dict:
@@ -116,14 +196,44 @@ def _build_backend_policy(backend_values: dict, *, classes):
     return classes["BackendPolicy"](**backend_values)
 
 
+def _validate_keyed_endpoint_edits(edits: dict) -> None:
+    for endpoint_id, fields in edits.items():
+        if endpoint_id == "__replace__" and fields is True:
+            continue
+        if not isinstance(endpoint_id, str) or not endpoint_id.strip() or endpoint_id.strip() != endpoint_id or not isinstance(fields, dict):
+            raise ValueError("llm.endpoints: expected non-empty endpoint IDs mapped to tables")
+        if fields.get("__op__") not in {None, "replace", "unset"}:
+            raise ValueError(f"endpoint {endpoint_id}: expected __op__ = replace or unset")
+
+
+def _merge_llm_catalogs(config, base: dict, nested_llm: object) -> object:
+    if not isinstance(nested_llm, dict):
+        return nested_llm
+    result = dict(nested_llm)
+    if "targets" in result:
+        result["targets"] = _merge_named_target_maps(base["llm"]["targets"], result["targets"])
+    if isinstance(result.get("endpoints"), dict):
+        base_endpoints = _target_map(base["llm"]["endpoints"])
+        for endpoint_id, profile in config.llm.wire.endpoint_profiles.items():
+            base_endpoints[endpoint_id]["profile"] = profile
+        edits = result["endpoints"]
+        _validate_keyed_endpoint_edits(edits)
+        endpoints = _merge_named_target_maps({} if edits.get("__replace__") is True else base_endpoints, edits)
+        entries = [dict(_inherit_snapshot_fields(item, base_endpoints.get(endpoint_id, {})), id=endpoint_id) for endpoint_id, item in _target_map(endpoints).items()]
+        for item in entries:
+            if not str(item.get("base_url") or "").strip() and "base_url" not in item.get("__inherit__", []):
+                raise ValueError(f"endpoint {item['id']}: base_url is required")
+        result["endpoints"] = [item for item in entries if str(item.get("base_url") or "").strip()]
+    return result
+
+
 def apply_overrides(config, nested: dict, *, classes) -> object:
     """Merge a nested override dict onto an existing config, returning a new instance."""
     base = asdict(config)
     nested = dict(nested)
     nested_llm = nested.get("llm")
-    if isinstance(nested_llm, dict) and "targets" in nested_llm:
-        nested_llm = dict(nested_llm)
-        nested_llm["targets"] = _merge_named_target_maps(base.get("llm", {}).get("targets", []), nested_llm["targets"])
+    nested_llm = _merge_llm_catalogs(config, base, nested_llm)
+    if isinstance(nested_llm, dict):
         nested["llm"] = nested_llm
     nested_shell = nested.get("shell")
     if isinstance(nested_shell, dict) and "allowed" in nested_shell:

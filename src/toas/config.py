@@ -4,8 +4,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import cast
 
-from . import config_parsing
-from .config_assets import flatten_provider_profile_fields, load_default_config_nested
+from . import config_assets, config_parsing
 from .config_llm import (
     EndpointModelObservation,
     EndpointRateLimitPolicy,
@@ -361,16 +360,14 @@ def flatten_config(config: OperatorConfig) -> dict[str, object]:
                 result[f"{section}.{key}"] = value
         else:
             result[section] = values
-    result.update({"llm.wire.effort_mappings": config.llm.effort_mappings, "llm.wire.continuation.strategy": config.llm.continuation.strategy, "llm.wire.continuation.carriers": config.llm.continuation.carriers, "llm.wire.user_agent": config.llm.wire.user_agent, "llm.wire.user_agents": config.llm.wire.user_agents, **flatten_provider_profile_fields(config)})
+    result.update({"llm.wire.effort_mappings": config.llm.effort_mappings, "llm.wire.continuation.strategy": config.llm.continuation.strategy, "llm.wire.continuation.carriers": config.llm.continuation.carriers, "llm.wire.user_agent": config.llm.wire.user_agent, "llm.wire.user_agents": config.llm.wire.user_agents, **config_assets.flatten_endpoint_fields(config), **config_assets.flatten_provider_profile_fields(config)})
     return result
 
 
 def _nested_override(dotted_key: str, value: object) -> dict:
-    """Convert 'a.b' -> {'a': {'b': value}}."""
-    parts = dotted_key.split(".", 1)
-    if len(parts) == 1:
-        return {parts[0]: value}
-    return {parts[0]: _nested_override(parts[1], value)}
+    for part in reversed(config_parsing.config_key_parts(dotted_key)):
+        value = {part: value}
+    return cast(dict, value)
 
 
 _VALID_KEYS: frozenset[str] = config_parsing.build_valid_config_keys(OperatorConfig) | {
@@ -501,7 +498,7 @@ def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[P
 def config_from_discovered_paths_with_diagnostics(
     *, workdir: Path, home: Path | None = None
 ) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
-    config = apply_overrides(OperatorConfig(), load_default_config_nested())
+    config = apply_overrides(OperatorConfig(), config_assets.load_default_config_nested())
     diagnostics: list[ConfigDiagnostic] = []
     for path in discover_config_paths(workdir=workdir, home=home):
         nested, diags = load_file_config_with_diagnostics(path)

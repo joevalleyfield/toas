@@ -149,7 +149,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
-- **[T261218-keyed-toml-table-for-llm-endpoints]** Keyed TOML table for llm.endpoints
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -216,9 +215,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261218-search-multi-path-acceptance]** Accept space-separated multi-path list in search tool
 - **[T261218-place-cursor-on-toas-run-when-stepping-from-last-line-in-vim]** Place cursor on /TOAS:RUN when stepping from last line in Vim
+- **[T261218-keyed-toml-table-for-llm-endpoints]** Keyed TOML table for llm.endpoints
 - **[T261218-handle-posix-line-continuations-in-shell-tokens]** Handle POSIX line continuations in shell_tokens
 - **[T261218-continuation-toas-policy-round-trip-for-endpoints-and-model-selection]** Continuation TOAS:POLICY round-trip for endpoints and model selection
-- **[T261217-test-suite-speed-and-timing-ratchet]** Reduce full `scripts/check.sh` runtime from ~105s down toward ~15s (and fast inner-loop runs down toward ~5s) while keeping 100.00% statement coverage...
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

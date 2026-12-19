@@ -2045,7 +2045,9 @@ def test_continuation_policy_round_trips_endpoint_edits_before_model_select(
         'id = "mod_ep"\n'
         'base_url = "http://127.0.0.1:7001/v1"\n'
         '[llm.endpoints.rate_limit]\n'
-        'requests_per_minute = 30\n',
+        'requests_per_minute = 30\n'
+        '[[llm.endpoints]]\nid = "readd"\nbase_url = "http://127.0.0.1:7002/v1"\n'
+        '[llm.endpoints.generation]\nmax_tokens = 200\n',
         encoding="utf-8",
     )
 
@@ -2053,6 +2055,8 @@ def test_continuation_policy_round_trips_endpoint_edits_before_model_select(
     predecessor.parent.mkdir()
     setup_steps = [
         "/config endpoint remove old_ep",
+        "/config endpoint remove readd",
+        "/config endpoint add readd http://127.0.0.1:9000/v1",
         "/config endpoint add live_ep http://127.0.0.1:9999/v1",
         "/config endpoint set live_ep.provider openai",
         "/config endpoint set live_ep.generation.cache_prompt true",
@@ -2100,6 +2104,8 @@ def test_continuation_policy_round_trips_endpoint_edits_before_model_select(
     effective = apply_overrides(config_from_discovered_paths(workdir=tmp_path), overrides)
     by_id = {ep.id: ep for ep in effective.llm.endpoints}
     assert "old_ep" not in by_id
+    assert by_id["readd"].base_url == "http://127.0.0.1:9000/v1"
+    assert by_id["readd"].generation.max_tokens is None
     assert by_id["live_ep"].provider == "openai"
     assert by_id["live_ep"].generation.cache_prompt is True
     assert by_id["live_ep"].generation.avoid_terms == ("foo", "bar")

@@ -64,6 +64,8 @@ def config_value_choices(
     valid_keys: frozenset[str],
     operator_config_cls,
 ) -> tuple[str, ...] | None:
+    if (field := endpoint_config_field(dotted_key)) is not None:
+        return ("true", "false") if field == "generation.cache_prompt" else _CHOICE_MAP.get(field)
     if dotted_key not in valid_keys:
         raise ValueError(f"unknown config key: {dotted_key}")
     if dotted_key in _CHOICE_MAP:
@@ -237,6 +239,156 @@ def validate_generation_values(
     return normalized
 
 
+_ENDPOINT_SETTABLE_FIELDS = {
+    "base_url",
+    "default_model",
+    "api_key_source",
+    "api_key_ref",
+    "provider",
+    "models",
+    "notes",
+    "generation.thinking_mode",
+    "generation.thinking_budget_tokens",
+    "generation.max_tokens",
+    "generation.max_retries",
+    "generation.retry_delay_s",
+    "generation.transport_mode",
+    "generation.effort",
+    "generation.avoid_terms",
+    "generation.id_slot",
+    "generation.cache_prompt",
+    "rate_limit.min_interval_s",
+    "rate_limit.requests_per_minute",
+}
+
+
+def endpoint_config_address(dotted_key: str) -> tuple[str, str] | None:
+    prefix = "llm.endpoints."
+    if dotted_key.startswith(prefix):
+        tail = dotted_key.removeprefix(prefix)
+        for field in sorted(_ENDPOINT_SETTABLE_FIELDS, key=len, reverse=True):
+            if tail.endswith(f".{field}") and (endpoint_id := tail.removesuffix(f".{field}")):
+                return endpoint_id, field
+    return None
+
+
+def endpoint_config_field(dotted_key: str) -> str | None:
+    address = endpoint_config_address(dotted_key)
+    return address[1] if address is not None else None
+
+
+def config_key_parts(dotted_key: str) -> list[str]:
+    if address := endpoint_config_address(dotted_key):
+        endpoint_id, field = address
+        return ["llm", "endpoints", endpoint_id, *field.split(".")]
+    return dotted_key.split(".")
+
+
+def _endpoint_rpm(raw: str, *, dotted_key: str) -> int | None:
+    if _is_unset_token(raw):
+        return None
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{dotted_key}: expected int") from exc
+    if value <= 0:
+        raise ValueError(f"{dotted_key}: expected > 0")
+    return value
+
+
+def _endpoint_list(raw: str, *, dotted_key: str) -> list[str]:
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def _endpoint_api_key_source(raw: str, *, dotted_key: str) -> str:
+    value = raw.strip().lower()
+    if value not in {"env", "keyring"}:
+        raise ValueError("endpoint api_key_source must be env|keyring")
+    return value
+
+
+_ENDPOINT_FIELD_PARSERS: dict[str, Callable[..., object]] = {
+    "models": _endpoint_list, "api_key_source": _endpoint_api_key_source,
+    "generation.thinking_budget_tokens": _parse_int_nonnegative, "generation.max_tokens": _parse_int_nonnegative,
+    "generation.max_retries": _parse_int_nonnegative, "generation.retry_delay_s": _parse_float_nonnegative,
+    "generation.avoid_terms": _endpoint_list, "generation.id_slot": parse_optional_int_nonnegative,
+    "generation.cache_prompt": parse_optional_bool, "generation.thinking_mode": parse_choice_value,
+    "generation.transport_mode": parse_choice_value, "generation.effort": parse_choice_value,
+    "rate_limit.min_interval_s": _parse_float_nonnegative, "rate_limit.requests_per_minute": _endpoint_rpm,
+}
+
+
+def normalize_endpoint_set_value(field: str, raw_value: str) -> tuple[str, object]:
+    if field not in _ENDPOINT_SETTABLE_FIELDS:
+        allowed = "base_url|default_model|api_key_source|api_key_ref|provider|models|notes|generation.<trait>|rate_limit.<trait>"
+        raise ValueError(f"endpoint field must be one of {allowed}")
+    parser = _ENDPOINT_FIELD_PARSERS.get(field)
+    return field, parser(raw_value, dotted_key=field) if parser else raw_value
+
+
+def _parse_endpoint_catalog(raw: str, *, dotted_key: str) -> dict[str, object]:
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{dotted_key}: invalid JSON: {exc}") from exc
+    if not isinstance(data, dict) or any(not key.strip() or key != key.strip() or not isinstance(item, dict) for key, item in data.items()):
+        raise ValueError(f"{dotted_key}: expected a JSON object keyed by endpoint ID")
+    return data
+
+
+def config_revert_hint(dotted_key: str, previous: object) -> str:
+    if dotted_key == "llm.endpoints":
+        return "Unset individual endpoint overrides with /config unset llm.endpoints.<id>.<field>."
+    if endpoint_config_field(dotted_key) is not None:
+        if previous is None:
+            revert = f"/config unset {dotted_key}"
+        else:
+            value = ",".join(map(str, previous)) if isinstance(previous, (list, tuple)) else str(previous)
+            revert = shlex.join(["/config", "set", dotted_key, value])
+    elif dotted_key in {"capability_advertisement.lane", "capability_advertisement.skill_allowlist", "capability_advertisement.skill_denylist", "capability_advertisement.native_tools"} and previous is None:
+        revert = f"/config unset {dotted_key}"
+    elif isinstance(previous, (list, tuple)) and dotted_key in {"capability_advertisement.skill_allowlist", "capability_advertisement.skill_denylist", "capability_advertisement.native_tools"}:
+        revert = f"/config set {dotted_key} {','.join(previous) or '[]'}"
+    else:
+        revert = f"/config set {dotted_key} {previous}"
+    return f"Revert in-session with: {revert}"
+
+
+def config_set_value(dotted_key: str, raw: str, effective: dict[str, object]) -> object:
+    """Record an authored endpoint delta; other settings use the validated effective value."""
+    return _parse_endpoint_catalog(raw, dotted_key=dotted_key) if dotted_key == "llm.endpoints" else effective[dotted_key]
+
+
+def _parse_restoration_compactors(raw: str, *, dotted_key: str) -> dict[str, str]:
+    text = raw.strip()
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{dotted_key}: invalid JSON: {exc}") from exc
+        return {
+            str(k).strip().lstrip(".").lower(): str(v).strip()
+            for k, v in parsed.items()
+            if str(k).strip().lstrip(".")
+        }
+    if "=" in text:
+        ext, tmpl = text.split("=", 1)
+        norm_ext = ext.strip().lstrip(".").lower()
+        if not norm_ext:
+            raise ValueError(f"{dotted_key}: expected non-empty extension before '='")
+        return {norm_ext: tmpl.strip()}
+    raise ValueError(f"{dotted_key}: expected '<ext>=<command>' or JSON object; or edit toas.toml")
+
+
+_SCALAR_VALUE_PARSERS: dict[str, Callable[..., object]] = {
+    "generation.thinking_budget_tokens": _parse_int_nonnegative, "generation.max_tokens": _parse_int_nonnegative,
+    "generation.max_retries": _parse_int_nonnegative, "storage.hot_journal_limit_mb": _parse_int_nonnegative,
+    "backend_startup.thinking_budget_tokens": _parse_int_nonnegative, "generation.retry_delay_s": _parse_float_nonnegative,
+    "generation.id_slot": parse_optional_int_nonnegative, "generation.cache_prompt": parse_optional_bool,
+    "llm.endpoints": _parse_endpoint_catalog,
+}
+
+
 def parse_config_value(
     dotted_key: str,
     raw: str,
@@ -245,6 +397,8 @@ def parse_config_value(
     operator_config_cls,
 ) -> object:
     """Parse a string value to the correct type for the given key."""
+    if (endpoint_field := endpoint_config_field(dotted_key)) is not None:
+        return normalize_endpoint_set_value(endpoint_field, raw)[1]
     if dotted_key == "llm.backends":
         raise ValueError("llm.backends is legacy input; use /config endpoint ... or edit llm.endpoints")
     if dotted_key not in valid_keys:
@@ -259,24 +413,11 @@ def parse_config_value(
         return tuple(part for part in raw.split() if part)
     if dotted_key == "runtime.shell_runtime":
         return tuple(shlex.split(raw))
-    if dotted_key in {
-        "generation.thinking_budget_tokens",
-        "generation.max_tokens",
-        "generation.max_retries",
-        "storage.hot_journal_limit_mb",
-        "backend_startup.thinking_budget_tokens",
-    }:
-        return _parse_int_nonnegative(raw, dotted_key=dotted_key)
-    if dotted_key == "generation.retry_delay_s":
-        return _parse_float_nonnegative(raw, dotted_key=dotted_key)
-    if dotted_key == "generation.id_slot":
-        return parse_optional_int_nonnegative(raw, dotted_key=dotted_key)
-    if dotted_key == "generation.cache_prompt":
-        return parse_optional_bool(raw, dotted_key=dotted_key)
+    if dotted_key in _SCALAR_VALUE_PARSERS:
+        return _SCALAR_VALUE_PARSERS[dotted_key](raw, dotted_key=dotted_key)
     if dotted_key.startswith("health_timing.") and dotted_key.endswith("_ms"):
         return _parse_int_nonnegative(raw, dotted_key=dotted_key)
     if dotted_key in {
-        "llm.endpoints",
         "llm.targets",
         "llm.effort_mappings",
         "llm.wire",
@@ -288,7 +429,7 @@ def parse_config_value(
     }:
         raise ValueError(
             f"{dotted_key} cannot be set via /config set; "
-            f"{ {'llm.endpoints': 'use /config endpoint ... or edit toas.toml'}.get(dotted_key, 'edit toas.toml') }"
+            "edit toas.toml"
         )
     if dotted_key in {"llm.wire.continuation.strategy", "llm.wire.user_agent"}:
         from .config_llm import validate_user_agent
@@ -316,24 +457,7 @@ def parse_config_value(
     if dotted_key == "workspace.readable_paths":
         return () if raw.strip() == "[]" else tuple(part.strip() for part in raw.split(",") if part.strip())
     if dotted_key == "session.restoration_compactors":
-        text = raw.strip()
-        if text.startswith("{"):
-            try:
-                parsed = json.loads(text)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"{dotted_key}: invalid JSON: {exc}") from exc
-            return {
-                str(k).strip().lstrip(".").lower(): str(v).strip()
-                for k, v in parsed.items()
-                if str(k).strip().lstrip(".")
-            }
-        if "=" in text:
-            ext, tmpl = text.split("=", 1)
-            norm_ext = ext.strip().lstrip(".").lower()
-            if not norm_ext:
-                raise ValueError(f"{dotted_key}: expected non-empty extension before '='")
-            return {norm_ext: tmpl.strip()}
-        raise ValueError(f"{dotted_key}: expected '<ext>=<command>' or JSON object; or edit toas.toml")
+        return _parse_restoration_compactors(raw, dotted_key=dotted_key)
     if dotted_key in {"spill.safety_brake_lines", "spill.safety_brake_bytes"}:
         return _parse_int_positive(raw, dotted_key=dotted_key)
     if dotted_key in {

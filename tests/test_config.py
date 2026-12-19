@@ -580,9 +580,12 @@ def test_parse_config_value_llm_backends_unsupported_for_set():
         parse_config_value("llm.backends", "x")
 
 
-def test_parse_config_value_llm_endpoints_unsupported_for_set():
-    with pytest.raises(ValueError, match="llm.endpoints cannot be set via /config set"):
-        parse_config_value("llm.endpoints", "{}")
+def test_parse_config_value_llm_endpoints_supports_keyed_json():
+    assert parse_config_value("llm.endpoints", '{"x": {"base_url": "http://x"}}') == {"x": {"base_url": "http://x"}}
+    with pytest.raises(ValueError, match="JSON object keyed by endpoint ID"):
+        parse_config_value("llm.endpoints", '[]')
+    with pytest.raises(ValueError, match="invalid JSON"):
+        parse_config_value("llm.endpoints", '{')
 
 
 def test_parse_config_value_llm_targets_unsupported_for_set():

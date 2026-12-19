@@ -27,7 +27,7 @@ def _ctx(config: OperatorConfig):
 def test_config_endpoint_result_add_and_list():
     cfg = OperatorConfig()
     out = config_endpoint_result(["endpoint", "add", "b1", "http://x"], step_mod=object(), context=_ctx(cfg))
-    assert out[0]["config_update"]["llm"]["endpoints"][0]["id"] == "b1"
+    assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["base_url"] == "http://x"
     out = config_endpoint_result(["endpoint", "list"], step_mod=object(), context=_ctx(cfg))
     assert out[0]["content"] == "no configured endpoints"
 
@@ -44,7 +44,7 @@ def test_config_endpoint_result_set_and_validation_errors():
 def test_config_endpoint_remove_and_unknown_subcommand_errors():
     cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
     out = config_endpoint_result(["endpoint", "remove", "b1"], step_mod=object(), context=_ctx(cfg))
-    assert out[0]["config_update"]["llm"]["endpoints"] == []
+    assert out[0]["config_update"]["llm"]["endpoints"] == {"b1": {"__op__": "unset"}}
 
     with pytest.raises(ValueError, match="usage: /config endpoint"):
         config_endpoint_result(["endpoint"], step_mod=object(), context=_ctx(cfg))
@@ -55,13 +55,13 @@ def test_config_endpoint_remove_and_unknown_subcommand_errors():
 def test_config_endpoint_set_models_and_api_key_source_validation():
     cfg = OperatorConfig(llm=LLMPolicy(endpoints=(EndpointCatalogEntry(id="b1", base_url="http://x"),)))
     out = config_endpoint_result(["endpoint", "set", "b1.models", "m1,m2"], step_mod=object(), context=_ctx(cfg))
-    assert out[0]["config_update"]["llm"]["endpoints"][0]["models"] == ["m1", "m2"]
+    assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["models"] == ["m1", "m2"]
 
     out = config_endpoint_result(["endpoint", "set", "b1.api_key_source", "keyring"], step_mod=object(), context=_ctx(cfg))
-    assert out[0]["config_update"]["llm"]["endpoints"][0]["api_key_source"] == "keyring"
+    assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["api_key_source"] == "keyring"
 
     out = config_endpoint_result(["endpoint", "set", "b1.provider", "gemini-rest"], step_mod=object(), context=_ctx(cfg))
-    assert out[0]["config_update"]["llm"]["endpoints"][0]["provider"] == "gemini-rest"
+    assert out[0]["config_update"]["llm"]["endpoints"]["b1"]["provider"] == "gemini-rest"
 
     with pytest.raises(ValueError, match="endpoint api_key_source must be env\\|keyring"):
         config_endpoint_result(["endpoint", "set", "b1.api_key_source", "bad"], step_mod=object(), context=_ctx(cfg))
@@ -82,8 +82,7 @@ def test_config_endpoint_capture_uses_runtime_settings():
 
     cfg = OperatorConfig()
     out = config_endpoint_result(["endpoint", "capture", "local"], step_mod=_StepMod(), context=_ctx(cfg))
-    endpoint = out[0]["config_update"]["llm"]["endpoints"][0]
-    assert endpoint["id"] == "local"
+    endpoint = out[0]["config_update"]["llm"]["endpoints"]["local"]
     assert endpoint["base_url"] == "http://captured/v1"
     assert endpoint["default_model"] == "captured-model"
     assert endpoint["provider"] == "gemini-rest"

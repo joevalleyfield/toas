@@ -9,6 +9,8 @@ from typing import Any
 import tomllib
 
 from ..config import discover_config_paths
+from ..config_overrides import delete_config_override, endpoint_snapshot_map
+from ..config_parsing import config_key_parts
 from .policy_edges import _toml_literal, _toml_table_key
 
 CONFIG_FILE_SCOPES = frozenset({"global", "user", "workspace"})
@@ -77,21 +79,6 @@ def _set_nested_key(data: dict[str, Any], parts: list[str], value: Any) -> None:
     cursor[parts[-1]] = value
 
 
-def _unset_nested_key(data: dict[str, Any], parts: list[str]) -> None:
-    trail: list[tuple[dict[str, Any], str]] = []
-    cursor: dict[str, Any] = data
-    for part in parts[:-1]:
-        child = cursor.get(part)
-        if not isinstance(child, dict):
-            return
-        trail.append((cursor, part))
-        cursor = child
-    cursor.pop(parts[-1], None)
-    for parent, key in reversed(trail):
-        if parent[key] == {}:
-            del parent[key]
-
-
 def resolve_scoped_config_path(scope: str, *, workdir: Path | None = None) -> Path:
     if scope not in CONFIG_FILE_SCOPES:
         raise ValueError(f"invalid file config scope: {scope}")
@@ -127,11 +114,15 @@ def write_scoped_config_value(
     try:
         current = path.read_text(encoding="utf-8") if path.exists() else ""
         parsed = tomllib.loads(current) if current.strip() else {}
-        parts = dotted_key.split(".")
+        parts = config_key_parts(dotted_key)
+        if parts[:2] == ["llm", "endpoints"]:
+            llm = parsed.get("llm", {})
+            if isinstance(llm.get("endpoints"), list):
+                llm["endpoints"] = endpoint_snapshot_map(llm["endpoints"])
         if action == "set" and value is not None:
             _set_nested_key(parsed, parts, list(value) if isinstance(value, tuple) else value)
         else:
-            _unset_nested_key(parsed, parts)
+            parsed = delete_config_override(parsed, dotted_key)
         rendered = _serialize_toml_document(parsed)
         if tomllib.loads(rendered) != parsed:
             raise ValueError("cannot preserve existing config values")

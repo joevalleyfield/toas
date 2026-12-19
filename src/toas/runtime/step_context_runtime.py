@@ -18,6 +18,7 @@ from ..config import (
     load_file_config_with_diagnostics,
 )
 from ..config_assets import load_default_config_nested
+from ..config_overrides import merge_config_updates
 from ..graph import (
     _VIRTUAL_ROOT_SENTINEL_ID,
     active_command_context,
@@ -386,7 +387,7 @@ def resolve_runtime_generation_context(
                 introduced = current_grants
             for grant in (introduced | set(declared)) & current_grants:
                 grant_sources[grant] = str(candidate)
-            file_nested = merge_nested_dicts(file_nested, loaded)
+            file_nested = merge_config_updates(file_nested, loaded)
             if loaded.get("shell_grants"):
                 file_key_sources["shell.allowed_commands"] = str(candidate)
             for dotted in flatten_nested_config(loaded):

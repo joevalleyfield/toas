@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .. import config_parsing
 from ..assets.help_catalog import (
     load_config_help_catalog,
     resolve_config_help_keys,
@@ -16,7 +17,6 @@ from ..assets.help_catalog import (
 )
 from ..assets.presentation_loader import render_template
 from ..config import OperatorConfig
-from ..config_parsing import parse_choice_value, parse_optional_bool, parse_optional_int_nonnegative
 from .operator_command_context import OperatorCommandContext
 from .operator_command_registry import (
     build_command_result_node,
@@ -671,7 +671,7 @@ def _config_secret_result(args: list[str], *, step_mod=None, context: OperatorCo
 
 def _validate_known_config_key(dotted_key: str, *, step_mod) -> None:
     keys = step_mod.valid_config_keys()
-    if dotted_key not in keys:
+    if dotted_key not in keys and config_parsing.endpoint_config_field(dotted_key) is None:
         raise ValueError(f"unknown config key: {dotted_key}\nvalid keys: {', '.join(keys)}\ntry: /config show")
 
 
@@ -711,6 +711,7 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
 
     before = step_mod.flatten_config(context.config)
     updated = step_mod.flatten_config(new_config)
+    updated[dotted_key] = config_parsing.config_set_value(dotted_key, raw_value, updated)
     if scope in CONFIG_FILE_SCOPES:
         path = write_scoped_config_value(
             scope,
@@ -725,7 +726,7 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
             "takes effect on the next step",
             {},
         )
-    changed = [(key, before.get(key), updated.get(key)) for key in updated if before.get(key) != updated.get(key)]
+    changed = [(key, before.get(key), updated.get(key)) for key in dict.fromkeys((*before, *updated)) if key != "llm.endpoints" and before.get(key) != updated.get(key)]
     if changed:
         lines = ["effective changes (session scope):"]
         lines.extend(f"  {changed_key}: {old} -> {new}" for changed_key, old, new in changed)
@@ -734,25 +735,12 @@ def _config_set_result(args: list[str], *, step_mod, context: OperatorCommandCon
             f"no effective change for {dotted_key}: already {updated[dotted_key]}",
             "session override recorded; effective value was already the requested value.",
         ]
-    previous = before[dotted_key]
-    revert = f"/config set {dotted_key} {previous}"
-    if dotted_key == "capability_advertisement.lane" and previous is None:
-        revert = f"/config unset {dotted_key}"
-    if dotted_key in {
-        "capability_advertisement.skill_allowlist",
-        "capability_advertisement.skill_denylist",
-        "capability_advertisement.native_tools",
-    }:
-        if previous is None:
-            revert = f"/config unset {dotted_key}"
-        else:
-            prior_names = ",".join(previous) or "[]"
-            revert = f"/config set {dotted_key} {prior_names}"
+    revert = config_parsing.config_revert_hint(dotted_key, before.get(dotted_key))
     lines.extend(
         [
             "",
             "Persist in project defaults by editing .toas/config.toml (or toas.toml compatibility path).",
-            f"Revert in-session with: {revert}",
+            revert,
         ]
     )
     if dotted_key == "extraction.yaml_position":
@@ -981,8 +969,7 @@ def _config_endpoint_bootstrap_result(args: list[str], *, step_mod, context: Ope
         additions[target_id] = {"endpoint": endpoint_id, "model": target_model}
         phase_lines.append(f"target promotion: created {target_id}")
 
-    config_endpoints = [_endpoint_config_dict(item) for item in context.config.llm.endpoints]
-    config_endpoints.append(_endpoint_config_dict(endpoint))
+    config_endpoints = {endpoint.id: _endpoint_config_dict(endpoint)}
     llm_update: dict[str, object] = {"endpoints": config_endpoints}
     if additions:
         llm_update["targets"] = additions
@@ -1052,11 +1039,11 @@ def _parse_target_field(field: str, raw_value: str) -> tuple[str, object]:
     if field in {"tags", "generation.avoid_terms"}:
         return field, [part.strip() for part in raw_value.split(",") if part.strip()]
     if field == "generation.id_slot":
-        return field, parse_optional_int_nonnegative(raw_value, dotted_key=field)
+        return field, config_parsing.parse_optional_int_nonnegative(raw_value, dotted_key=field)
     if field == "generation.cache_prompt":
-        return field, parse_optional_bool(raw_value, dotted_key=field)
+        return field, config_parsing.parse_optional_bool(raw_value, dotted_key=field)
     if field in {"generation.thinking_mode", "generation.transport_mode", "generation.effort"}:
-        return field, parse_choice_value(raw_value, dotted_key=field)
+        return field, config_parsing.parse_choice_value(raw_value, dotted_key=field)
     return field, raw_value
 
 

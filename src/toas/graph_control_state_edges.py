@@ -1,7 +1,8 @@
 from pathlib import Path
 from typing import Any
 
-from .config_overrides import deep_merge
+from .config_overrides import deep_delete, delete_config_override, merge_config_updates
+from .config_parsing import config_key_parts
 
 HISTORY_POLICY_SCOPES = ("session", "transient")
 POLICY_SCOPES = ("global", "user", "workspace", *HISTORY_POLICY_SCOPES)
@@ -185,25 +186,25 @@ def active_policy_state(
                     for k in to_remove:
                         scopes[scope]["scalars"].pop(k, None)
                         scopes[scope]["sources"].pop(k, None)
-                    scopes[scope]["config"] = deep_delete(scopes[scope]["config"], canon_key)
+                    scopes[scope]["config"] = delete_config_override(scopes[scope]["config"], canon_key)
                 elif action == "set":
                     if canon_key == "llm.target":
                         if isinstance(value, str) and value.strip():
                             scopes[scope]["scalars"][canon_key] = value.strip()
                             if isinstance(source_id, str):
                                 scopes[scope]["sources"][canon_key] = source_id
-                            scopes[scope]["config"] = deep_merge(scopes[scope]["config"], {"llm": {"target": value.strip()}})
+                            scopes[scope]["config"] = merge_config_updates(scopes[scope]["config"], {"llm": {"target": value.strip()}})
                     else:
                         scopes[scope]["scalars"][canon_key] = value
                         if isinstance(source_id, str):
                             scopes[scope]["sources"][canon_key] = source_id
                         nested: dict[str, Any] = {}
-                        parts = canon_key.split(".")
+                        parts = config_key_parts(canon_key)
                         cur = nested
                         for p in parts[:-1]:
                             cur = cur.setdefault(p, {})
                         cur[parts[-1]] = value
-                        scopes[scope]["config"] = deep_merge(scopes[scope]["config"], nested)
+                        scopes[scope]["config"] = merge_config_updates(scopes[scope]["config"], nested)
 
         elif kind == "shell_scope_grant":
             scope = payload.get("scope", "session")
@@ -240,7 +241,7 @@ def active_policy_state(
                 scopes["session"]["scalars"]["llm.target"] = target_id.strip()
                 if isinstance(source_id, str):
                     scopes["session"]["sources"]["llm.target"] = source_id
-                scopes["session"]["config"] = deep_merge(
+                scopes["session"]["config"] = merge_config_updates(
                     scopes["session"]["config"],
                     {"llm": {"target": target_id.strip()}},
                 )
@@ -256,9 +257,9 @@ def active_policy_state(
                 if isinstance(dotted, str) and dotted:
                     scopes["session"]["scalars"].pop(dotted, None)
                     scopes["session"]["sources"].pop(dotted, None)
-                    scopes["session"]["config"] = deep_delete(scopes["session"]["config"], dotted)
+                    scopes["session"]["config"] = delete_config_override(scopes["session"]["config"], dotted)
             else:
-                scopes["session"]["config"] = deep_merge(scopes["session"]["config"], payload)
+                scopes["session"]["config"] = merge_config_updates(scopes["session"]["config"], payload)
                 for k, v in _flatten_dict(payload).items():
                     scopes["session"]["scalars"][k] = v
                     if isinstance(source_id, str):
@@ -282,7 +283,7 @@ def active_policy_state(
 
     config_overrides: dict[str, Any] = {}
     for scope in POLICY_SCOPES:
-        config_overrides = deep_merge(config_overrides, scopes[scope]["config"])
+        config_overrides = merge_config_updates(config_overrides, scopes[scope]["config"])
 
     shell_grants = {
         scope: {
@@ -365,28 +366,6 @@ def active_surface_id(events: list[dict]) -> str | None:
             continue
         selected = surface_id
     return selected
-
-
-def deep_delete(base: dict, dotted_key: str) -> dict:
-    parts = dotted_key.split(".")
-
-    result = dict(base)
-    stack: list[tuple[dict, str]] = []
-    current = result
-    for part in parts[:-1]:
-        value = current.get(part)
-        if not isinstance(value, dict):
-            return result
-        stack.append((current, part))
-        current = dict(value)
-        stack[-1][0][part] = current
-
-    current.pop(parts[-1], None)
-    for parent, part in reversed(stack):
-        child = parent.get(part)
-        if isinstance(child, dict) and not child:
-            parent.pop(part, None)
-    return result
 
 
 def write_session_successor_record(

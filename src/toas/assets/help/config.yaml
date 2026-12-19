@@ -251,7 +251,7 @@ topics:
 key_descriptions:
   llm.target: "Selects the active named model target."
   llm.model: "Selects the active model for generation."
-  llm.endpoints: "Defines configured endpoint entries and their known models."
+  llm.endpoints: "Defines named endpoint tables [llm.endpoints.<id>]. Set dotted endpoint fields directly; keyed JSON updates merge sparsely. Remove an inherited endpoint with /config endpoint remove <id> or __op__ = unset in its table."
   llm.targets: "Defines durable named endpoint/model/generation selections."
   llm.base_url: "Sets the provider-compatible base URL."
   llm.reasoning_roundtrip: "Controls prior assistant reasoning roundtrip in ordinary model input: off (default, strips inline <think> and omits reasoning_content) or same_route (carries structured reasoning_content from a single completed ordinary answer call matching the resolved endpoint URL, protocol, and requested model)."
