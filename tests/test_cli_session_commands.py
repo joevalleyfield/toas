@@ -238,10 +238,11 @@ def test_gemini_native_advertisement_on_step_wire(
     tool_fields = {key: wire[key] for key in ("tools", "toolConfig") if key in wire}
     assert "tools" not in wire.get("generationConfig", {})
     assert "toolConfig" not in wire.get("generationConfig", {})
-    assert audit["request_fields"] == tool_fields
     if not advertises:
-        assert tool_fields == {}
+        assert audit["request_fields"] == {}
+        assert tool_fields == {"toolConfig": {"functionCallingConfig": {"mode": "NONE"}}}
         return
+    assert audit["request_fields"] == tool_fields
 
     assert audit["lane_source"] == str(config)
     assert tool_fields["toolConfig"] == {"functionCallingConfig": {"mode": "AUTO"}}
@@ -417,7 +418,8 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
     else:
         assert all(set(part) == {"text"} for item in followup["contents"] for part in item["parts"])
         if scenario == "lane_switch":
-            assert "tools" not in followup and "toolConfig" not in followup
+            assert "tools" not in followup
+            assert followup.get("toolConfig") == {"functionCallingConfig": {"mode": "NONE"}}
 
 
 @pytest.mark.parametrize("mode", [

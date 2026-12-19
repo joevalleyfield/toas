@@ -20,6 +20,15 @@ def classify_gemini_finish_error(candidate: dict[str, Any]) -> tuple[bool, str] 
     return finish_reason in _TRANSIENT_FINISH_REASONS, detail
 
 
+def apply_gemini_tool_config(payload: dict[str, Any], extra_body: dict[str, Any] | None) -> dict[str, Any] | None:
+    if extra_body:
+        payload.update({key: extra_body[key] for key in ("tools", "toolConfig") if key in extra_body})
+        extra_body = {key: value for key, value in extra_body.items() if key not in ("tools", "toolConfig")}
+    if "tools" not in payload and "toolConfig" not in payload:
+        payload["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
+    return extra_body
+
+
 def extract_gemini_model_version(payload: dict[str, Any], fallback: str | None = None) -> str | None:
     raw = payload.get("modelVersion")
     return raw if isinstance(raw, str) and raw else fallback

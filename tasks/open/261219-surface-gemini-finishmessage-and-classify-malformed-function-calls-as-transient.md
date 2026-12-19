@@ -26,9 +26,18 @@ Observed twice on 2026-12-19 in `../transcript-tree/.toas/session-261219-1706-pi
 - [x] Extract a shared Gemini finish-reason diagnostic helper in `src/toas/llm_gemini_wire.py` that preserves non-empty `candidate["finishMessage"]` alongside `finishReason`.
 - [x] Converge `GeminiRESTDriver` streaming and non-streaming finish-reason checks in `src/toas/llm.py` onto one helper that raises `TransientGenerationError` for `MALFORMED_FUNCTION_CALL` and `UNEXPECTED_TOOL_CALL`, while keeping policy/other abnormal finish reasons (`SAFETY`, `RECITATION`, etc.) as `PermanentGenerationError`.
 - [x] Add unit tests in `tests/test_llm.py` covering streaming and non-streaming `finishMessage` preservation and transient vs. permanent `finishReason` classification.
-- [ ] Follow-up: evaluate `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` acceptance/effect on `generativelanguage.googleapis.com`, retry defaults, and potential recovery/healing when `finishMessage` contains a self-corrected TOAS fence.
+- [x] Default `gemini-rest` requests without explicit `tools`/`toolConfig` to `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` via `apply_gemini_tool_config()` in `src/toas/llm_gemini_wire.py`.
+- [ ] Follow-up: observe whether `toolConfig: NONE` eliminates `MALFORMED_FUNCTION_CALL` in live text-callable sessions; evaluate retry defaults or `finishMessage` recovery only if it still recurs.
 
 ## Evidence
+
+### Live `toolConfig: NONE` probe (2026-12-19)
+
+Probed `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-helium`:
+- `:generateContent` with `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` and no `tools` → HTTP 200.
+- `:generateContent` with `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` and `tools: []` → HTTP 200.
+- `:streamGenerateContent?alt=sse` with `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` and no `tools` → HTTP 200.
+- `:generateContent` with `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` + `thinkingConfig: {"thinkingBudget": 128}` → HTTP 200, `finishReason: STOP`, clean ```` ```bash exec ```` output.
 
 ### Live `finishMessage` capture (2026-12-19)
 

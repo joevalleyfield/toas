@@ -1222,9 +1222,7 @@ class GeminiRESTDriver:
         gemini_payload = self._convert_openai_to_gemini(request_messages, max_tokens=max_tokens)
 
         # Tool advertisement sits at the top level of GenerateContentRequest.
-        if extra_body:
-            gemini_payload.update({key: extra_body[key] for key in ("tools", "toolConfig") if key in extra_body})
-            extra_body = {key: value for key, value in extra_body.items() if key not in ("tools", "toolConfig")}
+        extra_body = llm_gemini_wire.apply_gemini_tool_config(gemini_payload, extra_body)
 
         # Merge generation options into generationConfig.
         if extra_body:

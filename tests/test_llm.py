@@ -2287,6 +2287,43 @@ def test_gemini_rest_streaming_errors_inside_stream(monkeypatch):
         driver.call([{"role": "user", "content": "hi"}], settings=settings)
 
 
+def test_gemini_rest_defaults_tool_config_none_without_native_tools(monkeypatch):
+    from urllib import request
+
+    from toas.llm import GeminiRESTDriver, Settings
+
+    seen_payloads: list[dict] = []
+
+    class MockResponse:
+        def read(self):
+            return json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}).encode()
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+    def mock_urlopen(req):
+        seen_payloads.append(json.loads(req.data.decode("utf-8")))
+        return MockResponse()
+
+    monkeypatch.setattr(request, "urlopen", mock_urlopen)
+    driver = GeminiRESTDriver()
+    settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled")
+
+    driver.call([{"role": "user", "content": "hi"}], settings=settings)
+    assert "tools" not in seen_payloads[-1]
+    assert seen_payloads[-1]["toolConfig"] == {"functionCallingConfig": {"mode": "NONE"}}
+
+    explicit_tools = [{"functionDeclarations": [{"name": "echo", "description": "Echo", "parametersJsonSchema": {"type": "object"}}]}]
+    driver.call(
+        [{"role": "user", "content": "hi"}],
+        settings=settings,
+        extra_body={"tools": explicit_tools, "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}},
+    )
+    assert seen_payloads[-1]["tools"] == explicit_tools
+    assert seen_payloads[-1]["toolConfig"] == {"functionCallingConfig": {"mode": "AUTO"}}
+
+
 def test_gemini_rest_single_user_blob_mode(monkeypatch):
     from urllib import request
 
