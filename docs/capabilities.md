@@ -195,7 +195,11 @@ execution evidence stay in the ordinary text projection. Gemini REST advertises
 visible selected tools with an explicit native lane and sends adopted results
 in the ordinary text projection. Full model-call trace
 shows the actual request messages. Literal XML in response text has its own
-harvester.
+harvester. Malformed `<tool_call><function=<lang> exec ...>` misfires
+(outside protected fences and `[[inert]]` spans) normalize into executable
+Markdown fences at generation time while keeping raw model text in
+`llm_call.response`, and existing assistant misfires can be diagnosed on step
+or repaired into a runnable fence via `/extract`.
 
 ## Tooling And Execution Capabilities
 

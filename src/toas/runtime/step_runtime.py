@@ -54,6 +54,7 @@ from .step_result_runtime import (
     should_stop_following_candidates,
 )
 from .toolset_fence_lanes import has_python_toolset_fence, render_python_toolset_calls
+from .xml_tool_call_lanes import diagnose_xml_fence_near_miss
 
 logger = logging.getLogger(__name__)
 
@@ -1907,21 +1908,16 @@ def _frontier_has_callable_intent(*, step_mod, frontier: dict | None, working: l
 
 
 def _frontier_callable_near_miss_error(*, step_mod, frontier: dict | None, config) -> str | None:
-    if not isinstance(frontier, dict) or frontier.get("role") != "assistant":
+    if not isinstance(frontier, dict) or frontier.get("role") != "assistant" or not (content := str(frontier.get("content", ""))):
         return None
-    content = str(frontier.get("content", ""))
-    if not content:
-        return None
-    looks_callable = any(token in content for token in ("operation:", "tool_name:", "command:", "cmd:"))
-    if not looks_callable:
+    if xml_error := diagnose_xml_fence_near_miss(content):
+        return xml_error
+    if not any(token in content for token in ("operation:", "tool_name:", "command:", "cmd:")):
         return None
     extractor = getattr(step_mod, "_extract_frontier_assistant_candidates", None)
     if not callable(extractor):
         return None
     candidates, skipped = extractor(content, projection_shape=getattr(config.extraction, "projection_shape", "auto"))
-    if candidates or not skipped:
+    if candidates or not skipped or "yaml parse error" not in skipped[0]:
         return None
-    first = skipped[0]
-    if "yaml parse error" not in first:
-        return None
-    return "[ERROR] callable-looking assistant block is not valid YAML for extraction\n" + first
+    return "[ERROR] callable-looking assistant block is not valid YAML for extraction\n" + skipped[0]

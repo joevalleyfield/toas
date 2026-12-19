@@ -20,7 +20,11 @@ from .toolset_fence_lanes import (
     has_python_toolset_fence,
     render_python_toolset_calls,
 )
-from .xml_tool_call_lanes import extract_xml_tool_call_plans
+from .xml_tool_call_lanes import (
+    extract_malformed_xml_fence_repairs,
+    extract_xml_tool_call_plans,
+    resolve_xml_fence_repair_plan,
+)
 from .yaml_healing import heal_candidate_yaml
 
 _YAML_PLAN_RE = re.compile(r"```yaml(?: staged)?\s*\n(.*?)\n```", re.DOTALL)
@@ -323,6 +327,64 @@ def extract_operator_command_spans(content: str) -> list[tuple[tuple[str, list[s
     return commands
 
 
+def _build_tool_plan_candidate(tool_plan: list[dict], *, projection_shape: str) -> tuple[dict | None, str | None]:
+    for item in tool_plan:
+        try:
+            validate_call(item)
+        except RuntimeError as exc:
+            return None, str(exc)
+    verbose_preview = _render_plan_yaml(tool_plan)
+    preview = render_plan_preview(tool_plan, projection_shape=projection_shape)
+    return {
+        "kind": "tool_plan",
+        "preview": preview,
+        "adopt": preview,
+        "preview_verbose": verbose_preview,
+        "adopt_verbose": verbose_preview,
+    }, None
+
+
+def _build_xml_fence_repair_candidate(repair, *, projection_shape: str) -> tuple[dict | None, str | None]:
+    tool_plan, error = resolve_xml_fence_repair_plan(repair)
+    if error is not None:
+        return None, error
+    if tool_plan is None:
+        return {
+            "kind": "tool_plan",
+            "preview": repair.fence_text,
+            "adopt": repair.fence_text,
+            "preview_verbose": repair.fence_text,
+            "adopt_verbose": repair.fence_text,
+        }, None
+    candidate, invalid = _build_tool_plan_candidate(tool_plan, projection_shape=projection_shape)
+    if invalid is not None or candidate is None:
+        return None, f"xml. invalid tool plan item: {invalid}"
+    if projection_shape == "auto":
+        candidate = {**candidate, "preview": repair.fence_text, "adopt": repair.fence_text}
+    return candidate, None
+
+
+def _append_xml_assistant_candidates(
+    content: str, *, candidates: list[dict], skipped: list[str], projection_shape: str
+) -> None:
+    indexed: list[tuple[int, dict]] = []
+    for tool_plan, offset in extract_xml_tool_call_plans(content):
+        candidate, invalid = _build_tool_plan_candidate(tool_plan, projection_shape=projection_shape)
+        if invalid is not None or candidate is None:
+            skipped.append(f"xml. invalid tool plan item: {invalid}")
+        else:
+            indexed.append((offset, candidate))
+    for repair in extract_malformed_xml_fence_repairs(content):
+        candidate, error = _build_xml_fence_repair_candidate(repair, projection_shape=projection_shape)
+        if error is not None or candidate is None:
+            assert error is not None
+            skipped.append(error)
+        else:
+            indexed.append((repair.start, candidate))
+    indexed.sort(key=lambda item: item[0])
+    candidates.extend(candidate for _, candidate in indexed)
+
+
 def extract_frontier_assistant_candidates(content: str, *, projection_shape: str = "auto") -> tuple[list[dict], list[str]]:
     candidates: list[dict] = []
     skipped: list[str] = []
@@ -402,21 +464,10 @@ def extract_frontier_assistant_candidates(content: str, *, projection_shape: str
                 continue
         tool_plan, tool_plan_error = normalize_tool_plan(parsed)
         if tool_plan is not None:
-            invalid = None
-            for item in tool_plan:
-                try:
-                    validate_call(item)
-                except RuntimeError as exc:
-                    invalid = str(exc)
-                    break
-            if invalid is not None:
+            candidate, invalid = _build_tool_plan_candidate(tool_plan, projection_shape=projection_shape)
+            if invalid is not None or candidate is None:
                 skipped.append(f"{i}. invalid tool plan item: {invalid}")
                 continue
-            verbose_preview = _render_plan_yaml(tool_plan)
-            preview = render_plan_preview(tool_plan, projection_shape=projection_shape)
-            candidate = {"kind": "tool_plan", "preview": preview, "adopt": preview}
-            candidate["preview_verbose"] = verbose_preview
-            candidate["adopt_verbose"] = verbose_preview
             candidates.append(candidate)
             continue
         if looks_callable and tool_plan_error in {
@@ -434,21 +485,5 @@ def extract_frontier_assistant_candidates(content: str, *, projection_shape: str
             continue
         if looks_callable:
             skipped.append(f"{i}. callable-looking YAML block did not match supported shapes")
-    for tool_plan, _offset in extract_xml_tool_call_plans(content):
-        invalid = None
-        for item in tool_plan:
-            try:
-                validate_call(item)
-            except RuntimeError as exc:
-                invalid = str(exc)
-                break
-        if invalid is not None:
-            skipped.append(f"xml. invalid tool plan item: {invalid}")
-            continue
-        verbose_preview = _render_plan_yaml(tool_plan)
-        preview = render_plan_preview(tool_plan, projection_shape=projection_shape)
-        candidate = {"kind": "tool_plan", "preview": preview, "adopt": preview}
-        candidate["preview_verbose"] = verbose_preview
-        candidate["adopt_verbose"] = verbose_preview
-        candidates.append(candidate)
+    _append_xml_assistant_candidates(content, candidates=candidates, skipped=skipped, projection_shape=projection_shape)
     return candidates, skipped

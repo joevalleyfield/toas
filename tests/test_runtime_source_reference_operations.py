@@ -703,3 +703,16 @@ def test_control_run_dispatches_shell_in_user_authority_and_user_lane():
     assert len(out) == 1
     assert out[0]["origin_role"] == "user"
     assert out[0]["projection_lane"] == "user"
+
+
+def test_run_on_unexecuted_malformed_xml_fence_points_to_extract():
+    import toas.step as step_mod
+
+    malformed = "<tool_call>\n<function=bash exec>\necho hi\n</parameter>\n</function>\n</tool_call>"
+    with pytest.raises(ValueError, match=r"run `/extract` to normalize malformed XML <tool_call> fence-verb blocks"):
+        handle_source_reference_commands(
+            "run",
+            [],
+            step_mod=step_mod,
+            context=_ctx([{"role": "assistant", "content": malformed}, {"role": "user", "content": "/run"}]),
+        )

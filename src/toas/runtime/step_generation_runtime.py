@@ -35,6 +35,7 @@ from .model_invocation_contracts import (
     resolve_model_invocation,
 )
 from .native_tool_ingress import project_native_tool_calls
+from .xml_tool_call_lanes import normalize_xml_fence_tool_calls
 from .yaml_healing import heal_assistant_completion
 
 
@@ -378,14 +379,12 @@ class GenerationRunner:
         response = node.pop("response", {})
         node["provenance"] = {"source": "llm_generated"}
         raw_content = node["content"]
-        healed_content = (
-            heal_assistant_completion(raw_content)
-            if isinstance(raw_content, str)
-            else raw_content
-        )
+        healed_content = normalize_xml_fence_tool_calls(heal_assistant_completion(raw_content)) if isinstance(raw_content, str) else raw_content
         native_calls = response.get("tool_calls")
         if native_calls:
             healed_content = project_native_tool_calls(raw_content, native_calls)
+        elif isinstance(raw_content, str) and healed_content != raw_content:
+            node["projection_replaces_answer"] = True
         node["content"] = healed_content
         model_call = {
             "request_messages": plan.messages,
@@ -418,12 +417,7 @@ class GenerationRunner:
                 and native_tool_advertisement["request_fields"]
             ):
                 node.setdefault("metadata", {})["native_tool_round_trip"] = True
-        return GenerationOutcome(
-            node=node,
-            attempt=result.attempt,
-            max_attempts=result.max_attempts,
-            model_call=model_call,
-        )
+        return GenerationOutcome(node=node, attempt=result.attempt, max_attempts=result.max_attempts, model_call=model_call)
 
     def generate(self, working: list[dict]) -> dict:
         plan = self.prepare_request(working)

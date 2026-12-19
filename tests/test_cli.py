@@ -5590,3 +5590,162 @@ def test_user_bash_timeout_records_failed_result_and_stops_plan(monkeypatch, tmp
     assert result["payload"]["failure_kind"] == "timeout"
     assert result["payload"]["outcome"] == "indeterminate"
     assert recovery["kind"] == "staged_recovery"
+
+
+@pytest.mark.parametrize(
+    ("raw_xml", "expected_fence", "expected_arg"),
+    [
+        (
+            "<tool_call>\n<function=bash exec>\nprintf 'from-shape-1\\n'\n</parameter>\n</function>\n</tool_call>",
+            "```bash exec\nprintf 'from-shape-1\\n'\n```",
+            "from-shape-1",
+        ),
+        (
+            "<tool_call>\n<function=bash exec sections=xtrace\nprintf 'from-shape-2\\n'\n```\n```",
+            "```bash exec sections=xtrace\nprintf 'from-shape-2\\n'\n```",
+            "from-shape-2",
+        ),
+    ],
+)
+def test_generation_normalizes_xml_fence_misfires_and_preserves_raw_llm_call(
+    monkeypatch, tmp_path, capsys, raw_xml, expected_fence, expected_arg
+):
+    from toas import operator_api
+    from toas.runtime.step_generation_runtime import GenerationCompletion
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    Path(".toas").mkdir(parents=True, exist_ok=True)
+    Path(".toas/events.jsonl").write_text("", encoding="utf-8")
+    Path(".toas/session.md").write_text("## TOAS:USER\n\nRun a quick printf.\n", encoding="utf-8")
+
+    completions: list[GenerationCompletion] = []
+    projected_batches: list[list[dict]] = []
+
+    def fake_generate(messages, **_kwargs):
+        return {
+            "role": "assistant",
+            "content": raw_xml,
+            "response": {"model": "qwen-test", "usage": {"prompt_tokens": 10, "completion_tokens": 12}},
+        }
+
+    monkeypatch.setattr(sgr, "generate_assistant_message", fake_generate)
+
+    outcome = operator_api.step_once(
+        on_llm_completion=completions.append,
+        on_projection_nodes=projected_batches.append,
+    )
+    out_gen = capsys.readouterr().out
+    assert outcome.has_executable_content is True
+    assert completions[0].content == raw_xml
+    assert projected_batches[0][0]["projection_replaces_answer"] is True
+    assert out_gen == f"## TOAS:ASSISTANT\n\n{expected_fence}\n\n"
+
+    events_after_gen = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    llm_calls = [e for e in events_after_gen if e.get("kind") == "llm_call"]
+    assistants = [e for e in events_after_gen if e.get("role") == "assistant"]
+    assert len(llm_calls) == 1
+    assert llm_calls[0]["payload"]["response"]["content"] == raw_xml
+    assert len(assistants) == 1
+    assert assistants[0]["content"] == expected_fence
+
+    # Operator adopts stdout into session.md and steps again -> clean LCP alignment + execution
+    Path(".toas/session.md").write_text(
+        f"## TOAS:USER\n\nRun a quick printf.\n\n{out_gen}",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    out_exec = capsys.readouterr().out
+    assert expected_arg in out_exec
+    events_after_exec = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    assert [e for e in events_after_exec if e.get("role") == "assistant"] == assistants
+    tool_results = [e for e in events_after_exec if e.get("kind") == "tool_result"]
+    assert len(tool_results) == 1
+    assert tool_results[0]["related_to"] == assistants[0]["id"]
+    assert tool_results[0]["payload"]["ok"] is True
+
+    # Next llm-input exposes clean fence syntax, never raw XML
+    cli.run_llm_input()
+    llm_in_out = capsys.readouterr().out
+    assert expected_fence in llm_in_out
+    assert "<tool_call>" not in llm_in_out
+
+
+def test_frontier_extract_repairs_already_present_malformed_xml_without_mutating_history(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    Path(".toas").mkdir(parents=True, exist_ok=True)
+    raw_xml = "<tool_call>\n<function=bash exec>\nprintf 'extracted-ok\\n'\n</parameter>\n</function>\n</tool_call>"
+    n0 = {"id": "n0", "parent": None, "role": "user", "content": "Check repo", "metadata": {}}
+    n1 = {"id": "n1", "parent": "n0", "role": "assistant", "content": raw_xml, "metadata": {}}
+    Path(".toas/events.jsonl").write_text(
+        "\n".join(json.dumps(item) for item in (n0, n1)) + "\n",
+        encoding="utf-8",
+    )
+
+    # 1. Direct step on unexecuted malformed assistant frontier emits explicit error, not blank user turn
+    Path(".toas/session.md").write_text(
+        f"## TOAS:USER\n\nCheck repo\n\n## TOAS:ASSISTANT\n\n{raw_xml}\n",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    diag_out = capsys.readouterr().out
+    assert "### RESULT" in diag_out
+    assert "malformed XML <tool_call> fence-verb misfire" in diag_out
+    assert "```bash exec" in diag_out
+    assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [n0, n1]
+
+    # 2. /extract previews valid ```bash exec candidate
+    Path(".toas/session.md").write_text(
+        f"## TOAS:USER\n\nCheck repo\n\n## TOAS:ASSISTANT\n\n{raw_xml}\n\n## TOAS:USER\n\n/extract\n",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    extract_list_out = capsys.readouterr().out
+    assert "1. tool_plan [#d1]" in extract_list_out
+    assert "```bash exec\nprintf 'extracted-ok\\n'\n```" in extract_list_out
+
+    # 3. /extract 1 adopts valid ```bash exec fence without mutating n0 or n1
+    Path(".toas/session.md").write_text(
+        f"## TOAS:USER\n\nCheck repo\n\n## TOAS:ASSISTANT\n\n{raw_xml}\n\n## TOAS:USER\n\n/extract 1\n",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    adopted_out = capsys.readouterr().out
+    expected_fence = "```bash exec\nprintf 'extracted-ok\\n'\n```"
+    assert adopted_out == f"## TOAS:USER\n\n{expected_fence}\n\n"
+    events_after_adopt = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    assert events_after_adopt[:2] == [n0, n1]
+
+    # 4. Adopting and stepping executes the repaired fence
+    Path(".toas/session.md").write_text(
+        f"## TOAS:USER\n\nCheck repo\n\n## TOAS:ASSISTANT\n\n{raw_xml}\n\n"
+        f"## TOAS:USER\n\n/extract 1\n\n{adopted_out}",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    exec_out = capsys.readouterr().out
+    assert "extracted-ok" in exec_out
+
+
+def test_channel_generation_also_normalizes_xml_fence_misfires(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    Path(".toas").mkdir(parents=True, exist_ok=True)
+    Path(".toas/events.jsonl").write_text("", encoding="utf-8")
+    raw_xml = "<tool_call>\n<function=bash exec>\necho from-channel\n</parameter>\n</function>\n</tool_call>"
+    Path(".toas/session.md").write_text(
+        "## TOAS:USER\n\nMain turn\n\n## TOAS:CHANNEL sidebar\n\n### TOAS:USER\n\nCheck\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sgr,
+        "generate_assistant_message",
+        lambda _m, **_k: {"role": "assistant", "content": raw_xml, "response": {"model": "qwen-test"}},
+    )
+    cli.run_step()
+    out = capsys.readouterr().out
+    assert "### TOAS:ASSISTANT\n\n```bash exec\necho from-channel\n```" in out
+    events = _events_without_message_timestamps(Path(".toas/events.jsonl"))
+    assert [e for e in events if e.get("kind") == "llm_call"][0]["payload"]["response"]["content"] == raw_xml
+    assert [e for e in events if e.get("role") == "assistant"][0]["content"] == "```bash exec\necho from-channel\n```"

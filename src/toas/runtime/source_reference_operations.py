@@ -12,6 +12,7 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences
 from .operator_command_context import OperatorCommandContext
 from .retry_materialization import materialize_executable_fence_timeout, materialize_yaml_timeout
+from .xml_tool_call_lanes import extract_malformed_xml_fence_repairs
 
 _SELECTOR_RE = re.compile(r"^p(?P<plan>-?[1-9][0-9]*)(?:\.o(?P<operation>-?[1-9][0-9]*))?(?P<tail>\.\.)?$")
 _USAGE = "usage: /run|/stage [pN|pN..|pN.oM|pN.oM..|oM|oM..]"
@@ -104,6 +105,15 @@ def _candidate_operation_sources(*, content: str, candidate: dict, plan: list[di
     return tuple("" for _ in plan), tuple("unknown" for _ in plan)
 
 
+def _no_addressable_plans_error(source_content: str) -> ValueError:
+    if extract_malformed_xml_fence_repairs(source_content):
+        return ValueError(
+            "latest assistant message has no addressable executable plans; "
+            "run `/extract` to normalize malformed XML <tool_call> fence-verb blocks"
+        )
+    return ValueError("latest assistant message has no addressable executable plans")
+
+
 def resolve_source_selections(
     *, step_mod, context: OperatorCommandContext, args: list[str], command: str
 ) -> tuple[list[SourceSelection], dict]:
@@ -117,7 +127,7 @@ def resolve_source_selections(
     plan_index, operation_index, tail = _parse_selector(args, command=command)
     candidates = _assistant_candidates(step_mod=step_mod, content=source_content, context=context)
     if not candidates:
-        raise ValueError("latest assistant message has no addressable executable plans")
+        raise _no_addressable_plans_error(source_content)
 
     if plan_index is None:
         plan_start = 1

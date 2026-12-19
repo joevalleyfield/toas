@@ -3587,4 +3587,29 @@ def test_run_step_emits_user_marker_decorations_before_generation(tmp_path):
     assert new_nodes[0]["marker"] == decorated_batches[0][0]["marker"]
 
 
+def test_step_runtime_xml_fence_near_miss_emits_diagnostic_instead_of_blank_user():
+    from toas.runtime.step_runtime import run_step
+
+    raw_xml = (
+        "<tool_call>\n"
+        "<function=bash exec sections=xtrace\n"
+        "head -50 README.md\n"
+        "```\n"
+        "```"
+    )
+    transcript = f"## TOAS:USER\n\nInspect README\n\n## TOAS:ASSISTANT\n\n{raw_xml}\n"
+    log = [
+        {"role": "user", "content": "Inspect README", "id": "n0"},
+        {"role": "assistant", "content": raw_xml, "id": "n1"},
+    ]
+    results, consequences = run_step(transcript=transcript, log=log)
+    assert len(results) == 1
+    assert len(consequences) == 1
+    assert consequences[0]["role"] == "result"
+    assert "malformed XML <tool_call> fence-verb misfire" in consequences[0]["content"]
+    assert "/extract" in consequences[0]["content"]
+    assert "```bash exec sections=xtrace" in consequences[0]["content"]
+
+
+
 
