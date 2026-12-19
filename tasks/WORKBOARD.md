@@ -7,15 +7,18 @@
 
 ### Current focus — 2026-12-19
 
-- **Next focus — Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
-  Broad Layer-2 recovery landed (`189f9c7e`). Verify whether a continued
-  multi-operation plan with several recoverable failures reaches the next
-  model turn with all results and no replayed side effects. Deliver the fix
-  if needed; treat permanent generation/transport failure separately unless
-  it prevents this workflow.
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
   fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
+- **Next release burn-down & active open fronts (`0.0.9.0` -> next tag).**
+  `261127-continue-on-error-in-multistep-offline` is closed after verifying
+  continued multi-op, multi-fence, and mixed-candidate Layer-2 feedback. Next
+  release review will require shedding design-metric debt to `<= 384.31`
+  (currently `397.56`; top debt files `src/toas/runtime/state_step.py`,
+  `src/toas/graph.py`, `src/toas/llm.py`) alongside any new intake or open
+  state-step / reasoning work (`261010-rolling-tool-failure-memory`,
+  `261214-model-input-reasoning-roundtrip` cross-route/opaque items when an
+  endpoint requires them).
 
 ### Queue reading
 
@@ -134,7 +137,6 @@ Neither dated vote is a literal current queue.
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261127-continue-on-error-in-multistep-offline]** One-line intent: in a multi-step or offline TOAS run, a recoverable error should be passed straight back to the model on the next turn so the model ne...
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract

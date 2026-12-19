@@ -3,12 +3,18 @@ from __future__ import annotations
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..operator_api import StepError
 
 from ..graph import maybe_seal_hot_journal, read_log, write_staged_recovery_record
 from ..graph_journal_lock_edges import journal_write_lock
+from .executable_grants import ExecutableGrantDenial
 from .policy import SHELL_DECLARATION_PREFIX, session_shell_grant_edit
 from .settled_claims import append_claim_deltas
 from .step_generation_runtime import StepCliDeps
+from .step_options import feeds_back_tool_errors
 
 _DURABLE_SIDE_EFFECT_KEYS = {
     "command_context",
@@ -201,4 +207,127 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
             *(_project_session_shell_acknowledgments(stdout_set) if injected_control_command is None else stdout_set),
         ],
         needs_trailing_newline=bool(stream_state["enabled"] and stream_state["emitted"] and not stream_state["ends_with_newline"]),
+    )
+
+
+def _result_failure_info(node: dict) -> tuple[bool, str | None, bool, bool]:
+    payload, content = node.get("payload"), node.get("content", "")
+    if isinstance(payload, dict):
+        if payload.get("ok") is False:
+            msg = content if isinstance(content, str) and content else str(payload.get("error") or "tool error")
+            return True, msg, payload.get("failure_kind") == "authorization", True
+        return False, None, False, True
+    if isinstance(content, str) and content.startswith("[ERROR]"):
+        return True, content, False, False
+    return False, None, False, False
+
+
+def can_feed_back_command_error(results: list[dict], stdout_set: list[dict]) -> bool:
+    """Return True when all failed results are assistant-recoverable without interactive staging."""
+    if not (results and stdout_set and stdout_set[-1] is results[-1]):
+        return False
+    failed = [result for result in results if _result_failure_info(result)[0]]
+    return bool(failed) and all(
+        result.get("origin_role") == "assistant" and result.get("_completed_command_failure") is True
+        for result in failed
+    )
+
+
+def classify_step_error(append_set: list[dict], stdout_set: list[dict]) -> tuple[StepError | None, ExecutableGrantDenial | None, str | None]:
+    """Classify step failures with Layer-3 grant/authorization precedence over Layer-2 feedback."""
+    from ..operator_api import StepError
+
+    for node in append_set:
+        if isinstance(payload := node.get("payload"), dict) and "grant_denial" in payload:
+            return StepError(payload["error"], kind="grant_denial"), payload["grant_denial"], node.get("_command_decision_id")
+    appended_results = [node for node in append_set if node.get("role") == "result"]
+    first_failure: tuple[str, bool] | None = None
+    for node in (n for n in (*stdout_set, *appended_results) if n.get("role") == "result"):
+        failed, message, is_auth, has_payload = _result_failure_info(node)
+        if not failed or message is None:
+            continue
+        if is_auth:
+            return StepError(message, kind="authorization"), None, None
+        if first_failure is None:
+            first_failure = (message, has_payload)
+    if first_failure is None:
+        return None, None, None
+    message, has_payload = first_failure
+    recoverable = can_feed_back_command_error(appended_results, stdout_set)
+    fallback_kind = "tool_error" if has_payload else "step_error"
+    return StepError(message, kind="command_error" if recoverable else fallback_kind, recoverable=recoverable), None, None
+
+
+def _failure_indices(results: list[dict]) -> tuple[list[int], int | None]:
+    failed = [
+        index for index, result in enumerate(results)
+        if isinstance((payload := result.get("payload")), dict) and payload.get("ok") is False
+    ]
+    auth_index = next((i for i in failed if results[i]["payload"].get("failure_kind") == "authorization"), None)
+    return failed, auth_index
+
+
+def is_completed_shell_result(result: dict) -> bool:
+    payload = result.get("payload")
+    return (
+        isinstance(payload, dict)
+        and payload.get("tool_name") in {"exec", "shell", "shell_script"}
+        and type(payload.get("exit_code")) is int
+    )
+
+
+def _is_recoverable_assistant_failure(result: dict) -> bool:
+    if is_completed_shell_result(result):
+        return True
+    return (
+        feeds_back_tool_errors()
+        and result.get("origin_role") == "assistant"
+        and (result.get("payload") or {}).get("failure_kind") != "authorization"
+    )
+
+
+def classify_plan_frontier_failures(results: list[dict]) -> tuple[int | None, bool]:
+    """Return (primary_failed_index, authorization_denied) with Layer-3 priority."""
+    failed, auth_index = _failure_indices(results)
+    if auth_index is not None:
+        return auth_index, True
+    return (failed[0] if failed else None), False
+
+
+def mark_or_select_plan_failure(results: list[dict]) -> int | None:
+    """Mark recoverable failures for model feedback, or return the interactive retry index."""
+    failed, auth_index = _failure_indices(results)
+    if auth_index is None and all(_is_recoverable_assistant_failure(results[i]) for i in failed):
+        for i in failed:
+            res = results[i]
+            if not is_completed_shell_result(res) or res["payload"]["exit_code"] != 0:
+                res["_completed_command_failure"] = True
+        return None
+    if auth_index is not None:
+        return auth_index
+    return next((i for i in failed if not _is_recoverable_assistant_failure(results[i])), failed[0])
+
+
+def should_stop_following_candidates(
+    *,
+    has_following_scope: bool,
+    results: list[dict],
+    authored_plan: list[dict],
+    authorization_denied: bool,
+    recovery_staged: bool,
+) -> bool:
+    """Return True when a turn must stop before executing subsequent candidate blocks."""
+    if authorization_denied:
+        return True
+    if not has_following_scope:
+        return False
+    failed, _ = _failure_indices(results)
+    return any(
+        not authored_plan[idx].get("continue_on_error")
+        and (
+            feeds_back_tool_errors()
+            or (is_completed_shell_result(results[idx]) and results[idx]["payload"]["exit_code"] != 0)
+            or recovery_staged
+        )
+        for idx in failed
     )

@@ -1557,15 +1557,19 @@ def _normalize_shell_call_from_command(command: str) -> tuple[dict | None, str |
 
 
 def normalize_tool_plan(parsed: object) -> tuple[list[dict] | None, str | None]:
+    if isinstance(parsed, dict) and isinstance(parsed.get("pending_tools"), list):
+        coe = parsed.get("continue_on_error")
+        if coe is not None and not isinstance(coe, bool):
+            return None, "continue_on_error must be a boolean"
+        plan, error = normalize_tool_plan(parsed["pending_tools"])
+        if plan is not None and coe is not None:
+            plan = [{**c, "continue_on_error": coe} if "continue_on_error" not in c else c for c in plan]
+        return plan, error
     if isinstance(parsed, dict):
-        if "pending_tools" in parsed and isinstance(parsed["pending_tools"], list):
-            return normalize_tool_plan(parsed["pending_tools"])
         normalized, error = _normalize_tool_call(parsed)
-        if normalized is None:
-            return None, error
-        return [normalized], None
+        return ([normalized], None) if normalized is not None else (None, error)
     if isinstance(parsed, list):
-        plan: list[dict] = []
+        plan = []
         for item in parsed:
             normalized, error = _normalize_tool_call(item)
             if normalized is None:
@@ -1847,12 +1851,8 @@ def write_projected_channel_turns(
             lineage = _lineage(events, head_id=head_id)
         prefix = _lcp(projected_turns, lineage)
         nodes = [
-            {
-                "role": turn["role"],
-                "content": turn["content"],
-                "metadata": {"channel": channel, "channel_kind": kind},
-            }
-            for turn in projected_turns[prefix:]
+            {"role": t["role"], "content": t["content"], "metadata": {"channel": channel, "channel_kind": kind}}
+            for t in projected_turns[prefix:]
         ]
         if nodes:
             nodes[0]["parent"] = lineage[prefix - 1]["id"] if prefix else _VIRTUAL_ROOT_SENTINEL_ID

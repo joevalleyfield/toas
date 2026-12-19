@@ -16,7 +16,7 @@ from .graph import (  # noqa: F401
 )
 from .graph_message_edges import closed_state_episode_ranges
 from .runtime.channel_step import ChannelStepRequest, run_active_channel_step
-from .runtime.executable_grants import ExecutableGrantDenial, executable_grant_pause
+from .runtime.executable_grants import executable_grant_pause
 from .runtime.model_invocation_contracts import GenerationCompletion
 from .runtime.session_file_edges import (
     write_text_with_newline_style as _write_text_with_newline_style,
@@ -45,7 +45,7 @@ from .runtime.step_options import (
     resolve_command_error_recovery_state,
     tool_error_feedback_scope,
 )
-from .runtime.step_result_runtime import persist_step_outputs_runtime
+from .runtime.step_result_runtime import classify_step_error, persist_step_outputs_runtime
 from .tools_cluster.rendering import active_single_turn_ephemeral, collect_result_spill_telemetry
 from .transcript import (
     extract_transcript_title,
@@ -417,7 +417,7 @@ def run_step(
 
     has_executable = False
     quiescent = True
-    step_error, grant_denial, command_decision_id = _classify_step_error(append_set, stdout_set)
+    step_error, grant_denial, command_decision_id = classify_step_error(append_set, stdout_set)
 
     if append_set:
         last_node = append_set[-1]
@@ -458,40 +458,6 @@ def run_step(
         stop_reason="blocked" if grant_denial is not None else ("error" if step_error is not None else ("quiescent" if quiescent else None)),
         turns_executed=1, error=step_error, rendered_text=rendered, transcript=updated_transcript,
         grant_denial=grant_denial, command_decision_id=command_decision_id,
-    )
-
-
-def _classify_step_error(append_set: list[dict], stdout_set: list[dict]) -> tuple[Any, ExecutableGrantDenial | None, str | None]:
-    from .operator_api import StepError
-
-    for node in append_set:
-        if isinstance(payload := node.get("payload"), dict) and "grant_denial" in payload:
-            return StepError(payload["error"], kind="grant_denial"), payload["grant_denial"], node.get("_command_decision_id")
-    appended_results = [node for node in append_set if node.get("role") == "result"]
-    for node in (n for n in (*stdout_set, *appended_results) if n.get("role") == "result"):
-        payload, content = node.get("payload"), node.get("content", "")
-        if isinstance(payload, dict):
-            if payload.get("ok") is False:
-                message = content if isinstance(content, str) and content else str(payload.get("error") or "tool error")
-                if payload.get("failure_kind") == "authorization":
-                    return StepError(message, kind="authorization"), None, None
-                recoverable = _can_feed_back_command_error(appended_results, stdout_set)
-                return StepError(message, kind="command_error" if recoverable else "tool_error", recoverable=recoverable), None, None
-            continue
-        if isinstance(content, str) and content.startswith("[ERROR]"):
-            recoverable = _can_feed_back_command_error(appended_results, stdout_set)
-            return StepError(content, kind="command_error" if recoverable else "step_error", recoverable=recoverable), None, None
-    return None, None, None
-
-
-def _can_feed_back_command_error(results: list[dict], stdout_set: list[dict]) -> bool:
-    return (
-        bool(results)
-        and bool(stdout_set)
-        and stdout_set[-1] is results[-1]
-        and results[-1].get("origin_role") == "assistant"
-        and results[-1].get("_completed_command_failure") is True
-        and all((result.get("payload") or {}).get("ok") is True for result in results[:-1])
     )
 
 

@@ -257,17 +257,286 @@ def test_bounded_bash_exec_preserves_non_recoverable_and_continued_boundaries(tm
             "```\n"
         ),
     ):
+        continued_requests: list[list[dict]] = []
         continued_outcome = step_bounded(
             max_turns=2,
             offline=True,
             session_text=continued_session,
-            generate=lambda _m: pytest.fail("multi-fence continue_on_error=true remains non-recoverable"),
+            generate=lambda messages, _reqs=continued_requests: (
+                _reqs.append(messages),
+                {"role": "assistant", "content": "Handled continued failure and suffix."},
+            )[1],
         )
-        assert continued_outcome.stop_reason == "error"
-        assert isinstance(continued_outcome.error, StepError)
-        assert continued_outcome.error.kind == "tool_error"
-        assert continued_outcome.error.recoverable is False
+        assert continued_outcome.stop_reason == "quiescent"
+        assert continued_outcome.turns_executed == 2
+        assert continued_outcome.error is None
+        assert "Retry failed operation" not in (continued_outcome.rendered_text or "")
         assert "continued-suffix" in (continued_outcome.rendered_text or "")
+        assert len(continued_requests) == 1
+        feedback = "\n".join(msg["content"] for msg in continued_requests[0] if msg["role"] == "user")
+        assert "[ERROR]" in feedback
+        assert "[OK] echo: continued-suffix" in feedback
+        assert feedback.index("[ERROR]") < feedback.index("[OK] echo: continued-suffix")
+
+
+@pytest.mark.parametrize(
+    "session_text",
+    [
+        (
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: read_file\n  continue_on_error: true\n  args: {path: missing1.txt}\n"
+            "- tool_name: read_file\n  args: {path: missing2.txt}\n"
+            "```\n"
+        ),
+        (
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "continue_on_error: true\n"
+            "pending_tools:\n"
+            "  - tool_name: echo\n    args: {text: prefix-ok}\n"
+            "  - tool_name: read_file\n    args: {path: missing1.txt}\n"
+            "  - tool_name: echo\n    args: {text: suffix-ok}\n"
+            "```\n"
+        ),
+        (
+            "## TOAS:ASSISTANT\n\n"
+            "```bash exec continue_on_error=true\nls absent-fence-1\n```\n\n"
+            "```python exec continue_on_error=true\nimport sys; print('py-err', file=sys.stderr); sys.exit(2)\n```\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"fence-suffix-ok"}}\n```\n'
+        ),
+        (
+            "## TOAS:ASSISTANT\n\n"
+            "```ruby exec\nputs 'unsupported'\n```\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"after-unsupported"}}\n```\n'
+        ),
+        (
+            "## TOAS:ASSISTANT\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"before-unsupported"}}\n```\n\n'
+            "```ruby exec\nputs 'unsupported'\n```\n"
+        ),
+    ],
+    ids=[
+        "yaml_two_failures",
+        "yaml_plan_wide_success_fail_success",
+        "multi_fence_bash_python_json",
+        "mixed_unsupported_then_valid",
+        "mixed_valid_then_unsupported",
+    ],
+)
+def test_bounded_offline_recovers_continued_multi_op_and_mixed_candidate_turns(tmp_path, monkeypatch, session_text):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "config.toml").write_text('[shell]\nallowed = ["ls"]\n', encoding="utf-8")
+    requests: list[list[dict]] = []
+
+    outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text=session_text,
+        generate=lambda msgs: (requests.append(msgs), {"role": "assistant", "content": "Recovered all."})[1],
+    )
+    assert outcome.stop_reason == "quiescent"
+    assert outcome.turns_executed == 2
+    assert outcome.error is None
+    assert "Retry failed operation" not in (outcome.rendered_text or "")
+    assert "/heal" not in (outcome.rendered_text or "")
+    assert len(requests) == 1
+    feedback = "\n".join(msg["content"] for msg in requests[0] if msg["role"] == "user")
+    assert "[ERROR]" in feedback
+    if "before-unsupported" in session_text:
+        assert feedback.index("[OK] echo: before-unsupported") < feedback.index("[ERROR] executable fence `ruby exec`")
+    if "after-unsupported" in session_text:
+        assert feedback.index("[ERROR] executable fence `ruby exec`") < feedback.index("[OK] echo: after-unsupported")
+    if "prefix-ok" in session_text:
+        assert feedback.index("prefix-ok") < feedback.index("[ERROR] read_file:") < feedback.index("suffix-ok")
+
+
+def test_bounded_offline_continued_plan_does_not_replay_and_respects_boundaries(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    workspace = tmp_path / ".toas"
+    workspace.mkdir()
+    (workspace / "config.toml").write_text('[shell]\nallowed = ["ls"]\n', encoding="utf-8")
+    (tmp_path / "edit.txt").write_text("    hello\n", encoding="utf-8")
+    counter = tmp_path / "side_effect.log"
+
+    # 1. Side-effecting continued plan with replace_block (no /heal) + success: runs once, no replay on turn 2
+    side_effect_session = (
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: python_script\n"
+        "  continue_on_error: true\n"
+        "  args:\n"
+        "    script: \"open('side_effect.log', 'a').write('prefix\\\\n')\"\n"
+        "- tool_name: replace_block\n"
+        "  continue_on_error: true\n"
+        "  args:\n"
+        "    path: edit.txt\n"
+        "    search_block: 'missing_line'\n"
+        "    replacement_block: 'new_line'\n"
+        "    match_mode: strict\n"
+        "- tool_name: python_script\n"
+        "  args:\n"
+        "    script: \"open('side_effect.log', 'a').write('suffix\\\\n')\"\n"
+        "```\n"
+    )
+    requests: list[list[dict]] = []
+    outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text=side_effect_session,
+        generate=lambda msgs: (requests.append(msgs), {"role": "assistant", "content": "Done without replay."})[1],
+    )
+    assert outcome.stop_reason == "quiescent"
+    assert "/heal" not in (outcome.rendered_text or "")
+    assert "Retry failed operation" not in (outcome.rendered_text or "")
+    assert counter.read_text(encoding="utf-8") == "prefix\nsuffix\n"
+    assert len(requests) == 1
+    feedback = "\n".join(msg["content"] for msg in requests[0] if msg["role"] == "user")
+    assert "[ERROR] replace_block:" in feedback
+
+    # 2. Uncontinued second op inside candidate 1 stops before candidate 2, and uncontinued bash stops before ruby exec
+    for mixed_stop_session in (
+        (
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: read_file\n  continue_on_error: true\n  args: {path: missing1.txt}\n"
+            "- tool_name: read_file\n  args: {path: missing2.txt}\n"
+            "```\n\n"
+            "```yaml\n- tool_name: echo\n  args: {text: candidate2-should-not-run}\n```\n"
+        ),
+        (
+            "## TOAS:ASSISTANT\n\n"
+            "```bash exec\nls absent-uncontinued\n```\n\n"
+            "```ruby exec\nputs 'should-not-emit'\n```\n"
+        ),
+    ):
+        stop_requests: list[list[dict]] = []
+        stop_outcome = step_bounded(
+            max_turns=2,
+            offline=True,
+            session_text=mixed_stop_session,
+            generate=lambda msgs, _reqs=stop_requests: (
+                _reqs.append(msgs),
+                {"role": "assistant", "content": "Observed stop boundary."},
+            )[1],
+        )
+        assert stop_outcome.stop_reason == "quiescent"
+        assert "candidate2-should-not-run" not in (stop_outcome.rendered_text or "")
+        assert "executable fence `ruby exec`" not in (stop_outcome.rendered_text or "")
+
+    # 3. Layer-3 authorization wins over earlier recoverable failure in same plan or multi-fence turn
+    for auth_session, expect_stopped in (
+        (
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: read_file\n  continue_on_error: true\n  args: {path: missing.txt}\n"
+            "- tool_name: shell\n  args: {argv: [rm, -rf, tmp]}\n"
+            "- tool_name: echo\n  args: {text: should-not-run}\n"
+            "```\n",
+            True,
+        ),
+        (
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: read_file\n  continue_on_error: true\n  args: {path: missing.txt}\n"
+            "- tool_name: shell\n  continue_on_error: true\n  args: {argv: [rm, -rf, tmp]}\n"
+            "- tool_name: echo\n  args: {text: should-not-run}\n"
+            "```\n",
+            False,
+        ),
+        (
+            "## TOAS:ASSISTANT\n\n"
+            "```bash exec continue_on_error=true\nls absent-before-auth\n```\n\n"
+            "```bash exec\nrm -rf tmp\n```\n\n"
+            '```json exec\n{"tool_name":"echo","args":{"text":"should-not-run"}}\n```\n',
+            True,
+        ),
+    ):
+        auth_outcome = step_bounded(
+            max_turns=2,
+            offline=True,
+            session_text=auth_session,
+            generate=lambda _m: pytest.fail("Layer-3 authorization inside continued plan must not call model"),
+        )
+        assert auth_outcome.stop_reason == "error"
+        assert isinstance(auth_outcome.error, StepError)
+        assert auth_outcome.error.kind == "authorization"
+        assert auth_outcome.error.recoverable is False
+        assert ("[OK] echo: should-not-run" not in (auth_outcome.rendered_text or "")) is expect_stopped
+
+    # 4. Layer-3 grant_denial wins over earlier recoverable failure when pause_on_grant_denial=True
+    (workspace / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(prefix_matchers={'ls': (lambda _argv: False,)})\n",
+        encoding="utf-8",
+    )
+    grant_outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        pause_on_grant_denial=True,
+        session_text=(
+            "## TOAS:ASSISTANT\n\n```yaml\n"
+            "- tool_name: read_file\n  continue_on_error: true\n  args: {path: missing.txt}\n"
+            "- tool_name: shell\n  continue_on_error: true\n  args: {argv: [ls, '.']}\n"
+            "- tool_name: echo\n  args: {text: after-grant}\n"
+            "```\n"
+        ),
+        generate=lambda _m: pytest.fail("grant_denial must pause without calling model"),
+    )
+    assert grant_outcome.stop_reason == "blocked"
+    assert isinstance(grant_outcome.error, StepError)
+    assert grant_outcome.error.kind == "grant_denial"
+    assert grant_outcome.error.recoverable is False
+    assert "after-grant" not in (grant_outcome.rendered_text or "")
+    (workspace / "policy.py").unlink()
+
+    # 5. Interactive (offline=False) and disabled recovery keep retry staging without replaying executed suffix
+    continued_yaml = (
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: read_file\n  continue_on_error: true\n  args: {path: missing.txt}\n"
+        "- tool_name: echo\n  args: {text: already-executed-suffix}\n"
+        "```\n"
+    )
+    interactive_outcome = step_bounded(
+        max_turns=2,
+        offline=False,
+        session_text=continued_yaml,
+        generate=lambda _m: pytest.fail("interactive mode must not feed back non-shell failure"),
+    )
+    assert interactive_outcome.stop_reason == "error"
+    assert isinstance(interactive_outcome.error, StepError)
+    assert interactive_outcome.error.recoverable is False
+    assert "already-executed-suffix" in (interactive_outcome.rendered_text or "")
+    assert "Retry failed operation" in (interactive_outcome.rendered_text or "")
+    assert "Remaining forward plan" not in (interactive_outcome.rendered_text or "")
+
+    (workspace / "config.toml").write_text(
+        '[shell]\nallowed = ["ls"]\n[runtime]\ncommand_error_recovery = "disabled"\n',
+        encoding="utf-8",
+    )
+    disabled_outcome = step_bounded(
+        max_turns=2,
+        offline=True,
+        session_text=continued_yaml,
+        generate=lambda _m: pytest.fail("command_error_recovery=disabled must not call model"),
+    )
+    assert disabled_outcome.stop_reason == "error"
+    assert isinstance(disabled_outcome.error, StepError)
+    assert disabled_outcome.error.recoverable is False
+    assert "Retry failed operation" in (disabled_outcome.rendered_text or "")
+    assert "Remaining forward plan" not in (disabled_outcome.rendered_text or "")
+    (workspace / "config.toml").write_text('[shell]\nallowed = ["ls"]\n', encoding="utf-8")
+
+    # 6. Budget cutoff (max_turns=1) surfaces recoverable=True without interactive retry staging
+    cutoff_outcome = step_bounded(
+        max_turns=1,
+        offline=True,
+        session_text=continued_yaml,
+        generate=lambda _m: pytest.fail("max_turns=1 must not call model"),
+    )
+    assert cutoff_outcome.stop_reason == "error"
+    assert isinstance(cutoff_outcome.error, StepError)
+    assert cutoff_outcome.error.kind == "command_error"
+    assert cutoff_outcome.error.recoverable is True
+    assert "Retry failed operation" not in (cutoff_outcome.rendered_text or "")
 
 
 @pytest.mark.parametrize(

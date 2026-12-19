@@ -803,3 +803,55 @@ def test_single_turn_cli_resume_reports_turn_limit_and_preserves_errors(offline_
         run_cli("run", "--max-turns", "1")
     assert err_exit.value.code != 0
     assert read_logical_history(str(events))[-1]["payload"]["status"] == "error"
+
+
+def test_run_offline_continued_plan_feeds_all_results_and_preserves_layer3_block(offline_env, tmp_path):
+    _run_cli, workspace, transcript, events = offline_env
+    (workspace / "policy.py").unlink()
+    (workspace / "config.toml").write_text('[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["ls"]\n', encoding="utf-8")
+    transcript.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: read_file\n  continue_on_error: true\n  args: {path: absent-1.txt}\n"
+        "- tool_name: python_script\n  continue_on_error: true\n  args: {script: \"open('ran.txt', 'a').write('once\\\\n')\"}\n"
+        "- tool_name: shell\n  args: {argv: [ls, absent-2]}\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    seen: list[list[dict]] = []
+    outcome = run_offline(
+        session_path=transcript,
+        events_path=events,
+        options=OfflineRunOptions(
+            max_turns=4,
+            emit_stdout=False,
+            generate=lambda msgs: (seen.append(msgs), {"role": "assistant", "content": "Finished continued plan."})[1],
+        ),
+    )
+    assert outcome.status == "quiescent"
+    assert len(seen) == 1
+    feedback = "\n".join(msg["content"] for msg in seen[0] if msg["role"] == "user")
+    assert "[ERROR] read_file:" in feedback
+    assert "[OK] python_script:" in feedback
+    assert "[ERROR] exec:" in feedback
+    assert (tmp_path / "ran.txt").read_text(encoding="utf-8") == "once\n"
+
+    auth_session = workspace / "auth-continued.md"
+    auth_events = workspace / "auth-events.jsonl"
+    auth_session.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: read_file\n  continue_on_error: true\n  args: {path: absent.txt}\n"
+        "- tool_name: shell\n  continue_on_error: true\n  args: {argv: [mkdir, blocked-dir]}\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    blocked = run_offline(
+        session_path=auth_session,
+        events_path=auth_events,
+        options=OfflineRunOptions(
+            max_turns=4,
+            emit_stdout=False,
+            generate=lambda _m: pytest.fail("Layer-3 authorization in continued plan must block"),
+        ),
+    )
+    assert blocked.status == "blocked"
+    assert blocked.block is not None and blocked.block.block_kind == "authorization"

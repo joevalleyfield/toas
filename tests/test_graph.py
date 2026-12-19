@@ -2848,6 +2848,21 @@ def test_graph_additional_coverage(tmp_path, monkeypatch):
     plan, err = normalize_tool_plan({"tool_name": "test", "continue_on_error": "not-a-bool"})
     assert plan is None
     assert err == "continue_on_error must be a boolean"
+    plan, err = normalize_tool_plan({"pending_tools": [{"tool_name": "echo", "args": {"text": "a"}}], "continue_on_error": "bad"})
+    assert plan is None
+    assert err == "continue_on_error must be a boolean"
+    plan, err = normalize_tool_plan({
+        "continue_on_error": True,
+        "pending_tools": [
+            {"tool_name": "read_file", "args": {"path": "a"}},
+            {"tool_name": "echo", "args": {"text": "b"}, "continue_on_error": False},
+        ],
+    })
+    assert err is None
+    assert plan == [
+        {"tool_name": "read_file", "args": {"path": "a"}, "continue_on_error": True},
+        {"tool_name": "echo", "args": {"text": "b"}, "continue_on_error": False},
+    ]
 
     # valid label, target, continue_on_error preservation
     plan, err = normalize_tool_plan({

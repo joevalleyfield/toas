@@ -47,6 +47,11 @@ from .result_nodes import make_result_node, validate_result_node
 from .settled_claims import active_claim_branch
 from .step_context_runtime import apply_emitted_config_updates
 from .step_options import feeds_back_tool_errors
+from .step_result_runtime import (
+    classify_plan_frontier_failures,
+    mark_or_select_plan_failure,
+    should_stop_following_candidates,
+)
 from .toolset_fence_lanes import has_python_toolset_fence, render_python_toolset_calls
 
 logger = logging.getLogger(__name__)
@@ -968,15 +973,14 @@ def _route_frontier_consequence_path(
         yaml_position=env.config.extraction.yaml_position,
     ) if frontier["role"] == "assistant" and not intents.turn_inert else []
     if assistant_candidates:
-        unsupported = [candidate for candidate in assistant_candidates if candidate["kind"] == "unsupported_exec"]
-        for candidate in unsupported:
-            language = candidate["value"].get("language") or "unknown"
-            reason = candidate["value"].get("reason") or "unsupported executable fence"
-            consequences.append(_make_assistant_tool_error_node(f"[ERROR] executable fence `{language} exec`: {reason}"))
-        assistant_candidates = [candidate for candidate in assistant_candidates if candidate["kind"] != "unsupported_exec"]
-        if not assistant_candidates:
-            return False
-        for plan_index, candidate in enumerate(assistant_candidates):
+        plan_candidates = [c for c in assistant_candidates if c["kind"] != "unsupported_exec"]
+        plan_index = 0
+        for candidate in assistant_candidates:
+            if candidate["kind"] == "unsupported_exec":
+                language = candidate["value"].get("language") or "unknown"
+                reason = candidate["value"].get("reason") or "unsupported executable fence"
+                consequences.append(_make_assistant_tool_error_node(f"[ERROR] executable fence `{language} exec`: {reason}"))
+                continue
             if _handle_plan_frontier(
                 env,
                 frontier=frontier,
@@ -986,11 +990,12 @@ def _route_frontier_consequence_path(
                     plan=candidate["value"],
                     action_plan=_action_plan_from_candidate(candidate=candidate, frontier=frontier),
                     plan_index=plan_index,
-                    following_candidates=assistant_candidates[plan_index + 1 :]
+                    following_candidates=plan_candidates[plan_index + 1 :]
                     if (candidate.get("toolset", "toas") is None or feeds_back_tool_errors()) else None,
                 ),
             ):
                 break
+            plan_index += 1
         return False
     if intents.plan is not None:
         _handle_plan_frontier(
@@ -1053,10 +1058,7 @@ def _handle_plan_frontier(
         if isinstance(payload, dict) and "grant_denial" in payload:
             payload["grant_denial"]["plan_index"] = plan_call.plan_index
             return True
-    failed_index = _failed_result_index(results)
-    authorization_denied = (
-        failed_index is not None and results[failed_index]["payload"].get("failure_kind") == "authorization"
-    )
+    failed_index, authorization_denied = classify_plan_frontier_failures(results)
     frontier_content = frontier["content"]
     bash_denial = False
     retry_content = None
@@ -1096,26 +1098,20 @@ def _handle_plan_frontier(
             retry_content=retry_content,
             allow_failure_recovery=frontier["role"] != "user",
         )
-    if recovery_staged:
-        return False
-    if not (feeds_back_tool_errors() and failed_index is not None and not authorization_denied):
+    if not recovery_staged and not (feeds_back_tool_errors() and failed_index is not None and not authorization_denied):
         repair_frontier = _build_plan_repair_frontier(results=results, plan_size=len(plan))
         if repair_frontier is not None:
             consequences.append(repair_frontier)
-    if _should_auto_stage_assistant_shell_block(
+    if not recovery_staged and _should_auto_stage_assistant_shell_block(
         step_mod=env.step_mod, frontier_role=frontier["role"], plan=plan, results=results, config=env.config,
     ):
         consequences.append(_build_assistant_auto_staged_plan(step_mod=env.step_mod, plan=plan, config=env.config))
-    # A language fence runs as its own plan. Carry a recoverable failure's
-    # stop boundary across the later candidates in the same assistant turn.
-    return bool(
-        plan_call.following_candidates
-        and failed_index is not None
-        and not authored_plan[failed_index].get("continue_on_error")
-        and (
-            (feeds_back_tool_errors() and not authorization_denied)
-            or (_is_completed_shell_result(results[failed_index]) and results[failed_index]["payload"]["exit_code"] != 0)
-        )
+    return should_stop_following_candidates(
+        has_following_scope=plan_call.following_candidates is not None,
+        results=results,
+        authored_plan=authored_plan,
+        authorization_denied=authorization_denied,
+        recovery_staged=recovery_staged,
     )
 
 
@@ -1129,15 +1125,6 @@ def _failed_result_index(results: list[dict]) -> int | None:
         if isinstance(payload, dict) and payload.get("ok") is False:
             return index
     return None
-
-
-def _is_completed_shell_result(result: dict) -> bool:
-    payload = result.get("payload")
-    return (
-        isinstance(payload, dict)
-        and payload.get("tool_name") in {"exec", "shell", "shell_script"}
-        and type(payload.get("exit_code")) is int
-    )
 
 
 def _authored_bash_retry(content: str, source_offset: str | None, plan: list[dict]) -> str | None:
@@ -1165,31 +1152,24 @@ def _append_plan_recovery_consequence(
     recovery_provenance: dict | None = None,
     allow_failure_recovery: bool = True,
 ) -> bool:
-    failed_index = _failed_result_index(results)
     staged_remainder = extract_staged_plan(frontier_content)
-    if failed_index is not None:
+    if _failed_result_index(results) is not None:
         if not allow_failure_recovery:
             return False
-        failed_result = results[failed_index]
-        if _is_completed_shell_result(failed_result):
-            if failed_result["payload"]["exit_code"] != 0:
-                failed_result["_completed_command_failure"] = True
+        failed_index = mark_or_select_plan_failure(results)
+        if failed_index is None:
             return False
-        if (
-            feeds_back_tool_errors()
-            and failed_result.get("origin_role") == "assistant"
-            and (failed_result.get("payload") or {}).get("failure_kind") != "authorization"
-        ):
-            failed_result["_completed_command_failure"] = True
-            return False
+        remainder_start = (
+            len(results) if (len(results) > failed_index + 1 and plan[failed_index].get("continue_on_error")) else failed_index + 1
+        )
         source = extract_plan_source(frontier_content, plan=plan, isolate_flow=True)
         if source is not None:
             failed_source = source.operation_sources[failed_index]
-            remainder_source = "".join(source.operation_sources[failed_index + 1 :])
+            remainder_source = "".join(source.operation_sources[remainder_start:])
         else:
             failed_source = None
             remainder_source = None
-        remainder = staged_remainder if len(plan) == 1 and staged_remainder else plan[failed_index + 1 :]
+        remainder = staged_remainder if len(plan) == 1 and staged_remainder else plan[remainder_start:]
         if len(plan) == 1 and staged_remainder:
             staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True, isolate_flow=True)
             remainder_source = (
