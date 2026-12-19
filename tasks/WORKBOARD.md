@@ -7,11 +7,10 @@
 
 ### Current focus — 2026-12-18
 
-- **Next focus — Delegated skill worker (`261204-skill-delegated-isolated-inference`).**
-  Shared and explicitly provisioned isolated workspace writes, parent policy
-  narrowing, recursion prevention, and artifact handoff landed in `5ce43a8f`.
-  Finish hard cancellation and independent output-token budgets so a stalled
-  or verbose worker cannot hold the parent indefinitely or exceed its budget.
+- **Next focus — Release review (`0.0.8.0` → next tag).** Closing
+  `261204-skill-delegated-isolated-inference` (`8cc05018`) brings the count
+  since `0.0.8.0` to `20` closed tasks, tripping the release review threshold
+  with the 3.4% design-debt gate already ready (`397.84 <= 437.97`).
 - **Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
   Broad Layer-2 tool-error recovery landed (`189f9c7e`). Open fronts remain
   for `continue_on_error=true` multi-failure plans and permanent
@@ -19,9 +18,6 @@
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
   fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
-- **Release review.** `0.0.8.0` is current (`1d` since tag, `19` closed tasks,
-  below `20` closed tasks / `7d` thresholds); design debt (`397.85`) is below
-  the next release ceiling (`437.97`).
 
 ### Queue reading
 
