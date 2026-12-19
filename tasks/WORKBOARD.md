@@ -143,7 +143,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
-- **[T261219-code-fences-prompt-sections-default]** Reflect Effective `shell.assistant_sections` Default in `code-fences` Prompt
 - **[T261219-practitioner-narrative-guides]** Practitioner narrative guides
 - **[T261219-unify-kind-file-fence-headers]** Unify `kind=file` Fence Header Rendering Across `read_file`, `$ cat`, and `xtrace`
 - **[T261219-xml-tool-call-bash-exec-repair]** Repair/Normalize Malformed `<tool_call><function=bash exec>` Misfires
@@ -214,9 +213,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261219-xtrace-attribution-fidelity]** Preserve assignment context and readable live xtrace
 - **[T261219-duplicate-sibling-history-stitcher]** Duplicate-Sibling History Stitcher (`toas stitch`)
+- **[T261219-code-fences-prompt-sections-default]** Reflect Effective `shell.assistant_sections` Default in `code-fences` Prompt
 - **[T261218-search-multi-path-acceptance]** Accept space-separated multi-path list in search tool
 - **[T261218-place-cursor-on-toas-run-when-stepping-from-last-line-in-vim]** Place cursor on /TOAS:RUN when stepping from last line in Vim
-- **[T261218-keyed-toml-table-for-llm-endpoints]** Keyed TOML table for llm.endpoints
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

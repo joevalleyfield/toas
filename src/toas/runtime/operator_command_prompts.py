@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ..prompts import PromptRenderOptions, parse_prompt_ref
 from .operator_command_registry import OperatorCommandDescriptor
 
 if TYPE_CHECKING:
@@ -54,16 +55,14 @@ def handle_prompt_command(
             ref_or_prefix,
             mode=mode,
             constraints=constraints or None,
-            policy=step_mod.generation_policy_from_config(context.config),
-            capability_profile=context.config.capability_advertisement.profile,
-            capability_hidden_tools=context.config.capability_advertisement.hidden_tools,
-            skill_advertisement=context.config.capability_advertisement,
-            prompt_ingress=context.config.prompt.ingress,
-            prompt_output_profile=context.config.prompt.output_profile,
-            shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
-                context.working,
+            options=PromptRenderOptions.from_config(
                 context.config,
-                context.events,
+                policy=step_mod.generation_policy_from_config(context.config),
+                shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
+                    context.working,
+                    context.config,
+                    context.events,
+                ),
             ),
         )
     except RuntimeError:
@@ -76,8 +75,6 @@ def handle_prompt_command(
             return f"## TOAS:USER\n\n{exact}", {"transcript_render": "raw"}
         rendered_then_user = f"{exact}\n\n## TOAS:USER\n\n"
         meta: dict[str, Any] = {"transcript_render": "raw", "transcript_inert": False}
-        from ..prompts import parse_prompt_ref
-
         resolved_ref = parse_prompt_ref(ref_or_prefix)
         if resolved_ref.startswith("session-start/templates/"):
             meta["config_update"] = {"session": {"bootstrap_prompt_ref": resolved_ref}}

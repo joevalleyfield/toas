@@ -1286,6 +1286,45 @@ def test_run_prompt_selects_advertisement_lane(monkeypatch, tmp_path, capsys, re
     assert "Avoid chatty preambles" in out
 
 
+@pytest.mark.parametrize(
+    ("mode", "expected_phrase"),
+    [
+        ("auto", "`sections=auto` is the default"),
+        ("xtrace", "`sections=xtrace` is active by default on `bash exec`"),
+        ("off", "`sections=off` is the default"),
+    ],
+)
+def test_run_prompt_code_fences_reflects_shell_assistant_sections_config(monkeypatch, tmp_path, capsys, mode, expected_phrase):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    (tmp_path / "toas.toml").write_text(f'[shell]\nassistant_sections = "{mode}"\n', encoding="utf-8")
+
+    cli.run_prompt("code-fences")
+    out = capsys.readouterr().out
+    assert expected_phrase in out
+
+
+def test_durable_config_override_updates_step_prompt_and_cli_prompt(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session_file = tmp_path / ".toas" / "session.md"
+    session_file.parent.mkdir(parents=True, exist_ok=True)
+    session_file.write_text("## TOAS:USER\n/config set shell.assistant_sections xtrace\n", encoding="utf-8")
+
+    cli.run_step()
+    capsys.readouterr()
+
+    cli.run_prompt("code-fences")
+    cli_out = capsys.readouterr().out
+    assert "`sections=xtrace` is active by default on `bash exec`" in cli_out
+
+    current = session_file.read_text(encoding="utf-8")
+    session_file.write_text(f"{current}\n## TOAS:USER\n/prompt code-fences\n", encoding="utf-8")
+    cli.run_step()
+    step_out = capsys.readouterr().out
+    assert "`sections=xtrace` is active by default on `bash exec`" in step_out
+
+
 def test_run_prompts_lists_session_start_assets(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
 

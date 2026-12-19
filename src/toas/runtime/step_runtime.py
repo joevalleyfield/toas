@@ -20,6 +20,7 @@ from ..config_overrides import delete_config_override, merge_config_updates
 from ..config_parsing import config_set_value, endpoint_config_field
 from ..graph import normalize_tool_plan
 from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
+from ..prompts import PromptRenderOptions
 from ..tools_cluster.registry import active_shell_sections_policy
 from ..tools_cluster.rendering import active_spill_policy
 from ..transcript import _lcp, _normalize_anchor_index, _normalize_bind_index
@@ -1438,13 +1439,11 @@ def _build_bootstrap_node(*, step_mod, config) -> dict:
         config.session.bootstrap_prompt_ref,
         mode=config.prompt.mode,
         constraints=list(config.prompt.constraints),
-        policy=step_mod.generation_policy_from_config(config),
-        capability_profile=config.capability_advertisement.profile,
-        capability_hidden_tools=config.capability_advertisement.hidden_tools,
-        skill_advertisement=config.capability_advertisement,
-        prompt_ingress=config.prompt.ingress,
-        prompt_output_profile=config.prompt.output_profile,
-        shell_allowed_commands=step_mod.resolve_effective_shell_allowed([], config),
+        options=PromptRenderOptions.from_config(
+            config,
+            policy=step_mod.generation_policy_from_config(config),
+            shell_allowed_commands=step_mod.resolve_effective_shell_allowed([], config),
+        ),
     )
     return {
         "role": "user",

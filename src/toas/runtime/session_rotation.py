@@ -25,7 +25,7 @@ from ..graph import (
     write_session_successor_record,
 )
 from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
-from ..prompts import load_prompt_ref
+from ..prompts import PromptRenderOptions, load_prompt_ref
 from ..transcript import _lcp, extract_transcript_title, parse_transcript, render_transcript
 from .operator_config_endpoint_ops import endpoint_override_commands, model_select_command
 from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_policy_events
@@ -384,13 +384,11 @@ def _continuation_inputs(
         prompt_ref,
         mode=config.prompt.mode,
         constraints=list(config.prompt.constraints),
-        policy=generation_policy_from_config(config),
-        capability_profile=config.capability_advertisement.profile,
-        capability_hidden_tools=config.capability_advertisement.hidden_tools,
-        skill_advertisement=config.capability_advertisement,
-        prompt_ingress=config.prompt.ingress,
-        prompt_output_profile=config.prompt.output_profile,
-        shell_allowed_commands=resolved_grants.effective,
+        options=PromptRenderOptions.from_config(
+            config,
+            policy=generation_policy_from_config(config),
+            shell_allowed_commands=resolved_grants.effective,
+        ),
     )
     commands = restoration_commands(handoff, workdir=workdir, config=config)
     grant_commands = _predecessor_grant_commands(

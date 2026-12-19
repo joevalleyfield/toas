@@ -35,15 +35,7 @@ PowerShell in `powershell exec`, or another interpreter with `runtime="..."`.
 - I/O channels: `stdin=<path|block_id>`, `out=<path|scratch>`, `err=<path|scratch>`,
   `append_out=true`, `append_err=true`, and `ref=<path|block_id>` (when the fence
   body is empty).
-- Output attribution: `streams=combined` merges stderr into stdout (`out=` can
-  save the merged stream, `err=` requires `streams=separate`, the default).
-  Print a line `::toas:section <label>` before each group of output to get a
-  separate nested inert block with its own spill bounds and `block_id`.
-  `sections=auto` is the default, `sections=off` leaves header lines raw,
-  `sections=xtrace` (on `bash exec`) traces command boundaries automatically
-  (implying `streams=combined`, incompatible with `out=`/`err=`/`streams=separate`,
-  tracking silent `cd` paths, keeping ordinary commands inline as `$ cmd`, and
-  enriching `cat`/`head`/`tail`/`sed -n` reads as nested `kind=file` blocks),
+- Output attribution: {output_attribution}
   and `max_blocks=N` (default 20 per stream) caps nested output. A script
   still shares shell state and has one overall exit status.
 

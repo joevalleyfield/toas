@@ -8,6 +8,7 @@ from toas.config import (
     LLMPolicy,
     OperatorConfig,
     PromptPolicy,
+    SessionPolicy,
     ShellPolicy,
     SpillPolicy,
     flatten_config,
@@ -1684,6 +1685,26 @@ def test_operator_prompt_reflects_added_and_removed_shell_grants():
     _, out = step(transcript, [], config=config)
     content = out[0]["content"]
     assert "allowed commands (shell.allowed_commands): awk, echo, find, git, head, ls, pwd, rg, sed, tail, wc" in content
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_phrase"),
+    [
+        ("auto", "`sections=auto` is the default"),
+        ("xtrace", "`sections=xtrace` is active by default on `bash exec`"),
+        ("off", "`sections=off` is the default"),
+    ],
+)
+def test_operator_prompt_and_bootstrap_reflect_shell_assistant_sections(mode: str, expected_phrase: str):
+    config = OperatorConfig(
+        shell=ShellPolicy(assistant_sections=mode),
+        session=SessionPolicy(bootstrap_prompt_ref="code-fences"),
+    )
+    _, prompt_out = step("## TOAS:USER\n/prompt code-fences\n", [], config=config)
+    assert expected_phrase in prompt_out[0]["content"]
+
+    _, bootstrap_out = step("", [], config=config)
+    assert expected_phrase in bootstrap_out[0]["content"]
 
 
 def test_operator_prompts_supports_top_level_browse():

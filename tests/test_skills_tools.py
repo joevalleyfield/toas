@@ -111,14 +111,16 @@ def test_capability_prompts_skill_definitions():
 
 
 def test_dynamic_v2_skills_catalog_block():
-    from toas.prompts import _render_v2_dynamic_block
+    from toas.prompts import PromptRenderOptions, _render_v2_dynamic_block
 
     rendered = _render_v2_dynamic_block(
         "capability/skills-catalog_v1",
-        options={},
-        capability_profile="core",
-        capability_hidden_tools=(),
-        skill_advertisement=CapabilityAdvertisementPolicy(skill_allowlist=("record-task",)),
+        block_options={},
+        options=PromptRenderOptions(
+            capability_profile="core",
+            capability_hidden_tools=(),
+            skill_advertisement=CapabilityAdvertisementPolicy(skill_allowlist=("record-task",)),
+        ),
     )
     assert "Available Skills:" in rendered
     assert "record-task" in rendered

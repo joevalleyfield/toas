@@ -1008,12 +1008,13 @@ def test_step_runtime_bootstrap_helpers_build_expected_shapes():
     )
     cfg = OperatorConfig(
         session=SessionPolicy(bootstrap_prompt_ref="session-start"),
-        shell=ShellPolicy(allowed_commands=("pwd",)),
+        shell=ShellPolicy(allowed_commands=("pwd",), assistant_sections="xtrace"),
     )
     node = _build_bootstrap_node(step_mod=step_mod, config=cfg)
     assert node == {"role": "user", "content": "seed content", "provenance": {"source": "bootstrap_seed"}}
     assert seen["ref"] == "session-start"
-    assert seen["shell_allowed_commands"] == ("pwd",)
+    assert seen["options"].shell_allowed_commands == ("pwd",)
+    assert seen["options"].shell_assistant_sections == "xtrace"
 
     new_nodes, out = _bootstrap_seed_consequences(step_mod=step_mod, config=cfg)
     assert new_nodes == [node]

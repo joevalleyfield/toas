@@ -12,6 +12,7 @@ from toas.capability_prompts import (
 from toas.config import CapabilityAdvertisementPolicy
 from toas.prompts import (
     PromptComposer,
+    PromptRenderOptions,
     _load_static_prompt_content,
     _resolve_constraint_ref,
     _split_frontmatter,
@@ -93,10 +94,12 @@ def test_load_prompt_asset_renders_dynamic_capability_prompt():
 def test_load_prompt_asset_dynamic_overview_accepts_injected_policy():
     asset = load_prompt_asset(
         "dynamic/capabilities/overview_v1",
-        policy=BackendGenerationPolicy(
-            name="test",
-            extra_body=None,
-            avoid_terms=("function-call",),
+        options=PromptRenderOptions(
+            policy=BackendGenerationPolicy(
+                name="test",
+                extra_body=None,
+                avoid_terms=("function-call",),
+            ),
         ),
     )
     assert "safer than `function-call`." in asset.content
@@ -254,7 +257,7 @@ def test_pragmatic_default_v2_allows_explicit_legacy_constraint_override():
 def test_pragmatic_default_v2_honors_effective_hidden_tools():
     out = load_prompt_asset(
         "session-start/templates/pragmatic-default_v2",
-        capability_hidden_tools=("capture_task_thread",),
+        options=PromptRenderOptions(capability_hidden_tools=("capture_task_thread",)),
     ).content
 
     assert "capture_task_thread" not in out
@@ -276,7 +279,7 @@ def test_pragmatic_default_v2_includes_write_file_core_capability():
 def test_pragmatic_default_v2_can_hide_write_file_without_hiding_other_core_tools():
     out = load_prompt_asset(
         "session-start/templates/pragmatic-default_v2",
-        capability_hidden_tools=("write_file",),
+        options=PromptRenderOptions(capability_hidden_tools=("write_file",)),
     ).content
 
     assert "- write_file (args:" not in out
@@ -292,8 +295,7 @@ def test_pragmatic_default_v2_can_hide_write_file_without_hiding_other_core_tool
 def test_pragmatic_default_v2_can_project_no_tool_plain_profile():
     out = load_prompt_asset(
         "session-start/templates/pragmatic-default_v2",
-        prompt_ingress="none",
-        prompt_output_profile="plain",
+        options=PromptRenderOptions(prompt_ingress="none", prompt_output_profile="plain"),
     ).content
 
     assert "## TOAS ROLE & WORKING STANCE" in out
@@ -556,8 +558,10 @@ def test_capability_overview_full_profile_includes_code_survey_summary_and_shape
 def test_load_prompt_ref_dynamic_capability_honors_profile_and_hidden_tools():
     out = load_prompt_ref(
         "dynamic/capabilities/repo-work_v1",
-        capability_profile="debug",
-        capability_hidden_tools=("echo_block",),
+        options=PromptRenderOptions(
+            capability_profile="debug",
+            capability_hidden_tools=("echo_block",),
+        ),
     )
     assert "capability_help" in out
     assert "echo_block" not in out
@@ -845,19 +849,50 @@ def test_prompt_ref_aliases_resolve_to_canonical_assets(alias: str, canonical: s
 
 
 def test_prompt_renders_effective_shell_allowed_commands():
-    rendered = load_prompt_ref("code-fences", shell_allowed_commands=("git", "rg"))
+    rendered = load_prompt_ref("code-fences", options=PromptRenderOptions(shell_allowed_commands=("git", "rg")))
     assert "allowed commands (shell.allowed_commands): git, rg" in rendered
     assert "allowed commands (shell.allowed_commands): awk, cat" not in rendered
 
-    empty_rendered = load_prompt_ref("code-fences", shell_allowed_commands=())
+    empty_rendered = load_prompt_ref("code-fences", options=PromptRenderOptions(shell_allowed_commands=()))
     assert "allowed commands (shell.allowed_commands): (none)" in empty_rendered
 
     constrained = load_prompt_ref(
         "default",
         constraints=["tools-guidance-core"],
-        shell_allowed_commands=("git", "rg"),
+        options=PromptRenderOptions(shell_allowed_commands=("git", "rg")),
     )
     assert constrained.count("allowed commands (shell.allowed_commands): git, rg") == 2
+
+
+def test_prompt_render_options_validates_shell_assistant_sections():
+    with pytest.raises(ValueError, match="shell_assistant_sections: expected auto\\|off\\|xtrace"):
+        PromptRenderOptions(shell_assistant_sections="bogus")
+
+
+@pytest.mark.parametrize("ref", ["code-fences", "protocol/action-lane-fence-read_v1"])
+def test_fence_read_prompt_reflects_shell_assistant_sections_default(ref: str):
+    auto_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="auto"))
+    assert "`sections=auto` is the default" in auto_rendered
+    assert "`sections=xtrace` is active by default" not in auto_rendered
+
+    xtrace_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="xtrace"))
+    assert "`sections=xtrace` is active by default on `bash exec` (explicit `sections=xtrace` is unnecessary)" in xtrace_rendered.replace("\n  ", " ")
+    assert "pass `sections=auto` (also used on non-bash runs or when `out=`/`err=` is set) or `sections=off` (leaving header lines raw) to override" in xtrace_rendered.replace("\n  ", " ")
+    assert "`sections=auto` is the default" not in xtrace_rendered
+
+    off_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="off"))
+    assert "`sections=off` is the default (leaving `::toas:section <label>` header lines raw)" in off_rendered.replace("\n  ", " ")
+    assert "Pass `sections=auto`" in off_rendered
+    assert "`sections=xtrace` (on `bash exec`)" in off_rendered
+    assert "`sections=auto` is the default" not in off_rendered
+
+    xtrace_asset = load_prompt_asset(
+        "protocol/action-lane-fence-read_v1",
+        options=PromptRenderOptions(shell_assistant_sections="xtrace"),
+    ).content
+    assert xtrace_asset in xtrace_rendered
+    if ref == "protocol/action-lane-fence-read_v1":
+        assert xtrace_asset == xtrace_rendered
 
 
 SPILL_CONTRACT_SENTENCE = (
@@ -876,7 +911,7 @@ SPILL_CONTRACT_SENTENCE = (
         ("protocol/action-lane_v1", {}),
         ("code-fences", {}),
         ("protocol/native-action-lane_v1", {}),
-        ("default", {"skill_advertisement": CapabilityAdvertisementPolicy(lane="native"), "prompt_ingress": "none"}),
+        ("default", {"options": PromptRenderOptions(skill_advertisement=CapabilityAdvertisementPolicy(lane="native"), prompt_ingress="none")}),
         ("state/instructions_v1", {}),
         ("state-swe", {}),
     ],

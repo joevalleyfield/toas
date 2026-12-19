@@ -3,7 +3,7 @@ FKA:
 AKA: action-lane-fence-read_v1 sections default; shell.assistant_sections prompt default
 Legacy index:
 
-keywords: projection, implementation, active, correctness, config, shell
+keywords: projection, implementation, historical, correctness, config, shell
 
 Related: `261217-attributed-multi-command-shell-output`; `261219-xtrace-attribution-fidelity`
 
@@ -49,3 +49,34 @@ redundant `bash exec sections=xtrace` headers repeatedly.
   - `xtrace`: states `sections=xtrace` is active by default on `bash exec` (so explicit `sections=xtrace` is unnecessary) and notes `sections=auto` / `sections=off` as overrides.
   - `off`: states `sections=off` is the default and notes `sections=auto` / `sections=xtrace` as opt-ins.
 - Verified with unit tests and real `toas prompt code-fences` / `/prompt code-fences` output inspection.
+
+## Completion evidence
+
+- Added `PromptRenderOptions` (including `shell_assistant_sections` validated
+  against `auto|off|xtrace` and `PromptRenderOptions.from_config(...)`) in
+  `src/toas/prompts.py`, replacing flat config-parameter sprawl across
+  `PromptComposer`, `load_prompt_asset`, `load_prompt`, `load_prompt_ref`, and
+  template v2 helpers while reducing design-metric debt (`prompts.py` 820 -> 725
+  lines; all `R0913` and `load_prompt_asset:R1260` baseline entries resolved).
+- Replaced the hardcoded output-attribution section in
+  `src/toas/assets/prompts/protocol/action-lane-fence-read_v1.txt` with
+  `{output_attribution}` rendered from `_OUTPUT_ATTRIBUTION_BY_SECTIONS` for
+  `auto`, `xtrace`, and `off`.
+- Wired `PromptRenderOptions.from_config(...)` through `src/toas/operator_api.py`,
+  `src/toas/runtime/operator_command_prompts.py`,
+  `src/toas/runtime/step_runtime.py`, and `src/toas/runtime/session_rotation.py`
+  so `toas prompt`, `/prompt`, session bootstrap, and session rotation all
+  reflect effective `shell.assistant_sections` (file config, session
+  `/config set` overrides, and `OperatorConfig`).
+- Inspected real CLI `toas prompt code-fences` and `toas step` (`/prompt code-fences`
+  after `/config set shell.assistant_sections <mode>`) outputs across `xtrace`,
+  `auto`, and `off` in temporary workspaces; both surfaces matched identically
+  for each mode.
+- Verified with targeted unit/CLI/step tests and `./scripts/check.sh`:
+  `5370 passed, 47 skipped`, `100.00%` coverage (`35,197` statements),
+  `17` acceptance tests passed, Ruff, mypy (`224` files), workboard
+  invariants, and the design-metric ratchet (`596` entries, debt `393.71`).
+
+## Release Note
+
+Rendering `code-fences` and `protocol/action-lane-fence-read_v1` via `toas prompt`, `/prompt`, session bootstrap, or session rotation now reflects the effective `shell.assistant_sections` default (`auto`, `xtrace`, or `off`) instead of hardcoding `sections=auto`. When `xtrace` is active, the prompt notes that `sections=xtrace` applies automatically on `bash exec` and lists `sections=auto` and `sections=off` as overrides.

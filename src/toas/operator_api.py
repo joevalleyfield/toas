@@ -44,7 +44,7 @@ from .projection_selection import (
 from .projection_selection import (
     qualified_message_events_for_selected_sources as _graph_message_events_for_selected_sources,
 )
-from .prompts import list_prompt_assets, load_prompt_ref
+from .prompts import PromptRenderOptions, list_prompt_assets, load_prompt_ref
 from .runtime.channel_step import build_channel_projection
 from .runtime.context_assembly import build_context_packet, shape_messages_for_packet
 from .runtime.diff_ancestry_view_edges import build_ancestry_lines, build_diff_lines
@@ -675,13 +675,11 @@ def prompt_text(*, events_path: Path, ref: str, mode: str = "direct", constraint
             ref,
             mode=prompt_mode,
             constraints=prompt_constraints,
-            policy=policy,
-            capability_profile=operator_config.capability_advertisement.profile,
-            capability_hidden_tools=operator_config.capability_advertisement.hidden_tools,
-            skill_advertisement=operator_config.capability_advertisement,
-            prompt_ingress=operator_config.prompt.ingress,
-            prompt_output_profile=operator_config.prompt.output_profile,
-            shell_allowed_commands=shell_allowed_commands,
+            options=PromptRenderOptions.from_config(
+                operator_config,
+                policy=policy,
+                shell_allowed_commands=shell_allowed_commands,
+            ),
         )
     )
 
