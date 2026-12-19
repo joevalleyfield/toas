@@ -5,7 +5,7 @@ Legacy index:
 
 Related: `261216-journal-duplicate-sibling-integrity`
 
-keywords: runtime, graph, integrity, repair, cli
+keywords: runtime, historical, graph, integrity, repair, cli
 
 # Duplicate-Sibling History Stitcher (`toas stitch`)
 
@@ -67,3 +67,7 @@ non-message records or detaching valid roots.
 - [x] Updated `duplicate_sibling` integrity hint to point to `toas stitch --in-place`.
 - [x] Verified end-to-end against `transcript-tree/.toas/events.jsonl` (collapsed `n504 -> n348` and `n508 -> n352`, reparented `n505` and `n509`, rebuilt `events.idx`, `fsck_logical_history` clean with 0 issues).
 - [x] Full `./scripts/check.sh` verification pass (5,398 tests, 100.00% coverage, acceptance tests, `ruff`, `mypy`, workboard invariants, design metrics).
+
+## Release Note
+
+Added `toas stitch` to repair duplicate-sibling journal integrity failures across legacy `n#` and modern `m_*` logs while preserving non-message records, remapping references, and rebuilding `events.idx` on `--in-place` runs.

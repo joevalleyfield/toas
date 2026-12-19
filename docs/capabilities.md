@@ -99,7 +99,7 @@ Primary CLI surfaces include:
 - session creation: `toas new [slug] [--edit] [--lf]`
 - stepping: `toas step [--session <path>]`, `toas step N --offline`, `toas offline [run|resume|status]`, `toas step --async`, `toas watch <run_id> [--offset <n>] [--follow]`, `toas cancel <run_id>`
 - replay harness: `toas replay-script <script_path> [--output <path>] [--dry-run]`
-- lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas graph`, `toas reasoning [message_ref]`, `toas spill telemetry [events_path] [--json]`, `toas index rebuild`
+- lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas graph`, `toas reasoning [message_ref]`, `toas spill telemetry [events_path] [--json]`, `toas index rebuild`, `toas stitch [events_path] [--output <path> | --in-place] [--no-backup]`
   `toas history` is the bounded root-to-head lineage view; `toas heads` is the compact leaf-set view over the selected history graph.
 - intent inspection: `toas intents`
 - prompt surfaces: `toas prompts [prefix]` browses assets and
@@ -503,6 +503,7 @@ Current introspection and durability aids include:
 - provenance markers on message events and correction linkage
 - seekable binary index companion for fast event lookup
 - lineage and divergence inspection (`heads`, `ancestry`, `diff`)
+- duplicate-sibling journal repair (`toas stitch`)
 - transcript and llm-input projection for auditability
 
 ## Constraints And Invariants
