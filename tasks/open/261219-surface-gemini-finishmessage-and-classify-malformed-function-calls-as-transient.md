@@ -29,6 +29,7 @@ Observed twice on 2026-12-19 in `../transcript-tree/.toas/session-261219-1706-pi
 - [x] Default `gemini-rest` requests without explicit `tools`/`toolConfig` to `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` via `apply_gemini_tool_config()` in `src/toas/llm_gemini_wire.py`.
 - [x] Add empty-completion guard in `GeminiRESTDriver` (`resolve_gemini_completion()` + `format_empty_gemini_completion_detail()` in `src/toas/llm_gemini_wire.py`) to promote non-empty `reasoning_content` to `reasoning_fallback` or raise `TransientGenerationError` with `finishReason` and usage counts instead of crashing `_reconcile_typed_completion` without an `llm_call` audit record.
 - [x] Add strict `MALFORMED_FUNCTION_CALL` fence recovery (`recover_malformed_function_call_fence()` in `src/toas/llm_gemini_wire.py`) for non-native `gemini-rest` calls when `finishMessage` ends with a complete TOAS action fence (`exec`/`write`/`replace`), preserving `TransientGenerationError` for native-tool calls, empty stubs, and non-action/non-tail blocks.
+- [x] Persist recovery provenance (`kind`, `finish_reason`, and exact unmolested `raw_finish_message`) on `llm_call.payload["recovery"]` in `events.jsonl` whenever fence recovery fires.
 - [ ] Follow-up: explore prompt wording to discourage native calls in text-callable mode, and clean native-tool advertisement + harvesting into user-facing fences when native tools are enabled.
 
 ## Evidence

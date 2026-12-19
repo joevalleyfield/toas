@@ -422,6 +422,45 @@ def test_gemini_native_result_correlation_scenarios(tmp_path, monkeypatch, capsy
             assert followup.get("toolConfig") == {"functionCallingConfig": {"mode": "NONE"}}
 
 
+def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_llm_call(tmp_path, monkeypatch):
+    import io
+    from urllib import request
+
+    from toas import cli
+    from toas.graph import read_log
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setenv("TOAS_LLM_PROVIDER", "gemini-rest")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    (state / "session.md").write_text("## TOAS:USER\n\nCheck pwd.\n", encoding="utf-8")
+    raw_finish = (
+        "Malformed function call: call:bash exec\npwd\n```\n"
+        "Wait, emit a markdown fence. ```bash exec\npwd\n```"
+    )
+    body = json.dumps({
+        "modelVersion": "gemini-4-helium",
+        "candidates": [{
+            "content": {"parts": []},
+            "finishReason": "MALFORMED_FUNCTION_CALL",
+            "finishMessage": raw_finish,
+        }],
+    })
+    monkeypatch.setattr(request, "urlopen", lambda req: io.BytesIO(f"data: {body}\n\n".encode()))
+
+    cli.run_step()
+
+    rows = read_log(str(state / "events.jsonl"))
+    llm_call, = (row["payload"] for row in rows if row.get("kind") == "llm_call")
+    assert llm_call["response"]["content"] == "```bash exec\npwd\n```"
+    assert llm_call["recovery"] == {
+        "kind": "malformed_function_call_fence",
+        "finish_reason": "MALFORMED_FUNCTION_CALL",
+        "raw_finish_message": raw_finish,
+    }
+
+
 @pytest.mark.parametrize("mode", [
     "json", "sse", "identical_calls", "edited_plan", "copied_plan", "omitted", "edited_result", "short_result",
     "reordered_results", "repeated", "duplicate_ids", "partial", "lane_switch",

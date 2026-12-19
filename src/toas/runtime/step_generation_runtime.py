@@ -399,16 +399,14 @@ class GenerationRunner:
             "max_attempts": result.max_attempts,
             "trace_mode": plan.selected_settings.llm_trace,
             "reasoning_retention": self.operator_config.storage.reasoning_retention,
-            "transport_mode": (
-                plan.selected_settings.llm_transport_mode
-                if plan.selected_settings.llm_transport_mode != "chat_messages"
-                else None
-            ),
+            "transport_mode": plan.selected_settings.llm_transport_mode if plan.selected_settings.llm_transport_mode != "chat_messages" else None,
             **_plan_provenance_fields(plan),
         }
         native_tool_advertisement = getattr(plan, "native_tool_advertisement", None)
         if native_tool_advertisement is not None:
             model_call["native_tool_advertisement"] = native_tool_advertisement
+        if recovery := response.get("recovery"):
+            model_call["recovery"] = recovery
         if native_calls:
             model_call["response_tool_calls"] = native_calls
             if (

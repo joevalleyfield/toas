@@ -70,6 +70,7 @@ class BackendResponse:
     duration_ms: int
     tool_calls: list[dict] | None = None
     content_origin: str = "answer"
+    recovery: dict[str, Any] | None = None
 
 
 class LLMDriver(Protocol):
@@ -985,6 +986,8 @@ def complete_chat_response(
         result["content_origin"] = backend.content_origin
     if backend.tool_calls:
         result["tool_calls"] = backend.tool_calls
+    if backend.recovery:
+        result["recovery"] = backend.recovery
     return result
 
 
@@ -1245,23 +1248,17 @@ class GeminiRESTDriver:
                     gen_config["temperature"] = v
                 elif k == "top_p":
                     gen_config["topP"] = v
-                elif k == "max_tokens":
-                    gen_config["maxOutputTokens"] = v
-                elif k == "max_completion_tokens":
+                elif k in {"max_tokens", "max_completion_tokens"}:
                     gen_config["maxOutputTokens"] = v
                 elif k not in incompatible_keys:
                     gen_config[k] = v
-
         headers = {**_request_headers(settings), "Content-Type": "application/json"}
         if api_key and api_key != "not-needed":
             headers["x-goog-api-key"] = api_key
-
         started = time.monotonic()
-
         if settings.llm_stream_mode == "enabled":
             url = f"{base_url}/v1beta/models/{model}:streamGenerateContent?alt=sse"
             req = request.Request(url, data=json.dumps(gemini_payload).encode("utf-8"), headers=headers, method="POST")
-
             if on_stream_open:
                 on_stream_open(lambda: None)  # no-op cancel since urlopen is synchronous
             try:
@@ -1272,6 +1269,7 @@ class GeminiRESTDriver:
                     final_usage: dict[str, Any] | None = None
                     response_model: str | None = None
                     last_finish_reason: str | None = None
+                    recovery: dict[str, Any] | None = None
                     pending_content = ""
                     overrun_detected = False
 
@@ -1300,13 +1298,10 @@ class GeminiRESTDriver:
                             continue
 
                         candidate = candidates[0]
-                        self._handle_finish_reason(candidate, stream_content_parts, native_tools_advertised="tools" in gemini_payload, on_delta=on_delta)
+                        recovery = self._handle_finish_reason(candidate, stream_content_parts, native_tools_advertised="tools" in gemini_payload, on_delta=on_delta) or recovery
                         last_finish_reason = candidate.get("finishReason") or last_finish_reason
 
-                        content_obj = candidate.get("content", {})
-                        parts = content_obj.get("parts", [])
-
-                        for part in parts:
+                        for part in candidate.get("content", {}).get("parts", []):
                             if "text" in part:
                                 text_delta = part["text"]
                                 pending_content += text_delta
@@ -1346,7 +1341,7 @@ class GeminiRESTDriver:
                         stream_content_parts.append(pending_content)
                         if on_delta:
                             on_delta(pending_content)
-                    outcome = llm_gemini_wire.resolve_gemini_completion(stream_content_parts, stream_reasoning_parts, stream_tool_calls, overrun_detected=overrun_detected)
+                    outcome = llm_gemini_wire.resolve_gemini_completion(stream_content_parts, stream_reasoning_parts, stream_tool_calls, overrun_detected=overrun_detected, recovery=recovery)
                     return self._build_gemini_response(outcome or llm_gemini_wire.format_empty_gemini_completion_detail(last_finish_reason, final_usage, stream=True), model=response_model or model, usage=final_usage, duration_ms=duration_ms)
             except error.HTTPError as exc:
                 self._handle_http_error(exc)
@@ -1373,7 +1368,7 @@ class GeminiRESTDriver:
                     raise PermanentGenerationError("Gemini response has no candidates")
                 candidate = candidates[0]
                 content_parts: list[str] = []
-                self._handle_finish_reason(candidate, content_parts, native_tools_advertised="tools" in gemini_payload)
+                recovery = self._handle_finish_reason(candidate, content_parts, native_tools_advertised="tools" in gemini_payload)
                 parts = candidate.get("content", {}).get("parts", [])
                 reasoning_parts: list[str] = []
                 tool_calls: list[dict[str, Any]] = []
@@ -1385,7 +1380,7 @@ class GeminiRESTDriver:
                     elif "functionCall" in part:
                         tool_calls.append(llm_gemini_wire.extract_gemini_function_call(part, len(tool_calls)))
                 usage = llm_gemini_wire.extract_gemini_usage(resp_data.get("usageMetadata"))
-                outcome = llm_gemini_wire.resolve_gemini_completion(content_parts, reasoning_parts, tool_calls)
+                outcome = llm_gemini_wire.resolve_gemini_completion(content_parts, reasoning_parts, tool_calls, recovery=recovery)
                 return self._build_gemini_response(outcome or llm_gemini_wire.format_empty_gemini_completion_detail(candidate.get("finishReason"), usage, stream=False), model=llm_gemini_wire.extract_gemini_model_version(resp_data, model), usage=usage, duration_ms=duration_ms)
             except error.HTTPError as exc:
                 self._handle_http_error(exc)
@@ -1398,20 +1393,22 @@ class GeminiRESTDriver:
 
     _convert_openai_to_gemini = staticmethod(llm_gemini_wire.convert_openai_to_gemini)
 
-    def _handle_finish_reason(self, candidate: dict[str, Any], content_parts: list[str], *, native_tools_advertised: bool, on_delta: Callable[[str], None] | None = None) -> None:
-        if recovered := llm_gemini_wire.recover_malformed_function_call_fence(candidate, native_tools_advertised=native_tools_advertised):
+    def _handle_finish_reason(self, candidate: dict[str, Any], content_parts: list[str], *, native_tools_advertised: bool, on_delta: Callable[[str], None] | None = None) -> dict[str, Any] | None:
+        if hit := llm_gemini_wire.recover_malformed_function_call_fence(candidate, native_tools_advertised=native_tools_advertised):
+            recovered, provenance = hit
             content_parts.append(recovered)
             if on_delta:
                 on_delta(recovered)
-            return
+            return provenance
         if failure := llm_gemini_wire.classify_gemini_finish_error(candidate):
             is_transient, detail = failure
             raise (TransientGenerationError if is_transient else PermanentGenerationError)(detail)
+        return None
 
     def _build_gemini_response(self, outcome: llm_gemini_wire.GeminiCompletionOutcome | str, *, model: str | None, usage: dict[str, Any] | None, duration_ms: int) -> BackendResponse:
         if isinstance(outcome, str):
             raise TransientGenerationError(outcome)
-        return BackendResponse(content=outcome.content, reasoning_content=outcome.reasoning_content, model=model, usage=usage, duration_ms=duration_ms, tool_calls=outcome.tool_calls, content_origin=outcome.content_origin)
+        return BackendResponse(content=outcome.content, reasoning_content=outcome.reasoning_content, model=model, usage=usage, duration_ms=duration_ms, tool_calls=outcome.tool_calls, content_origin=outcome.content_origin, recovery=outcome.recovery)
 
     def _handle_http_error(self, exc: error.HTTPError) -> NoReturn:
         try:

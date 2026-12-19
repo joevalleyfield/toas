@@ -2428,6 +2428,11 @@ def test_gemini_rest_recovers_self_corrected_action_fence_from_malformed_functio
     assert resp.content == expected_stream
     assert resp.content_origin == "answer"
     assert deltas == [expected_stream]
+    assert resp.recovery == {
+        "kind": "malformed_function_call_fence",
+        "finish_reason": "MALFORMED_FUNCTION_CALL",
+        "raw_finish_message": stream_msg,
+    }
 
     # Non-streaming recovery (inline opening after prose mentioning ```bash exec!)
     rest_msg = (
@@ -2450,6 +2455,13 @@ def test_gemini_rest_recovers_self_corrected_action_fence_from_malformed_functio
     rest_settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled")
     resp = driver.call([{"role": "user", "content": "hi"}], settings=rest_settings)
     assert resp.content == "```bash exec\ncat scripts/run-catchup.sh\n```"
+    assert resp.recovery == {
+        "kind": "malformed_function_call_fence",
+        "finish_reason": "MALFORMED_FUNCTION_CALL",
+        "raw_finish_message": rest_msg,
+    }
+    completed = complete_chat_response([{"role": "user", "content": "hi"}], settings=rest_settings)
+    assert completed["recovery"] == resp.recovery
 
     # Never recover when native tools are advertised
     with pytest.raises(TransientGenerationError, match="MALFORMED_FUNCTION_CALL"):

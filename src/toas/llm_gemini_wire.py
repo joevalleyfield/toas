@@ -16,7 +16,9 @@ _RECOVERABLE_ACTION_FENCE_RE = re.compile(
 )
 
 
-def recover_malformed_function_call_fence(candidate: dict[str, Any], *, native_tools_advertised: bool) -> str | None:
+def recover_malformed_function_call_fence(
+    candidate: dict[str, Any], *, native_tools_advertised: bool,
+) -> tuple[str, dict[str, Any]] | None:
     if native_tools_advertised or candidate.get("finishReason") != "MALFORMED_FUNCTION_CALL":
         return None
     finish_message = candidate.get("finishMessage")
@@ -32,7 +34,13 @@ def recover_malformed_function_call_fence(candidate: dict[str, Any], *, native_t
     tokens = header.split()[1:]
     if not body.strip() or "inert" in tokens or not any(tok in _ACTION_FENCE_VERBS for tok in tokens):
         return None
-    return f"{fence}{header}\n{body}\n{fence}"
+    recovered = f"{fence}{header}\n{body}\n{fence}"
+    provenance = {
+        "kind": "malformed_function_call_fence",
+        "finish_reason": "MALFORMED_FUNCTION_CALL",
+        "raw_finish_message": finish_message,
+    }
+    return recovered, provenance
 
 
 def classify_gemini_finish_error(candidate: dict[str, Any]) -> tuple[bool, str] | None:
@@ -61,6 +69,7 @@ class GeminiCompletionOutcome:
     reasoning_content: str | None
     content_origin: str
     tool_calls: list[dict[str, Any]] | None
+    recovery: dict[str, Any] | None = None
 
 
 def resolve_gemini_completion(
@@ -69,14 +78,15 @@ def resolve_gemini_completion(
     tool_calls: list[dict[str, Any]],
     *,
     overrun_detected: bool = False,
+    recovery: dict[str, Any] | None = None,
 ) -> GeminiCompletionOutcome | None:
     content = "".join(content_parts)
     reasoning_content = "".join(reasoning_parts) if reasoning_parts else None
     if content.strip() or tool_calls:
         origin = "assistant_turn_overrun" if overrun_detected else "answer"
-        return GeminiCompletionOutcome(content, reasoning_content, origin, tool_calls or None)
+        return GeminiCompletionOutcome(content, reasoning_content, origin, tool_calls or None, recovery)
     if reasoning_content and reasoning_content.strip():
-        return GeminiCompletionOutcome(reasoning_content, reasoning_content, "reasoning_fallback", None)
+        return GeminiCompletionOutcome(reasoning_content, reasoning_content, "reasoning_fallback", None, recovery)
     return None
 
 

@@ -949,7 +949,7 @@ def write_llm_call_record(
     if trace_mode == "full":
         payload["messages"] = request_messages
     payload.update({k: v for k, v in (
-        ("native_tool_advertisement", native_tool_advertisement), ("continuation", _extra.get("continuation")), ("response_model", response_model),
+        ("native_tool_advertisement", native_tool_advertisement), ("continuation", _extra.get("continuation")), ("recovery", _extra.get("recovery")), ("response_model", response_model),
     ) if v is not None})
     effective_retention = (
         reasoning_retention
