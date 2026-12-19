@@ -7,23 +7,24 @@
 
 ### Current focus — 2026-12-18
 
-- **Next focus — Settled claims (`261215-settled-claims-and-frontier-pinned-invariants`).**
-  Operator-confirmed next slice: preserve explicit claim attribution
-  (`operator` vs `model`), allow `model`-attributed claims without overwriting
-  `operator` claims, support operator retire/promote, and gate `llm-input`
-  provenance tiers via a projection setting.
+- **Next focus — Keyed TOML table for `llm.endpoints` (`261218-keyed-toml-table-for-llm-endpoints`).**
+  Promote `[llm.endpoints.<id>]` to a canonical keyed TOML table (retaining
+  `[[llm.endpoints]]` read compatibility) so cross-scope merges and session
+  updates are sparse and dotted `llm.endpoints.<id>.*` paths work natively.
 - **Delegated skill worker (`261204-skill-delegated-isolated-inference`).**
   Shared and explicitly provisioned isolated workspace writes, parent policy
   narrowing, recursion prevention, and artifact handoff landed in `5ce43a8f`.
   Remaining obligation: hard cancellation and independent output-token budgets.
-  Decided (cycle): advance the confirmed claims workflow next.
 - **Full offline tool-error feedback (`261127-continue-on-error-in-multistep-offline`).**
   Broad Layer-2 tool-error recovery landed (`189f9c7e`). Open fronts remain
   for `continue_on_error=true` multi-failure plans and permanent
   generation/transport failure loops.
-- **Release review.** `0.0.8.0` is current (`1d` since tag, below scheduling
-  thresholds); design debt (`402.70` at cycle start) is below the next release ceiling
-  (`437.97`).
+- **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
+  Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
+  fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
+- **Release review.** `0.0.8.0` is current (`1d` since tag, `18` closed tasks,
+  below `20` closed tasks / `7d` thresholds); design debt (`402.54`) is below
+  the next release ceiling (`437.97`).
 
 ### Queue reading
 
