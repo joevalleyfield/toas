@@ -10,22 +10,21 @@
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
   fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
-- **Transcript walkthrough & execution recovery.** Malformed
-  `<tool_call><function=<lang> exec ...>` recovery landed (`1dedb277`),
-  normalizing generation output while preserving raw `llm_call` text and
-  supporting `/extract` repair on existing assistant turns. Concrete next
-  follow-ons: `261219-unify-kind-file-fence-headers` and
-  `261219-xtrace-pipeline-attribution`, alongside
-  `261219-practitioner-narrative-guides` and
-  `260813-transcript-highlighting-design`.
-- **Next release burn-down (`0.0.9.0` -> next tag).** Design-metric debt
-  stands at `391.67` versus the next release target `<= 384.31` (7.36
-  remaining). Next or when the release tripwire triggers, pursue a bounded
-  decomposition of `state_step.py` (or `graph.py` / `llm.py`) under the
-  existing architecture/release coordination, collapsing repeated logic while
-  preserving state-mode semantics. Rolling failure memory awaits an operator
-  trace showing forgotten failures; cross-route reasoning requires a concrete
-  route/endpoint need.
+- **Source-faithful transcript reads.** Contiguous `cat | head`, `cat | tail -n +N`,
+  and `cat | sed -n` pipeline slices now carry importable file identity and exact
+  line ranges (`b90ef7bb`). A real replacement through a slice block ID changed
+  only the targeted lines. Ranged `read_file` also recovers language highlighting.
+  Next focus: settle canonical path/range headers and preserve legacy block IDs
+  under `261219-unify-kind-file-fence-headers`. The opt-in silent-command display
+  task is a separate xtrace visibility improvement.
+- **Model protocol recovery.** XML fence repair and Gemini malformed-call
+  diagnostics, self-corrected fence recovery, and raw finish-message provenance
+  have landed. Check live model behavior before promoting prompt experiments.
+- **Next release burn-down (`0.0.9.0` -> next tag).** Release review is below
+  its tripwire. The next target remains `<= 384.31` design-metric debt; pursue
+  bounded decomposition of `state_step.py`, `graph.py`, or `llm.py` when due,
+  preserving public operator behavior. Rolling failure memory awaits a current
+  forgotten-failure trace; cross-route reasoning awaits a concrete endpoint need.
 
 ### Queue reading
 
@@ -122,25 +121,25 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:NOW:START -->
 - **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants.
-- **[T260509-alternative-operator-frontends]** Evaluate and stage a medium-horizon path for operator frontends beyond Vim, including VS Code, Antigravity, and/or Web surfaces.
-- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con...
-- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise.
-- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy.
-- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's...
+- **[T260509-alternative-operator-frontends]** Evaluate and stage a medium-horizon path for operator frontends beyond Vim, including VS Code, Antigravity, and/or Web surfaces. ⚠️ Stale
+- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con... ⚠️ Stale
+- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise. ⚠️ Stale
+- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
+- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
 - **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior.
-- **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more...
-- **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination
-- **[T260614-legacy-and-fidelity-adapter-precedence]** Legacy And Fidelity-Adapter Precedence
+- **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more... ⚠️ Stale
+- **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination ⚠️ Stale
+- **[T260614-legacy-and-fidelity-adapter-precedence]** Legacy And Fidelity-Adapter Precedence ⚠️ Stale
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
-- **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging
+- **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260803-tool-intent-ingress-separation]** Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ...
-- **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ...
+- **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... ⚠️ Stale
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading...
-- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive...
-- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence.
+- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
+- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
-- **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe...
+- **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
