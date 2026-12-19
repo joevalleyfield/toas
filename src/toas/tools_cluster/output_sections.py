@@ -11,8 +11,10 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
+from .xtrace_progress import XTRACE_MARKER
+
 _HEADER = re.compile(r"^::toas:section[ \t]+(\S(?:[^\r\n]*\S)?)[ \t]*$")
-_XTRACE_LINE = re.compile(r"^(\+{1,})::toas:xtrace: (.*)$")
+_XTRACE_LINE = re.compile(r"^(\+{1,})" + re.escape(XTRACE_MARKER) + r"(.*)$")
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*")
 _SED_RANGE_RE = re.compile(r"^\s*(\d+)(?:\s*,\s*(\d+|\$))?\s*p\s*$")
 _READER_DIAGNOSTIC_RE = re.compile(
@@ -38,6 +40,7 @@ class OutputSection:
     command: str | None = None
     reader: ReaderInvocation | None = None
     resolved_path: str | None = None
+    preceding_assignments: tuple[str, ...] = ()
 
 
 def _strip_command_prefix(tokens: list[str]) -> list[str]:
@@ -307,6 +310,7 @@ class _SectionState:
     label: str | None = None
     command: str | None = None
     lines: list[str] = field(default_factory=list)
+    assignments: list[str] = field(default_factory=list)
 
     def flush(self) -> None:
         if not self.lines:
@@ -318,29 +322,41 @@ class _SectionState:
         body = "".join(self.lines)
         reader = parse_reader_command(_split_shell_tokens(self.command)) if (self.xtrace and self.command) else None
         resolved = _resolve_reader_path(self.current_rel_cwd, reader.path, self.workspace_root) if reader is not None else None
-        self.sections.append(OutputSection(self.label, body, command=self.command, reader=reader, resolved_path=resolved))
+        self.sections.append(OutputSection(self.label, body, command=self.command, reader=reader, resolved_path=resolved, preceding_assignments=tuple(self.assignments)))
         self.lines = []
         self.label = None
         self.command = None
+        self.assignments.clear()
 
     def on_header(self, new_label: str) -> None:
         self.flush()
         self.label = new_label
         self.command = None
+        self.assignments.clear()
 
     def on_xtrace(self, next_cmd: str) -> None:
         saved_label = self.label if not self.lines else None
+        if not self.lines:
+            if self.command and _ASSIGNMENT_RE.fullmatch(self.command):
+                self.assignments.append(self.command)
+            else:
+                self.assignments.clear()
         self.flush()
         self.label = saved_label
         self.command = next_cmd
 
 
+def _assignment_context(section: OutputSection) -> str:
+    return "".join(f"[preceding assignment trace] {assignment}\n" for assignment in section.preceding_assignments)
+
+
 def _section_prefix(section: OutputSection) -> str:
+    context = _assignment_context(section)
     if section.label is not None:
-        return f"::toas:section {section.label}\n"
+        return f"{context}::toas:section {section.label}\n"
     if section.command is not None:
-        return f"$ {section.command}\n"
-    return ""
+        return f"{context}$ {section.command}\n"
+    return context
 
 
 def _cap_sections(sections: list[OutputSection], max_blocks: int) -> list[OutputSection]:
@@ -404,14 +420,15 @@ def _render_section_part(section: OutputSection, *, index: int, options: Section
             line_end=line_end,
             bounded=section.reader.bounded,
         )
-        return f"::toas:section {section.label}\n{rendered}" if section.label is not None else rendered
+        label = f"::toas:section {section.label}\n" if section.label is not None else ""
+        return f"{_assignment_context(section)}{label}{rendered}"
     identity = json.dumps([options.tool_name, options.stream, section.label or section.command, index, section.content])
     block_id = f"ib_{sha256(identity.encode('utf-8')).hexdigest()[:16]}" if section.label is not None else None
     rendered = options.render_block(content=section.content, block_id=block_id)
     if section.label is not None:
-        return f"::toas:section {section.label}\n{rendered}"
+        return f"{_section_prefix(section)}{rendered}"
     inline = rendered.split("\n", 1)[1].removesuffix("\n```") if rendered.startswith("```text ") and rendered.endswith("\n```") else rendered
-    return f"$ {section.command}\n{inline}" if section.command is not None else inline
+    return f"{_section_prefix(section)}{inline}"
 
 
 def render_sectioned_output(content: str, *, options: SectionRenderOptions) -> str | None:

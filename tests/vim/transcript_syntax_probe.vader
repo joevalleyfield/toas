@@ -272,3 +272,31 @@ Execute (automatic activation applies only to transcript buffers and honors g:to
     unlet! g:toas_auto_syntax
   endtry
 
+
+
+Execute (nested file fences retain language and outer output scope):
+  call setline(1, [
+        \ '## TOAS:USER',
+        \ '## RESULT',
+        \ '````text toas-output kind=combined source=tool.shell_script potency=inert sections=xtrace',
+        \ '```python toas-output kind=file source=cat potency=inert path=code.py',
+        \ 'def compute():',
+        \ '    return 1',
+        \ '```',
+        \ '$ echo later',
+        \ '```yaml toas-output kind=file source=cat potency=inert path=config.yaml',
+        \ 'key: value',
+        \ '```',
+        \ '````',
+        \ '## TOAS:ASSISTANT',
+        \ 'later'])
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(3, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(4, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(5, 2) =~# '\cpython'
+  Assert SyntaxAt(7, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(8, 2) ==# 'toasSectionOutput'
+  Assert SyntaxAt(9, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(10, 2) =~# '\cyaml'
+  Assert SyntaxAt(13, 4) ==# 'toasRoleAssistant'

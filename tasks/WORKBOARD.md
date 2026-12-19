@@ -141,7 +141,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
-- **[T261219-xtrace-attribution-fidelity]** Preserve assignment context and readable live xtrace
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -206,11 +205,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261219-xtrace-attribution-fidelity]** Preserve assignment context and readable live xtrace
 - **[T261218-search-multi-path-acceptance]** Accept space-separated multi-path list in search tool
 - **[T261218-place-cursor-on-toas-run-when-stepping-from-last-line-in-vim]** Place cursor on /TOAS:RUN when stepping from last line in Vim
 - **[T261218-keyed-toml-table-for-llm-endpoints]** Keyed TOML table for llm.endpoints
 - **[T261218-handle-posix-line-continuations-in-shell-tokens]** Handle POSIX line continuations in shell_tokens
-- **[T261218-continuation-toas-policy-round-trip-for-endpoints-and-model-selection]** Continuation TOAS:POLICY round-trip for endpoints and model selection
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

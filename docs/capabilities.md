@@ -230,7 +230,11 @@ interpreters) accept two independent controls:
   explicit `out=`/`err=` redirection. Nested `++...::toas:xtrace: ` traces and
   zero-output commands are omitted, silent `cd` updates tracked workspace-relative
   cwd, ordinary non-empty commands render inline prefixed by `$ <command>`, and
-  recognized file readers (`cat`, `head`, `tail`, `sed -n`) render as nested
+  immediately preceding assignment traces are shown as context (shell traces
+  cannot distinguish inline environment prefixes from standalone assignments).
+  Live progress displays trace commands with `$ ` and indents nested traces.
+  The captured combined stream retains its original trace markers. Recognized
+  file readers (`cat`, `head`, `tail`, `sed -n`) render as nested
   `kind=file` inert blocks with `path=`, `line_start=`/`line_end=` (when
   bounded), inferred language, and `block_id=`. Explicit `::toas:section <label>`
   headers continue to work inside `xtrace` streams.

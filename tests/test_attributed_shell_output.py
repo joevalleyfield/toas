@@ -372,3 +372,32 @@ def test_xtrace_reader_and_launcher_edge_cases(tmp_path):
     capped_preamble = extract_output_sections('pre\n::toas:section one\nbody\n', max_blocks=1)
     assert capped_preamble[0].content == 'pre\n::toas:section one\nbody\n'
 
+
+
+def test_xtrace_assignment_fidelity_with_live_progress(monkeypatch, capsys):
+    monkeypatch.setenv('TOAS_RPC_MODE', 'off')
+    monkeypatch.setenv('TOAS_STREAM_STDOUT', '1')
+    Path('code.py').write_text('hello\n', encoding='utf-8')
+    Path('.toas/session.md').write_text(
+        '## TOAS:USER\n```bash exec sections=xtrace\n'
+        'PYTHONPATH=src MODE=testing cat code.py\n'
+        'A=alone\n'
+        'echo "sub=$(echo nested)"\n'
+        'echo warning >&2\n```\n', encoding='utf-8',
+    )
+    cli.run_step()
+    captured = capsys.readouterr()
+    assert '[preceding assignment trace] PYTHONPATH=src' in captured.out
+    assert '[preceding assignment trace] MODE=testing' in captured.out
+    assert 'path=code.py' in captured.out
+    assert '[preceding assignment trace] A=alone\n$ echo sub=nested' in captured.out
+    assert 'warning' in captured.err
+    assert '$ cat code.py' in captured.err
+    assert '::toas:xtrace:' not in captured.err
+    assert '::toas:xtrace:' in Path('.toas/events.jsonl').read_text()
+    session = Path('.toas/session.md')
+    session.write_text(session.read_text() + '\n' + captured.out + '\n## TOAS:USER\n\n/help\n', encoding='utf-8')
+    cli.run_step()
+    capsys.readouterr()
+    cli.run_transcript()
+    assert '[preceding assignment trace] A=alone' in capsys.readouterr().out

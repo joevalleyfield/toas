@@ -29,6 +29,8 @@ syn include @toasYaml syntax/yaml.vim
 unlet! b:current_syntax
 syn include @toasToml syntax/toml.vim
 unlet! b:current_syntax
+syn include @toasPython syntax/python.vim
+unlet! b:current_syntax
 
 " Generic fences and projected thinking keep marker lookalikes literal.
 " Language-specific fences below take precedence at the same opening line.
@@ -38,6 +40,25 @@ syn region toasBacktickFence transparent
 syn region toasTildeFence transparent
       \ start='^ \{0,3}\z(\~\{3,}\).*$' end='^ \{0,3}\z1\~*[ \t]*$'
       \ contains=NONE
+" Sectioned output contains inert nested file blocks. Keep the outer fence's
+" actual delimiter length so an inner closing fence cannot end it.
+syn region toasSectionOutput matchgroup=toasFenceDelimiter
+      \ start='^ \{0,3}\z(`\{4,}\)text toas-output\>.*\<sections=\%(auto\|xtrace\)\>'
+      \ end='^ \{0,3}\z1`*[ \t]*$' keepend
+      \ contains=toasNestedFileFence,toasNestedPythonFence,toasNestedYamlFence,toasNestedTomlFence
+syn region toasNestedFileFence matchgroup=toasFenceDelimiter contained
+      \ start='^ \{0,3}\z(`\{3,}\)[^`[:space:]]\+ toas-output kind=file\>.*$'
+      \ end='^ \{0,3}\z1`*[ \t]*$' keepend contains=NONE
+for [s:language, s:group, s:contents] in [
+      \ ['python', 'Python', '@toasPython'],
+      \ ['yaml', 'Yaml', '@toasYaml'],
+      \ ['toml', 'Toml', '@toasToml'],
+      \ ]
+  execute 'syn region toasNested' . s:group . 'Fence matchgroup=toasFenceDelimiter contained'
+        \ . " start=+^ \\{0,3}\\z(`\\{3,}\\)" . s:language . " toas-output kind=file\\>.*$+"
+        \ . " end=+^ \\{0,3}\\z1`*[ \\t]*$+ keepend contains=" . s:contents
+endfor
+unlet s:language s:group s:contents
 syn region toasThinking transparent
       \ start='^## TOAS:THINKING$' end='^## /TOAS:THINKING$'
       \ contains=NONE

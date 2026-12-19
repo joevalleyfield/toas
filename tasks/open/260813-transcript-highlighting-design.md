@@ -167,3 +167,13 @@ syntax.
     `README.md` remains `markdown`, real transcripts auto-activate `toas_transcript`
     with `&filetype=markdown`, and flat `toasUserTurn` / `toasResultRegion`
     stacks reset cleanly across turns.
+
+## Nested file fence intake — 2026-12-19
+
+Local note `261219-vim-syntax-nested-fences` reported that a four-backtick
+`text toas-output ... sections=xtrace` block obscures the nested file fences.
+Added an outer delimiter-length-aware sectioned output region and nested file
+fence syntax, delegating Python, YAML and TOML. Unknown nested file languages
+receive inert fence delimiter highlighting. The focused Vim probe exercises
+two nested file fences, intervening output, and recovery to the next role.
+The wider highlighting design remains open.

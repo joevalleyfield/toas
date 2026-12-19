@@ -558,3 +558,27 @@ def test_run_streaming_subprocess_times_out_when_child_does_not_read_input(tmp_p
             env=dict(shell_streaming.os.environ),
             input="y" * (1024 * 1024),
         )
+
+
+def test_xtrace_progress_formats_split_marker_without_changing_capture(tmp_path):
+    from toas.tools_cluster.registry import SCRIPT_SECTIONS, SCRIPT_STREAMS
+
+    events = []
+    script = (
+        "import sys,time; "
+        "sys.stdout.write('+::toas:'); sys.stdout.flush(); time.sleep(0.25); "
+        "sys.stdout.write('xtrace: first\\n++::toas:xtrace: nested\\n'); sys.stdout.flush(); "
+        "sys.stderr.write('regular +::toas:xtrace: text\\n+other\\n+'); sys.stderr.flush()"
+    )
+    sections = SCRIPT_SECTIONS.set('xtrace')
+    streams = SCRIPT_STREAMS.set('combined')
+    try:
+        with tool_stream_emitter(lambda _, payload: events.append(payload['text'])):
+            completed = shell_streaming.run_streaming_subprocess(
+                argv=[sys.executable, '-c', script], cwd=tmp_path, timeout_s=5, env=os.environ.copy(),
+            )
+    finally:
+        SCRIPT_SECTIONS.reset(sections)
+        SCRIPT_STREAMS.reset(streams)
+    assert completed.stdout == '+::toas:xtrace: first\n++::toas:xtrace: nested\nregular +::toas:xtrace: text\n+other\n+'
+    assert ''.join(events) == '$ first\n  $ nested\nregular +::toas:xtrace: text\n+other\n+'

@@ -16,7 +16,8 @@ from typing import Any, BinaryIO
 
 from ..runtime.shell_time_limit import wait_for_process_with_time_limit
 from ..runtime.tool_stream_context import current_tool_stream_emitter
-from .registry import SCRIPT_STREAMS
+from .registry import SCRIPT_SECTIONS, SCRIPT_STREAMS
+from .xtrace_progress import XtraceProgress
 
 _STREAM_NAMES: tuple[str, str] = ("stdout", "stderr")
 
@@ -333,6 +334,10 @@ def _make_emit_chunk(
             print(payload["text"], end="", file=sys.stderr, flush=True)
         tool_stream_emitter = local_progress
 
+    if SCRIPT_SECTIONS.get() == "xtrace":
+        assert tool_stream_emitter is not None
+        tool_stream_emitter = XtraceProgress(tool_stream_emitter)
+
     def _emit(stream_name: str, chunk_b: bytes) -> None:
         _emit_stream_chunk(
             stream_name=stream_name,
@@ -420,7 +425,11 @@ def run_streaming_subprocess(
         for reader in readers:
             reader.join(timeout=0.5)
         raise
-    _drain_if_readers_alive(proc=proc, readers=readers, emit_chunk=emit_chunk)
+    else:
+        _drain_if_readers_alive(proc=proc, readers=readers, emit_chunk=emit_chunk)
+    finally:
+        if SCRIPT_SECTIONS.get() == "xtrace":
+            emit_chunk("stdout", b"")
     return _completed_process(
         argv=argv,
         returncode=returncode,
