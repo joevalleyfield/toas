@@ -220,13 +220,14 @@ def apply_xtrace_to_shell_launch(
     *,
     is_file: bool,
 ) -> tuple[list[str], dict[str, str | None] | None]:
-    """Inject POSIX PS4='+::toas:xtrace: ' and xtrace without mutating stored scripts."""
+    """Inject POSIX line-numbered PS4 and xtrace without mutating stored scripts."""
     if Path(argv[0]).stem.lower() == "cmd":
         return argv, dict(env) if env is not None else None
     if is_file:
         next_argv = list(argv) if "-x" in argv[:-1] else [*argv[:-1], "-x", argv[-1]]
-        return next_argv, {**(env or {}), "PS4": "+::toas:xtrace: "}
-    return [*argv[:-1], f"PS4='+::toas:xtrace: '; set -x\n{argv[-1]}"], dict(env) if env is not None else None
+        return next_argv, {**(env or {}), "PS4": "+::toas:xtrace:${LINENO}: "}
+    header = "_toas_l0=${LINENO:-0}; PS4='+::toas:xtrace:$((LINENO-${_toas_l0:-0})): '; set -x"
+    return [*argv[:-1], f"{header}\n{argv[-1]}"], dict(env) if env is not None else None
 
 
 def maybe_apply_xtrace_launch(

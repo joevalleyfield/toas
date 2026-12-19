@@ -15,11 +15,7 @@ from uuid import uuid4
 from ..config import SpillPolicy
 from ..runtime.action_plan import normalize_warnings
 from ..shell_grants import compound_shell_command_count
-from .output_sections import (
-    SectionRenderOptions,
-    render_sectioned_output,
-    workspace_root_from_result,
-)
+from .output_sections import SectionRenderOptions, render_sectioned_output
 from .search_paths import search_render_base
 from .spill_ops import extract_spill_preview
 
@@ -161,10 +157,10 @@ def _render_shell_stream(result: dict, *, stream: str, tool_name: str, spill: "S
     content, sections_mode = result[stream], result.get("sections")
     renderer = partial(render_fenced_output, kind=stream, source=f"tool.{tool_name}", spill=spill)
     if sections_mode in {"auto", "xtrace"}:
-        options = SectionRenderOptions(stream=stream, tool_name=tool_name, max_blocks=result.get("max_blocks", 20),
-            render_block=renderer, fence_for=_sized_backtick_fence, sections_mode=sections_mode,
-            initial_rel_cwd=result.get("script_rel_cwd", "."), workspace_root=workspace_root_from_result(result),
-            render_reader=lambda *, bounded=False, **kw: render_import_block(spill=replace(spill, bounded=bounded or spill.bounded), **kw))
+        options = SectionRenderOptions.from_result(
+            result, stream=stream, tool_name=tool_name, render_block=renderer, fence_for=_sized_backtick_fence,
+            render_reader=lambda *, bounded=False, **kw: render_import_block(spill=replace(spill, bounded=bounded or spill.bounded), **kw),
+        )
         if (sectioned := render_sectioned_output(content, options=options)) is not None:
             return sectioned
     if stream == "stdout" and result.get("streams") != "combined" and (import_block := render_shell_stdout_import_block(result)) is not None:

@@ -11,10 +11,16 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
-from .xtrace_progress import XTRACE_MARKER
+from .xtrace_pipelines import (
+    ActivePipeline,
+    PipelineSpec,
+    advance_active_pipeline,
+    pipelines_from_result,
+)
+from .xtrace_progress import XTRACE_PREFIX
 
 _HEADER = re.compile(r"^::toas:section[ \t]+(\S(?:[^\r\n]*\S)?)[ \t]*$")
-_XTRACE_LINE = re.compile(r"^(\+{1,})" + re.escape(XTRACE_MARKER) + r"(.*)$")
+_XTRACE_LINE = re.compile(r"^(\+{1,})" + re.escape(XTRACE_PREFIX) + r"(?:(\d+):|\S+:)? (.*)$")
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*")
 _SED_RANGE_RE = re.compile(r"^\s*(\d+)(?:\s*,\s*(\d+|\$))?\s*p\s*$")
 _READER_DIAGNOSTIC_RE = re.compile(
@@ -41,6 +47,7 @@ class OutputSection:
     reader: ReaderInvocation | None = None
     resolved_path: str | None = None
     preceding_assignments: tuple[str, ...] = ()
+    pipeline_stages: tuple[str, ...] = ()
 
 
 def _strip_command_prefix(tokens: list[str]) -> list[str]:
@@ -306,11 +313,13 @@ class _SectionState:
     xtrace: bool
     current_rel_cwd: str | None
     workspace_root: Path | None
+    pipelines: tuple[PipelineSpec, ...] = ()
     sections: list[OutputSection] = field(default_factory=list)
     label: str | None = None
     command: str | None = None
     lines: list[str] = field(default_factory=list)
     assignments: list[str] = field(default_factory=list)
+    active_pipeline: ActivePipeline | None = None
 
     def flush(self) -> None:
         if not self.lines:
@@ -320,30 +329,32 @@ class _SectionState:
                     self.current_rel_cwd = _advance_cwd(self.current_rel_cwd, target, self.workspace_root)
             return
         body = "".join(self.lines)
-        reader = parse_reader_command(_split_shell_tokens(self.command)) if (self.xtrace and self.command) else None
+        stages = self.active_pipeline.format_stages() if self.active_pipeline is not None else ()
+        pipeline_stages = stages if len(stages) >= 2 else ()
+        command = " | ".join(pipeline_stages) if pipeline_stages else self.command
+        reader = parse_reader_command(_split_shell_tokens(command)) if (self.xtrace and command and not pipeline_stages) else None
         resolved = _resolve_reader_path(self.current_rel_cwd, reader.path, self.workspace_root) if reader is not None else None
-        self.sections.append(OutputSection(self.label, body, command=self.command, reader=reader, resolved_path=resolved, preceding_assignments=tuple(self.assignments)))
-        self.lines = []
-        self.label = None
-        self.command = None
+        self.sections.append(OutputSection(self.label, body, command=command, reader=reader, resolved_path=resolved, preceding_assignments=tuple(self.assignments), pipeline_stages=pipeline_stages))
+        self.lines, self.label, self.command, self.active_pipeline = [], None, None, None
         self.assignments.clear()
 
     def on_header(self, new_label: str) -> None:
         self.flush()
-        self.label = new_label
-        self.command = None
+        self.label, self.command, self.active_pipeline = new_label, None, None
         self.assignments.clear()
 
-    def on_xtrace(self, next_cmd: str) -> None:
+    def on_xtrace(self, next_cmd: str, lineno: int | None = None) -> None:
         saved_label = self.label if not self.lines else None
-        if not self.lines:
+        next_active, continuing = advance_active_pipeline(
+            self.pipelines, self.active_pipeline, has_output=bool(self.lines), lineno=lineno, command=next_cmd,
+        )
+        if not self.lines and not continuing:
             if self.command and _ASSIGNMENT_RE.fullmatch(self.command):
                 self.assignments.append(self.command)
             else:
                 self.assignments.clear()
         self.flush()
-        self.label = saved_label
-        self.command = next_cmd
+        self.label, self.command, self.active_pipeline = saved_label, next_cmd, next_active
 
 
 def _assignment_context(section: OutputSection) -> str:
@@ -374,14 +385,16 @@ def extract_output_sections(
     xtrace: bool = False,
     initial_rel_cwd: str = ".",
     workspace_root: Path | None = None,
+    pipelines: tuple[PipelineSpec, ...] = (),
 ) -> list[OutputSection]:
     """Extract explicit and/or xtrace-delimited output sections up to ``max_blocks``."""
-    state = _SectionState(xtrace=xtrace, current_rel_cwd=initial_rel_cwd, workspace_root=workspace_root)
+    state = _SectionState(xtrace=xtrace, current_rel_cwd=initial_rel_cwd, workspace_root=workspace_root, pipelines=pipelines)
     for line in content.splitlines(keepends=True):
         stripped = line.rstrip("\r\n")
         if xtrace and (trace_match := _XTRACE_LINE.fullmatch(stripped)) is not None:
             if len(trace_match.group(1)) == 1:
-                state.on_xtrace(trace_match.group(2))
+                lineno = int(trace_match.group(2)) if trace_match.group(2) is not None else None
+                state.on_xtrace(trace_match.group(3), lineno=lineno)
             continue
         if (header_match := _HEADER.fullmatch(stripped)) is not None:
             state.on_header(header_match.group(1))
@@ -402,6 +415,16 @@ class SectionRenderOptions:
     initial_rel_cwd: str = "."
     workspace_root: Path | None = None
     render_reader: Callable[..., str] | None = None
+    pipelines: tuple[PipelineSpec, ...] = ()
+
+    @classmethod
+    def from_result(cls, result: dict, *, stream: str, tool_name: str, render_block: Callable[..., str], fence_for: Callable[[str], str], render_reader: Callable[..., str] | None = None) -> SectionRenderOptions:
+        return cls(
+            stream=stream, tool_name=tool_name, max_blocks=result.get("max_blocks", 20),
+            render_block=render_block, fence_for=fence_for, sections_mode=result["sections"],
+            initial_rel_cwd=result.get("script_rel_cwd", "."), workspace_root=workspace_root_from_result(result),
+            render_reader=render_reader, pipelines=pipelines_from_result(result),
+        )
 
 
 def _is_reader_diagnostic(content: str) -> bool:
@@ -439,6 +462,7 @@ def render_sectioned_output(content: str, *, options: SectionRenderOptions) -> s
         xtrace=is_xtrace,
         initial_rel_cwd=options.initial_rel_cwd,
         workspace_root=options.workspace_root,
+        pipelines=options.pipelines,
     )
     if is_xtrace and not sections:
         return ""

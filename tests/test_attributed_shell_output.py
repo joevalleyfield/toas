@@ -401,3 +401,214 @@ def test_xtrace_assignment_fidelity_with_live_progress(monkeypatch, capsys):
     capsys.readouterr()
     cli.run_transcript()
     assert '[preceding assignment trace] A=alone' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('role', ['USER', 'ASSISTANT'])
+def test_xtrace_pipeline_attribution_end_to_end_and_reprojection(role, monkeypatch, capsys):
+    monkeypatch.setenv('TOAS_RPC_MODE', 'off')
+    monkeypatch.setenv('TOAS_STREAM_STDOUT', '1')
+    Path('.toas/config.toml').write_text(
+        '[shell]\nallowed_commands = ["find", "sort", "grep", "head", "printf", "echo", "mkdir", "ls", "cat", "for", "true"]\n',
+        encoding='utf-8',
+    )
+    Path('src').mkdir()
+    Path('src/a.py').write_text('def group_a():\n    pass\n', encoding='utf-8')
+    Path('src/b.py').write_text('def group_b():\n    pass\n', encoding='utf-8')
+    Path('src/empty.py').write_text('x = 1\n', encoding='utf-8')
+
+    authored = (
+        f'## TOAS:{role}\n\n```bash exec sections=xtrace\n'
+        'find src -type f -name "*.py" | sort\n'
+        'for f in src/empty.py src/a.py src/b.py; do\n'
+        '  grep -n "group" "$f" | head -1\n'
+        'done\n'
+        'printf "2\\n1\\n3\\n" |\n'
+        '  grep -v 2 |\n'
+        '  sort\n'
+        '(echo z; echo a) | sort\n'
+        '{ echo y; echo x; } | sort\n'
+        'cat src/a.py | head -1\n'
+        'mkdir -p outdir; ls outdir\n'
+        'TAG=ok\n'
+        'printf "%s\\n" "$TAG" | cat\n'
+        '```\n'
+    )
+    Path('.toas/session.md').write_text(authored, encoding='utf-8')
+    cli.run_step()
+    captured = capsys.readouterr()
+    out = captured.out
+
+    assert (
+        '$ find src -type f -name *.py | sort\nsrc/a.py\nsrc/b.py\nsrc/empty.py' in out
+        or "$ find src -type f -name '*.py' | sort\nsrc/a.py\nsrc/b.py\nsrc/empty.py" in out
+    )
+    assert '$ grep -n group src/a.py | head -1\n1:def group_a():' in out
+    assert '$ grep -n group src/b.py | head -1\n1:def group_b():' in out
+    assert 'src/empty.py | head' not in out
+    assert '$ printf 2\\n1\\n3\\n | grep -v 2 | sort\n1\n3' in out or "$ printf '2\\n1\\n3\\n' | grep -v 2 | sort\n1\n3" in out
+    assert '$ (echo z; echo a) | sort\na\nz' in out
+    assert '$ { echo y; echo x; } | sort\nx\ny' in out
+    assert '$ cat src/a.py | head -1\ndef group_a():' in out
+    assert 'kind=file' not in out
+    assert 'mkdir -p outdir |' not in out
+    assert '[preceding assignment trace] TAG=ok\n$ printf' in out and '| cat\nok' in out
+    assert '::toas:xtrace:' not in out
+    assert '::toas:xtrace:' not in captured.err
+
+    # Reproject from durable events.jsonl without re-running the shell
+    Path('.toas/session.md').write_text(authored + '\n' + out + '\n## TOAS:USER\n\n/help\n', encoding='utf-8')
+    cli.run_step()
+    capsys.readouterr()
+    cli.run_transcript()
+    reprojected = capsys.readouterr().out
+    assert '$ find src -type f -name' in reprojected and '| sort' in reprojected
+    assert '$ grep -n group src/a.py | head -1' in reprojected
+    assert '$ (echo z; echo a) | sort' in reprojected
+
+
+def test_xtrace_pipeline_file_script_and_upstream_stderr(monkeypatch, capsys):
+    monkeypatch.setenv('TOAS_RPC_MODE', 'off')
+    from toas.tools import execute_call
+    from toas.tools_cluster.rendering import render_shell_result
+
+    script_file = Path('run_pipe.sh')
+    script_file.write_text('printf "b\\na\\n" | sort\n', encoding='utf-8')
+    res = execute_call({'tool_name': 'shell_script', 'args': {'path': 'run_pipe.sh', 'sections': 'xtrace'}})
+    rendered = render_shell_result(res, status='OK', tool_name='shell_script')
+    assert '$ printf' in rendered and '| sort\na\nb' in rendered
+
+    # Upstream stderr when emitted before sink runs attributes to emitting stage
+    from toas.tools_cluster.output_sections import extract_output_sections
+    from toas.tools_cluster.xtrace_pipelines import extract_script_pipelines
+
+    pipes = extract_script_pipelines('grep foo missing.txt | head -5\n')
+    sections = extract_output_sections(
+        '+::toas:xtrace:1: grep foo missing.txt\n'
+        'grep: missing.txt: No such file or directory\n'
+        '+::toas:xtrace:1: head -5\n',
+        max_blocks=10,
+        xtrace=True,
+        pipelines=pipes,
+    )
+    assert len(sections) == 1
+    assert sections[0].command == 'grep foo missing.txt'
+    assert sections[0].pipeline_stages == ()
+
+
+def test_xtrace_pipeline_parser_and_correlation_edges():
+    from toas.tools_cluster.output_sections import extract_output_sections
+    from toas.tools_cluster.xtrace_pipelines import (
+        extract_script_pipelines,
+        pipelines_from_result,
+    )
+
+    script = (
+        '# comment with | pipe\n'
+        'cat <<\'EOF\'\n'
+        'not | a | pipe\n'
+        'EOF\n'
+        'cat <<-END\n'
+        '\talso | not | a | pipe\n'
+        '\tEND\n'
+        'echo "quoted | \\"pipe\\" \\\ncont" | cat\n'
+        "echo 'single\n| quote' | cat\n"
+        'A=1 command grep foo bar \\\n'
+        '  | grep baz |& head -1\n'
+        'for x in 1; do echo "$x"; done | sort\n'
+        '$DYN_CMD arg | sort\n'
+        'echo "unterminated | quote\n'
+        "echo 'unterminated | single\n"
+    )
+    specs = extract_script_pipelines(script)
+    assert len(specs) == 5
+    # Round-trip serialization
+    restored = pipelines_from_result({'xtrace_pipelines': [s.to_dict() for s in specs]})
+    assert restored == specs
+    assert pipelines_from_result({}) == ()
+
+    # Reordered concurrent traces preserve pipeline stage order
+    simple_pipes = extract_script_pipelines('find src | sort\n')
+    reordered = extract_output_sections(
+        '+::toas:xtrace:1: sort\n'
+        '+::toas:xtrace:1: find src\n'
+        'a.py\n',
+        max_blocks=10,
+        xtrace=True,
+        pipelines=simple_pipes,
+    )
+    assert reordered[0].command == 'find src | sort'
+    assert reordered[0].pipeline_stages == ('find src', 'sort')
+
+    # Unexpanded zsh-style LINENO falls back to head_cmd matching
+    zsh_fallback = extract_output_sections(
+        '+::toas:xtrace:${LINENO}: find src\n'
+        '+::toas:xtrace:${LINENO}: sort\n'
+        'a.py\n',
+        max_blocks=10,
+        xtrace=True,
+        pipelines=simple_pipes,
+    )
+    assert zsh_fallback[0].command == 'find src | sort'
+
+    # Compound for-loop stage and dynamic command stage with unclosed quote trace
+    for_and_dyn = extract_script_pipelines('for x in 1; do echo "$x"; done | sort\n$DYN | sort\n')
+    out_for = extract_output_sections(
+        '+::toas:xtrace:1: echo 1\n'
+        '+::toas:xtrace:1: sort\n'
+        '1\n'
+        "+::toas:xtrace:2: 'unclosed\n"
+        '+::toas:xtrace:2: sort\n'
+        '2\n',
+        max_blocks=10,
+        xtrace=True,
+        pipelines=for_and_dyn,
+    )
+    assert out_for[0].command == 'for x in 1; do echo "$x"; done | sort'
+    assert out_for[1].command == "'unclosed | sort"
+
+    # Empty stage (malformed `| |`) and single-stage are ignored
+    assert extract_script_pipelines('| |\necho hi;\n') == ()
+    # Non-pipeline on same line after pipeline does not merge
+    same_line = extract_script_pipelines('echo a | cat; echo b\n')
+    res_same = extract_output_sections(
+        '+::toas:xtrace:1: echo a\n+::toas:xtrace:1: cat\na\n+::toas:xtrace:1: echo b\nb\n',
+        max_blocks=10,
+        xtrace=True,
+        pipelines=same_line,
+    )
+    assert [s.command for s in res_same] == ['echo a | cat', 'echo b']
+    # Trailing unmatched quotes / heredoc / backslash escape inside word / invalid heredoc
+    assert extract_script_pipelines('cat <<EOF\nno newline') == ()
+    assert extract_script_pipelines('cat <<\necho hi | cat\n')[0].stages[0].head_cmd == 'echo'
+    assert extract_script_pipelines('echo a\\ b\\\nc | cat\n')[0].stages[0].head_cmd == 'echo'
+    assert extract_script_pipelines('echo "abc\\') == ()
+    assert extract_script_pipelines("echo 'abc") == ()
+    assert extract_script_pipelines('A=1 | sort\n')[0].stages[0].head_cmd is None
+    # `command` prefix in trace line matches pipeline stage
+    cmd_pipes = extract_script_pipelines('command echo hi | cat\n')
+    cmd_out = extract_output_sections(
+        '+::toas:xtrace:1: command echo hi\n+::toas:xtrace:1: cat\nhi\n',
+        max_blocks=10,
+        xtrace=True,
+        pipelines=cmd_pipes,
+    )
+    assert cmd_out[0].command == 'command echo hi | cat'
+    # Nested compound block after keyword (`then (echo a | cat)`) and repeated head_cmd stages
+    assert len(extract_script_pipelines('if true; then (echo a | cat); fi\n')) == 1
+    dup_pipes = extract_script_pipelines('grep foo f | grep bar | head -1\n')
+    dup_out = extract_output_sections(
+        '+::toas:xtrace:1: grep foo f\n+::toas:xtrace:1: grep bar\n+::toas:xtrace:1: head -1\nhit\n',
+        max_blocks=10,
+        xtrace=True,
+        pipelines=dup_pipes,
+    )
+    assert dup_out[0].command == 'grep foo f | grep bar | head -1'
+    # Multi-line pipeline where downstream line traces before upstream line
+    ml_pipes = extract_script_pipelines('printf "a\\n" |\n  cat\n')
+    ml_out = extract_output_sections(
+        '+::toas:xtrace:2: cat\n+::toas:xtrace:1: printf a\na\n',
+        max_blocks=10,
+        xtrace=True,
+        pipelines=ml_pipes,
+    )
+    assert ml_out[0].command == 'printf a | cat'

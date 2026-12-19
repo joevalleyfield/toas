@@ -54,8 +54,18 @@ Probed `PS4='+::toas:xtrace:${LINENO}: '` with `set -x` across `/bin/sh` (macOS 
 - **`zsh` does not expand `${LINENO}` in `PS4` by default:** It emits literal `${LINENO}`. The xtrace parser must treat line numbers as optional and degrade gracefully when non-numeric.
 - **Compound stages share line context:** `(echo p; echo q) | sort` emits trace lines for `echo p`, `echo q`, and `sort` on the same `LINENO` in bash and `dash`, enabling source-to-trace matching when paired with a parsed pipeline map.
 
-## Remaining Design / Implementation Scope
+## Implementation & Completion Evidence
 
-- Design the lightweight POSIX pipeline extractor (mapping script lines/spans to structured pipeline stages, including multi-line and compound stages).
-- Decide where the parsed pipeline map lives for durable projection (e.g. optional compact field on `tool_result` when pipelines are present, keeping `render_shell_result` self-contained for both inline and file-backed scripts).
-- Calibrate `PS4` / `$LINENO` handling across macOS `sh`, Linux `dash`, and Windows/MSYS `bash`/`sh`, and confirm live progress (`XtraceProgress`) strips any line-number token cleanly.
+- **Self-calibrating line-numbered `PS4` ([script_artifact.py](../../src/toas/tools_cluster/script_artifact.py)):**
+  - Inline scripts inject `_toas_l0=${LINENO:-0}; PS4='+::toas:xtrace:$((LINENO-${_toas_l0:-0})): '; set -x` and file-backed scripts use `PS4='+::toas:xtrace:${LINENO}: '` with `-x`, yielding exact 1-based script line numbers on macOS `/bin/sh`, `/bin/bash`, and `dash` while degrading cleanly when `${LINENO}` is unexpanded (e.g. `zsh`).
+- **POSIX pipeline extraction & trace correlation ([xtrace_pipelines.py](../../src/toas/tools_cluster/xtrace_pipelines.py)):**
+  - Extracts top-level, multi-line, loop/conditional-body, and compound-stage pipelines (`(...)`, `{ ...; }`, `for`/`while`/`if`...`|`) while respecting quotes, escapes, comments, heredocs, and non-pipeline separators (`;`, `&&`, `||`).
+  - Records optional compact `xtrace_pipelines` metadata on `tool_result` in [registry.py](../../src/toas/tools_cluster/registry.py) only when a `sections=xtrace` script contains pipelines, keeping `render_shell_result` self-contained for durable `toas transcript` reprojection.
+  - Preserves structured `pipeline_stages` on `OutputSection` in [output_sections.py](../../src/toas/tools_cluster/output_sections.py) (formatted as `$ stage1 | stage2`, never promoted to `kind=file` in v1, while leaving the structured stages intact for future faithful file-slice reader enrichment).
+  - Handles reordered concurrent stage traces, zero-output loop iterations, upstream stderr emitted before sink runs, preceding assignment context, and historical trace compatibility.
+- **Live progress ([xtrace_progress.py](../../src/toas/tools_cluster/xtrace_progress.py)):**
+  - Strips optional `<line>:` (and unexpanded) tags across arbitrary streaming chunk boundaries without mutating captured output.
+- **Verification:**
+  - End-to-end CLI `toas step` + live progress in a temporary workspace confirmed `$ find src -type f -name '*.py' | sort`, loop-expanded `$ grep -n group src/a.py | head -20` / `src/b.py`, compound `$ (echo beta; echo alpha) | sort`, non-merging `mkdir -p outdir; ls outdir`, and `kind=file` enrichment for `cat src/a.py`.
+  - Unit & CLI tests in [tests/test_attributed_shell_output.py](../../tests/test_attributed_shell_output.py) and [tests/test_shell_streaming.py](../../tests/test_shell_streaming.py): 58/58 passed with **100.00% coverage** across `xtrace_pipelines.py`, `xtrace_progress.py`, and `output_sections.py`.
+  - Full pytest sweep achieved **100.00% repo-wide coverage** (35,522 statements, 0 missed; 5,410 passed; 3 unrelated pre-existing `test_operator_api.py` failures due to local `.toas/config.toml` `qwen38` target), plus 17/17 acceptance tests, `ruff`, `mypy` (225 files), `sync_workboard.py --check`, and `check_metrics.py` (with `rendering.py` lowered and ratcheted).

@@ -579,7 +579,7 @@
     "src/toas/tools_cluster/file_ops.py:run_replace_range:R0914": 22,
     "src/toas/tools_cluster/file_ops.py:run_replace_range:R0915": 52,
     "src/toas/tools_cluster/file_ops.py:run_replace_range:R1260": 16,
-    "src/toas/tools_cluster/rendering.py:<module>:C0302": 1113,
+    "src/toas/tools_cluster/rendering.py:<module>:C0302": 1109,
     "src/toas/tools_cluster/rendering.py:ResolvedSpill:R0902": 12,
     "src/toas/tools_cluster/rendering.py:_repair_hint_for_error:R0911": 7,
     "src/toas/tools_cluster/rendering.py:render_fenced_output:R0912": 15,

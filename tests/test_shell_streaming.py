@@ -582,3 +582,21 @@ def test_xtrace_progress_formats_split_marker_without_changing_capture(tmp_path)
         SCRIPT_STREAMS.reset(streams)
     assert completed.stdout == '+::toas:xtrace: first\n++::toas:xtrace: nested\nregular +::toas:xtrace: text\n+other\n+'
     assert ''.join(events) == '$ first\n  $ nested\nregular +::toas:xtrace: text\n+other\n+'
+
+
+def test_xtrace_progress_line_numbered_and_split_tags():
+    from toas.tools_cluster.xtrace_progress import XtraceProgress
+
+    seen: list[str] = []
+    progress = XtraceProgress(lambda _kind, payload: seen.append(payload['text']))
+    for chunk in (
+        '+::toas:xtrace:1',
+        '2: find src\n',
+        '++::toas:xtrace:$((LINENO-${_toas_l0:-0})): nested\n',
+        '+::toas:xtrace:bad tag\n',
+        '+::toas:xtrace:99',
+    ):
+        progress('stdout', {'text': chunk})
+    tail = progress.format('')
+    assert ''.join(seen) == '$ find src\n  $ nested\n+::toas:xtrace:bad tag\n'
+    assert tail == '+::toas:xtrace:99'

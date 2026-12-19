@@ -200,6 +200,15 @@ def record_script_output_settings(
                 result["script_rel_cwd"] = Path(result["cwd"]).resolve().relative_to(root).as_posix()
             except (OSError, ValueError):
                 pass
+        from .xtrace_pipelines import extract_script_pipelines
+
+        script_text = args.get("script") if isinstance(args.get("script"), str) else None
+        if script_text is None and isinstance(result.get("script_path"), str) and Path(result["script_path"]).is_file():
+            script_text = Path(result["script_path"]).read_text(encoding="utf-8")
+        if script_text:
+            pipelines = extract_script_pipelines(script_text)
+            if pipelines:
+                result["xtrace_pipelines"] = [spec.to_dict() for spec in pipelines]
     elif settings["sections"] == "auto" and any(
         has_output_section(result.get(stream, "")) for stream in ("stdout", "stderr")
     ):
