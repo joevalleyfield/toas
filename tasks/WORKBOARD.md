@@ -10,17 +10,23 @@
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
   fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
-- **Attributed shell output intake resolved.** `261219-xtrace-attribution-fidelity`
-  closed in `47eee74f`; assignment traces are separately visible, live markers
-  render as command progress, and nested file syntax is highlighted in Vim.
-  The broader `260813-transcript-highlighting-design` remains open.
-- **Next release burn-down (`0.0.9.0` -> next tag).** Decided (cycle): absent
-  fresh operator intake, pursue a bounded decomposition of `state_step.py`
-  under the existing architecture/release coordination, reducing repeated
-  logic while preserving state-mode semantics. Debt is `397.56` versus the
-  next release threshold `<= 384.31`. Rolling failure memory awaits an
-  operator trace showing forgotten failures; cross-route reasoning requires
-  a concrete route/endpoint need.
+- **Transcript walkthrough & `xtrace` follow-ons.** `261219-duplicate-sibling-history-stitcher`
+  (`toas stitch`, `3fafc2ac`) and `261219-code-fences-prompt-sections-default`
+  (`0af537c6`, reflecting `shell.assistant_sections` in `code-fences` and
+  `action-lane-fence-read_v1`) are closed. Three open follow-ons from
+  today's walkthrough await scoping/implementation:
+  `261219-unify-kind-file-fence-headers`, `261219-xtrace-pipeline-attribution`,
+  and `261219-xml-tool-call-bash-exec-repair`, alongside
+  `261219-practitioner-narrative-guides` (`fab3305c`) and
+  `260813-transcript-highlighting-design`.
+- **Next release burn-down (`0.0.9.0` -> next tag).** `PromptRenderOptions`
+  consolidation reduced design-metric debt from `397.56` to `393.71` versus the
+  next release threshold `<= 384.31` (9.40 remaining). Absent fresh operator
+  intake, pursue a bounded decomposition of `state_step.py` under the existing
+  architecture/release coordination, reducing repeated logic while preserving
+  state-mode semantics. Rolling failure memory awaits an operator trace showing
+  forgotten failures; cross-route reasoning requires a concrete route/endpoint
+  need.
 
 ### Queue reading
 
