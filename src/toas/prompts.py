@@ -349,7 +349,7 @@ class PromptComposer:
             constraint_asset = load_prompt_asset(constraint_ref, options=self.options)
             layers.append(constraint_asset.content)
 
-        return "\n\n".join(part for part in layers if part).strip()
+        return "\n\n".join(part for part in layers if part).strip() + ("\n\n---" if normalized.startswith("session-start/templates/") else "")
 
     def compose_template(
         self,

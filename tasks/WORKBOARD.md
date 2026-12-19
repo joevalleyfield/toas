@@ -149,7 +149,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
-- **[T261219-bootstrap-prompt-trailing-separator]** Self-delimit Session-Start Bootstrap Prompts
 - **[T261219-practitioner-narrative-guides]** Practitioner narrative guides
 - **[T261219-unify-kind-file-fence-headers]** Unify `kind=file` Fence Header Rendering Across `read_file`, `$ cat`, and `xtrace`
 - **[T261219-xml-tool-call-bash-exec-repair]** Repair/Normalize Malformed `<tool_call><function=bash exec>` Misfires
@@ -222,7 +221,7 @@ should return only with a current timing reproduction.
 - **[T261219-jj-scratch-no-colocate]** Make the bundled `jj-scratch-workspace` helper create workspaces without a git worktree, so agents inside a filesystem sandbox can create and use them...
 - **[T261219-duplicate-sibling-history-stitcher]** Duplicate-Sibling History Stitcher (`toas stitch`)
 - **[T261219-code-fences-prompt-sections-default]** Reflect Effective `shell.assistant_sections` Default in `code-fences` Prompt
-- **[T261218-search-multi-path-acceptance]** Accept space-separated multi-path list in search tool
+- **[T261219-bootstrap-prompt-trailing-separator]** Self-delimit Session-Start Bootstrap Prompts
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

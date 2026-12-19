@@ -181,6 +181,8 @@ def test_list_prompt_assets_can_filter_session_start_templates():
         "session-start/templates/pragmatic-fence-read_v1",
     ]
     assert assets[0].metadata["category"] == "templates"
+    for asset in assets:
+        assert load_prompt_ref(asset.ref).endswith("\n\n---")
 
 
 def test_pragmatic_fence_read_teaches_shell_without_staging_its_examples():
@@ -236,7 +238,7 @@ def test_pragmatic_default_v2_renders_explicit_blocks_in_document_order():
 def test_pragmatic_default_v2_matches_golden_projection(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    out = load_prompt_asset("session-start/templates/pragmatic-default_v2").content
+    out = load_prompt_ref("session-start/templates/pragmatic-default_v2")
     golden = (
         Path(__file__).parents[1]
         / "src/toas/prompts/session-start/templates/pragmatic-default_v2.golden.md"
@@ -251,7 +253,7 @@ def test_pragmatic_default_v2_allows_explicit_legacy_constraint_override():
         constraints=["no-chatty"],
     )
 
-    assert out.endswith("Avoid chatty preambles, apologies, or conversational wrappers. When structure is requested, return only the structure.")
+    assert out.endswith("Avoid chatty preambles, apologies, or conversational wrappers. When structure is requested, return only the structure.\n\n---")
 
 
 def test_pragmatic_default_v2_honors_effective_hidden_tools():

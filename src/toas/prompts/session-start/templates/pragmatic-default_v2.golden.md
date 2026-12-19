@@ -189,3 +189,5 @@ At the end of every response, append a compact intention tail showing the active
 ```
 
 Keep the tail factual and compact. It is a continuity projection, not a substitute for the response itself.
+
+---
