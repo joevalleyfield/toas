@@ -28,11 +28,24 @@ Observed twice on 2026-12-19 in `../transcript-tree/.toas/session-261219-1706-pi
 - [x] Add unit tests in `tests/test_llm.py` covering streaming and non-streaming `finishMessage` preservation and transient vs. permanent `finishReason` classification.
 - [x] Default `gemini-rest` requests without explicit `tools`/`toolConfig` to `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` via `apply_gemini_tool_config()` in `src/toas/llm_gemini_wire.py`.
 - [x] Add empty-completion guard in `GeminiRESTDriver` (`resolve_gemini_completion()` + `format_empty_gemini_completion_detail()` in `src/toas/llm_gemini_wire.py`) to promote non-empty `reasoning_content` to `reasoning_fallback` or raise `TransientGenerationError` with `finishReason` and usage counts instead of crashing `_reconcile_typed_completion` without an `llm_call` audit record.
-- [ ] Follow-up: observe whether `toolConfig: NONE` eliminates `MALFORMED_FUNCTION_CALL` in live text-callable sessions (and inspect `finishReason`/usage if empty completions recur); evaluate retry defaults or `finishMessage` recovery only if needed.
+- [x] Add strict `MALFORMED_FUNCTION_CALL` fence recovery (`recover_malformed_function_call_fence()` in `src/toas/llm_gemini_wire.py`) for non-native `gemini-rest` calls when `finishMessage` ends with a complete TOAS action fence (`exec`/`write`/`replace`), preserving `TransientGenerationError` for native-tool calls, empty stubs, and non-action/non-tail blocks.
+- [ ] Follow-up: explore prompt wording to discourage native calls in text-callable mode, and clean native-tool advertisement + harvesting into user-facing fences when native tools are enabled.
 
 ## Evidence
 
 ### Additional `MALFORMED_FUNCTION_CALL` captures (2026-12-19)
+
+3. `run f0a12bef47f8` (event 433, back-to-back after `20d40f77f226`, `error_class: "transient"`): 3rd capture of a self-corrected ```` ```bash exec ```` fence inside `finishMessage`:
+
+````text
+Gemini generation stopped: MALFORMED_FUNCTION_CALL: Malformed function call: call:bash exec
+rg -n "202[0-9]-|1689009" tests/test_transcript_tree.py | head -n 40
+```
+```````
+Wait, I need to emit the bash exec block properly as a markdown fence. Let me do that cleanly. ```bash exec
+rg -n "202[0-9]-|1689009|assert.*== \"20" tests/test_transcript_tree.py
+```
+````
 
 1. `run d5c4f3d2dbed` (event 422, `error_class: "transient"`): repeated the self-correction pattern inside the native call token:
 

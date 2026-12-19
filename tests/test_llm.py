@@ -2387,6 +2387,89 @@ def test_gemini_rest_empty_completion_and_reasoning_fallback(monkeypatch):
     assert resp.content_origin == "reasoning_fallback"
 
 
+def test_gemini_rest_recovers_self_corrected_action_fence_from_malformed_function_call(monkeypatch):
+    from urllib import request
+
+    from toas.llm import GeminiRESTDriver, Settings, TransientGenerationError
+
+    driver = GeminiRESTDriver()
+    stream_msg = (
+        'Malformed function call: call:bash exec\n'
+        'rg -n "202[0-9]-|1689009" tests/test_transcript_tree.py | head -n 40\n'
+        '```\n```````\n'
+        'Wait, I need to emit the bash exec block properly as a markdown fence. Let me do that cleanly. ```bash exec\n'
+        'rg -n "202[0-9]-|1689009|assert.*== \\"20" tests/test_transcript_tree.py\n'
+        '```'
+    )
+    expected_stream = '```bash exec\nrg -n "202[0-9]-|1689009|assert.*== \\"20" tests/test_transcript_tree.py\n```'
+
+    class StreamRecovery:
+        def __iter__(self):
+            payload = {
+                "candidates": [{
+                    "content": {"parts": []},
+                    "finishReason": "MALFORMED_FUNCTION_CALL",
+                    "finishMessage": stream_msg,
+                }]
+            }
+            return iter([f"data: {json.dumps(payload)}\n".encode()])
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+    monkeypatch.setattr(request, "urlopen", lambda req: StreamRecovery())
+    deltas: list[str] = []
+    resp = driver.call(
+        [{"role": "user", "content": "hi"}],
+        settings=Settings(llm_provider="gemini-rest", llm_stream_mode="enabled"),
+        on_delta=deltas.append,
+    )
+    assert resp.content == expected_stream
+    assert resp.content_origin == "answer"
+    assert deltas == [expected_stream]
+
+    # Non-streaming recovery (inline opening after prose mentioning ```bash exec!)
+    rest_msg = (
+        "Malformed function call: call:bash\nexec\n```\n```\n"
+        "WAIT, no tool_call XML, use ```bash exec! ```bash exec\ncat scripts/run-catchup.sh\n```"
+    )
+    rest_payload: dict = {
+        "candidates": [{"content": {"parts": []}, "finishReason": "MALFORMED_FUNCTION_CALL", "finishMessage": rest_msg}]
+    }
+
+    class RestResponse:
+        def read(self):
+            return json.dumps(rest_payload).encode()
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+    monkeypatch.setattr(request, "urlopen", lambda req: RestResponse())
+    rest_settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled")
+    resp = driver.call([{"role": "user", "content": "hi"}], settings=rest_settings)
+    assert resp.content == "```bash exec\ncat scripts/run-catchup.sh\n```"
+
+    # Never recover when native tools are advertised
+    with pytest.raises(TransientGenerationError, match="MALFORMED_FUNCTION_CALL"):
+        driver.call(
+            [{"role": "user", "content": "hi"}],
+            settings=rest_settings,
+            extra_body={"tools": [{"functionDeclarations": [{"name": "echo"}]}]},
+        )
+
+    # Reject non-tail fence, inert fence, and empty finishMessage
+    for bad_msg in (
+        "Malformed function call: ```bash exec\npwd\n```\nextra trailing prose",
+        "Malformed function call: ```python inert\nprint(1)\n```",
+        "",
+    ):
+        rest_payload["candidates"][0]["finishMessage"] = bad_msg
+        with pytest.raises(TransientGenerationError, match="MALFORMED_FUNCTION_CALL"):
+            driver.call([{"role": "user", "content": "hi"}], settings=rest_settings)
+
+
 def test_gemini_rest_single_user_blob_mode(monkeypatch):
     from urllib import request
 

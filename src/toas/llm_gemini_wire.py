@@ -2,12 +2,37 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
 
 _NORMAL_FINISH_REASONS = frozenset({"STOP", "MAX_TOKENS"})
 _TRANSIENT_FINISH_REASONS = frozenset({"MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL"})
+_ACTION_FENCE_VERBS = frozenset({"exec", "write", "replace"})
+_RECOVERABLE_ACTION_FENCE_RE = re.compile(
+    r"(?<!`)(`{3,})([A-Za-z0-9_.-]+(?:[ \t]+[^\r\n`]+)+)\r?\n(.*?)\r?\n\1(?=[ \t]*(?:\r?\n|$))",
+    re.DOTALL,
+)
+
+
+def recover_malformed_function_call_fence(candidate: dict[str, Any], *, native_tools_advertised: bool) -> str | None:
+    if native_tools_advertised or candidate.get("finishReason") != "MALFORMED_FUNCTION_CALL":
+        return None
+    finish_message = candidate.get("finishMessage")
+    if not isinstance(finish_message, str) or not finish_message.strip():
+        return None
+    matches = list(_RECOVERABLE_ACTION_FENCE_RE.finditer(finish_message))
+    if not matches:
+        return None
+    match = matches[-1]
+    if finish_message[match.end() :].strip():
+        return None
+    fence, header, body = match.group(1), match.group(2).strip(), match.group(3)
+    tokens = header.split()[1:]
+    if not body.strip() or "inert" in tokens or not any(tok in _ACTION_FENCE_VERBS for tok in tokens):
+        return None
+    return f"{fence}{header}\n{body}\n{fence}"
 
 
 def classify_gemini_finish_error(candidate: dict[str, Any]) -> tuple[bool, str] | None:

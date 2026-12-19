@@ -1300,7 +1300,7 @@ class GeminiRESTDriver:
                             continue
 
                         candidate = candidates[0]
-                        self._raise_for_finish_reason(candidate)
+                        self._handle_finish_reason(candidate, stream_content_parts, native_tools_advertised="tools" in gemini_payload, on_delta=on_delta)
                         last_finish_reason = candidate.get("finishReason") or last_finish_reason
 
                         content_obj = candidate.get("content", {})
@@ -1364,27 +1364,19 @@ class GeminiRESTDriver:
             try:
                 with urlopen_request(req) as resp:
                     resp_data = json.loads(resp.read().decode("utf-8"))
-
                 duration_ms = int((time.monotonic() - started) * 1000)
-
                 if "error" in resp_data:
                     err = resp_data["error"]
                     raise PermanentGenerationError(f"Gemini error: {err.get('message', 'Unknown error')}")
-
                 candidates = resp_data.get("candidates", [])
                 if not candidates:
                     raise PermanentGenerationError("Gemini response has no candidates")
-
                 candidate = candidates[0]
-                self._raise_for_finish_reason(candidate)
-
-                content_obj = candidate.get("content", {})
-                parts = content_obj.get("parts", [])
-
                 content_parts: list[str] = []
+                self._handle_finish_reason(candidate, content_parts, native_tools_advertised="tools" in gemini_payload)
+                parts = candidate.get("content", {}).get("parts", [])
                 reasoning_parts: list[str] = []
                 tool_calls: list[dict[str, Any]] = []
-
                 for part in parts:
                     if "text" in part:
                         content_parts.append(part["text"])
@@ -1392,7 +1384,6 @@ class GeminiRESTDriver:
                         reasoning_parts.append(part["thought"])
                     elif "functionCall" in part:
                         tool_calls.append(llm_gemini_wire.extract_gemini_function_call(part, len(tool_calls)))
-
                 usage = llm_gemini_wire.extract_gemini_usage(resp_data.get("usageMetadata"))
                 outcome = llm_gemini_wire.resolve_gemini_completion(content_parts, reasoning_parts, tool_calls)
                 return self._build_gemini_response(outcome or llm_gemini_wire.format_empty_gemini_completion_detail(candidate.get("finishReason"), usage, stream=False), model=llm_gemini_wire.extract_gemini_model_version(resp_data, model), usage=usage, duration_ms=duration_ms)
@@ -1407,7 +1398,12 @@ class GeminiRESTDriver:
 
     _convert_openai_to_gemini = staticmethod(llm_gemini_wire.convert_openai_to_gemini)
 
-    def _raise_for_finish_reason(self, candidate: dict[str, Any]) -> None:
+    def _handle_finish_reason(self, candidate: dict[str, Any], content_parts: list[str], *, native_tools_advertised: bool, on_delta: Callable[[str], None] | None = None) -> None:
+        if recovered := llm_gemini_wire.recover_malformed_function_call_fence(candidate, native_tools_advertised=native_tools_advertised):
+            content_parts.append(recovered)
+            if on_delta:
+                on_delta(recovered)
+            return
         if failure := llm_gemini_wire.classify_gemini_finish_error(candidate):
             is_transient, detail = failure
             raise (TransientGenerationError if is_transient else PermanentGenerationError)(detail)
