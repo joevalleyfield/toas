@@ -1271,6 +1271,7 @@ class GeminiRESTDriver:
                     stream_tool_calls: list[dict[str, Any]] = []
                     final_usage: dict[str, Any] | None = None
                     response_model: str | None = None
+                    last_finish_reason: str | None = None
                     pending_content = ""
                     overrun_detected = False
 
@@ -1300,6 +1301,7 @@ class GeminiRESTDriver:
 
                         candidate = candidates[0]
                         self._raise_for_finish_reason(candidate)
+                        last_finish_reason = candidate.get("finishReason") or last_finish_reason
 
                         content_obj = candidate.get("content", {})
                         parts = content_obj.get("parts", [])
@@ -1344,18 +1346,8 @@ class GeminiRESTDriver:
                         stream_content_parts.append(pending_content)
                         if on_delta:
                             on_delta(pending_content)
-                    content = "".join(stream_content_parts)
-                    reasoning_content = "".join(stream_reasoning_parts) if stream_reasoning_parts else None
-
-                    return BackendResponse(
-                        content=content,
-                        reasoning_content=reasoning_content,
-                        model=response_model or model,
-                        usage=final_usage,
-                        duration_ms=duration_ms,
-                        tool_calls=stream_tool_calls or None,
-                        content_origin="assistant_turn_overrun" if overrun_detected else "answer",
-                    )
+                    outcome = llm_gemini_wire.resolve_gemini_completion(stream_content_parts, stream_reasoning_parts, stream_tool_calls, overrun_detected=overrun_detected)
+                    return self._build_gemini_response(outcome or llm_gemini_wire.format_empty_gemini_completion_detail(last_finish_reason, final_usage, stream=True), model=response_model or model, usage=final_usage, duration_ms=duration_ms)
             except error.HTTPError as exc:
                 self._handle_http_error(exc)
             except error.URLError as exc:
@@ -1401,18 +1393,9 @@ class GeminiRESTDriver:
                     elif "functionCall" in part:
                         tool_calls.append(llm_gemini_wire.extract_gemini_function_call(part, len(tool_calls)))
 
-                content = "".join(content_parts)
-                reasoning_content = "".join(reasoning_parts) if reasoning_parts else None
                 usage = llm_gemini_wire.extract_gemini_usage(resp_data.get("usageMetadata"))
-
-                return BackendResponse(
-                    content=content,
-                    reasoning_content=reasoning_content,
-                    model=llm_gemini_wire.extract_gemini_model_version(resp_data, model),
-                    usage=usage,
-                    duration_ms=duration_ms,
-                    tool_calls=tool_calls or None,
-                )
+                outcome = llm_gemini_wire.resolve_gemini_completion(content_parts, reasoning_parts, tool_calls)
+                return self._build_gemini_response(outcome or llm_gemini_wire.format_empty_gemini_completion_detail(candidate.get("finishReason"), usage, stream=False), model=llm_gemini_wire.extract_gemini_model_version(resp_data, model), usage=usage, duration_ms=duration_ms)
             except error.HTTPError as exc:
                 self._handle_http_error(exc)
             except error.URLError as exc:
@@ -1428,6 +1411,11 @@ class GeminiRESTDriver:
         if failure := llm_gemini_wire.classify_gemini_finish_error(candidate):
             is_transient, detail = failure
             raise (TransientGenerationError if is_transient else PermanentGenerationError)(detail)
+
+    def _build_gemini_response(self, outcome: llm_gemini_wire.GeminiCompletionOutcome | str, *, model: str | None, usage: dict[str, Any] | None, duration_ms: int) -> BackendResponse:
+        if isinstance(outcome, str):
+            raise TransientGenerationError(outcome)
+        return BackendResponse(content=outcome.content, reasoning_content=outcome.reasoning_content, model=model, usage=usage, duration_ms=duration_ms, tool_calls=outcome.tool_calls, content_origin=outcome.content_origin)
 
     def _handle_http_error(self, exc: error.HTTPError) -> NoReturn:
         try:

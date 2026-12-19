@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import dataclass
 from typing import Any
 
 _NORMAL_FINISH_REASONS = frozenset({"STOP", "MAX_TOKENS"})
@@ -27,6 +28,49 @@ def apply_gemini_tool_config(payload: dict[str, Any], extra_body: dict[str, Any]
     if "tools" not in payload and "toolConfig" not in payload:
         payload["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
     return extra_body
+
+
+@dataclass(frozen=True)
+class GeminiCompletionOutcome:
+    content: str
+    reasoning_content: str | None
+    content_origin: str
+    tool_calls: list[dict[str, Any]] | None
+
+
+def resolve_gemini_completion(
+    content_parts: list[str],
+    reasoning_parts: list[str],
+    tool_calls: list[dict[str, Any]],
+    *,
+    overrun_detected: bool = False,
+) -> GeminiCompletionOutcome | None:
+    content = "".join(content_parts)
+    reasoning_content = "".join(reasoning_parts) if reasoning_parts else None
+    if content.strip() or tool_calls:
+        origin = "assistant_turn_overrun" if overrun_detected else "answer"
+        return GeminiCompletionOutcome(content, reasoning_content, origin, tool_calls or None)
+    if reasoning_content and reasoning_content.strip():
+        return GeminiCompletionOutcome(reasoning_content, reasoning_content, "reasoning_fallback", None)
+    return None
+
+
+def format_empty_gemini_completion_detail(
+    finish_reason: str | None,
+    usage: dict[str, Any] | None,
+    *,
+    stream: bool,
+) -> str:
+    bits = ["stream mode" if stream else "non-stream mode"]
+    if finish_reason:
+        bits.append(f"finishReason={finish_reason}")
+    if usage:
+        bits.extend(
+            f"{key}={usage[key]}"
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+            if usage.get(key) is not None
+        )
+    return f"empty Gemini completion content ({', '.join(bits)})"
 
 
 def extract_gemini_model_version(payload: dict[str, Any], fallback: str | None = None) -> str | None:

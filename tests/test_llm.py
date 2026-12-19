@@ -2324,6 +2324,69 @@ def test_gemini_rest_defaults_tool_config_none_without_native_tools(monkeypatch)
     assert seen_payloads[-1]["toolConfig"] == {"functionCallingConfig": {"mode": "AUTO"}}
 
 
+def test_gemini_rest_empty_completion_and_reasoning_fallback(monkeypatch):
+    from urllib import request
+
+    from toas.llm import GeminiRESTDriver, Settings, TransientGenerationError
+
+    driver = GeminiRESTDriver()
+
+    # 1. Streaming empty completion raises TransientGenerationError with finishReason + usage
+    class EmptyStream:
+        def __iter__(self):
+            payload = {
+                "candidates": [{"content": {"parts": [{"text": ""}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 100, "totalTokenCount": 150},
+            }
+            return iter([f"data: {json.dumps(payload)}\n".encode()])
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+    monkeypatch.setattr(request, "urlopen", lambda req: EmptyStream())
+    stream_settings = Settings(llm_provider="gemini-rest", llm_stream_mode="enabled")
+    with pytest.raises(
+        TransientGenerationError,
+        match=r"empty Gemini completion content \(stream mode, finishReason=STOP, prompt_tokens=100, total_tokens=150\)$",
+    ):
+        driver.call([{"role": "user", "content": "hi"}], settings=stream_settings)
+
+    # 2. Non-streaming empty completion without finishReason/usage
+    class EmptyRest:
+        def read(self):
+            return json.dumps({"candidates": [{"content": {"parts": []}}]}).encode()
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+    monkeypatch.setattr(request, "urlopen", lambda req: EmptyRest())
+    rest_settings = Settings(llm_provider="gemini-rest", llm_stream_mode="disabled")
+    with pytest.raises(
+        TransientGenerationError,
+        match=r"empty Gemini completion content \(non-stream mode\)$",
+    ):
+        driver.call([{"role": "user", "content": "hi"}], settings=rest_settings)
+
+    # 3. Reasoning-only completion promotes to reasoning_fallback
+    class ReasoningOnlyRest:
+        def read(self):
+            return json.dumps({
+                "candidates": [{"content": {"parts": [{"thought": "pondering the diff"}]}, "finishReason": "STOP"}],
+            }).encode()
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            pass
+
+    monkeypatch.setattr(request, "urlopen", lambda req: ReasoningOnlyRest())
+    resp = driver.call([{"role": "user", "content": "hi"}], settings=rest_settings)
+    assert resp.content == "pondering the diff"
+    assert resp.reasoning_content == "pondering the diff"
+    assert resp.content_origin == "reasoning_fallback"
+
+
 def test_gemini_rest_single_user_blob_mode(monkeypatch):
     from urllib import request
 

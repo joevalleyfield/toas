@@ -27,9 +27,14 @@ Observed twice on 2026-12-19 in `../transcript-tree/.toas/session-261219-1706-pi
 - [x] Converge `GeminiRESTDriver` streaming and non-streaming finish-reason checks in `src/toas/llm.py` onto one helper that raises `TransientGenerationError` for `MALFORMED_FUNCTION_CALL` and `UNEXPECTED_TOOL_CALL`, while keeping policy/other abnormal finish reasons (`SAFETY`, `RECITATION`, etc.) as `PermanentGenerationError`.
 - [x] Add unit tests in `tests/test_llm.py` covering streaming and non-streaming `finishMessage` preservation and transient vs. permanent `finishReason` classification.
 - [x] Default `gemini-rest` requests without explicit `tools`/`toolConfig` to `toolConfig: {"functionCallingConfig": {"mode": "NONE"}}` via `apply_gemini_tool_config()` in `src/toas/llm_gemini_wire.py`.
-- [ ] Follow-up: observe whether `toolConfig: NONE` eliminates `MALFORMED_FUNCTION_CALL` in live text-callable sessions; evaluate retry defaults or `finishMessage` recovery only if it still recurs.
+- [x] Add empty-completion guard in `GeminiRESTDriver` (`resolve_gemini_completion()` + `format_empty_gemini_completion_detail()` in `src/toas/llm_gemini_wire.py`) to promote non-empty `reasoning_content` to `reasoning_fallback` or raise `TransientGenerationError` with `finishReason` and usage counts instead of crashing `_reconcile_typed_completion` without an `llm_call` audit record.
+- [ ] Follow-up: observe whether `toolConfig: NONE` eliminates `MALFORMED_FUNCTION_CALL` in live text-callable sessions (and inspect `finishReason`/usage if empty completions recur); evaluate retry defaults or `finishMessage` recovery only if needed.
 
 ## Evidence
+
+### Empty completion under `toolConfig: NONE` (2026-12-19)
+
+In `../transcript-tree/.toas/events.jsonl` (`run 011811d734f5`), after enabling `toolConfig: NONE`, `gemini-4-helium` ran for 12s with `thinking=on` and returned empty answer content without `tool_calls`. Because `GeminiRESTDriver` lacked an empty-content guard, `_reconcile_typed_completion` raised `RuntimeError: stream invariant violated: typed generation completion has no answer content` before any `llm_call` audit entry was recorded.
 
 ### Live `toolConfig: NONE` probe (2026-12-19)
 
