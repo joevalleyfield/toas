@@ -72,6 +72,12 @@ redundant `bash exec sections=xtrace` headers repeatedly.
   after `/config set shell.assistant_sections <mode>`) outputs across `xtrace`,
   `auto`, and `off` in temporary workspaces; both surfaces matched identically
   for each mode.
+- Verified against live `Qwen 4 A3B Q8_K_XL` (`http://localhost:8081/v1`) with
+  `shell.assistant_sections = "xtrace"`: imperative `"pass sections=auto ..."`
+  wording caused Qwen to emit `bash exec sections=auto` on 6/6 fences;
+  switching to conditional capability-advertisement phrasing (omitting
+  `sections=xtrace` when already default) produced bare `bash exec` on 3/3
+  fences across two turns.
 - Verified with targeted unit/CLI/step tests and `./scripts/check.sh`:
   `5370 passed, 47 skipped`, `100.00%` coverage (`35,197` statements),
   `17` acceptance tests passed, Ruff, mypy (`224` files), workboard

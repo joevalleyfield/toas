@@ -873,16 +873,18 @@ def test_prompt_render_options_validates_shell_assistant_sections():
 def test_fence_read_prompt_reflects_shell_assistant_sections_default(ref: str):
     auto_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="auto"))
     assert "`sections=auto` is the default" in auto_rendered
-    assert "`sections=xtrace` is active by default" not in auto_rendered
+    assert "`bash exec` traces command boundaries automatically by default" not in auto_rendered
 
     xtrace_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="xtrace"))
-    assert "`sections=xtrace` is active by default on `bash exec` (explicit `sections=xtrace` is unnecessary)" in xtrace_rendered.replace("\n  ", " ")
-    assert "pass `sections=auto` (also used on non-bash runs or when `out=`/`err=` is set) or `sections=off` (leaving header lines raw) to override" in xtrace_rendered.replace("\n  ", " ")
+    xtrace_flat = xtrace_rendered.replace("\n  ", " ")
+    assert "`bash exec` traces command boundaries automatically by default" in xtrace_flat
+    assert "If you need `out=`/`err=` redirection or separate streams, `sections=auto` restores separate streams" in xtrace_flat
+    assert "sections=xtrace" not in xtrace_rendered
     assert "`sections=auto` is the default" not in xtrace_rendered
 
     off_rendered = load_prompt_ref(ref, options=PromptRenderOptions(shell_assistant_sections="off"))
-    assert "`sections=off` is the default (leaving `::toas:section <label>` header lines raw)" in off_rendered.replace("\n  ", " ")
-    assert "Pass `sections=auto`" in off_rendered
+    assert "Section parsing is off by default (`sections=off`)." in off_rendered
+    assert "If you want nested inert blocks, `sections=auto` splits on `::toas:section <label>` lines" in off_rendered.replace("\n  ", " ")
     assert "`sections=xtrace` (on `bash exec`)" in off_rendered
     assert "`sections=auto` is the default" not in off_rendered
 

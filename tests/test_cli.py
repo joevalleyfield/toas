@@ -1290,8 +1290,8 @@ def test_run_prompt_selects_advertisement_lane(monkeypatch, tmp_path, capsys, re
     ("mode", "expected_phrase"),
     [
         ("auto", "`sections=auto` is the default"),
-        ("xtrace", "`sections=xtrace` is active by default on `bash exec`"),
-        ("off", "`sections=off` is the default"),
+        ("xtrace", "`bash exec` traces command boundaries automatically by default"),
+        ("off", "Section parsing is off by default (`sections=off`)."),
     ],
 )
 def test_run_prompt_code_fences_reflects_shell_assistant_sections_config(monkeypatch, tmp_path, capsys, mode, expected_phrase):
@@ -1316,13 +1316,13 @@ def test_durable_config_override_updates_step_prompt_and_cli_prompt(monkeypatch,
 
     cli.run_prompt("code-fences")
     cli_out = capsys.readouterr().out
-    assert "`sections=xtrace` is active by default on `bash exec`" in cli_out
+    assert "`bash exec` traces command boundaries automatically by default" in cli_out
 
     current = session_file.read_text(encoding="utf-8")
     session_file.write_text(f"{current}\n## TOAS:USER\n/prompt code-fences\n", encoding="utf-8")
     cli.run_step()
     step_out = capsys.readouterr().out
-    assert "`sections=xtrace` is active by default on `bash exec`" in step_out
+    assert "`bash exec` traces command boundaries automatically by default" in step_out
 
 
 def test_run_prompts_lists_session_start_assets(monkeypatch, tmp_path, capsys):

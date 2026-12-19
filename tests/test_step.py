@@ -1691,8 +1691,8 @@ def test_operator_prompt_reflects_added_and_removed_shell_grants():
     ("mode", "expected_phrase"),
     [
         ("auto", "`sections=auto` is the default"),
-        ("xtrace", "`sections=xtrace` is active by default on `bash exec`"),
-        ("off", "`sections=off` is the default"),
+        ("xtrace", "`bash exec` traces command boundaries automatically by default"),
+        ("off", "Section parsing is off by default (`sections=off`)."),
     ],
 )
 def test_operator_prompt_and_bootstrap_reflect_shell_assistant_sections(mode: str, expected_phrase: str):

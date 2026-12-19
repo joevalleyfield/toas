@@ -212,7 +212,7 @@
     "src/toas/operator_api.py:transcript_text:R0913": 8,
     "src/toas/operator_api.py:transcript_text:R0914": 16,
     "src/toas/procedures.py:load_procedure:R1260": 15,
-    "src/toas/prompts.py:<module>:C0302": 725,
+    "src/toas/prompts.py:<module>:C0302": 720,
     "src/toas/prompts.py:PromptComposer.compose_ref:R0914": 18,
     "src/toas/prompts.py:PromptComposer.compose_template:R0914": 17,
     "src/toas/prompts.py:PromptComposer.compose_template:R1260": 13,
