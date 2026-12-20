@@ -150,6 +150,8 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient]** Surface Gemini finishMessage and classify malformed function calls as transient
+- **[T261220-config-llm-unknown-key-typeerror]** Unknown `[llm]` keys in `config.toml` raise raw `TypeError`
+- **[T261220-toas-new-unbound-session-path]** `toas new <slug>` leaves bare `toas step` / `toas offline run` failing on missing `.toas/session.md`
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
