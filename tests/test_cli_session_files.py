@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -168,7 +171,16 @@ def test_edit_preserves_spaces_and_hyphen_on_posix(tmp_path, monkeypatch):
     monkeypatch.setattr(sf.os, "execvp", lambda prog, args: calls.append((prog, list(args))))
 
     sf.run_edit(None, workdir=workdir, editor="vim")
-    assert calls == [("vim", ["vim", str(session)])]
+    assert len(calls) == 1
+    prog, argv = calls[0]
+    assert prog == "vim"
+    assert argv[0] == "vim"
+    assert argv[1] == "--cmd"
+    assert argv[3] == "-c"
+    assert "runtimepath^=" in argv[2]
+    assert "g:toas_cmd =" in argv[2]
+    assert "get(g:, 'toas_plugin_path', '')" in argv[4]
+    assert argv[-1] == str(session)
 
 
 def test_edit_uses_subprocess_run_on_windows_for_space_paths(tmp_path, monkeypatch):
@@ -186,6 +198,9 @@ def test_edit_uses_subprocess_run_on_windows_for_space_paths(tmp_path, monkeypat
         calls.append((list(args), check))
         return _Done()
 
+    fake_vim_dir = Path("/fake/toas/vim")
+    monkeypatch.setattr(sf, "_bundled_vim_dir", lambda: fake_vim_dir)
+    monkeypatch.setattr(sf, "_invoking_toas_cmd", lambda: ["toas"])
     monkeypatch.setattr(sf.os, "name", "nt")
     monkeypatch.setattr(sf.shutil, "which", lambda prog: r"C:\Vim\vim.exe" if prog == "vim" else None)
     monkeypatch.setattr(sf.subprocess, "run", _fake_run)
@@ -194,4 +209,120 @@ def test_edit_uses_subprocess_run_on_windows_for_space_paths(tmp_path, monkeypat
         sf.run_edit(None, workdir=workdir, editor="vim")
 
     assert exc.value.code == 3
-    assert calls == [([r"C:\Vim\vim.exe", str(session)], False)]
+    assert len(calls) == 1
+    argv, check = calls[0]
+    assert check is False
+    assert argv[0] == r"C:\Vim\vim.exe"
+    assert argv[1] == "--cmd"
+    assert argv[3] == "-c"
+    assert argv[-1] == str(session)
+
+
+@pytest.mark.parametrize("editor", ["nvim", "nano", "ed"])
+def test_edit_does_not_inject_vim_args_for_non_vim_editors(tmp_path, editor):
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir(parents=True)
+    session.write_text("hi")
+    calls, exec_fn = _captured_exec()
+
+    sf.run_edit(None, workdir=tmp_path, editor=editor, exec_fn=exec_fn)
+    assert calls == [(editor, [editor, str(session)])]
+
+
+def test_edit_skips_vim_injection_when_bundled_plugin_missing(tmp_path, monkeypatch):
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir(parents=True)
+    session.write_text("hi")
+    calls, exec_fn = _captured_exec()
+    monkeypatch.setattr(sf, "_bundled_vim_dir", lambda: None)
+
+    sf.run_edit(None, workdir=tmp_path, editor="vim", exec_fn=exec_fn)
+    assert calls == [("vim", ["vim", str(session)])]
+
+
+def test_bundled_vim_dir_falls_back_to_wheel_data_files_and_none(tmp_path, monkeypatch):
+    fake_pkg_file = tmp_path / "site-packages" / "toas" / "cli_session_files.py"
+    fake_pkg_file.parent.mkdir(parents=True)
+    fake_pkg_file.write_text("")
+    fake_prefix = tmp_path / "venv"
+    monkeypatch.setattr(sf, "__file__", str(fake_pkg_file))
+    monkeypatch.setattr(sf.sys, "prefix", str(fake_prefix))
+
+    assert sf._bundled_vim_dir() is None
+
+    wheel_plugin = fake_prefix / "share" / "toas" / "vim" / "plugin" / "toas.vim"
+    wheel_plugin.parent.mkdir(parents=True)
+    wheel_plugin.write_text("")
+    assert sf._bundled_vim_dir() == fake_prefix / "share" / "toas" / "vim"
+
+
+@pytest.mark.parametrize(
+    ("prog", "expected"),
+    [
+        ("vim", True),
+        ("gvim", True),
+        (r"C:\Vim\vim.exe", True),
+        ("/usr/local/bin/vim", True),
+        ("nvim", False),
+        ("vimdiff", False),
+    ],
+)
+def test_is_vim_editor(prog, expected):
+    assert sf._is_vim_editor(prog) is expected
+
+
+def test_invoking_toas_cmd_prefers_toas_executable_and_falls_back_to_python_m(tmp_path, monkeypatch):
+    fake_toas = tmp_path / "toas"
+    fake_toas.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(sf.shutil, "which", lambda prog: None)
+    monkeypatch.setattr(sf.sys, "argv", [str(fake_toas)])
+    assert sf._invoking_toas_cmd() == [str(fake_toas.resolve())]
+
+    monkeypatch.setattr(sf.sys, "argv", [sys.executable])
+    assert sf._invoking_toas_cmd() == [sys.executable, "-m", "toas.cli"]
+
+
+def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugin(tmp_path):
+    vim = shutil.which("vim")
+    if vim is None:
+        pytest.skip("vim not available")
+
+    wrong_rtp = tmp_path / "wrong-vim"
+    wrong_plugin = wrong_rtp / "plugin" / "toas.vim"
+    wrong_plugin.parent.mkdir(parents=True)
+    wrong_plugin.write_text(
+        "let g:loaded_toas_plugin = 1\n"
+        "let g:toas_plugin_path = expand('<sfile>:p')\n"
+        "let g:wrong_plugin_was_loaded = 1\n",
+        encoding="utf-8",
+    )
+    vimrc = tmp_path / "vimrc"
+    vimrc.write_text(f"set runtimepath^={wrong_rtp.as_posix()}\n", encoding="utf-8")
+
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir(parents=True)
+    session.write_text("# Test\n", encoding="utf-8")
+    out_file = tmp_path / "probe.txt"
+
+    calls, exec_fn = _captured_exec()
+    sf.run_edit(None, workdir=tmp_path, editor=f"{vim} -Nu {vimrc} -n -es", exec_fn=exec_fn)
+    _, argv = calls[0]
+
+    expected_plugin = (Path(__file__).resolve().parents[1] / "vim" / "plugin" / "toas.vim").resolve()
+    probe_cmd = (
+        f"call writefile(["
+        f"resolve(get(g:, 'toas_plugin_path', '')), "
+        f"string(get(g:, 'toas_cmd', [])), "
+        f"string(exists(':ToasStep')), "
+        f"string(get(g:, 'wrong_plugin_was_loaded', 0))"
+        f"], {sf._vim_quote(out_file.as_posix())}) | qa!"
+    )
+    argv = [*argv[:-1], "-c", probe_cmd, argv[-1]]
+    result = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+    lines = out_file.read_text(encoding="utf-8").splitlines()
+    assert Path(lines[0]).resolve() == expected_plugin
+    assert "toas.cli" in lines[1] or "toas" in lines[1]
+    assert lines[2] == "2"  # :ToasStep command exists
+    assert lines[3] == "1"  # wrong plugin really did load first, proving force-reload ran

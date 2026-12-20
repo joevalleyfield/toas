@@ -3743,10 +3743,11 @@ endfunction
 
 function! s:toas_run_sync_cli_step(...) abort
   let l:count = a:0 > 0 ? a:1 : 0
-  let l:cmd = 'toas step'
+  let l:args = ['step']
   if l:count > 1
-    let l:cmd .= ' ' . l:count
+    call add(l:args, string(l:count))
   endif
+  let l:cmd = s:toas_shell_cmd(l:args)
   let l:cwd_save = getcwd()
   try
     execute 'lcd! ' . fnameescape(s:toas_workdir())
@@ -3928,7 +3929,7 @@ function! ToasStepAsync(...) abort
     let l:cwd_save = getcwd()
     try
       execute 'lcd! ' . fnameescape(s:toas_workdir())
-      let l:out = system('toas step --async')
+      let l:out = system(s:toas_shell_cmd(['step', '--async']))
     finally
       execute 'lcd! ' . fnameescape(l:cwd_save)
     endtry
@@ -4648,6 +4649,17 @@ function! s:toas_host_reset(reason) abort
   let s:toas_host_launch_transport = ''
 endfunction
 
+function! s:toas_cmd() abort
+  if exists('g:toas_cmd') && type(g:toas_cmd) == type([]) && !empty(g:toas_cmd)
+    return copy(g:toas_cmd)
+  endif
+  return executable('toas') ? ['toas'] : [exepath('python3'), '-m', 'toas.cli']
+endfunction
+
+function! s:toas_shell_cmd(args) abort
+  return join(map(s:toas_cmd() + a:args, 'shellescape(v:val)'), ' ')
+endfunction
+
 function! s:toas_system_in_workdir(cmd) abort
   let l:cwd_save = getcwd()
   try
@@ -4707,7 +4719,7 @@ function! s:toas_host_ensure_started() abort
   let l:cwd_save = getcwd()
   try
     execute 'lcd! ' . fnameescape(s:toas_workdir())
-    let l:toas_cmd = executable('toas') ? ['toas'] : [exepath('python3'), '-m', 'toas.cli']
+    let l:toas_cmd = s:toas_cmd()
     if s:toas_transport_mode() ==# 'local_host'
       "let s:toas_host_start_cmd = l:toas_cmd + ['host', 'serve', '--owner-pid', string(getpid()), '--stdio-json']
       if exists('g:ToasTestLocalHostStartCmd')
@@ -4852,7 +4864,7 @@ endfunction
 
 function! s:toas_host_stop_on_exit() abort
   call s:toas_set_owner_env()
-  call s:toas_system_in_workdir('toas host stop')
+  call s:toas_system_in_workdir(s:toas_shell_cmd(['host', 'stop']))
 endfunction
 
 function! s:toas_reload_begin(bang) abort
@@ -4871,9 +4883,9 @@ function! s:toas_reload_begin(bang) abort
   call s:toas_reset_runtime_state()
 
   if l:mode ==# 'rpc_local_backend'
-    let l:stop = s:toas_system_in_workdir('toas daemon stop')
-    let l:start = s:toas_system_in_workdir('toas daemon start')
-    let l:status = s:toas_system_in_workdir('toas daemon status')
+    let l:stop = s:toas_system_in_workdir(s:toas_shell_cmd(['daemon', 'stop']))
+    let l:start = s:toas_system_in_workdir(s:toas_shell_cmd(['daemon', 'start']))
+    let l:status = s:toas_system_in_workdir(s:toas_shell_cmd(['daemon', 'status']))
     if l:start.exit_code !=# 0
       let l:ctx.daemon_error = 'daemon restart failed: ' . substitute(l:start.stdout, '\n\+$', '', '')
     else
@@ -4978,6 +4990,7 @@ function! ToasWatchHealth(...) abort
 endfunction
 
 let s:toas_plugin_path = expand('<sfile>:p')
+let g:toas_plugin_path = s:toas_plugin_path
 let s:toas_transcript_syntax = expand('<sfile>:p:h:h') . '/syntax/toas_transcript.vim'
 
 function! s:toas_is_transcript_buffer() abort

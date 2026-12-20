@@ -5,6 +5,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -93,9 +94,55 @@ def _default_exec(prog: str, args: list[str]) -> None:
     os.execvp(prog, args)
 
 
+def _is_vim_editor(prog: str) -> bool:
+    name = Path(prog.replace("\\", "/")).name.lower().removesuffix(".exe")
+    return name in {"vim", "gvim"}
+
+
+def _bundled_vim_dir() -> Path | None:
+    for candidate in (
+        Path(__file__).resolve().parents[2] / "vim",  # editable / checkout
+        Path(sys.prefix) / "share" / "toas" / "vim",  # regular wheel install
+    ):
+        if (candidate / "plugin" / "toas.vim").is_file():
+            return candidate
+    return None
+
+
+def _invoking_toas_cmd() -> list[str]:
+    argv0 = sys.argv[0]
+    resolved = shutil.which(argv0) or (argv0 if Path(argv0).is_file() else None)
+    if resolved and Path(resolved).name.lower().removesuffix(".exe") == "toas":
+        return [str(Path(resolved).resolve())]
+    return [sys.executable, "-m", "toas.cli"]
+
+
+def _vim_quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _vim_launch_args(vim_dir: Path, toas_cmd: list[str]) -> list[str]:
+    rtp_dir = _vim_quote(vim_dir.as_posix())
+    plugin_path = _vim_quote((vim_dir / "plugin" / "toas.vim").as_posix())
+    cmd_list = "[" + ", ".join(_vim_quote(part) for part in toas_cmd) + "]"
+    pre_cmd = f"execute 'set runtimepath^=' . fnameescape({rtp_dir}) | let g:toas_cmd = {cmd_list}"
+    post_cmd = (
+        f"if resolve(get(g:, 'toas_plugin_path', '')) !=# resolve({plugin_path}) "
+        "| unlet! g:loaded_toas_plugin "
+        f"| execute 'set runtimepath^=' . fnameescape({rtp_dir}) "
+        f"| execute 'source ' . fnameescape({plugin_path}) "
+        "| endif"
+    )
+    return ["--cmd", pre_cmd, "-c", post_cmd]
+
+
 def _open_in_editor(path: Path, *, editor: str | None = None, exec_fn=_default_exec) -> None:
     command = editor or _resolve_editor()
     parts = shlex.split(command)
+    if _is_vim_editor(parts[0]):
+        vim_dir = _bundled_vim_dir()
+        if vim_dir is not None:
+            parts.extend(_vim_launch_args(vim_dir, _invoking_toas_cmd()))
     parts.append(str(path))
     exec_fn(parts[0], parts)
 
