@@ -10,21 +10,27 @@
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
   fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
-- **Source-faithful transcript reads.** Contiguous `cat | head`, `cat | tail -n +N`,
-  and `cat | sed -n` pipeline slices now carry importable file identity and exact
-  line ranges (`b90ef7bb`). A real replacement through a slice block ID changed
-  only the targeted lines. Ranged `read_file` also recovers language highlighting.
-  Next focus: settle canonical path/range headers and preserve legacy block IDs
-  under `261219-unify-kind-file-fence-headers`. The opt-in silent-command display
-  task is a separate xtrace visibility improvement.
+- **Source-faithful transcript reads (`261219-unify-kind-file-fence-headers` closed).**
+  `kind=file` fence headers across `read_file`, `$ cat`/`head`/`tail`/`sed -n`,
+  `sections=xtrace`, and `state_step` slice expansion now emit clean
+  workspace-relative `path=` and explicit `line_start=`/`line_end=` bounds while
+  keeping spill previews distinct (`lines=... of ... mode=...`) and preserving
+  legacy `block_id` references (`74f76877`). Next xtrace visibility option:
+  `261219-configurable-outer-fence-visibility-for-silent-xtrace-commands`.
+- **Envelope workdir isolation (`261219-llm-input-envelope-workdir-resolution`).**
+  `./scripts/check.sh` surfaced 3 `test_llm_input_envelope_*` failures when the
+  checkout's untracked `.toas/config.toml` sets `target = "qwen38"`, because
+  `llm_input_messages(..., envelope=True)` loads `Path.cwd()` config rather
+  than resolving `workdir` from `events_path`. Next defect slice.
 - **Model protocol recovery.** XML fence repair and Gemini malformed-call
   diagnostics, self-corrected fence recovery, and raw finish-message provenance
   have landed. Check live model behavior before promoting prompt experiments.
 - **Next release burn-down (`0.0.9.0` -> next tag).** Release review is below
-  its tripwire. The next target remains `<= 384.31` design-metric debt; pursue
-  bounded decomposition of `state_step.py`, `graph.py`, or `llm.py` when due,
-  preserving public operator behavior. Rolling failure memory awaits a current
-  forgotten-failure trace; cross-route reasoning awaits a concrete endpoint need.
+  its tripwire (10 closed tasks, 16 `feat`/`fix` commits). Current design-metric
+  debt is `389.36` vs target `<= 384.31`; pursue bounded decomposition of
+  `state_step.py`, `graph.py`, or `llm.py` when due, preserving public operator
+  behavior. Rolling failure memory awaits a current forgotten-failure trace;
+  cross-route reasoning awaits a concrete endpoint need.
 
 ### Queue reading
 
