@@ -144,6 +144,7 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
+- **[T261220-treat-quoted-heredoc-bodies-as-opaque-in-shell-script-tokenizer]** Treat quoted heredoc bodies as opaque in shell_script tokenizer
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
