@@ -154,7 +154,8 @@ The worker honors parent and skill permissions, including the executable
 grant required by the task-recording script. Set `workspace` to an existing
 parent-authorized scratch workspace for isolated edits. Inspect the returned
 workspace, artifact paths, and trace before integrating the result. See the
-[delegation reference](docs/capabilities.md).
+[offline & delegation walkthrough](docs/guides/offline-stepping-and-delegation.md#3-delegate-bounded-tasks-with-delegate_skill)
+and [delegation reference](docs/capabilities.md).
 
 ### Structured State Episodes (Tech Preview)
 
@@ -183,8 +184,9 @@ toas offline resume BLOCK_ID --reply allow
 ```
 
 Use the block ID from `status`. Reply `allow` or `deny` for an executable
-grant. The [offline capability reference](docs/capabilities.md#offline-block-and-resume)
-covers notification hooks and expired or edited pauses.
+grant. See the [offline & delegation walkthrough](docs/guides/offline-stepping-and-delegation.md)
+for a complete pause-and-resume example, and the [offline capability reference](docs/capabilities.md#offline-block-and-resume)
+for notification hooks and expired or edited pauses.
 
 ### Configuration Quick-Start
 
@@ -231,6 +233,7 @@ coverage, and [docs/release-process.md](docs/release-process.md) for the
 | [README.md](README.md) | Everyday operator workflows and quick start |
 | [docs/guides/working-in-the-transcript.md](docs/guides/working-in-the-transcript.md) | Practitioner walkthrough: `xtrace`, in-place repair, capability walls, closed channels, and `llm-input` |
 | [docs/guides/continuing-long-running-work.md](docs/guides/continuing-long-running-work.md) | Compaction, successor restoration, model-input inspection and historical continuation |
+| [docs/guides/offline-stepping-and-delegation.md](docs/guides/offline-stepping-and-delegation.md) | Practitioner walkthrough: bounded `--offline` recovery, `toas offline` block-and-resume, and `delegate_skill` |
 | [docs/capabilities.md](docs/capabilities.md) | Normative CLI, slash-command, config, and runtime reference |
 | [docs/vision.md](docs/vision.md) | Conceptual model, sources of truth, and core invariants |
 | [docs/roadmap.md](docs/roadmap.md) | Strategic direction and sequencing posture |
