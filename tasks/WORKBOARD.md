@@ -7,12 +7,16 @@
 
 ### Current focus — 2026-12-20
 
-- **Source-faithful transcript reads.** Canonical `kind=file` headers,
-  contiguous xtrace reader slices, and opt-in `show_silent` (`shell.show_silent`)
-  outer-fence visibility for silent orienting xtrace commands have landed. Next
-  narrative documentation work sits in
-  [`261219-practitioner-narrative-guides`](open/261219-practitioner-narrative-guides.md)
-  (additional walkthroughs as warranted).
+- **Long-running transcript continuity.** The new
+  [continuity walkthrough](../docs/guides/continuing-long-running-work.md)
+  exercises `/compact`, successor restoration, request preview, and historical
+  reuse of the handoff with preserved predecessor and journal bytes. The
+  [captured CLI output fix](closed/261220-cli-user-shell-live-output-adoption.md)
+  makes whole-output adoption safe for shell progress, including Vim's
+  merged-stream `:r !` insertion. The next practitioner workflow in
+  [the guides task](open/261219-practitioner-narrative-guides.md) is bounded
+  offline stepping and skill delegation, grounded in an actual pause/resume
+  or recoverable failure scenario.
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Tag-aware checkout and cross-OS verification fixes landed; awaiting hosted CI
   confirmation. Dynamic package version validation and cross-workspace envelope
@@ -22,7 +26,7 @@
   have landed. Check live model behavior before promoting prompt experiments
   (such as native-call discouragement in text-callable mode).
 - **Next release burn-down (`0.0.9.0` -> next tag).** Release review remains
-  below its tripwire (`17` closed tasks / `19` feat+fix commits vs `20`-task
+  below its tripwire (`18` closed tasks / `20` feat+fix commits vs `20`-task
   threshold). [Gemini REST driver consolidation](closed/261220-gemini-rest-driver-consolidation.md)
   converged streaming/non-streaming request, error, and response paths onto
   `llm_gemini_wire.py` with unchanged operator behavior, clearing the `3.4%`
