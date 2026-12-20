@@ -5,7 +5,7 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-19
+### Current focus — 2026-12-20
 
 - **Source-faithful transcript reads.** Canonical `kind=file` headers,
   contiguous xtrace reader slices, and opt-in `show_silent` (`shell.show_silent`)
@@ -22,10 +22,12 @@
   have landed. Check live model behavior before promoting prompt experiments
   (such as native-call discouragement in text-callable mode).
 - **Next release burn-down (`0.0.9.0` -> next tag).** Release review remains
-  below its tripwire. Current design-metric debt is `389.35` vs target
-  `<= 384.31` (shed `5.04` more); pursue bounded decomposition of
-  `state_step.py`, `graph.py`, or `llm.py` when due, preserving public operator
-  behavior. Rolling failure memory awaits a current forgotten-failure trace;
+  below its tripwire. [State contract consolidation](closed/261220-state-contract-resolution-debt.md)
+  unified protocol overlays and validation with unchanged CLI behavior. Current
+  debt is `385.59` vs target `<= 384.31` (shed `1.28` more). Next bounded
+  decomposition should address a cohesive duplicated responsibility in
+  `state_step.py`, `graph.py`, or `llm.py`, preserving operator behavior.
+  Rolling failure memory awaits a current forgotten-failure trace;
   cross-route reasoning awaits a concrete endpoint need.
 
 ### Queue reading
