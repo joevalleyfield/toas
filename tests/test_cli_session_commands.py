@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 import toas.runtime.step_generation_runtime as sgr
+from toas.capability_prompts import visible_tool_names
 from toas.config import OperatorConfig
 from toas.llm import PermanentGenerationError, Settings, TransientGenerationError
 from toas.runtime.step_generation_runtime import GenerationRunner
@@ -30,6 +31,7 @@ from toas.runtime.step_generation_runtime import GenerationRunner
         (False, 'lane = "text-callable"\nnative_tools = ["echo"]', "chat_messages", 200, ()),
         (False, 'lane = "none"\nnative_tools = ["echo"]', "chat_messages", 200, ()),
         (True, 'lane = "native"\nnative_tools = ["echo"]', "chat_messages", 200, ("echo",)),
+        (False, 'lane = "native"', "chat_messages", 200, visible_tool_names(profile="full")),
         (False, 'lane = "native"\nnative_echo = true\nnative_tools = []', "chat_messages", 0, ()),
         (False, 'lane = "native"\nnative_tools = ["echo"]', "single_user_blob", 0, ()),
     ],

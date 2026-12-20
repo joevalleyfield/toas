@@ -152,6 +152,7 @@ _NATIVE_ARGUMENT_SCHEMAS = {
     "float": {"type": "number"},
     "bool": {"type": "boolean"},
     "list[str]": {"type": "array", "items": {"type": "string"}},
+    "list[Any]": {"type": "array"},
     "dict[str, str]": {"type": "object", "additionalProperties": {"type": "string"}},
     "dict[str, Any]": {"type": "object"},
 }
@@ -195,8 +196,12 @@ def build_native_tool_advertisement(
     openai_native = selected_settings.llm_transport_mode == "chat_messages" and selected_settings.llm_provider == "openai"
     gemini_native = selected_settings.llm_transport_mode == "chat_messages" and selected_settings.llm_provider == "gemini-rest"
     if (openai_native and lane in (None, "native")) or (gemini_native and lane == "native"):
-        visible = set(visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools))
-        advertised_names = [name for name in dict.fromkeys(selected_tools or ()) if name in visible]
+        visible = visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools)
+        if lane == "native" and selected_tools is None:
+            advertised_names = list(visible)
+            source_key = "capability_advertisement.lane"
+        else:
+            advertised_names = [name for name in dict.fromkeys(selected_tools or ()) if name in visible]
     if advertised_names:
         if gemini_native:
             request_fields = {
