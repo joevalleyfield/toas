@@ -1218,6 +1218,7 @@ def test_config_show_execution_structured_flat_and_sources():
     topic_content = topic["content"]
     assert "execution configuration" in topic_content
     assert "shell.assistant_timeout_s: 5s" in topic_content
+    assert "shell.show_silent: false" in topic_content
     from toas.config import ShellPolicy
 
     assert f"shell.allowed_commands: {len(ShellPolicy().allowed_commands)} commands" in topic_content

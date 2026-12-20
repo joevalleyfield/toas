@@ -7,22 +7,24 @@
 
 ### Current focus — 2026-12-19
 
-- **Source-faithful transcript reads.** Canonical `kind=file` headers and
-  contiguous xtrace reader slices landed. Next operator-facing slice is
-  [`261219-configurable-outer-fence-visibility-for-silent-xtrace-commands`](open/261219-configurable-outer-fence-visibility-for-silent-xtrace-commands.md):
-  opt-in visibility of silent orienting commands, preserving actual trace order,
-  inner file blocks, and durable reprojection.
+- **Source-faithful transcript reads.** Canonical `kind=file` headers,
+  contiguous xtrace reader slices, and opt-in `show_silent` (`shell.show_silent`)
+  outer-fence visibility for silent orienting xtrace commands have landed. Next
+  narrative documentation work sits in
+  [`261219-practitioner-narrative-guides`](open/261219-practitioner-narrative-guides.md)
+  (additional walkthroughs as warranted).
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
   Tag-aware checkout and cross-OS verification fixes landed; awaiting hosted CI
   confirmation. Dynamic package version validation and cross-workspace envelope
-  inspection are now verified in the full local gate (`e3fe1dd7`).
-- **Model protocol recovery.** XML fence repair and Gemini malformed-call
+  inspection are verified in the local gate (`e3fe1dd7`).
+- **Model protocol recovery.** XML fence repair, Gemini malformed-call
   diagnostics, self-corrected fence recovery, and raw finish-message provenance
-  have landed. Check live model behavior before promoting prompt experiments.
+  have landed. Check live model behavior before promoting prompt experiments
+  (such as native-call discouragement in text-callable mode).
 - **Next release burn-down (`0.0.9.0` -> next tag).** Release review remains
-  below its tripwire (14 closed tasks, 18 `feat`/`fix` commits). Current
-  design-metric debt is `389.36` vs target `<= 384.31`; pursue bounded decomposition
-  of `state_step.py`, `graph.py`, or `llm.py` when due, preserving public operator
+  below its tripwire. Current design-metric debt is `389.35` vs target
+  `<= 384.31` (shed `5.04` more); pursue bounded decomposition of
+  `state_step.py`, `graph.py`, or `llm.py` when due, preserving public operator
   behavior. Rolling failure memory awaits a current forgotten-failure trace;
   cross-route reasoning awaits a concrete endpoint need.
 
@@ -147,7 +149,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
-- **[T261219-configurable-outer-fence-visibility-for-silent-xtrace-commands]** Configurable outer-fence visibility for silent xtrace commands
 - **[T261219-practitioner-narrative-guides]** Practitioner narrative guides
 - **[T261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient]** Surface Gemini finishMessage and classify malformed function calls as transient
 <!-- WORKBOARD:NOW:END -->

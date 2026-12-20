@@ -1662,7 +1662,7 @@ def run_step(  # noqa: PLR0913
         )
         return handoff_new + consequences, consequences
     persisted_prefix = log[handoff.bind_index : handoff.bind_index + handoff.lcp_index]
-    with active_provenance_env(_provenance_env_for_working(persisted_prefix, session_path=session_path, events_path=events_path)), active_shell_sections_policy(config.shell.user_sections, config.shell.assistant_sections):
+    with active_provenance_env(_provenance_env_for_working(persisted_prefix, session_path=session_path, events_path=events_path)), active_shell_sections_policy(config.shell.user_sections, config.shell.assistant_sections, show_silent=config.shell.show_silent):
         consequences, should_return_early = _execute_frontier_consequences(
             FrontierRunEnv(
                 step_mod=step_mod, events=durable_events, working=handoff.working_for_frontier,

@@ -373,7 +373,7 @@ def _config_execution_overview(*, step_mod: Any, context: OperatorCommandContext
     allowed_summary = f"{len(allowed)} commands ({', '.join(allowed[:5])}...)" if len(allowed) > 8 else (", ".join(allowed) or "(none)")
     tool_writes = context.config.tool_writes
 
-    return render_template("config", "execution_overview", assistant_timeout_s=shell.assistant_timeout_s, user_sections=shell.user_sections, assistant_sections=shell.assistant_sections, allowed_summary=allowed_summary, newline_style=tool_writes.newline_style)
+    return render_template("config", "execution_overview", assistant_timeout_s=shell.assistant_timeout_s, user_sections=shell.user_sections, assistant_sections=shell.assistant_sections, show_silent=str(shell.show_silent).lower(), allowed_summary=allowed_summary, newline_style=tool_writes.newline_style)
 
 
 def _config_target_overview(target_id: str, *, step_mod: Any, context: OperatorCommandContext) -> str:

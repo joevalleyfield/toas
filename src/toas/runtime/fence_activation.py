@@ -50,6 +50,7 @@ class FenceToolSpec:
 
 
 _SCRIPT_ARGS: dict[str, str] = _ident("runtime", "cwd", "streams", "sections", "max_blocks")
+_BASH_ARGS: dict[str, str] = _ident("runtime", "cwd", "streams", "sections", "max_blocks", "show_silent")
 _WRITE_ARGS: dict[str, str] = {
     "path": "path",
     "overwrite": "force",
@@ -70,7 +71,7 @@ _REPLACE_ARGS: dict[str, str] = _ident(
 # verb is a 1-row entry here: small args come from the info string, raw body
 # binds to ``body_arg``.
 FENCE_TOOL_SPECS: dict[str, FenceToolSpec] = {
-    "bash": FenceToolSpec("bash", "shell_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="bash_script", exec_mode="standard"),
+    "bash": FenceToolSpec("bash", "shell_script", "script", _BASH_ARGS, supports_bounds=True, body_mode="bash_script", exec_mode="standard"),
     "python": FenceToolSpec("python", "python_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="standard"),
     "powershell": FenceToolSpec("powershell", "powershell_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="standard"),
     "interpreter": FenceToolSpec("interpreter", "interpreter_script", "script", _SCRIPT_ARGS, supports_bounds=True, body_mode="script", exec_mode="interpreter"),

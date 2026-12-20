@@ -231,11 +231,18 @@ interpreters) accept two independent controls:
   with `PS4='+::toas:xtrace: '` without mutating stored scripts. Because
   POSIX `xtrace` writes to `stderr`, `sections=xtrace` implies `streams=combined`
   when `streams` is omitted and fails pre-execution with `streams=separate` or
-  explicit `out=`/`err=` redirection. Nested `++...::toas:xtrace: ` traces and
-  zero-output commands are omitted, silent `cd` updates tracked workspace-relative
-  cwd, ordinary non-empty commands render inline prefixed by `$ <command>`, and
-  immediately preceding assignment traces are shown as context (shell traces
-  cannot distinguish inline environment prefixes from standalone assignments).
+  explicit `out=`/`err=` redirection. Nested `++...::toas:xtrace: ` traces and zero-output commands are omitted by
+  default, silent `cd` updates tracked workspace-relative cwd, ordinary
+  non-empty commands render inline prefixed by `$ <command>`, and immediately
+  preceding assignment traces are shown as context (shell traces cannot
+  distinguish inline environment prefixes from standalone assignments).
+  Setting `show_silent=true` on the fence or `shell_script` call (or
+  `shell.show_silent = true` in config) renders meaningful zero-output
+  orienting commands (such as `mkdir`, `cd`, `touch`) inline as `$ <command>`
+  in the outer fence in trace order while filtering shell control-flow/test
+  noise (`for`/`select`/`case` headers, `[`/`[[`/`test`/`((...))`,
+  `true`/`false`/`:`, `break`/`continue`/`return`) and never placing silent
+  commands inside inner `kind=file` or `::toas:section` blocks.
   Live progress displays trace commands with `$ ` and indents nested traces.
   The captured combined stream retains its original trace markers. Recognized
   file readers (`cat`, `head`, `tail`, `sed -n`) render as nested
@@ -248,9 +255,11 @@ interpreters) accept two independent controls:
   headers continue to work inside `xtrace` streams.
 - Persistent role defaults live at `shell.user_sections` and
   `shell.assistant_sections` (`auto | off | xtrace`, both defaulting to `auto`
-  so existing `streams=separate` workflows remain unaffected). When `xtrace`
-  comes from a role default and a fence specifies `out=` or `err=`, `xtrace` is
-  automatically suppressed so redirected files retain raw output.
+  so existing `streams=separate` workflows remain unaffected), plus
+  `shell.show_silent` (`false` by default; applies when `sections=xtrace` is
+  active and is ignored when `sections` resolves to `auto` or `off`). When
+  `xtrace` comes from a role default and a fence specifies `out=` or `err=`,
+  `xtrace` is automatically suppressed so redirected files retain raw output.
 
 For example, a single stateful script can label its reads:
 

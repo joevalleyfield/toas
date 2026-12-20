@@ -325,9 +325,14 @@ def test_apply_overrides_with_shell_allowed_alias():
     assert updated.shell.allowed_commands == ("cat", "grep")
     assert parse_config_value("shell.user_sections", "xtrace") == "xtrace"
     assert parse_config_value("shell.assistant_sections", "off") == "off"
+    assert parse_config_value("shell.show_silent", "true") is True
+    assert parse_config_value("shell.show_silent", "false") is False
     assert config_value_choices("shell.user_sections") == ("auto", "off", "xtrace")
+    assert config_value_choices("shell.show_silent") == ("true", "false")
     with pytest.raises(ValueError, match="shell.user_sections"):
         ShellPolicy(user_sections="bad")
+    with pytest.raises(ValueError, match="shell.show_silent"):
+        ShellPolicy(show_silent="yes")  # type: ignore[arg-type]
 
 
 def test_parse_config_value_shell_assistant_timeout_is_positive_int():

@@ -655,3 +655,196 @@ def test_contiguous_pipeline_reader_blocks_and_transformed_output(monkeypatch, c
     assert all(block_id in reprojection for _, _, block_id, _ in blocks)
     assert 'changed after capture' not in reprojection
     assert Path('.toas/events.jsonl').read_bytes().startswith(journal)
+
+
+@pytest.mark.parametrize('role', ['USER', 'ASSISTANT'])
+def test_xtrace_show_silent_orienting_commands_and_reprojection(role, monkeypatch, capsys):
+    monkeypatch.setenv('TOAS_RPC_MODE', 'off')
+    Path('.toas/config.toml').write_text(
+        '[shell]\nallowed_commands = ["mkdir", "cd", "ls", "cat", "touch", "printf", "echo", "for", "if", "test", "true"]\n',
+        encoding='utf-8',
+    )
+    Path('here').mkdir()
+    Path('here/a.txt').write_text('alpha\n', encoding='utf-8')
+    Path('go').mkdir()
+    Path('go/b.py').write_text('def f():\n    return 1\n', encoding='utf-8')
+
+    cond = '[ -d there ]' if role == 'USER' else 'test -d there'
+    authored = (
+        f'## TOAS:{role}\n\n```bash exec sections=xtrace show_silent=true\n'
+        'mkdir there\n'
+        'ls here\n'
+        'cd go && cat b.py\n'
+        'cd ..\n'
+        'TAG=ok\n'
+        'mkdir tagged_dir\n'
+        'for x in one two; do\n'
+        '  touch "there/$x"\n'
+        'done\n'
+        f'if {cond}; then\n'
+        '  true\n'
+        'fi\n'
+        '```\n'
+    )
+    out = _step(authored, capsys)
+    assert 'sections=xtrace' in out
+    assert '$ mkdir there\n$ ls here\na.txt\n$ cd go\n```python toas-output kind=file' in out
+    assert 'path=go/b.py block_id=ib_' in out
+    assert '$ cd ..\n[preceding assignment trace] TAG=ok\n$ mkdir tagged_dir\n$ touch there/one\n$ touch there/two' in out
+    assert 'for x in' not in out
+    assert '$ true' not in out
+    assert '$ [' not in out
+    assert 'mkdir there |' not in out
+    assert 'cd go |' not in out
+    assert 'mkdir there' not in out.split('kind=file', 1)[1].split('```', 1)[1]
+
+    # Durable transcript reprojection preserves show_silent=True even after config changes.
+    Path('.toas/config.toml').write_text('[shell]\nshow_silent = false\n', encoding='utf-8')
+    _step(authored + '\n' + out + '\n## TOAS:USER\n\n/help\n', capsys)
+    cli.run_transcript()
+    reprojection = capsys.readouterr().out
+    assert '$ mkdir there\n$ ls here\na.txt\n$ cd go' in reprojection
+    assert 'path=go/b.py block_id=ib_' in reprojection
+    assert '$ mkdir tagged_dir' in reprojection
+
+
+def test_xtrace_show_silent_only_silent_and_section_isolation(monkeypatch, capsys):
+    monkeypatch.setenv('TOAS_RPC_MODE', 'off')
+    Path('.toas/config.toml').write_text(
+        '[shell]\nallowed_commands = ["mkdir", "cd", "printf", "echo"]\n',
+        encoding='utf-8',
+    )
+
+    default_silent = _step('## TOAS:USER\n```bash exec sections=xtrace\nmkdir -p a/b\ncd a/b\n```\n', capsys)
+    assert 'combined output:' not in default_silent
+
+    shown_silent = _step('## TOAS:USER\n```bash exec sections=xtrace show_silent=true\nmkdir -p a/b\ncd a/b\n```\n', capsys)
+    assert 'combined output:' in shown_silent
+    assert 'sections=xtrace\n$ mkdir -p a/b\n$ cd a/b\n```' in shown_silent
+
+    mixed_sections = _step(
+        '## TOAS:USER\n```bash exec sections=xtrace show_silent=true\n'
+        'mkdir before_sec\n'
+        "printf '%s\\n' '::toas:section Summary'\n"
+        'mkdir pending_sec\n'
+        'echo body_line\n'
+        'mkdir after_sec\n'
+        '```\n',
+        capsys,
+    )
+    assert '$ mkdir before_sec\n$ mkdir pending_sec\n::toas:section Summary\n' in mixed_sections
+    assert 'printf' not in mixed_sections
+    assert 'body_line' in mixed_sections
+    assert '\n$ mkdir after_sec\n' in mixed_sections
+    summary_inner = mixed_sections.split('::toas:section Summary\n', 1)[1].split('```\n', 1)[0]
+    assert 'mkdir pending_sec' not in summary_inner
+    assert 'mkdir after_sec' not in summary_inner
+
+
+def test_xtrace_show_silent_config_override_and_validation(monkeypatch, capsys):
+    monkeypatch.setenv('TOAS_RPC_MODE', 'off')
+    from toas.tools import execute_call
+    from toas.tools_cluster.rendering import render_shell_result
+    from toas.tools_cluster.xtrace_pipelines import extract_script_pipelines
+
+    Path('.toas/config.toml').write_text(
+        '[shell]\nuser_sections = "xtrace"\nassistant_sections = "xtrace"\nshow_silent = true\n'
+        'allowed_commands = ["mkdir", "echo", "cat"]\n',
+        encoding='utf-8',
+    )
+    Path('here').mkdir()
+    Path('here/a.txt').write_text('ok\n', encoding='utf-8')
+
+    cfg_on = _step('## TOAS:USER\n```bash exec\nmkdir via_cfg\necho hi\n```\n', capsys)
+    assert '$ mkdir via_cfg\n$ echo hi\nhi' in cfg_on
+
+    override_off = _step('## TOAS:USER\n```bash exec show_silent=false\nmkdir hidden_override\necho hi\n```\n', capsys)
+    assert 'hidden_override' not in override_off
+    assert '$ echo hi\nhi' in override_off
+
+    # Config show_silent=true must not break non-xtrace runs (out= suppression, explicit sections=auto, python exec).
+    suppressed = _step('## TOAS:USER\n```bash exec out=raw.txt\nmkdir via_out\necho hi\n```\n', capsys)
+    assert 'stdout redirected to raw.txt' in suppressed
+    assert Path('raw.txt').read_text(encoding='utf-8') == 'hi\n'
+
+    auto_out = _step('## TOAS:USER\n```bash exec sections=auto\nmkdir via_auto\necho hi\n```\n', capsys)
+    assert 'sections=xtrace' not in auto_out and 'hi' in auto_out
+
+    py_out = _step('## TOAS:USER\n```python exec\nprint("py_ok")\n```\n', capsys)
+    assert 'py_ok' in py_out
+
+    # Assistant tool call honors config default and explicit override.
+    asst_on = execute_call({'tool_name': 'shell_script', 'args': {'script': 'set -e; echo ok'}})
+    assert asst_on['show_silent'] is True
+    assert '$ set -e\n$ echo ok\nok' in render_shell_result(asst_on, status='OK', tool_name='shell_script')
+
+    asst_off = execute_call({'tool_name': 'shell_script', 'args': {'script': 'set -e; echo ok', 'show_silent': False}})
+    assert asst_off['show_silent'] is False
+    assert 'set -e' not in render_shell_result(asst_off, status='OK', tool_name='shell_script')
+
+    # Historical tool_result without show_silent continues omitting silent commands.
+    legacy = {'summary': 'exit=0', 'sections': 'xtrace', 'streams': 'combined', 'stdout': '+::toas:xtrace:1: mkdir old\n+::toas:xtrace:2: echo hi\nhi\n'}
+    legacy_rendered = render_shell_result(legacy, status='OK', tool_name='shell_script')
+    assert 'mkdir old' not in legacy_rendered and '$ echo hi\nhi' in legacy_rendered
+
+    # Validation rejections at fence parse and tool boundaries.
+    for bad_fence in (
+        '## TOAS:USER\n```bash exec sections=xtrace show_silent=maybe\ntouch forbidden\n```\n',
+        '## TOAS:USER\n```python exec show_silent=true\nPath("forbidden").touch()\n```\n',
+        '## TOAS:USER\n```bash exec sections=auto show_silent=true\ntouch forbidden\n```\n',
+        '## TOAS:USER\n```bash exec sections=auto show_silent=false\ntouch forbidden\n```\n',
+    ):
+        err = _step(bad_fence, capsys)
+        assert not Path('forbidden').exists()
+        assert 'ERROR' in err
+
+    with pytest.raises(RuntimeError, match='expected a bool'):
+        execute_call({'tool_name': 'shell_script', 'args': {'script': 'echo hi', 'sections': 'xtrace', 'show_silent': 'yes'}})
+    with pytest.raises(RuntimeError, match='only supported for shell_script'):
+        execute_call({'tool_name': 'python_script', 'args': {'script': 'print(1)', 'show_silent': True}})
+    with pytest.raises(RuntimeError, match='requires sections=xtrace'):
+        execute_call({'tool_name': 'shell_script', 'args': {'script': 'echo hi', 'sections': 'auto', 'show_silent': True}})
+
+    # Control-flow noise filtering, dash-style inline env prefix, unclosed quote, silent pipeline, and error preservation.
+    pipes = [spec.to_dict() for spec in extract_script_pipelines('grep missing f.txt | head -5\n')]
+    rendered_edge = render_shell_result(
+        {
+            'summary': 'exit=1',
+            'sections': 'xtrace',
+            'streams': 'combined',
+            'show_silent': True,
+            'xtrace_pipelines': pipes,
+            'stdout': (
+                '+::toas:xtrace:1: [[ -d . ]]\n'
+                '+::toas:xtrace:1: test -d .\n'
+                '+::toas:xtrace:1: (( i=0 ))\n'
+                '+::toas:xtrace:1: case x in\n'
+                '+::toas:xtrace:1: :\n'
+                '+::toas:xtrace:1: break\n'
+                '+::toas:xtrace:1: continue\n'
+                '+::toas:xtrace:1: return 0\n'
+                '+::toas:xtrace:1: false\n'
+                '+::toas:xtrace:1: B=2 mkdir env_dir\n'
+                "+::toas:xtrace:1: echo 'unclosed\n"
+                '+::toas:xtrace:1: grep missing f.txt\n'
+                '+::toas:xtrace:1: head -5\n'
+                "+::toas:xtrace:2: '[' -d\n"
+                "bash: [: missing `]'\n"
+                '+::toas:xtrace:3: A=1\n'
+            ),
+        },
+        status='ERROR',
+        tool_name='shell_script',
+    )
+    assert (
+        '$ B=2 mkdir env_dir\n'
+        "$ echo 'unclosed\n"
+        '$ grep missing f.txt | head -5\n'
+        "$ '[' -d\n"
+        "bash: [: missing `]'\n"
+    ) in rendered_edge
+    assert '[[ -d . ]]' not in rendered_edge
+    assert 'test -d' not in rendered_edge
+    assert '(( i=0 ))' not in rendered_edge
+    assert 'case x in' not in rendered_edge
+    assert '$ A=1' not in rendered_edge

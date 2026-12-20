@@ -5,6 +5,7 @@ execution_overview: |-
     shell.assistant_timeout_s: {assistant_timeout_s}s
     shell.user_sections: {user_sections}
     shell.assistant_sections: {assistant_sections}
+    shell.show_silent: {show_silent}
     shell.allowed_commands: {allowed_summary}
 
   tool writes:

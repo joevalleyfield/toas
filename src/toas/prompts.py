@@ -98,34 +98,32 @@ _PROMPT_REF_ALIASES = {
 }
 _OUTPUT_ATTRIBUTION_BY_SECTIONS: dict[str, str] = {
     "auto": (
-        "`streams=combined` merges stderr into stdout (`out=` can\n"
-        "  save the merged stream; `err=` requires separate streams, the default).\n"
-        "  Printing `::toas:section <label>` creates nested inert blocks with their own\n"
-        "  spill bounds and `block_id` (`sections=auto` is the default; `sections=off`\n"
+        "`streams=combined` merges stderr into stdout (`out=` can save the merged\n"
+        "  stream; `err=` requires separate streams, the default). Printing\n"
+        "  `::toas:section <label>` creates nested inert blocks with their own spill\n"
+        "  bounds and `block_id` (`sections=auto` is the default; `sections=off`\n"
         "  leaves header lines raw). On `bash exec`, `sections=xtrace` traces command\n"
         "  boundaries automatically (implying `streams=combined`, incompatible with\n"
         "  `out=`/`err=`/`streams=separate`, tracking silent `cd` paths, keeping\n"
-        "  ordinary commands inline as `$ cmd`, and enriching `cat`/`head`/`tail`/`sed -n`\n"
-        "  reads as nested `kind=file` blocks),"
+        "  ordinary commands inline as `$ cmd`, enriching `cat`/`head`/`tail`/`sed -n`\n"
+        "  reads as nested `kind=file` blocks, and showing silent commands with `show_silent=true`),"
     ),
     "xtrace": (
-        "`bash exec` traces command boundaries automatically by default\n"
-        "  (merging stderr into stdout, tracking silent `cd` paths, keeping ordinary\n"
-        "  commands inline as `$ cmd`, and enriching `cat`/`head`/`tail`/`sed -n` reads\n"
-        "  as nested `kind=file` blocks). If you need `out=`/`err=` redirection or\n"
-        "  separate streams, `sections=auto` restores separate streams (and turns\n"
-        "  `::toas:section <label>` lines into nested inert blocks), `sections=off`\n"
-        "  leaves output raw,"
+        "`bash exec` traces command boundaries automatically by default (merging\n"
+        "  stderr into stdout, tracking silent `cd` paths, keeping ordinary commands\n"
+        "  inline as `$ cmd`, enriching `cat`/`head`/`tail`/`sed -n` reads as nested\n"
+        "  `kind=file` blocks, and showing silent commands with `show_silent=true`).\n"
+        "  If you need `out=`/`err=` redirection or separate streams, `sections=auto`\n"
+        "  restores separate streams (and turns `::toas:section <label>` lines into\n"
+        "  nested inert blocks), `sections=off` leaves output raw,"
     ),
     "off": (
-        "`streams=combined` merges stderr into stdout (`out=` can\n"
-        "  save the merged stream; `err=` requires separate streams, the default).\n"
-        "  Section parsing is off by default (`sections=off`). If you want nested inert\n"
-        "  blocks, `sections=auto` splits on `::toas:section <label>` lines, and\n"
-        "  `sections=xtrace` (on `bash exec`) traces command boundaries automatically\n"
-        "  (implying `streams=combined`, incompatible with `out=`/`err=`/`streams=separate`,\n"
-        "  tracking silent `cd` paths, keeping ordinary commands inline as `$ cmd`, and\n"
-        "  enriching `cat`/`head`/`tail`/`sed -n` reads as nested `kind=file` blocks),"
+        "`streams=combined` merges stderr into stdout (`out=` can save the merged stream; `err=` requires separate streams, the default).\n"
+        "  Section parsing is off by default (`sections=off`). If you want nested inert blocks, `sections=auto` splits on\n"
+        "  `::toas:section <label>` lines, and `sections=xtrace` (on `bash exec`) traces command boundaries automatically\n"
+        "  (implying `streams=combined`, incompatible with `out=`/`err=`/`streams=separate`, tracking silent `cd` paths, keeping\n"
+        "  ordinary commands inline as `$ cmd`, enriching `cat`/`head`/`tail`/`sed -n` reads as\n"
+        "  nested `kind=file` blocks, and showing silent commands with `show_silent=true`),"
     ),
 }
 

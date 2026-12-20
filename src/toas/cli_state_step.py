@@ -343,7 +343,11 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
         )
         with (
             active_spill_policy(env.operator_config.spill),
-            active_shell_sections_policy(env.operator_config.shell.user_sections, env.operator_config.shell.assistant_sections),
+            active_shell_sections_policy(
+                env.operator_config.shell.user_sections,
+                env.operator_config.shell.assistant_sections,
+                show_silent=env.operator_config.shell.show_silent,
+            ),
             delegation_runtime_context(
                 operator_config=env.operator_config, working=env.state_lineage, events=env.events,
             ),

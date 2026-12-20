@@ -17,6 +17,7 @@ from .registry import (
     SCRIPT_WORKSPACE_ROOT,
     record_script_output_settings,
     resolve_default_shell_sections,
+    resolve_default_show_silent,
     script_output_settings,
 )
 from .shell_ops import (
@@ -265,8 +266,13 @@ def user_script_execution_context(
     shell_args = call["args"]
     tool_name = str(call.get("tool_name") or "exec")
     is_shell_script = tool_name == "shell_script"
-    default_sections = resolve_default_shell_sections(origin_role, workdir=Path(base_cwd)) if is_shell_script else None
-    settings = script_output_settings(shell_args, call, tool_name=tool_name, default_sections=default_sections)
+    settings = script_output_settings(
+        shell_args,
+        call,
+        tool_name=tool_name,
+        default_sections=resolve_default_shell_sections(origin_role, workdir=Path(base_cwd)) if is_shell_script else None,
+        default_show_silent=resolve_default_show_silent(workdir=Path(base_cwd)) if is_shell_script else False,
+    )
     effective_env = env_overrides
     if is_shell_script and settings["sections"] == "xtrace" and isinstance(shell_args.get("argv"), list):
         next_argv, next_env = apply_xtrace_to_shell_launch(shell_args["argv"], dict(env_overrides), is_file=script_path is not None)

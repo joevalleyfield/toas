@@ -58,6 +58,7 @@ reasoning_retention = "full"
 assistant_timeout_s = 5
 user_sections = "auto"
 assistant_sections = "auto"
+show_silent = false
 allowed_commands = [
     "awk",
     "basename",

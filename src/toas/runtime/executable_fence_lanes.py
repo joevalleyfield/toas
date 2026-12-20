@@ -140,22 +140,18 @@ def _parse_choice(name: str, choices: tuple[str, ...], value: str) -> str:
 
 
 _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
+    **{k: partial(_parse_bool, k) for k in ("show_silent", "overwrite", "force", "append", "continue_on_error", "ensure_trailing_newline")},
     "runtime": _parse_runtime,
     "streams": partial(_parse_choice, "streams", ("separate", "combined")),
     "sections": partial(_parse_choice, "sections", ("auto", "off", "xtrace")),
     "max_blocks": partial(_parse_int, "max_blocks"),
     "cwd": partial(_parse_nonempty, "cwd"),
     "path": partial(_parse_nonempty, "path"),
-    "overwrite": partial(_parse_bool, "overwrite"),
-    "force": partial(_parse_bool, "force"),
-    "append": partial(_parse_bool, "append"),
     "mode": _parse_mode,
-    "continue_on_error": partial(_parse_bool, "continue_on_error"),
     "match_mode": partial(_parse_choice, "match_mode", ("strict", "default", "lax")),
     "expected_count": partial(_parse_int, "expected_count"),
     "search_indent": partial(_parse_int, "search_indent", positive=False),
     "replacement_indent": partial(_parse_int, "replacement_indent", positive=False),
-    "ensure_trailing_newline": partial(_parse_bool, "ensure_trailing_newline"),
 }
 
 
