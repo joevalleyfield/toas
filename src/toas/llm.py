@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, NoReturn, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 from urllib import error, request
 
 from . import llm_gemini_wire
@@ -96,6 +96,54 @@ class PromptProgress:
     processed: int
     cache: int | None = None
     time_ms: int | None = None
+
+
+class _TextBufferState(Protocol):
+    content_parts: list[str]
+    pending_content: str
+    overrun_detected: bool
+
+
+def _emit_buffered_text(
+    state: _TextBufferState,
+    text: str,
+    on_delta: Callable[[str], None] | None,
+) -> None:
+    if text:
+        state.content_parts.append(text)
+        if on_delta is not None:
+            on_delta(text)
+
+
+def _buffer_stream_text_delta(
+    state: _TextBufferState,
+    delta_content: str,
+    on_delta: Callable[[str], None] | None,
+) -> bool:
+    state.pending_content += delta_content
+    if (match := _ASSISTANT_USER_TURN_RE.search(state.pending_content)) is not None:
+        safe_content = state.pending_content[: match.start()]
+        state.pending_content = ""
+        _emit_buffered_text(state, safe_content, on_delta)
+        state.overrun_detected = True
+        return True
+
+    line_start = state.pending_content.rfind("\n") + 1
+    current_line = state.pending_content[line_start:]
+    if not current_line or not "## USER".startswith(current_line):
+        safe_content = state.pending_content
+        state.pending_content = ""
+        _emit_buffered_text(state, safe_content, on_delta)
+    return False
+
+
+def _flush_pending_content(
+    state: _TextBufferState,
+    on_delta: Callable[[str], None] | None,
+) -> None:
+    if state.pending_content:
+        _emit_buffered_text(state, state.pending_content, on_delta)
+        state.pending_content = ""
 
 
 @dataclass
@@ -496,26 +544,8 @@ def _process_stream_chunk(
                 call["function"][key] += getattr(fragment.function, key) or ""
     delta_content = getattr(delta, "content", None)
     if isinstance(delta_content, str) and delta_content:
-        acc.pending_content += delta_content
-        match = _ASSISTANT_USER_TURN_RE.search(acc.pending_content)
-        if match is not None:
-            safe_content = acc.pending_content[: match.start()]
-            acc.pending_content = ""
-            if safe_content:
-                acc.content_parts.append(safe_content)
-                if on_delta is not None:
-                    on_delta(safe_content)
-            acc.overrun_detected = True
+        if _buffer_stream_text_delta(acc, delta_content, on_delta):
             raise _AssistantTurnOverrun
-
-        line_start = acc.pending_content.rfind("\n") + 1
-        current_line = acc.pending_content[line_start:]
-        if not current_line or not "## USER".startswith(current_line):
-            safe_content = acc.pending_content
-            acc.pending_content = ""
-            acc.content_parts.append(safe_content)
-            if on_delta is not None:
-                on_delta(safe_content)
     extracted_reasoning = _extract_reasoning_deltas(delta, chunk)
     if extracted_reasoning:
         acc.reasoning_parts.extend(extracted_reasoning)
@@ -566,11 +596,7 @@ def _stream_backend_response(
 
     def _finalize_accumulated_response() -> BackendResponse:
         duration_ms = int((time.monotonic() - started) * 1000)
-        if acc.pending_content:
-            acc.content_parts.append(acc.pending_content)
-            if on_delta is not None:
-                on_delta(acc.pending_content)
-            acc.pending_content = ""
+        _flush_pending_content(acc, on_delta)
         content = "".join(acc.content_parts)
         reasoning_content = "".join(acc.reasoning_parts) if acc.reasoning_parts else None
         content_origin = "assistant_turn_overrun" if acc.overrun_detected else "answer"
@@ -1112,6 +1138,12 @@ def _response_diagnostic_summary(response: object, *, trace_mode: str) -> str:
     return ", ".join(parts)
 
 
+def _prepare_request_messages(messages: list[dict], settings: Settings) -> list[dict]:
+    if settings.llm_transport_mode == "single_user_blob":
+        return [{"role": "user", "content": _render_single_user_blob(messages)}]
+    return messages
+
+
 class OpenAIDriver:
     def call(
         self,
@@ -1127,11 +1159,7 @@ class OpenAIDriver:
         on_stream_open: Callable[[Callable[[], None]], None] | None = None,
     ) -> BackendResponse:
         client = client or get_client(settings)
-        transport_mode = settings.llm_transport_mode
-        request_messages = messages
-        if transport_mode == "single_user_blob":
-            request_messages = [{"role": "user", "content": _render_single_user_blob(messages)}]
-        request_messages_payload = cast(list[dict[str, Any]], request_messages)
+        request_messages_payload = cast(list[dict[str, Any]], _prepare_request_messages(messages, settings))
         started = time.monotonic()
         if settings.llm_stream_mode == "enabled":
             return _stream_backend_response(
@@ -1190,6 +1218,8 @@ class OpenAIDriver:
 
 
 class GeminiRESTDriver:
+    _convert_openai_to_gemini = staticmethod(llm_gemini_wire.convert_openai_to_gemini)
+
     def call(
         self,
         messages: list[dict],
@@ -1203,224 +1233,115 @@ class GeminiRESTDriver:
         on_prompt_progress: Callable[[PromptProgress], None] | None = None,
         on_stream_open: Callable[[Callable[[], None]], None] | None = None,
     ) -> BackendResponse:
-        base_url = settings.llm_base_url.rstrip("/")
-        if base_url == "http://localhost:8080/v1" or not base_url:
-            base_url = "https://generativelanguage.googleapis.com"
-
-        if base_url.endswith("/v1"):
-            base_url = base_url[:-3]
-        elif base_url.endswith("/v1beta"):
-            base_url = base_url[:-7]
-
-        api_key = settings.llm_api_key
-        model = settings.llm_model
-
-        # Determine transport mode
-        transport_mode = settings.llm_transport_mode
-        request_messages = messages
-        if transport_mode == "single_user_blob":
-            request_messages = [{"role": "user", "content": _render_single_user_blob(messages)}]
-
-        # Convert messages to Gemini format
-        gemini_payload = self._convert_openai_to_gemini(request_messages, max_tokens=max_tokens)
-
-        # Tool advertisement sits at the top level of GenerateContentRequest.
-        extra_body = llm_gemini_wire.apply_gemini_tool_config(gemini_payload, extra_body)
-
-        # Merge generation options into generationConfig.
-        if extra_body:
-            gen_config: dict[str, Any] = gemini_payload.setdefault("generationConfig", {})
-            
-            # Map standard OpenAI-compatible thinking configs to Gemini native thinkingConfig
-            chat_kwargs = extra_body.get("chat_template_kwargs")
-            if isinstance(chat_kwargs, dict) and chat_kwargs.get("enable_thinking") is False:
-                gen_config["thinkingConfig"] = {"thinkingBudget": 0}
-            
-            thinking_opt = extra_body.get("thinking")
-            if isinstance(thinking_opt, dict):
-                budget = thinking_opt.get("budget_tokens")
-                if budget is not None:
-                    gen_config["thinkingConfig"] = {"thinkingBudget": budget}
-
-            incompatible_keys = {"chat_template_kwargs", "thinking", "id_slot", "cache_prompt"}
-            for k, v in extra_body.items():
-                if k == "temperature":
-                    gen_config["temperature"] = v
-                elif k == "top_p":
-                    gen_config["topP"] = v
-                elif k in {"max_tokens", "max_completion_tokens"}:
-                    gen_config["maxOutputTokens"] = v
-                elif k not in incompatible_keys:
-                    gen_config[k] = v
+        spec = llm_gemini_wire.prepare_gemini_request(
+            _prepare_request_messages(messages, settings),
+            base_url=settings.llm_base_url,
+            model=settings.llm_model,
+            max_tokens=max_tokens,
+            extra_body=extra_body,
+            stream=settings.llm_stream_mode == "enabled",
+        )
         headers = {**_request_headers(settings), "Content-Type": "application/json"}
-        if api_key and api_key != "not-needed":
-            headers["x-goog-api-key"] = api_key
+        if settings.llm_api_key and settings.llm_api_key != "not-needed":
+            headers["x-goog-api-key"] = settings.llm_api_key
+        req = request.Request(spec.url, data=spec.body, headers=headers, method="POST")
         started = time.monotonic()
-        if settings.llm_stream_mode == "enabled":
-            url = f"{base_url}/v1beta/models/{model}:streamGenerateContent?alt=sse"
-            req = request.Request(url, data=json.dumps(gemini_payload).encode("utf-8"), headers=headers, method="POST")
-            if on_stream_open:
-                on_stream_open(lambda: None)  # no-op cancel since urlopen is synchronous
-            try:
-                with urlopen_request(req) as resp:
-                    stream_content_parts: list[str] = []
-                    stream_reasoning_parts: list[str] = []
-                    stream_tool_calls: list[dict[str, Any]] = []
-                    final_usage: dict[str, Any] | None = None
-                    response_model: str | None = None
-                    last_finish_reason: str | None = None
-                    recovery: dict[str, Any] | None = None
-                    pending_content = ""
-                    overrun_detected = False
+        if spec.stream and on_stream_open:
+            on_stream_open(lambda: None)  # no-op cancel since urlopen is synchronous
+        return self._execute_request(
+            req,
+            spec=spec,
+            started=started,
+            on_delta=on_delta,
+            on_reasoning_delta=on_reasoning_delta,
+        )
 
-                    for line_bytes in resp:
-                        line = line_bytes.decode("utf-8").strip()
-                        if not line or not line.startswith("data:"):
-                            continue
-                        data_content = line[5:].strip()
-                        if not data_content:
-                            continue
-                        try:
-                            chunk_data = json.loads(data_content)
-                        except json.JSONDecodeError as exc:
-                            raise PermanentGenerationError(f"Invalid JSON chunk: {data_content}") from exc
-
-                        if "error" in chunk_data:
-                            err = chunk_data["error"]
-                            raise PermanentGenerationError(f"Gemini error: {err.get('message', 'Unknown error')}")
-
-                        response_model = llm_gemini_wire.extract_gemini_model_version(chunk_data, response_model)
-                        candidates = chunk_data.get("candidates", [])
-                        if not candidates:
-                            # Might be a usage-only chunk at the end
-                            if usage := llm_gemini_wire.extract_gemini_usage(chunk_data.get("usageMetadata")):
-                                final_usage = usage
-                            continue
-
-                        candidate = candidates[0]
-                        recovery = self._handle_finish_reason(candidate, stream_content_parts, native_tools_advertised="tools" in gemini_payload, on_delta=on_delta) or recovery
-                        last_finish_reason = candidate.get("finishReason") or last_finish_reason
-
-                        for part in candidate.get("content", {}).get("parts", []):
-                            if "text" in part:
-                                text_delta = part["text"]
-                                pending_content += text_delta
-                                match = _ASSISTANT_USER_TURN_RE.search(pending_content)
-                                if match is not None:
-                                    safe_content = pending_content[: match.start()]
-                                    if safe_content:
-                                        stream_content_parts.append(safe_content)
-                                        if on_delta:
-                                            on_delta(safe_content)
-                                    pending_content = ""
-                                    overrun_detected = True
-                                    break
-                                line_start = pending_content.rfind("\n") + 1
-                                current_line = pending_content[line_start:]
-                                if not current_line or not "## USER".startswith(current_line):
-                                    stream_content_parts.append(pending_content)
-                                    if on_delta:
-                                        on_delta(pending_content)
-                                    pending_content = ""
-                            elif "thought" in part:
-                                reasoning_delta = part["thought"]
-                                stream_reasoning_parts.append(reasoning_delta)
-                                if on_reasoning_delta:
-                                    on_reasoning_delta(reasoning_delta)
-                            elif "functionCall" in part:
-                                stream_tool_calls.append(llm_gemini_wire.extract_gemini_function_call(part, len(stream_tool_calls)))
-
-                        if overrun_detected:
-                            break
-
-                        if usage := llm_gemini_wire.extract_gemini_usage(chunk_data.get("usageMetadata")):
-                            final_usage = usage
-
-                    duration_ms = int((time.monotonic() - started) * 1000)
-                    if pending_content:
-                        stream_content_parts.append(pending_content)
-                        if on_delta:
-                            on_delta(pending_content)
-                    outcome = llm_gemini_wire.resolve_gemini_completion(stream_content_parts, stream_reasoning_parts, stream_tool_calls, overrun_detected=overrun_detected, recovery=recovery)
-                    return self._build_gemini_response(outcome or llm_gemini_wire.format_empty_gemini_completion_detail(last_finish_reason, final_usage, stream=True), model=response_model or model, usage=final_usage, duration_ms=duration_ms)
-            except error.HTTPError as exc:
-                self._handle_http_error(exc)
-            except error.URLError as exc:
-                raise TransientGenerationError(f"Gemini connection error: {exc.reason}") from exc
-            except Exception as exc:
-                if isinstance(exc, GenerationError):
-                    raise exc
-                raise TransientGenerationError(str(exc)) from exc
-        else:
-            # Non-streaming
-            url = f"{base_url}/v1beta/models/{model}:generateContent"
-            req = request.Request(url, data=json.dumps(gemini_payload).encode("utf-8"), headers=headers, method="POST")
-
-            try:
-                with urlopen_request(req) as resp:
-                    resp_data = json.loads(resp.read().decode("utf-8"))
-                duration_ms = int((time.monotonic() - started) * 1000)
-                if "error" in resp_data:
-                    err = resp_data["error"]
-                    raise PermanentGenerationError(f"Gemini error: {err.get('message', 'Unknown error')}")
-                candidates = resp_data.get("candidates", [])
-                if not candidates:
-                    raise PermanentGenerationError("Gemini response has no candidates")
-                candidate = candidates[0]
-                content_parts: list[str] = []
-                recovery = self._handle_finish_reason(candidate, content_parts, native_tools_advertised="tools" in gemini_payload)
-                parts = candidate.get("content", {}).get("parts", [])
-                reasoning_parts: list[str] = []
-                tool_calls: list[dict[str, Any]] = []
-                for part in parts:
-                    if "text" in part:
-                        content_parts.append(part["text"])
-                    elif "thought" in part:
-                        reasoning_parts.append(part["thought"])
-                    elif "functionCall" in part:
-                        tool_calls.append(llm_gemini_wire.extract_gemini_function_call(part, len(tool_calls)))
-                usage = llm_gemini_wire.extract_gemini_usage(resp_data.get("usageMetadata"))
-                outcome = llm_gemini_wire.resolve_gemini_completion(content_parts, reasoning_parts, tool_calls, recovery=recovery)
-                return self._build_gemini_response(outcome or llm_gemini_wire.format_empty_gemini_completion_detail(candidate.get("finishReason"), usage, stream=False), model=llm_gemini_wire.extract_gemini_model_version(resp_data, model), usage=usage, duration_ms=duration_ms)
-            except error.HTTPError as exc:
-                self._handle_http_error(exc)
-            except error.URLError as exc:
-                raise TransientGenerationError(f"Gemini connection error: {exc.reason}") from exc
-            except Exception as exc:
-                if isinstance(exc, GenerationError):
-                    raise exc
-                raise TransientGenerationError(str(exc)) from exc
-
-    _convert_openai_to_gemini = staticmethod(llm_gemini_wire.convert_openai_to_gemini)
-
-    def _handle_finish_reason(self, candidate: dict[str, Any], content_parts: list[str], *, native_tools_advertised: bool, on_delta: Callable[[str], None] | None = None) -> dict[str, Any] | None:
-        if hit := llm_gemini_wire.recover_malformed_function_call_fence(candidate, native_tools_advertised=native_tools_advertised):
-            recovered, provenance = hit
-            content_parts.append(recovered)
-            if on_delta:
-                on_delta(recovered)
-            return provenance
-        if failure := llm_gemini_wire.classify_gemini_finish_error(candidate):
-            is_transient, detail = failure
-            raise (TransientGenerationError if is_transient else PermanentGenerationError)(detail)
-        return None
-
-    def _build_gemini_response(self, outcome: llm_gemini_wire.GeminiCompletionOutcome | str, *, model: str | None, usage: dict[str, Any] | None, duration_ms: int) -> BackendResponse:
-        if isinstance(outcome, str):
-            raise TransientGenerationError(outcome)
-        return BackendResponse(content=outcome.content, reasoning_content=outcome.reasoning_content, model=model, usage=usage, duration_ms=duration_ms, tool_calls=outcome.tool_calls, content_origin=outcome.content_origin, recovery=outcome.recovery)
-
-    def _handle_http_error(self, exc: error.HTTPError) -> NoReturn:
+    def _execute_request(
+        self,
+        req: request.Request,
+        *,
+        spec: llm_gemini_wire.GeminiRequestSpec,
+        started: float,
+        on_delta: Callable[[str], None] | None,
+        on_reasoning_delta: Callable[[str], None] | None,
+    ) -> BackendResponse:
         try:
-            body = exc.read().decode("utf-8")
-            err_data = json.loads(body)
-            msg = err_data.get("error", {}).get("message", exc.reason)
-        except Exception:
-            msg = exc.reason
+            with urlopen_request(req) as resp:
+                state = self._read_response(resp, spec=spec, on_delta=on_delta, on_reasoning_delta=on_reasoning_delta)
+        except error.HTTPError as exc:
+            wire_err = llm_gemini_wire.parse_gemini_http_error(exc)
+            raise self._map_wire_error(wire_err) from exc
+        except error.URLError as exc:
+            raise TransientGenerationError(f"Gemini connection error: {exc.reason}") from exc
+        except llm_gemini_wire.GeminiWireError as exc:
+            raise self._map_wire_error(exc) from exc
+        except GenerationError:
+            raise
+        except Exception as exc:
+            raise TransientGenerationError(str(exc)) from exc
 
-        if exc.code in {400, 401, 403, 404, 422}:
-            raise PermanentGenerationError(f"Gemini API error status {exc.code}: {msg}")
-        raise TransientGenerationError(f"Gemini API transient error status {exc.code}: {msg}")
+        outcome = llm_gemini_wire.resolve_gemini_completion(
+            state.content_parts,
+            state.reasoning_parts,
+            state.tool_calls,
+            overrun_detected=state.overrun_detected,
+            recovery=state.recovery,
+        )
+        if outcome is None:
+            detail = llm_gemini_wire.format_empty_gemini_completion_detail(
+                state.finish_reason, state.usage, stream=spec.stream
+            )
+            raise TransientGenerationError(detail)
+        return BackendResponse(
+            content=outcome.content,
+            reasoning_content=outcome.reasoning_content,
+            model=state.model or spec.model,
+            usage=state.usage,
+            duration_ms=int((time.monotonic() - started) * 1000),
+            tool_calls=outcome.tool_calls,
+            content_origin=outcome.content_origin,
+            recovery=outcome.recovery,
+        )
+
+    def _read_response(
+        self,
+        resp: Any,
+        *,
+        spec: llm_gemini_wire.GeminiRequestSpec,
+        on_delta: Callable[[str], None] | None,
+        on_reasoning_delta: Callable[[str], None] | None,
+    ) -> llm_gemini_wire.GeminiResponseState:
+        state = llm_gemini_wire.GeminiResponseState()
+        if not spec.stream:
+            llm_gemini_wire.apply_gemini_payload(
+                json.loads(resp.read().decode("utf-8")),
+                state,
+                spec=spec,
+                callbacks=llm_gemini_wire.GeminiCallbacks(),
+            )
+            return state
+
+        callbacks = llm_gemini_wire.GeminiCallbacks(on_delta=on_delta, on_reasoning_delta=on_reasoning_delta)
+        for data_content in llm_gemini_wire.iter_gemini_sse_data(resp):
+            try:
+                chunk_data = json.loads(data_content)
+            except json.JSONDecodeError as exc:
+                raise PermanentGenerationError(f"Invalid JSON chunk: {data_content}") from exc
+            llm_gemini_wire.apply_gemini_payload(
+                chunk_data,
+                state,
+                spec=spec,
+                callbacks=callbacks,
+                on_stream_text=lambda s, text: _buffer_stream_text_delta(s, text, on_delta),
+            )
+            if state.overrun_detected:
+                break
+        _flush_pending_content(state, on_delta)
+        return state
+
+    @staticmethod
+    def _map_wire_error(exc: llm_gemini_wire.GeminiWireError) -> GenerationError:
+        return (TransientGenerationError if exc.transient else PermanentGenerationError)(str(exc))
 
 
 _DRIVER_REGISTRY: dict[str, type[LLMDriver]] = {

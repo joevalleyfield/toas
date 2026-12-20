@@ -4,12 +4,20 @@ from __future__ import annotations
 import json
 import re
 import time
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
 from typing import Any
 
 _NORMAL_FINISH_REASONS = frozenset({"STOP", "MAX_TOKENS"})
 _TRANSIENT_FINISH_REASONS = frozenset({"MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL"})
 _ACTION_FENCE_VERBS = frozenset({"exec", "write", "replace"})
+_GEN_CONFIG_KEY_MAP: dict[str, str] = {
+    "temperature": "temperature",
+    "top_p": "topP",
+    "max_tokens": "maxOutputTokens",
+    "max_completion_tokens": "maxOutputTokens",
+}
+_IGNORED_EXTRA_BODY_KEYS = frozenset({"chat_template_kwargs", "thinking", "id_slot", "cache_prompt"})
 _RECOVERABLE_ACTION_FENCE_RE = re.compile(
     r"(?<!`)(`{3,})([A-Za-z0-9_.-]+(?:[ \t]+[^\r\n`]+)+)\r?\n(.*?)\r?\n\1(?=[ \t]*(?:\r?\n|$))",
     re.DOTALL,
@@ -54,6 +62,16 @@ def classify_gemini_finish_error(candidate: dict[str, Any]) -> tuple[bool, str] 
     return finish_reason in _TRANSIENT_FINISH_REASONS, detail
 
 
+def normalize_gemini_base_url(raw_base_url: str) -> str:
+    base_url = raw_base_url.rstrip("/")
+    if base_url == "http://localhost:8080/v1" or not base_url:
+        return "https://generativelanguage.googleapis.com"
+    for suffix in ("/v1", "/v1beta"):
+        if base_url.endswith(suffix):
+            return base_url.removesuffix(suffix)
+    return base_url
+
+
 def apply_gemini_tool_config(payload: dict[str, Any], extra_body: dict[str, Any] | None) -> dict[str, Any] | None:
     if extra_body:
         payload.update({key: extra_body[key] for key in ("tools", "toolConfig") if key in extra_body})
@@ -61,6 +79,177 @@ def apply_gemini_tool_config(payload: dict[str, Any], extra_body: dict[str, Any]
     if "tools" not in payload and "toolConfig" not in payload:
         payload["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
     return extra_body
+
+
+def apply_gemini_generation_config(payload: dict[str, Any], extra_body: dict[str, Any] | None) -> None:
+    if not extra_body:
+        return
+    gen_config: dict[str, Any] = payload.setdefault("generationConfig", {})
+    chat_kwargs = extra_body.get("chat_template_kwargs")
+    if isinstance(chat_kwargs, dict) and chat_kwargs.get("enable_thinking") is False:
+        gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+    thinking_opt = extra_body.get("thinking")
+    if isinstance(thinking_opt, dict) and (budget := thinking_opt.get("budget_tokens")) is not None:
+        gen_config["thinkingConfig"] = {"thinkingBudget": budget}
+    for key, value in extra_body.items():
+        if mapped := _GEN_CONFIG_KEY_MAP.get(key):
+            gen_config[mapped] = value
+        elif key not in _IGNORED_EXTRA_BODY_KEYS:
+            gen_config[key] = value
+
+
+class GeminiWireError(RuntimeError):
+    def __init__(self, message: str, *, transient: bool) -> None:
+        super().__init__(message)
+        self.transient = transient
+
+
+@dataclass(frozen=True)
+class GeminiRequestSpec:
+    url: str
+    body: bytes
+    model: str
+    stream: bool
+    native_tools_advertised: bool
+
+
+@dataclass(frozen=True)
+class GeminiCallbacks:
+    on_delta: Callable[[str], None] | None = None
+    on_reasoning_delta: Callable[[str], None] | None = None
+
+
+@dataclass
+class GeminiResponseState:
+    content_parts: list[str] = field(default_factory=list)
+    reasoning_parts: list[str] = field(default_factory=list)
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    usage: dict[str, Any] | None = None
+    model: str | None = None
+    finish_reason: str | None = None
+    recovery: dict[str, Any] | None = None
+    pending_content: str = ""
+    overrun_detected: bool = False
+
+
+def prepare_gemini_request(
+    messages: list[dict],
+    *,
+    base_url: str,
+    model: str,
+    max_tokens: int | None = None,
+    extra_body: dict[str, Any] | None = None,
+    stream: bool = False,
+) -> GeminiRequestSpec:
+    clean_base = normalize_gemini_base_url(base_url)
+    payload = convert_openai_to_gemini(messages, max_tokens=max_tokens)
+    remaining_extra = apply_gemini_tool_config(payload, extra_body)
+    apply_gemini_generation_config(payload, remaining_extra)
+    action = "streamGenerateContent?alt=sse" if stream else "generateContent"
+    return GeminiRequestSpec(
+        url=f"{clean_base}/v1beta/models/{model}:{action}",
+        body=json.dumps(payload).encode("utf-8"),
+        model=model,
+        stream=stream,
+        native_tools_advertised="tools" in payload,
+    )
+
+
+def iter_gemini_sse_data(lines: Iterable[bytes]) -> Iterator[str]:
+    for line_bytes in lines:
+        line = line_bytes.decode("utf-8").strip()
+        if line.startswith("data:"):
+            if data_content := line[5:].strip():
+                yield data_content
+
+
+def parse_gemini_http_error(exc: Any) -> GeminiWireError:
+    try:
+        err_data = json.loads(exc.read().decode("utf-8"))
+        msg = err_data.get("error", {}).get("message", exc.reason)
+    except Exception:
+        msg = exc.reason
+    if exc.code in {400, 401, 403, 404, 422}:
+        return GeminiWireError(f"Gemini API error status {exc.code}: {msg}", transient=False)
+    return GeminiWireError(f"Gemini API transient error status {exc.code}: {msg}", transient=True)
+
+
+def _handle_gemini_finish_reason(
+    candidate: dict[str, Any],
+    state: GeminiResponseState,
+    *,
+    native_tools_advertised: bool,
+    on_delta: Callable[[str], None] | None,
+) -> None:
+    if hit := recover_malformed_function_call_fence(candidate, native_tools_advertised=native_tools_advertised):
+        recovered, provenance = hit
+        state.content_parts.append(recovered)
+        if on_delta:
+            on_delta(recovered)
+        state.recovery = provenance
+        return
+    if failure := classify_gemini_finish_error(candidate):
+        is_transient, detail = failure
+        raise GeminiWireError(detail, transient=is_transient)
+
+
+def _collect_candidate_parts(
+    candidate: dict[str, Any],
+    state: GeminiResponseState,
+    *,
+    callbacks: GeminiCallbacks,
+    on_stream_text: Callable[[GeminiResponseState, str], bool] | None,
+) -> None:
+    for part in candidate.get("content", {}).get("parts", []):
+        if "text" in part:
+            text = part["text"]
+            if on_stream_text is not None:
+                if on_stream_text(state, text):
+                    break
+            else:
+                state.content_parts.append(text)
+        elif "thought" in part:
+            reasoning = part["thought"]
+            state.reasoning_parts.append(reasoning)
+            if callbacks.on_reasoning_delta is not None:
+                callbacks.on_reasoning_delta(reasoning)
+        elif "functionCall" in part:
+            state.tool_calls.append(extract_gemini_function_call(part, len(state.tool_calls)))
+
+
+def apply_gemini_payload(
+    payload: dict[str, Any],
+    state: GeminiResponseState,
+    *,
+    spec: GeminiRequestSpec,
+    callbacks: GeminiCallbacks,
+    on_stream_text: Callable[[GeminiResponseState, str], bool] | None = None,
+) -> None:
+    if "error" in payload:
+        err = payload["error"]
+        raise GeminiWireError(f"Gemini error: {err.get('message', 'Unknown error')}", transient=False)
+
+    state.model = extract_gemini_model_version(payload, state.model)
+    candidates = payload.get("candidates", [])
+    if not candidates:
+        if not spec.stream:
+            raise GeminiWireError("Gemini response has no candidates", transient=False)
+        if usage := extract_gemini_usage(payload.get("usageMetadata")):
+            state.usage = usage
+        return
+
+    candidate = candidates[0]
+    _handle_gemini_finish_reason(
+        candidate,
+        state,
+        native_tools_advertised=spec.native_tools_advertised,
+        on_delta=callbacks.on_delta,
+    )
+    state.finish_reason = candidate.get("finishReason") or state.finish_reason
+    _collect_candidate_parts(candidate, state, callbacks=callbacks, on_stream_text=on_stream_text)
+    if not state.overrun_detected:
+        if usage := extract_gemini_usage(payload.get("usageMetadata")):
+            state.usage = usage
 
 
 @dataclass(frozen=True)
