@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=77", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "toas"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Transcript-Oriented Agent System"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -33,6 +33,8 @@ toas = ["py.typed", "assets/**/*.yaml", "assets/**/*.toml", "assets/**/*.txt", "
 "share/toas/vim/plugin" = ["vim/plugin/toas.vim"]
 "share/toas/vim/syntax" = ["vim/syntax/*.vim"]
 "share/toas/vim/after/syntax" = ["vim/after/syntax/*.vim"]
+
+[tool.setuptools_scm]
 
 [dependency-groups]
 dev = [
