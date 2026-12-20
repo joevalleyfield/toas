@@ -5,7 +5,6 @@ import pytest
 
 from toas.tools_cluster.rendering import (
     SpillRequest,
-    _infer_shell_file_output_path,
     _make_relative,
     _parse_search_match,
     _shell_source_text,
@@ -279,15 +278,15 @@ def test_shape_result_content_read_and_search_success():
     )
     numbered_block_id = stable_import_block_id(
         kind="file",
-        path="a.txt:2-3",
+        path="a.txt",
         source="workspace",
-        line_start=None,
-        line_end=None,
+        line_start=2,
+        line_end=3,
         content="   2: beta\n   3: gamma\n",
     )
     assert numbered == (
-        "[OK] read_file: a.txt\n"
-        f"```text toas-output kind=file source=workspace potency=inert path=a.txt:2-3 block_id={numbered_block_id}\n"
+        "[OK] read_file: a.txt:2-3\n"
+        f"```text toas-output kind=file source=workspace potency=inert path=a.txt line_start=2 line_end=3 block_id={numbered_block_id}\n"
         "   2: beta\n"
         "   3: gamma\n"
         "```"
@@ -304,15 +303,15 @@ def test_shape_result_content_read_and_search_success():
     )
     ranged_block_id = stable_import_block_id(
         kind="file",
-        path="a.txt:2-3",
+        path="a.txt",
         source="workspace",
-        line_start=None,
-        line_end=None,
+        line_start=2,
+        line_end=3,
         content="beta\ngamma\n",
     )
     assert ranged == (
-        "[OK] read_file: a.txt\n"
-        f"```text toas-output kind=file source=workspace potency=inert path=a.txt:2-3 block_id={ranged_block_id}\n"
+        "[OK] read_file: a.txt:2-3\n"
+        f"```text toas-output kind=file source=workspace potency=inert path=a.txt line_start=2 line_end=3 block_id={ranged_block_id}\n"
         "beta\ngamma\n"
         "```"
     )
@@ -321,7 +320,7 @@ def test_shape_result_content_read_and_search_success():
         "tool_name": "read_file", "ok": True, "summary": "a.py:2-3",
         "path": "a.py", "content": "beta\ngamma\n",
     })
-    assert '```python toas-output kind=file source=workspace potency=inert path=a.py:2-3' in python_range
+    assert '```python toas-output kind=file source=workspace potency=inert path=a.py line_start=2 line_end=3' in python_range
 
     search_with_content = shape_result_content(
         {
@@ -440,15 +439,15 @@ def test_shape_result_content_shell_sed_stdout_uses_import_block_from_shell_comm
         kind="file",
         path="src/toas/step.py",
         source="sed -n 1,2p src/toas/step.py",
-        line_start=None,
-        line_end=None,
+        line_start=1,
+        line_end=2,
         content=content,
     )
 
     assert rendered == (
         "[OK] shell: exit=0\n"
         "stdout:\n"
-        f"```python toas-output kind=file source=\"sed -n 1,2p src/toas/step.py\" potency=inert path=src/toas/step.py block_id={block_id}\n"
+        f"```python toas-output kind=file source=\"sed -n 1,2p src/toas/step.py\" potency=inert path=src/toas/step.py line_start=1 line_end=2 block_id={block_id}\n"
         "line1\n"
         "line2\n"
         "```"
@@ -497,12 +496,65 @@ def test_shape_result_content_shell_head_without_path_fenced():
     )
 
 
-def test_shell_stdout_import_block_edge_cases():
+def test_shell_stdout_import_block_edge_cases(tmp_path, monkeypatch):
     assert render_shell_stdout_import_block({"ok": False, "stdout": "x", "argv": ["cat", "x.py"]}) is None
     assert render_shell_stdout_import_block({"ok": True, "stdout": "", "argv": ["cat", "x.py"]}) is None
-    assert _infer_shell_file_output_path(["sh", "-lc", ""]) is None
-    assert _infer_shell_file_output_path(["sh", "-lc", "cat 'unterminated"]) is None
+    assert render_shell_stdout_import_block({"ok": True, "stdout": "x", "argv": ["sh", "-lc", ""]}) is None
+    assert render_shell_stdout_import_block({"ok": True, "stdout": "x", "argv": ["sh", "-lc", "cat 'unterminated"]}) is None
     assert _shell_source_text(123) == "shell"
+
+    monkeypatch.chdir(tmp_path)
+    sub = tmp_path / "src"
+    sub.mkdir()
+    head_block = render_shell_stdout_import_block(
+        {"ok": True, "stdout": "a = 1\nb = 2\n", "argv": ["head", "-n", "2", "app.py"], "cwd": str(sub)}
+    )
+    assert head_block is not None
+    assert '```python toas-output kind=file source="head -n 2 app.py" potency=inert path=src/app.py line_start=1 line_end=2 block_id=ib_' in head_block
+
+    abs_cat = render_shell_stdout_import_block(
+        {"ok": True, "stdout": "x = 1\n", "argv": ["cat", str(sub / "app.py")]}
+    )
+    assert abs_cat is not None
+    assert f'```python toas-output kind=file source="cat {sub / "app.py"}" potency=inert path=src/app.py block_id=ib_' in abs_cat
+
+
+def test_read_file_normalizes_abs_workspace_path_and_preserves_external_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    inside = tmp_path / "pkg" / "search.py"
+    inside.parent.mkdir()
+    inside.write_text("".join(f"line_{i} = {i}\n" for i in range(1, 150)), encoding="utf-8")
+
+    from toas.tools_cluster.basic_ops import run_read_file
+
+    ranged_abs = run_read_file({"path": str(inside), "start_line": 41, "end_line": 50}, workspace_path_fn=Path)
+    rendered_abs = render_read_file_success(ranged_abs, status="OK", tool_name="read_file", scratch_dir=tmp_path / ".toas" / "scratch")
+    assert rendered_abs.startswith("[OK] read_file: pkg/search.py:41-50\n```python toas-output kind=file source=workspace potency=inert path=pkg/search.py line_start=41 line_end=50 block_id=ib_")
+
+    # Spilled ranged read_file preserves language and shows scratch preview lines=... of ... mode=...
+    spilled_res = run_read_file({"path": str(inside), "start_line": 1, "end_line": 120, "threshold_lines": 50}, workspace_path_fn=Path)
+    rendered_spilled = render_read_file_success(spilled_res, status="OK", tool_name="read_file", scratch_dir=tmp_path / ".toas" / "scratch")
+    assert rendered_spilled.startswith("[OK] read_file: pkg/search.py:1-120\nOutput exceeded threshold (")
+    assert '```python toas-output kind=file block_id=ib_' in rendered_spilled
+    assert 'path=".toas/scratch/ib_' in rendered_spilled
+    assert "lines=1..40 of 120 mode=head" in rendered_spilled
+
+    # Legacy summary-only dict with non-matching prefix and external path
+    legacy_rendered = render_read_file_success(
+        {"tool_name": "read_file", "ok": True, "path": "/outside/note.py", "summary": "custom:2-3", "content": "x = 2\nx = 3\n"},
+        status="OK",
+        tool_name="read_file",
+        allow_spill=False,
+    )
+    assert legacy_rendered.startswith("[OK] read_file: custom:2-3\n```python toas-output kind=file source=workspace potency=inert path=/outside/note.py line_start=2 line_end=3 block_id=ib_")
+
+    no_range_summary = render_read_file_success(
+        {"tool_name": "read_file", "ok": True, "path": "~/.agents/skills/demo.md", "summary": "read skill", "content": "# hi\n"},
+        status="OK",
+        tool_name="read_file",
+        allow_spill=False,
+    )
+    assert no_range_summary.startswith('[OK] read_file: read skill\n```markdown toas-output kind=file source=workspace potency=inert path="~/.agents/skills/demo.md" block_id=ib_')
 
 
 def test_shape_result_content_get_structure_and_replace_range_success():
@@ -1409,7 +1461,7 @@ def test_render_read_file_intentional_bounded_spill_policy(tmp_path):
     )
     assert "Output exceeded threshold" not in rendered_bounded_100
     assert "line_100" in rendered_bounded_100
-    assert "path=big.txt:1-100" in rendered_bounded_100
+    assert "path=big.txt line_start=1 line_end=100" in rendered_bounded_100
 
     # 3. Intentional bounded read of 600 lines (> 500 lines): spills!
     bounded_result_600 = {
@@ -1440,8 +1492,8 @@ def test_render_read_file_intentional_bounded_spill_policy(tmp_path):
     rendered_empty = render_read_file_success(
         soft_bounded_empty, status="OK", tool_name="read_file", scratch_dir=scratch_dir
     )
-    assert "[OK] read_file: small.txt" in rendered_empty
-    assert 'path="small.txt:50-60 (0 lines; file has 47 lines)"' in rendered_empty
+    assert "[OK] read_file: small.txt:50-60 (0 lines; file has 47 lines)" in rendered_empty
+    assert "path=small.txt line_start=50 line_end=60" in rendered_empty
 
 
 def test_render_fenced_output_scratch_addressability_and_safety_brake(tmp_path):

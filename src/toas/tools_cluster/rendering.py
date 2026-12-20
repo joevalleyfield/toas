@@ -15,8 +15,14 @@ from uuid import uuid4
 from ..config import SpillPolicy
 from ..runtime.action_plan import normalize_warnings
 from ..shell_grants import compound_shell_command_count
-from .output_sections import SectionRenderOptions, render_sectioned_output
-from .search_paths import search_render_base
+from .output_readers import parse_reader_command, resolve_reader_line_bounds
+from .output_sections import (
+    SectionRenderOptions,
+    render_sectioned_output,
+    workspace_root_from_result,
+)
+from .registry import SCRIPT_WORKSPACE_ROOT
+from .search_paths import normalize_workspace_path, resolve_read_file_display, search_render_base
 from .spill_ops import extract_spill_preview
 
 _SINGLE_TURN_EPHEMERAL: ContextVar[bool] = ContextVar("toas_single_turn_ephemeral", default=False)
@@ -26,7 +32,6 @@ _SPILL_TOOL_NAME: ContextVar[str | None] = ContextVar("toas_spill_tool_name", de
 _RESULT_SPILL: ContextVar["SpillRequest | None"] = ContextVar("toas_result_spill", default=None)
 _LIMITS_SEEN: ContextVar[list[tuple[bool, "ResolvedSpill"]] | None] = ContextVar("toas_limits_seen", default=None)
 _SPILL_RESULTS: ContextVar[dict[int, tuple[dict, dict]] | None] = ContextVar("toas_spill_results", default=None)
-_LINE_RANGE_SUFFIX = re.compile(r":[0-9]+-[0-9]+(?: \(0 lines; file has [0-9]+ lines\))?\Z")
 
 
 @contextmanager
@@ -163,7 +168,7 @@ def _render_shell_stream(result: dict, *, stream: str, tool_name: str, spill: "S
         )
         if (sectioned := render_sectioned_output(content, options=options)) is not None:
             return sectioned
-    if stream == "stdout" and result.get("streams") != "combined" and (import_block := render_shell_stdout_import_block(result)) is not None:
+    if stream == "stdout" and result.get("streams") != "combined" and (import_block := render_shell_stdout_import_block(result, spill=spill)) is not None:
         return import_block
     return renderer(content=content)
 
@@ -210,24 +215,23 @@ def render_read_file_success(
     allow_spill: bool = True,
     scratch_dir: Path | None = None,
 ) -> str:
-    path = str(result["path"])
-    content = str(result.get("display_content", result["content"]))
-    is_scratch = Path(path).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
+    clean_path, summary, line_start, line_end = resolve_read_file_display(result, workspace_root=SCRIPT_WORKSPACE_ROOT.get())
+    is_scratch = Path(str(result["path"])).resolve().is_relative_to((scratch_dir or default_scratch_dir()).resolve())
     spill = SpillRequest.from_result(result, bounded=is_scratch)
     with _limits_report() as seen:
         block = render_import_block(
-            content=content,
-            path=str(result.get("summary") or path),
+            content=str(result.get("display_content", result["content"])),
+            path=clean_path,
             source="workspace",
-            language=infer_fence_language(path),
-            line_start=result.get("line_start"),
-            line_end=result.get("line_end"),
+            language=infer_fence_language(clean_path),
+            line_start=line_start,
+            line_end=line_end,
             allow_spill=allow_spill,
             scratch_dir=scratch_dir,
             spill=spill,
         )
     note = _limits_line(seen)
-    return f"[{status}] {tool_name}: {path}\n" + (f"{note}\n" if note else "") + block
+    return f"[{status}] {tool_name}: {summary}\n" + (f"{note}\n" if note else "") + block
 
 
 def infer_fence_language(path: str | None) -> str:
@@ -448,11 +452,7 @@ def spill_inert_block(  # noqa: PLR0913
     remaining_lines = preview_res.omitted_lines
 
     banner = f"Output exceeded threshold ({size_str}, {total_lines} lines). {settings.describe()}."
-    fence = _sized_backtick_fence(preview_body)
     info_parts = [
-        language,
-        "toas-output",
-        f"kind={kind}",
         f"block_id={effective_block_id}",
         f'path="{scratch_rel_path}"',
         preview_res.range_summary,
@@ -470,8 +470,8 @@ def spill_inert_block(  # noqa: PLR0913
         trailer_head = f"Truncated by byte size ({size_str}); full output in:"
     trailer = f"{trailer_head}\n{scratch_rel_path}"
 
-    spilled_text = f"{banner}\n\n{fence}{' '.join(info_parts)}\n{preview_body}{fence}\n{trailer}"
-    return spilled_text, scratch_rel_path, effective_block_id
+    fenced = _format_fenced_block(language=language, kind=kind, attrs=info_parts, body=preview_body)
+    return f"{banner}\n\n{fenced}\n{trailer}", scratch_rel_path, effective_block_id
 
 
 def render_fenced_output(  # noqa: PLR0913
@@ -549,27 +549,19 @@ def render_fenced_output(  # noqa: PLR0913
             if not content.endswith("\n") and lines:
                 content += "\n"
 
-    fence = _sized_backtick_fence(content)
-
-    info_parts = [
-        language,
-        "toas-output",
-        f"kind={kind}",
-        f"source={_format_fence_attr(source)}",
-        f"potency={potency}",
-    ]
+    attrs = [f"source={_format_fence_attr(source)}", f"potency={potency}"]
     if path:
-        info_parts.append(f"path={_format_fence_attr(path)}")
+        attrs.append(f"path={_format_fence_attr(path)}")
     if line_start is not None:
-        info_parts.append(f"line_start={line_start}")
+        attrs.append(f"line_start={line_start}")
     if line_end is not None:
-        info_parts.append(f"line_end={line_end}")
+        attrs.append(f"line_end={line_end}")
     if block_id:
-        info_parts.append(f"block_id={_format_fence_attr(block_id)}")
+        attrs.append(f"block_id={_format_fence_attr(block_id)}")
     if status:
-        info_parts.append(f"status={status}")
+        attrs.append(f"status={status}")
     body = content if content.endswith("\n") else f"{content}\n"
-    return f"{fence}{' '.join(info_parts)}\n{body}{fence}"
+    return _format_fenced_block(language=language, kind=kind, attrs=attrs, body=body)
 
 
 def render_import_block(  # noqa: PLR0913
@@ -590,7 +582,7 @@ def render_import_block(  # noqa: PLR0913
 ) -> str:
     content = content.replace("\r\n", "\n").replace("\r", "\n")
     effective_source = source or "workspace"
-    is_bounded = line_start is not None or line_end is not None or (isinstance(path, str) and _LINE_RANGE_SUFFIX.search(path) is not None)
+    is_bounded = line_start is not None or line_end is not None
     spill = replace(spill or SpillRequest(), bounded=is_bounded or bool(spill and spill.bounded))
     return render_fenced_output(
         content=content,
@@ -617,20 +609,36 @@ def render_import_block(  # noqa: PLR0913
     )
 
 
-def render_shell_stdout_import_block(result: dict) -> str | None:
+def render_shell_stdout_import_block(result: dict, *, spill: SpillRequest | None = None) -> str | None:
     if not result.get("ok"):
         return None
     stdout = result.get("stdout")
     if not isinstance(stdout, str) or not stdout:
         return None
-    path = _infer_shell_file_output_path(result.get("argv"))
-    if path is None:
+    argv = result.get("argv")
+    if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
         return None
+    command = _shell_command_parts(argv)
+    reader = parse_reader_command(command) if command else None
+    if reader is None:
+        return None
+    workspace_root = workspace_root_from_result(result) or SCRIPT_WORKSPACE_ROOT.get()
+    clean_path = normalize_workspace_path(reader.path, cwd=result.get("cwd"), workspace_root=workspace_root)
+    line_start, line_end = resolve_reader_line_bounds(reader, stdout)
     return render_import_block(
         content=stdout,
-        path=path,
-        source=_shell_source_text(result.get("argv")),
+        path=clean_path,
+        source=_shell_source_text(argv),
+        line_start=line_start,
+        line_end=line_end,
+        spill=replace(spill or SpillRequest(), bounded=reader.bounded or bool(spill and spill.bounded)),
     )
+
+
+def _format_fenced_block(*, language: str, kind: str, attrs: list[str], body: str) -> str:
+    fence = _sized_backtick_fence(body)
+    header = " ".join([language, "toas-output", f"kind={kind}", *attrs])
+    return f"{fence}{header}\n{body}{fence}"
 
 
 def _sized_backtick_fence(content: str) -> str:
@@ -665,18 +673,6 @@ def stable_import_block_id(
         ]
     )
     return f"ib_{sha256(payload.encode('utf-8')).hexdigest()[:16]}"
-
-
-def _infer_shell_file_output_path(argv: object) -> str | None:
-    if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
-        return None
-    command = _shell_command_parts(argv)
-    if not command:
-        return None
-    from .output_sections import parse_reader_command
-
-    reader = parse_reader_command(command)
-    return reader.path if reader is not None else None
 
 
 def _shell_command_parts(argv: list[str]) -> list[str]:

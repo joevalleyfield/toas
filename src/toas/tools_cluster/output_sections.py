@@ -18,6 +18,7 @@ from .output_readers import (
     split_shell_tokens,
     strip_command_prefix,
 )
+from .search_paths import is_abs_path_text, normalize_workspace_path
 from .xtrace_pipelines import (
     ActivePipeline,
     PipelineSpec,
@@ -63,10 +64,6 @@ def _parse_cd_command(command: str) -> tuple[bool, str | None]:
     return True, operands[0]
 
 
-def _is_abs_path(raw_path: str) -> bool:
-    return raw_path.startswith("/") or (len(raw_path) >= 2 and raw_path[1] == ":")
-
-
 def _relative_to_workspace(raw_path: str, workspace_root: Path | None) -> str | None:
     if workspace_root is None:
         return None
@@ -79,7 +76,7 @@ def _relative_to_workspace(raw_path: str, workspace_root: Path | None) -> str | 
 def _advance_cwd(current_rel: str | None, target: str | None, workspace_root: Path | None) -> str | None:
     if target is None:
         return None
-    if _is_abs_path(target):
+    if is_abs_path_text(target):
         return _relative_to_workspace(target, workspace_root)
     if current_rel is None:
         return None
@@ -88,9 +85,8 @@ def _advance_cwd(current_rel: str | None, target: str | None, workspace_root: Pa
 
 
 def _resolve_reader_path(current_rel: str | None, raw_path: str, workspace_root: Path | None) -> str:
-    if _is_abs_path(raw_path):
-        rel = _relative_to_workspace(raw_path, workspace_root)
-        return rel if rel is not None else PurePosixPath(raw_path).as_posix()
+    if is_abs_path_text(raw_path):
+        return normalize_workspace_path(raw_path, workspace_root=workspace_root)
     if current_rel is None:
         return PurePosixPath(raw_path).as_posix()
     return posixpath.normpath(posixpath.join(current_rel, raw_path))

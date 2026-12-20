@@ -162,15 +162,7 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
     if "line_end" in normalized_args and "end_line" not in normalized_args:
         normalized_args["end_line"] = normalized_args.pop("line_end")
 
-    allowed_args = {
-        "path",
-        "start_line",
-        "end_line",
-        "show_line_numbers",
-        "threshold_lines",
-        "spill_mode",
-        "spill",
-    }
+    allowed_args = {"path", "start_line", "end_line", "show_line_numbers", "threshold_lines", "spill_mode", "spill"}
     unknown_args = sorted(set(normalized_args) - allowed_args)
     if unknown_args:
         raise RuntimeError(
@@ -192,15 +184,10 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
     if not isinstance(show_line_numbers, bool):
         raise RuntimeError("invalid arguments for tool read_file: show_line_numbers must be a bool")
 
-    start_line = normalized_args.get("start_line")
-    end_line = normalized_args.get("end_line")
-    if start_line is not None and not isinstance(start_line, int):
+    start_line, end_line = normalized_args.get("start_line"), normalized_args.get("end_line")
+    if start_line is not None and (not isinstance(start_line, int) or start_line < 1):
         raise RuntimeError("invalid arguments for tool read_file: start_line must be a positive int")
-    if end_line is not None and not isinstance(end_line, int):
-        raise RuntimeError("invalid arguments for tool read_file: end_line must be a positive int")
-    if start_line is not None and start_line < 1:
-        raise RuntimeError("invalid arguments for tool read_file: start_line must be a positive int")
-    if end_line is not None and end_line < 1:
+    if end_line is not None and (not isinstance(end_line, int) or end_line < 1):
         raise RuntimeError("invalid arguments for tool read_file: end_line must be a positive int")
     if start_line is not None and end_line is not None and end_line < start_line:
         raise RuntimeError("invalid arguments for tool read_file: end_line must be >= start_line")
@@ -214,30 +201,25 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
     if "\r" in raw_text:
         raw_text = raw_text.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
     lines = raw_text.splitlines(keepends=True)
-    total_lines = len(lines)
     is_ranged = start_line is not None or end_line is not None
     if not is_ranged:
-        content = "".join(lines)
-        summary = path_arg
+        content, summary = "".join(lines), path_arg
     else:
-        effective_start = 1 if start_line is None else start_line
-        if effective_start > total_lines:
+        start_line = 1 if start_line is None else start_line
+        if start_line > len(lines):
             content = ""
-            if end_line is not None:
-                summary = f"{path_arg}:{effective_start}-{end_line} (0 lines; file has {total_lines} lines)"
-            else:
-                summary = f"{path_arg}:{effective_start} (0 lines; file has {total_lines} lines)"
+            span = f"{start_line}-{end_line}" if end_line is not None else str(start_line)
+            summary = f"{path_arg}:{span} (0 lines; file has {len(lines)} lines)"
         else:
-            effective_end = total_lines if end_line is None else min(end_line, total_lines)
-            content = "".join(lines[effective_start - 1 : effective_end])
-            summary = f"{path_arg}:{effective_start}-{effective_end}"
+            end_line = len(lines) if end_line is None else min(end_line, len(lines))
+            content = "".join(lines[start_line - 1 : end_line])
+            summary = f"{path_arg}:{start_line}-{end_line}"
 
     display_content = content
     if show_line_numbers:
-        display_start = 1 if start_line is None else start_line
         display_content = "".join(
             f"{line_no:>4}: {line}"
-            for line_no, line in enumerate(content.splitlines(keepends=True), start=display_start)
+            for line_no, line in enumerate(content.splitlines(keepends=True), start=start_line or 1)
         )
 
     result: dict[str, Any] = {
@@ -251,6 +233,9 @@ def run_read_file(args: dict, *, workspace_path_fn) -> dict:
     }
     if is_ranged:
         result["bounded"] = True
+        result["line_start"] = start_line
+        if end_line is not None:
+            result["line_end"] = end_line
     if thresh is not None:
         result["threshold_lines"] = thresh
     if mode is not None:

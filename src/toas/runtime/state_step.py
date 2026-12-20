@@ -18,6 +18,7 @@ import yaml
 from ..graph import append_state_step_records, read_log
 from ..graph import state_step_records as _state_step_records
 from ..graph_message_edges import closed_state_episode_ranges, message_channel
+from ..tools_cluster.search_paths import normalize_workspace_path
 from ..transcript import (
     _CODE_FENCE_CLOSE_RE,
     _CODE_FENCE_OPEN_RE,
@@ -1172,7 +1173,7 @@ def _resolve_reference_target(
             content = target_path.read_text(encoding="utf-8")
             return render_import_block(
                 content=content,
-                path=target,
+                path=normalize_workspace_path(target, resolved_path=target_path, workspace_root=workspace_root),
                 kind="file",
                 spill=SpillRequest(threshold_lines=get_active_spill_policy().resolve_profile("bounded").threshold_lines),
                 single_turn_ephemeral=True,
@@ -1214,6 +1215,7 @@ def _resolve_reference_target(
             text = target_path.read_text(encoding="utf-8")
             from ..tools_cluster.rendering import infer_fence_language
 
+            target = normalize_workspace_path(target, resolved_path=target_path, workspace_root=workspace_root)
             language = infer_fence_language(target)
             kind = "file"
 
@@ -1223,24 +1225,14 @@ def _resolve_reference_target(
     lines = text.splitlines(keepends=True)
     effective_start = max(1, start_line)
     effective_end = min(len(lines), end_line)
-    if effective_start <= len(lines) and effective_start <= effective_end:
-        sliced_lines = lines[effective_start - 1 : effective_end]
-    else:
-        sliced_lines = []
+    sliced_lines = lines[effective_start - 1 : effective_end] if effective_start <= len(lines) and effective_start <= effective_end else []
     sliced_content = "".join(sliced_lines)
 
     from ..tools_cluster.rendering import render_import_block
 
-    slice_path = f"{target}:{start_line}-{end_line}"
     return render_import_block(
-        content=sliced_content,
-        path=slice_path,
-        kind=kind,
-        language=language,
-        line_start=start_line,
-        line_end=end_line,
-        source="workspace",
-        single_turn_ephemeral=True,
+        content=sliced_content, path=target, kind=kind, language=language,
+        line_start=start_line, line_end=end_line, source="workspace", single_turn_ephemeral=True,
     )
 
 

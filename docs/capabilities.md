@@ -276,7 +276,7 @@ its own spill bounds. Redirection to files always saves raw captured text,
 including authored headers. These are explicit report boundaries and do not
 represent per-command exit statuses.
 
-Imported file-like payloads project as Markdown code fences with language, `path=...`, and quiet `source=...` metadata when the renderer can identify a single source.
+Imported file-like payloads (`read_file`, `$ cat`/`head`/`tail`/`sed -n` shorthand, `sections=xtrace` readers, and state-step file/slice expansion) project uniformly as `<lang> toas-output kind=file source=<source> potency=inert path=<workspace-relative-path> [line_start=<N> line_end=<M>] block_id=<id>` (with `line_start=`/`line_end=` for source bounds, distinct from spill preview headers which emit `lines=<range> of <total> mode=<mode>` on `.toas/scratch/<id>.txt`).
 
 User-intent shell execution is distinct:
 - explicit tail `$ ...` shorthand executes as user intent

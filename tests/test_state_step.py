@@ -1625,8 +1625,7 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
     # 1. Parens slice ref: (ref: ib_src:2-4)
     ref_parens = "(ref: ib_src:2-4)"
     expanded_parens = expand_inert_blocks(ref_parens, blocks, full_blocks, workspace_root=tmp_path)
-    assert "line_start=2 line_end=4" in expanded_parens
-    assert "path=ib_src:2-4" in expanded_parens
+    assert "path=ib_src line_start=2 line_end=4" in expanded_parens
     assert "line 2\nline 3\nline 4\n" in expanded_parens
     assert "line 1" not in expanded_parens
     assert "line 5" not in expanded_parens
@@ -1634,13 +1633,13 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
     # 2. Prefixed slice ref: ref: ib_src:2-4
     ref_prefix = "ref: ib_src:2-4"
     expanded_prefix = expand_inert_blocks(ref_prefix, blocks, full_blocks, workspace_root=tmp_path)
-    assert "path=ib_src:2-4" in expanded_prefix
+    assert "path=ib_src line_start=2 line_end=4" in expanded_prefix
     assert "line 2\nline 3\nline 4\n" in expanded_prefix
 
     # 3. Direct slice ref: ib_src:2-4
     ref_direct = "ib_src:2-4"
     expanded_direct = expand_inert_blocks(ref_direct, blocks, full_blocks, workspace_root=tmp_path)
-    assert "path=ib_src:2-4" in expanded_direct
+    assert "path=ib_src line_start=2 line_end=4" in expanded_direct
     assert "line 2\nline 3\nline 4\n" in expanded_direct
 
     # 4. File-backed slice: sample.py:2-3
@@ -1649,7 +1648,7 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
 
     ref_file = "(ref: sample.py:2-3)"
     expanded_file = expand_inert_blocks(ref_file, {}, {}, workspace_root=tmp_path)
-    assert "path=sample.py:2-3" in expanded_file
+    assert "path=sample.py line_start=2 line_end=3" in expanded_file
     assert "```python" in expanded_file
     assert "print(2)\nprint(3)\n" in expanded_file
     assert "print(1)" not in expanded_file
@@ -1662,7 +1661,7 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
 
     ref_scratch = "ib_from_scratch:2-3"
     expanded_scratch = expand_inert_blocks(ref_scratch, {}, {}, workspace_root=tmp_path)
-    assert "path=ib_from_scratch:2-3" in expanded_scratch
+    assert "path=ib_from_scratch line_start=2 line_end=3" in expanded_scratch
     assert "beta\ngamma\n" in expanded_scratch
 
     # 6. Fenced block containing slice ref
@@ -1677,7 +1676,7 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
     expanded_out_of_range = expand_inert_blocks(
         ref_out_of_range, blocks, full_blocks, workspace_root=tmp_path
     )
-    assert "path=ib_src:20-30" in expanded_out_of_range
+    assert "path=ib_src line_start=20 line_end=30" in expanded_out_of_range
 
     ref_missing = "missing_file.py:1-5"
     assert expand_inert_blocks(ref_missing, {}, {}, workspace_root=tmp_path) == ref_missing
@@ -1685,6 +1684,38 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
     # File without slice: (ref: sample.py)
     expanded_whole_file = expand_inert_blocks("(ref: sample.py)", {}, {}, workspace_root=tmp_path)
     assert "print(1)" in expanded_whole_file
+
+    # Absolute workspace path normalizes to workspace-relative path=
+    expanded_abs = expand_inert_blocks(f"(ref: {sample_file}:2-3)", {}, {}, workspace_root=tmp_path)
+    assert "```python toas-output kind=file source=workspace potency=inert path=sample.py line_start=2 line_end=3 block_id=" in expanded_abs
+
+    # Ranged kind=file blocks (with line_start/line_end, not spill lines=) condense and expand cleanly,
+    # and legacy block_ids emitted with old path=sample.py:2-3 headers remain resolvable.
+    legacy_header_block = (
+        "```python toas-output kind=file source=workspace potency=inert path=sample.py:2-3 block_id=ib_legacy1234\n"
+        "print(2)\n"
+        "print(3)\n"
+        "```"
+    )
+    ranged_block = (
+        "```python toas-output kind=file source=workspace potency=inert path=sample.py line_start=2 line_end=3 block_id=ib_ranged1234\n"
+        "print(2)\n"
+        "print(3)\n"
+        "```"
+    )
+    spill_preview = (
+        '```python toas-output kind=file block_id=ib_spill1234 path=".toas/scratch/ib_spill1234.txt" lines=1..40 of 140 mode=head\n'
+        "preview\n"
+        "```"
+    )
+    condensed = condense_inert_blocks(f"{ranged_block}\n{spill_preview}")
+    assert "block_id=ib_ranged1234\n(ref: ib_ranged1234)\n```" in condensed
+    assert "lines=1..40 of 140 mode=head\npreview\n```" in condensed
+
+    legacy_by_id = extract_inert_blocks_by_id(f"{legacy_header_block}\n{ranged_block}")
+    reexpanded = expand_inert_blocks(f"{condensed}\n(ref: ib_legacy1234)", legacy_by_id, workspace_root=tmp_path)
+    assert "print(2)\nprint(3)" in reexpanded
+    assert "lines=1..40 of 140 mode=head\npreview\n```" in reexpanded
 
 
 def test_build_state_step_packet_observation_ephemerality_and_bounded_persistence(tmp_path):
@@ -1723,9 +1754,9 @@ def test_build_state_step_packet_observation_ephemerality_and_bounded_persistenc
     # 2. Bounded slice references in state artifacts are expanded into model input
     expanded_state = packet["state"]
     assert "def fn_b():\n    return 42" in expanded_state["artifacts"]["fn_slice"]
-    assert "path=core.py:3-4" in expanded_state["artifacts"]["fn_slice"]
+    assert "path=core.py line_start=3 line_end=4" in expanded_state["artifacts"]["fn_slice"]
     assert "def fn_a():\n    pass" in expanded_state["artifacts"]["dict_ref"]
-    assert "path=core.py:1-2" in expanded_state["artifacts"]["dict_ref"]
+    assert "path=core.py line_start=1 line_end=2" in expanded_state["artifacts"]["dict_ref"]
 
 
 def test_reconcile_state_lineage_and_materialize(tmp_path):
