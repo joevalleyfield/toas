@@ -33,4 +33,4 @@ Build a selective set of practitioner-oriented walkthrough guides under docs/gui
 
 ## Verified continuity walkthrough — 2026-12-20
 
-Fresh CLI processes with local qwen4-35b-a3b produced the handoff, staged and executed the restoration read, previewed the edited successor request, and created a historical alternate by complete handoff ID. The predecessor file and original journal prefix were byte-identical. The guide links from README and explains reviewing duplicate or unavailable restoration reads, and distinguishes the working-transcript preview from recorded-lineage inspection.
+Fresh CLI processes with local qwen4-35b-a3b produced the handoff, staged and executed the restoration read, previewed the edited successor request, and created a historical alternate by complete handoff ID. The predecessor file and original journal prefix were byte-identical. The guide links from README and explains reviewing duplicate or unavailable restoration reads, and distinguishes the working-transcript preview from recorded-lineage inspection. The redirected CLI stdout fix under `261220-cli-user-shell-live-output-adoption` allows complete captured result adoption.

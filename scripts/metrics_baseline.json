@@ -24,7 +24,7 @@
     "src/toas/assets/skills/jj-scratch-workspace/scripts/jj_scratch.py:parse_workspace_index:R1702": 7,
     "src/toas/assets/skills/record-task/scripts/record_task.py:record_task:R0913": 7,
     "src/toas/assets/skills/record-task/scripts/record_task.py:record_task:R0914": 18,
-    "src/toas/cli.py:<module>:C0302": 671,
+    "src/toas/cli.py:<module>:C0302": 670,
     "src/toas/cli.py:_run_graph:R0917": 6,
     "src/toas/cli.py:_run_step:R0913": 15,
     "src/toas/cli.py:_run_step:R0914": 16,

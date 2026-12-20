@@ -5749,3 +5749,50 @@ def test_channel_generation_also_normalizes_xml_fence_misfires(monkeypatch, tmp_
     events = _events_without_message_timestamps(Path(".toas/events.jsonl"))
     assert [e for e in events if e.get("kind") == "llm_call"][0]["payload"]["response"]["content"] == raw_xml
     assert [e for e in events if e.get("role") == "assistant"][0]["content"] == "```bash exec\necho from-channel\n```"
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_run_step_shell_progress_does_not_pollute_redirected_consequence(
+    terminal, monkeypatch, tmp_path, capsys,
+):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
+    path = tmp_path / ".toas/session.md"
+    (tmp_path / "rates.txt").write_text("## TOAS:USER\nrate = 1.2\n", encoding="utf-8")
+    transcript = "## TOAS:USER\n\n$ cat rates.txt\n"
+    path.write_text(transcript, encoding="utf-8")
+
+    cli.run_step(session_path=str(path))
+
+    captured = capsys.readouterr()
+    progress = "## TOAS:USER\nrate = 1.2\n"
+    if terminal:
+        assert captured.out.startswith(progress)
+    else:
+        assert captured.err == ""
+        assert captured.out.startswith("## TOAS:USER\n\n### RESULT")
+    assert captured.out.count("rate = 1.2") == (2 if terminal else 1)
+    assert path.read_text(encoding="utf-8") == transcript
+    events = _events_without_message_timestamps(tmp_path / ".toas/events.jsonl")
+    facts = [event for event in events if event.get("kind") in {"tool_request", "tool_result"}]
+    assert [event["kind"] for event in facts] == ["tool_request", "tool_result"]
+    assert facts[1]["payload"]["stdout"] == progress.rstrip("\n")
+
+
+def test_run_step_retains_typed_tool_progress_emitter(monkeypatch, tmp_path, capsys):
+    from toas.runtime.tool_stream_context import tool_stream_emitter
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    path = tmp_path / ".toas/session.md"
+    (tmp_path / "rates.txt").write_text("rate = 1.2\n", encoding="utf-8")
+    path.write_text("## TOAS:USER\n\n$ cat rates.txt\n", encoding="utf-8")
+    emitted = []
+
+    with tool_stream_emitter(lambda kind, payload: emitted.append((kind, payload))):
+        cli.run_step(session_path=str(path))
+
+    assert "".join(payload["text"] for kind, payload in emitted if kind == "tool_progress") == "rate = 1.2\n"
+    captured = capsys.readouterr()
+    assert captured.out.startswith("## TOAS:USER\n\n### RESULT")
+    assert captured.out.count("rate = 1.2") == 1
+    assert captured.err == ""

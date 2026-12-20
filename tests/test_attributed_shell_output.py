@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -374,7 +375,9 @@ def test_xtrace_reader_and_launcher_edge_cases(tmp_path):
 
 
 
-def test_xtrace_assignment_fidelity_with_live_progress(monkeypatch, capsys):
+@pytest.mark.parametrize("terminal", [False, True])
+def test_xtrace_assignment_fidelity_with_live_progress(terminal, monkeypatch, capsys):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
     monkeypatch.setenv('TOAS_RPC_MODE', 'off')
     monkeypatch.setenv('TOAS_STREAM_STDOUT', '1')
     Path('code.py').write_text('hello\n', encoding='utf-8')
@@ -391,9 +394,13 @@ def test_xtrace_assignment_fidelity_with_live_progress(monkeypatch, capsys):
     assert '[preceding assignment trace] MODE=testing' in captured.out
     assert 'path=code.py' in captured.out
     assert '[preceding assignment trace] A=alone\n$ echo sub=nested' in captured.out
-    assert 'warning' in captured.err
-    assert '$ cat code.py' in captured.err
-    assert '::toas:xtrace:' not in captured.err
+    if terminal:
+        assert 'warning' in captured.err
+        assert '$ cat code.py' in captured.err
+        assert '::toas:xtrace:' not in captured.err
+    else:
+        assert captured.err == ''
+        assert 'warning' in captured.out
     assert '::toas:xtrace:' in Path('.toas/events.jsonl').read_text()
     session = Path('.toas/session.md')
     session.write_text(session.read_text() + '\n' + captured.out + '\n## TOAS:USER\n\n/help\n', encoding='utf-8')

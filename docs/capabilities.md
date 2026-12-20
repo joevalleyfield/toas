@@ -294,6 +294,7 @@ User-intent shell execution is distinct:
 
 Shell-lane unification boundary:
 - live async streaming/watch semantics are shared across user-intent and callable shell execution paths
+- synchronous CLI suppresses live shell progress when stdout is captured or piped, so the complete stdout consequence can be adopted even by editors that merge stderr; interactive terminal and typed streaming retain live progress
 - policy remains intentionally different:
   - callable `shell`/`shell_script` are bounded by grants/workspace validation
   - user-intent `$ ...` remains unbounded by that callable-policy layer

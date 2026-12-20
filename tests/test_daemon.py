@@ -374,3 +374,18 @@ def test_daemon_process_and_backend_delegate_wrappers(monkeypatch, tmp_path):
         {"mode": "managed", "workdir": "/tmp"},
     ]
     assert seen["stale_socket_cleanup"]["run_step_healthcheck_fn"] is daemon._run_step_healthcheck
+
+
+def test_handle_request_step_stdout_excludes_live_shell_progress(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _write_configured_session(tmp_path, "## TOAS:USER\n\n$ cat rates.txt\n")
+    Path("rates.txt").write_text("## TOAS:USER\nrate = 1.2\n", encoding="utf-8")
+
+    response = handle_request({"request_id": "r1", "op": "step", "payload": {}})
+
+    assert response["ok"] is True
+    stdout = response["payload"]["stdout"]
+    assert stdout.startswith("## TOAS:USER\n\n### RESULT")
+    assert stdout.count("rate = 1.2") == 1
+    assert "## TOAS:USER\nrate = 1.2" in stdout
+    assert "rate = 1.2" not in capsys.readouterr().out

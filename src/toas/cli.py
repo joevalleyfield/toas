@@ -28,7 +28,7 @@ from .cli_replay_script import ReplayScriptDeps
 from .cli_replay_script import run_replay_script as run_cli_replay_script
 from .cli_runtime_commands import run_daemon as run_runtime_daemon
 from .cli_session_views import run_graph as _run_graph_impl
-from .cli_streaming import ClosedSetMarkerStreamEscaper, StreamPresenter
+from .cli_streaming import ClosedSetMarkerStreamEscaper, StreamPresenter, cli_tool_progress
 from .config import config_from_discovered_paths, config_from_file  # noqa: F401
 from .graph import (
     read_log,
@@ -184,6 +184,7 @@ def _make_async_deps():
 
 # --- step ---
 
+@cli_tool_progress()
 def _run_step(
     *,
     max_turns: int | None = None,
@@ -227,9 +228,7 @@ def _run_step(
         kwargs["preview_response"] = True
     if offline:
         kwargs["offline"] = True
-    if max_turns is not None and max_turns > 1:
-        return run_operator_step_bounded(**kwargs)
-    return run_operator_step_once(**kwargs)
+    return (run_operator_step_bounded if max_turns is not None and max_turns > 1 else run_operator_step_once)(**kwargs)
 
 
 def run_step(

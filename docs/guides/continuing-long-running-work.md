@@ -119,7 +119,8 @@ toas step --session .toas/session-verify-rate.md > restore.md
 cat restore.md
 ```
 
-The CLI first streamed raw `rate = 1.2` and then emitted the adoptable turn:
+When stdout is redirected, live shell progress is suppressed and the
+captured file contains the adoptable turn:
 
 ````markdown
 ## TOAS:USER
@@ -133,18 +134,13 @@ rate = 1.2
 ```
 ````
 
-Adopt the rendered turn beginning at `## TOAS:USER` after the read. The
-preceding raw terminal progress is already captured in its RESULT. If you
-redirected the whole command output, leave that raw prefix out of the
-transcript. For this known one-line read the following command adopts the
-rendered turn and excludes the raw prefix:
+Adopt the entire captured output after the read:
 
 ```sh
 printf '\n' >> .toas/session-verify-rate.md
-sed -n '/^## TOAS:USER$/,$p' restore.md >> .toas/session-verify-rate.md
+cat restore.md >> .toas/session-verify-rate.md
 ```
 
-For arbitrary command output, inspect the result boundary before inserting.
 Then append a fresh user turn:
 
 ```markdown

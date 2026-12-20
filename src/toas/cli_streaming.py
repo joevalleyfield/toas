@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import sys
+from contextlib import contextmanager
+
 from .llm import PromptProgress
 from .runtime.stream_presentation_edges import (
     THINKING_CLOSE_MARKER as THINKING_CLOSE_RUNTIME_MARKER,
@@ -13,6 +16,20 @@ from .runtime.stream_presentation_edges import (
 from .runtime.stream_presentation_edges import (
     render_prompt_progress_line as render_runtime_prompt_progress_line,
 )
+from .runtime.tool_stream_context import current_tool_stream_emitter, tool_stream_emitter
+
+
+def _discard_tool_stream(_kind: str, _payload: dict) -> None:
+    """Captured CLI output presents the durable result without live tool events."""
+    return None
+
+
+@contextmanager
+def cli_tool_progress():
+    """Present only the consequence when CLI stdout is captured."""
+    emitter = current_tool_stream_emitter() or (None if sys.stdout.isatty() else _discard_tool_stream)
+    with tool_stream_emitter(emitter):
+        yield
 
 
 class ClosedSetMarkerStreamEscaper:
