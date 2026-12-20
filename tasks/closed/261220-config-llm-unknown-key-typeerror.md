@@ -24,3 +24,18 @@ Invalid or unknown config keys under `[llm]` (especially common guesses like `ap
 ## Acceptance
 
 Exercise the actual CLI, preserve existing transcript selection and stdout contracts, and pass the full check.
+
+## Resolution (verified 2026-12-20)
+
+Configuration construction validates top-level `[llm]` keys against the
+policy schema after legacy aliases have been resolved. CLI bootstrap reports
+invalid configuration as a concise failure before dispatch. Real `toas step`
+with `api_key = "sentinel-secret"` exited 1 with empty stdout and a diagnostic
+naming `llm.api_key`, the supported credential references, and the default env
+variable. The diagnostic contained neither the secret nor a traceback. A second
+run with `bogus` named only `llm.bogus` and omitted credential advice.
+
+## Release Note
+
+Unknown `[llm]` configuration keys now produce concise startup diagnostics
+with guidance on credential references instead of a Python traceback.

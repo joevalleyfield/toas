@@ -42,6 +42,17 @@ def _prepare_default_session_path(monkeypatch, tmp_path):
     default.write_text("", encoding="utf-8")
 
 
+@pytest.mark.parametrize("key", ["api_key", "bogus"])
+def test_main_reports_unknown_llm_config_key(monkeypatch, capsys, key):
+    Path(".toas/config.toml").write_text(f'[llm]\n{key} = "secret"\n')
+    monkeypatch.setattr(cli.sys, "argv", ["toas", "step"])
+    with pytest.raises(SystemExit, match=f"invalid configuration: unknown config key: llm.{key}") as failure:
+        cli.main()
+    assert ("TOAS_LLM_API_KEY" in str(failure.value)) == (key == "api_key")
+    assert "secret" not in str(failure.value)
+    assert capsys.readouterr().out == ""
+
+
 def test_run_new_delegates_to_session_files(monkeypatch):
     calls = []
     monkeypatch.setattr(cli.cli_session_files, "run_new", lambda slug, edit=False, lf=False: calls.append(("new", slug, edit, lf)))

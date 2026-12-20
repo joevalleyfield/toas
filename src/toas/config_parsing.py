@@ -49,6 +49,20 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
 }
 
 
+class ConfigValidationError(ValueError):
+    """Invalid config values that callers can report without a traceback."""
+
+
+def validate_llm_values(values: dict, policy_type) -> dict:
+    normalized = {key: value for key, value in values.items() if key not in {"models", "effort_mappings", "continuation"}}
+    unknown = sorted(normalized.keys() - {field.name for field in fields(policy_type)})
+    if unknown:
+        keys = ", ".join(f"llm.{key}" for key in unknown)
+        hint = "; API credentials use llm.api_key_source and llm.api_key_ref (default TOAS_LLM_API_KEY)" if "api_key" in unknown else ""
+        raise ConfigValidationError(f"invalid configuration: unknown config key: {keys}{hint}")
+    return normalized
+
+
 def build_valid_config_keys(operator_config_cls) -> frozenset[str]:
     return frozenset(
         f"{section}.{key}"

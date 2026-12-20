@@ -8,6 +8,7 @@ from .config_parsing import (
     config_key_parts,
     endpoint_config_address,
     validate_generation_values,
+    validate_llm_values,
 )
 from .generation_effort import merge_effort_mappings
 from .shell_grants import normalize_shell_grants
@@ -173,7 +174,7 @@ def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, cla
     roundtrip = llm_values.get("reasoning_roundtrip", "off")
     if roundtrip not in REASONING_ROUNDTRIP_MODES:
         raise ValueError(f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}")
-    return classes["LLMPolicy"](**{k: v for k, v in llm_values.items() if k not in {"models", "effort_mappings", "continuation"}})
+    return classes["LLMPolicy"](**validate_llm_values(llm_values, classes["LLMPolicy"]))
 
 
 def _build_backend_policy(backend_values: dict, *, classes):

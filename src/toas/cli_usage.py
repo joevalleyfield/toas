@@ -191,6 +191,7 @@ NEW_USAGE = (
     "       toas new\n\n"
     "create a fresh dated session file (.toas/session-<yyMMdd-HHmm>[-slug].md)\n"
     "slug is optional; --edit opens the created file in your editor\n"
+    "creation does not change the default session; pass --session <printed path> to step or offline run\n"
     "--lf writes LF line endings, even on Windows; an untitled file starts with one LF"
 )
 EDIT_USAGE = (

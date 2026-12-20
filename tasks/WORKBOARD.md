@@ -150,8 +150,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient]** Surface Gemini finishMessage and classify malformed function calls as transient
-- **[T261220-config-llm-unknown-key-typeerror]** Unknown `[llm]` keys in `config.toml` raise raw `TypeError`
-- **[T261220-toas-new-unbound-session-path]** `toas new <slug>` leaves bare `toas step` / `toas offline run` failing on missing `.toas/session.md`
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -216,11 +214,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261220-toas-new-unbound-session-path]** `toas new <slug>` leaves bare `toas step` / `toas offline run` failing on missing `.toas/session.md`
 - **[T261220-state-contract-resolution-debt]** Consolidate state contract resolution
 - **[T261220-gemini-rest-driver-consolidation]** Consolidate Gemini REST driver and wire handling
+- **[T261220-config-llm-unknown-key-typeerror]** Unknown `[llm]` keys in `config.toml` raise raw `TypeError`
 - **[T261220-cli-user-shell-live-output-adoption]** Keep CLI live shell progress out of adopted stdout
-- **[T261219-xtrace-pipeline-attribution]** Preserve Pipeline Context in `sections=xtrace` Output Headings
-- **[T261219-xtrace-attribution-fidelity]** Preserve assignment context and readable live xtrace
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

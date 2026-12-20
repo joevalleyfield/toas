@@ -163,6 +163,8 @@ def run_new(
     print_fn(target.as_posix())
     if edit:
         _open_in_editor(target, editor=editor, exec_fn=exec_fn)
+    else:
+        print("Pass the printed path to toas step --session or toas offline run --session.", file=sys.stderr)
     return target
 
 

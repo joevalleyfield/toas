@@ -96,7 +96,7 @@ Projection behavior:
 ## Command And Transcript Surfaces
 
 Primary CLI surfaces include:
-- session creation: `toas new [slug] [--edit] [--lf]`
+- session creation: `toas new [slug] [--edit] [--lf]` prints the new dated file path without changing the default session. Pass that path as `--session <path>` to `step` or `offline run`, or use `--edit` for Vim.
 - stepping: `toas step [--session <path>]`, `toas step N --offline`, `toas offline [run|resume|status]`, `toas step --async`, `toas watch <run_id> [--offset <n>] [--follow]`, `toas cancel <run_id>`
 - replay harness: `toas replay-script <script_path> [--output <path>] [--dry-run]`
 - lineage/inspection: `toas heads`, `toas head`, `toas jump`, `toas transcript`, `toas llm-input`, `toas history`, `toas ancestry`, `toas diff`, `toas graph`, `toas reasoning [message_ref]`, `toas spill telemetry [events_path] [--json]`, `toas index rebuild`, `toas stitch [events_path] [--output <path> | --in-place] [--no-backup]`

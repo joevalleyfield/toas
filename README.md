@@ -38,8 +38,10 @@ through explicit operator control over prompting, tool execution, and replay.
    /models refresh local
    ```
 
-   Run `toas step`, then pick one of the printed selection commands (for example
-   `/model select local Qwen.gguf`).
+   In Vim, run `:ToasStep`. From a shell, pass the created transcript path to
+   `toas step --session <path>` (creation does not change the default session).
+   Pick one of the printed selection commands, for example
+   `/model select local Qwen.gguf`.
 
 3. **Step the conversation:**
    - Non-callable `## TOAS:USER` tail → calls the model and emits `## TOAS:ASSISTANT`.
@@ -173,6 +175,8 @@ Runs up to `N` local steps, feeding stopped-plan model-recoverable tool and
 command failures back to the model (`runtime.command_error_recovery = "offline"`
 by default), stopping on quiescence, and pausing cleanly on authorization
 blocks and executable grant denials for external decision handoff.
+
+For a dated transcript, add `--session <path>` to either of these offline commands.
 
 For a durable pause you can answer from a fresh process, use the offline
 runner:

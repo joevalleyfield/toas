@@ -652,14 +652,14 @@ def _build_dispatch_deps() -> DispatchDeps:
 
 
 def main():
+    from .config_parsing import ConfigValidationError
     from .graph import JournalIntegrityError
     from .runtime.logging_bootstrap import configure_logging
     from .runtime.state_step import StateTurnYamlError
-
-    configure_logging(config_from_discovered_paths(workdir=Path.cwd()).diagnostics)
     try:
+        configure_logging(config_from_discovered_paths(workdir=Path.cwd()).diagnostics)
         dispatch_cli_main(sys.argv[1:], deps=_build_dispatch_deps())
-    except (StateTurnYamlError, JournalIntegrityError) as exc:
+    except (ConfigValidationError, StateTurnYamlError, JournalIntegrityError) as exc:
         raise SystemExit(str(exc)) from None
 
 

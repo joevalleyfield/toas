@@ -27,7 +27,11 @@ def test_new_without_slug_creates_dated_empty_file(tmp_path, capsys):
     assert target == tmp_path / ".toas" / "session-261111-0905.md"
     assert target.exists()
     assert target.read_text() == ""
-    assert capsys.readouterr().out.strip() == target.as_posix()
+    captured = capsys.readouterr()
+    assert captured.out.strip() == target.as_posix()
+    assert "toas step --session" in captured.err
+    assert "toas offline run --session" in captured.err
+    assert not (tmp_path / ".toas/session.md").exists()
 
 
 def test_new_with_slug_creates_dated_slug_file(tmp_path):
