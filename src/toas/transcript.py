@@ -23,8 +23,8 @@ _CONTENT_MARKER_RE = re.compile(rf"(?m)^{_CONTENT_MARKER}$")
 _ESCAPED_CONTENT_MARKER_RE = re.compile(rf"(?m)^\\({_CONTENT_MARKER})$")
 _THINKING_START_MARKER = "## TOAS:THINKING"
 _THINKING_END_MARKER = "## /TOAS:THINKING"
-_CODE_FENCE_OPEN_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
-_CODE_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})[ \t]*$")
+_CODE_FENCE_OPEN_RE = re.compile(r"^(?P<indent> {0,3})(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
+_CODE_FENCE_CLOSE_RE = re.compile(r"^(?P<indent> {0,3})(?P<fence>`{3,}|~{3,})[ \t]*$")
 _TITLE_LINE_RE = re.compile(r"^#\s+(.+?)\s*$")
 STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
 
@@ -35,15 +35,15 @@ def transcript_directive_matches(
     """Match authored directive lines outside Markdown fences and inert regions."""
     from .shell_intent import _INERT_END, _INERT_START
 
-    fence = ""
+    fence: tuple[str, str] | None = None
     inert_depth = 0
     offset = 0
     for raw in content.splitlines(keepends=True):
         line = raw.rstrip("\r\n")
-        if fence:
+        if fence is not None:
             closing = _CODE_FENCE_CLOSE_RE.fullmatch(line)
-            if closing and closing["fence"].startswith(fence):
-                fence = ""
+            if closing and closing["indent"] == fence[0] and closing["fence"].startswith(fence[1]):
+                fence = None
         elif line.strip() == _INERT_START:
             inert_depth += 1
         elif line.strip() == _INERT_END:
@@ -51,7 +51,7 @@ def transcript_directive_matches(
         elif not inert_depth:
             if opening := _CODE_FENCE_OPEN_RE.fullmatch(line):
                 if opening["fence"][0] == "~" or "`" not in opening["info"]:
-                    fence = opening["fence"]
+                    fence = (opening["indent"], opening["fence"])
             elif match := pattern.fullmatch(line):
                 yield offset, match
         offset += len(raw)
@@ -245,8 +245,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
     channel_start_line = 0
     seen_system = False
     in_projection_thinking = False
-    active_fence_char: str | None = None
-    active_fence_len = 0
+    active_fence: tuple[str, str] | None = None
     frontier_source_lines: list[int] = []
 
     def finish_inner() -> None:
@@ -258,13 +257,16 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
 
     for line_number, line in enumerate(text.splitlines(), start=1):
         current = inner if channel is not None else main
-        if active_fence_char is not None:
+        if active_fence is not None:
             close_match = _CODE_FENCE_CLOSE_RE.fullmatch(line)
             if close_match:
                 fence_str = close_match.group("fence")
-                if fence_str[0] == active_fence_char and len(fence_str) >= active_fence_len:
-                    active_fence_char = None
-                    active_fence_len = 0
+                if (
+                    close_match.group("indent") == active_fence[0]
+                    and fence_str[0] == active_fence[1][0]
+                    and len(fence_str) >= len(active_fence[1])
+                ):
+                    active_fence = None
             if channel is None:
                 frontier_source_lines.append(line_number - 1)
             if current.role is not None or channel is not None:
@@ -329,8 +331,7 @@ def parse_transcript_document(text: str) -> TranscriptDocument:
             fence_str = fence_match.group("fence")
             info = fence_match.group("info")
             if fence_str[0] != "`" or "`" not in info:
-                active_fence_char = fence_str[0]
-                active_fence_len = len(fence_str)
+                active_fence = (fence_match.group("indent"), fence_str)
 
         if channel is None:
             frontier_source_lines.append(line_number - 1)

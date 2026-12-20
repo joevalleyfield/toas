@@ -600,8 +600,8 @@
     "src/toas/tools_cluster/spill_ops.py:parse_spill_spec:R1260": 19,
     "src/toas/tools_cluster/survey_ops.py:run_code_survey:R0914": 21,
     "src/toas/transcript.py:parse_transcript_document:R0912": 25,
-    "src/toas/transcript.py:parse_transcript_document:R0914": 28,
-    "src/toas/transcript.py:parse_transcript_document:R0915": 94,
+    "src/toas/transcript.py:parse_transcript_document:R0914": 27,
+    "src/toas/transcript.py:parse_transcript_document:R0915": 91,
     "src/toas/transcript.py:parse_transcript_document:R1260": 28
   }
 }

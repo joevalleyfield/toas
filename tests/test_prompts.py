@@ -965,4 +965,11 @@ def test_handoff_prompts_scope_workarounds_under_observations():
         assert "and do-not-repeat lessons." not in rendered
 
 
+def test_fence_lane_prompt_documents_outer_backtick_sizing_and_indent():
+    for ref in ("code-fences", "protocol/action-lane-fence-read_v1"):
+        rendered = load_prompt_ref(ref).replace("\n", " ")
+        assert "use more outer backticks than the longest inner run" in rendered
+        assert "opening and closing fence indentation aligned" in rendered
+
+
 

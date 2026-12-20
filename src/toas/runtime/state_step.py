@@ -1422,12 +1422,12 @@ def _result_sections(content: str) -> list[tuple[str | None, str]]:
     sections: list[tuple[str | None, str]] = []
     heading = None
     body: list[str] = []
-    fence = ""
+    fence: tuple[str, str] | None = None
     for line in content.splitlines():
-        if fence:
+        if fence is not None:
             closing = _CODE_FENCE_CLOSE_RE.fullmatch(line)
-            if closing and closing["fence"].startswith(fence):
-                fence = ""
+            if closing and closing["indent"] == fence[0] and closing["fence"].startswith(fence[1]):
+                fence = None
         elif match := _RESULT_HEADING.fullmatch(line):
             sections.append((heading, "\n".join(body).strip()))
             heading = match["suffix"] or ""
@@ -1435,7 +1435,7 @@ def _result_sections(content: str) -> list[tuple[str | None, str]]:
             continue
         elif opening := _CODE_FENCE_OPEN_RE.fullmatch(line):
             if opening["fence"][0] == "~" or "`" not in opening["info"]:
-                fence = opening["fence"]
+                fence = (opening["indent"], opening["fence"])
         body.append(line)
     sections.append((heading, "\n".join(body).strip()))
     return sections

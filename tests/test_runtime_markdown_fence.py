@@ -40,3 +40,18 @@ def test_scan_markdown_fences_requires_matching_or_longer_closing_fence():
     assert len(fences) == 1
     assert fences[0].fence_length == 4
     assert fences[0].body == "echo ``` safely\n```\n"
+
+
+def test_scan_markdown_fences_requires_matching_indent():
+    content = "```markdown replace path=SKILL.md\n   ```bash\n   echo hi\n   ```\nrest\n```\n"
+
+    fences = scan_markdown_fences(content)
+
+    assert len(fences) == 1
+    assert fences[0].body == "   ```bash\n   echo hi\n   ```\nrest\n"
+
+    indented = "  ```bash exec\n```\n  echo still inside\n  ```\n"
+    indented_fences = scan_markdown_fences(indented)
+
+    assert len(indented_fences) == 1
+    assert indented_fences[0].body == "```\n  echo still inside\n"

@@ -117,7 +117,11 @@ def scan_markdown_fences(content: str) -> list[MarkdownFence]:
         for closing_index in range(index + 1, len(lines)):
             closing_line_text = lines[closing_index].rstrip("\r\n")
             closing = _CLOSING_RE.match(closing_line_text)
-            if closing is not None and len(closing.group("ticks")) >= fence_length:
+            if (
+                closing is not None
+                and closing.group("indent") == opening.group("indent")
+                and len(closing.group("ticks")) >= fence_length
+            ):
                 body_end = cursor
                 closing_offset = cursor
                 closing_line = closing_index + 1

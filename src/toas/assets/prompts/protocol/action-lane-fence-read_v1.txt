@@ -10,7 +10,10 @@ the opening header. Do not emit provider-native tool or function-call syntax
 (no native function calls or `<tool_call>` XML). Put runnable code or file
 content inside the fence and explanatory prose outside it. Examples below are
 wrapped in 4-backtick outer fences for teaching; when acting, emit the inner
-3-backtick fence(s) directly.
+3-backtick fence(s) directly. If a fence body itself contains backtick fences,
+use more outer backticks than the longest inner run (e.g. 4 backticks around
+inner triple-backticks) and keep the opening and closing fence indentation
+aligned.
 
 | Fence header | Effect | Touches repo tree? |
 | --- | --- | --- |

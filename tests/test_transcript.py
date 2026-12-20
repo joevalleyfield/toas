@@ -669,3 +669,22 @@ Back to work.
 def test_transcript_document_rejects_invalid_channel_scopes(text, diagnostic):
     with pytest.raises(ValueError, match=diagnostic):
         parse_transcript_document(text)
+
+
+def test_transcript_document_keeps_mismatched_indent_fence_literal():
+    raw = (
+        "## TOAS:USER\n"
+        "```markdown\n"
+        "   ```bash\n"
+        "   echo hi\n"
+        "   ```\n"
+        "## TOAS:ASSISTANT\n"
+        "still inside fence\n"
+        "```\n"
+        "## TOAS:ASSISTANT\n"
+        "outside\n"
+    )
+    document = parse_transcript_document(raw)
+    assert len(document.main_turns) == 2
+    assert "## TOAS:ASSISTANT\nstill inside fence" in document.main_turns[0]["content"]
+    assert document.main_turns[1]["content"] == "outside"
