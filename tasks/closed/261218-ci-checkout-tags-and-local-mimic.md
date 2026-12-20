@@ -47,3 +47,8 @@ untracked local state, and an already-synced environment.
     Windows drive-letter/backslash shell grants (`shell_grants.py`), and
     Windows `NUL` `isatty()` parity (`test_shell_lane_spawn_parity.py`).
   - Locked in improved design-metric ceilings (`scripts/metrics_baseline.json`).
+- 2026-12-20: Hosted GitHub Actions CI run `50352977192` on `origin/main` (`a0f97c82`) passed across `check (ubuntu-24.04)`, `check (macos-15)`, and `check (windows-2022)`.
+
+## Release Note
+
+Fixed cross-platform GitHub Actions CI shallow-tag checkouts and platform test/path parity across Ubuntu, macOS, and Windows, and added `scripts/ci_mimic.sh` for local CI reproduction.
