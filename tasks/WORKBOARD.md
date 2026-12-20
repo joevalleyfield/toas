@@ -7,28 +7,22 @@
 
 ### Current focus — 2026-12-19
 
+- **Source-faithful transcript reads.** Canonical `kind=file` headers and
+  contiguous xtrace reader slices landed. Next operator-facing slice is
+  [`261219-configurable-outer-fence-visibility-for-silent-xtrace-commands`](open/261219-configurable-outer-fence-visibility-for-silent-xtrace-commands.md):
+  opt-in visibility of silent orienting commands, preserving actual trace order,
+  inner file blocks, and durable reprojection.
 - **Hosted CI & local mimic (`261218-ci-checkout-tags-and-local-mimic`).**
-  Shallow tagless checkout fix, `scripts/ci_mimic.sh`, and cross-OS test/vim
-  fixes landed (`a0f97c82`); awaiting hosted CI confirmation to close.
-- **Source-faithful transcript reads (`261219-unify-kind-file-fence-headers` closed).**
-  `kind=file` fence headers across `read_file`, `$ cat`/`head`/`tail`/`sed -n`,
-  `sections=xtrace`, and `state_step` slice expansion now emit clean
-  workspace-relative `path=` and explicit `line_start=`/`line_end=` bounds while
-  keeping spill previews distinct (`lines=... of ... mode=...`) and preserving
-  legacy `block_id` references (`74f76877`). Next xtrace visibility option:
-  `261219-configurable-outer-fence-visibility-for-silent-xtrace-commands`.
-- **Envelope workdir isolation (`261219-llm-input-envelope-workdir-resolution`).**
-  `./scripts/check.sh` surfaced 3 `test_llm_input_envelope_*` failures when the
-  checkout's untracked `.toas/config.toml` sets `target = "qwen38"`, because
-  `llm_input_messages(..., envelope=True)` loads `Path.cwd()` config rather
-  than resolving `workdir` from `events_path`. Next defect slice.
+  Tag-aware checkout and cross-OS verification fixes landed; awaiting hosted CI
+  confirmation. Dynamic package version validation and cross-workspace envelope
+  inspection are now verified in the full local gate (`e3fe1dd7`).
 - **Model protocol recovery.** XML fence repair and Gemini malformed-call
   diagnostics, self-corrected fence recovery, and raw finish-message provenance
   have landed. Check live model behavior before promoting prompt experiments.
-- **Next release burn-down (`0.0.9.0` -> next tag).** Release review is below
-  its tripwire (10 closed tasks, 16 `feat`/`fix` commits). Current design-metric
-  debt is `389.36` vs target `<= 384.31`; pursue bounded decomposition of
-  `state_step.py`, `graph.py`, or `llm.py` when due, preserving public operator
+- **Next release burn-down (`0.0.9.0` -> next tag).** Release review remains
+  below its tripwire (14 closed tasks, 18 `feat`/`fix` commits). Current
+  design-metric debt is `389.36` vs target `<= 384.31`; pursue bounded decomposition
+  of `state_step.py`, `graph.py`, or `llm.py` when due, preserving public operator
   behavior. Rolling failure memory awaits a current forgotten-failure trace;
   cross-route reasoning awaits a concrete endpoint need.
 
@@ -155,9 +149,7 @@ Neither dated vote is a literal current queue.
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
 - **[T261219-configurable-outer-fence-visibility-for-silent-xtrace-commands]** Configurable outer-fence visibility for silent xtrace commands
 - **[T261219-practitioner-narrative-guides]** Practitioner narrative guides
-- **[T261219-remove-toas-stdio-contract-prototype]** Remove `toas_stdio_contract.vim` Prototype and Test Driver
 - **[T261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient]** Surface Gemini finishMessage and classify malformed function calls as transient
-- **[T261219-vim-edit-loads-invoking-plugin-and-binary]** Ensure `toas edit` / `toas new --edit` Load the Invoking `toas` Plugin and Binary in Vim
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -225,8 +217,8 @@ should return only with a current timing reproduction.
 - **[T261219-xtrace-pipeline-attribution]** Preserve Pipeline Context in `sections=xtrace` Output Headings
 - **[T261219-xtrace-attribution-fidelity]** Preserve assignment context and readable live xtrace
 - **[T261219-xml-tool-call-bash-exec-repair]** Repair/Normalize Malformed `<tool_call><function=bash exec>` Misfires
+- **[T261219-vim-edit-loads-invoking-plugin-and-binary]** Ensure `toas edit` / `toas new --edit` Load the Invoking `toas` Plugin and Binary in Vim
 - **[T261219-unify-kind-file-fence-headers]** Unify `kind=file` Fence Header Rendering Across `read_file`, `$ cat`, and `xtrace`
-- **[T261219-setuptools-scm-version-from-tags]** Derive Package Version From Release Tags via `setuptools-scm`
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

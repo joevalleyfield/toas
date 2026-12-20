@@ -3,7 +3,7 @@ FKA:
 AKA: toas edit vim plugin; toas new --edit vim runtimepath; g:toas_cmd
 Legacy index:
 
-keywords: vim, cli, ergonomics, active
+keywords: vim, cli, ergonomics, historical
 
 # Ensure `toas edit` / `toas new --edit` Load the Invoking `toas` Plugin and Binary in Vim
 
@@ -32,8 +32,14 @@ Loading `vim/plugin/toas.vim` directly outside `toas edit` / `toas new --edit` r
 
 ## Status
 
-- Implemented and verified (2026-12-19). Ready to commit/close.
+- Implemented and verified (2026-12-19). Closed.
   - `tests/test_cli_session_files.py`: 31 passed, 100.00% coverage on `toas.cli_session_files` (includes real Vim force-reload test and wheel `data-files` fallback test).
   - `uv build --wheel`: verified all 4 `.vim` files land in `toas-0.1.0.data/data/share/toas/vim/{plugin,syntax,after/syntax}/`.
   - `tests/test_vim_reload_and_syntax.py`, `tests/test_vim_channel_folds.py`, `tests/test_vim_step_trailing_blank_line.py`: 3 passed.
   - `ruff check`, `mypy`, and `scripts/check_metrics.py`: passed.
+
+Landed in `9b8a4eeb` and verified in the integrated `e3fe1dd7` full check (5,445 passed, nine skipped, 100% coverage; real Vim reload test included).
+
+## Release Note
+
+`toas edit` and `toas new --edit` now load the invoking installation’s bundled Vim plugin and route subsequent TOAS calls through that installation.

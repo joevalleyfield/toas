@@ -3,7 +3,7 @@ FKA:
 AKA: toas_stdio_contract.vim; stdio contract prototype cleanup
 Legacy index:
 
-keywords: vim, cleanup, active
+keywords: vim, cleanup, historical
 
 # Remove `toas_stdio_contract.vim` Prototype and Test Driver
 
@@ -24,3 +24,9 @@ Nothing in `src/`, `vim/plugin/toas.vim`, CI, or other tests references these fi
 ## Status
 
 - Done (2026-12-19).
+
+Landed in `f59af707`; all four listed prototype files are absent and the integrated `e3fe1dd7` full check passed. The only remaining non-task reference is an historical test timing measurement.
+
+## Release Note
+
+none

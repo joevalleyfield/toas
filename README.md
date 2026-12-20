@@ -52,7 +52,8 @@ through explicit operator control over prompting, tool execution, and replay.
 
 ### Vim Persistent Channel (Recommended Editor Flow)
 
-Add the bundled plugin (`vim/plugin/toas.vim`) to your runtimepath:
+`toas new --edit` and `toas edit` load the invoking installation’s bundled
+plugin when launching Vim or gVim. For direct Vim use, add the plugin to your runtimepath:
 
 ```vim
 set runtimepath^=/path/to/toas/vim
