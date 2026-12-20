@@ -22,13 +22,14 @@
   have landed. Check live model behavior before promoting prompt experiments
   (such as native-call discouragement in text-callable mode).
 - **Next release burn-down (`0.0.9.0` -> next tag).** Release review remains
-  below its tripwire. [State contract consolidation](closed/261220-state-contract-resolution-debt.md)
-  unified protocol overlays and validation with unchanged CLI behavior. Current
-  debt is `385.59` vs target `<= 384.31` (shed `1.28` more). Next bounded
-  decomposition should address a cohesive duplicated responsibility in
-  `state_step.py`, `graph.py`, or `llm.py`, preserving operator behavior.
-  Rolling failure memory awaits a current forgotten-failure trace;
-  cross-route reasoning awaits a concrete endpoint need.
+  below its tripwire (`17` closed tasks / `19` feat+fix commits vs `20`-task
+  threshold). [Gemini REST driver consolidation](closed/261220-gemini-rest-driver-consolidation.md)
+  converged streaming/non-streaming request, error, and response paths onto
+  `llm_gemini_wire.py` with unchanged operator behavior, clearing the `3.4%`
+  release gate (`371.78` vs target `<= 384.31`, `6.55%` reduction). Next
+  operator/feature work can pick up ready slices once live model or CI evidence
+  confirms them; rolling failure memory awaits a current forgotten-failure
+  trace, and cross-route reasoning awaits a concrete endpoint need.
 
 ### Queue reading
 
