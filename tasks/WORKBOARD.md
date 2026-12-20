@@ -114,7 +114,6 @@ Neither dated vote is a literal current queue.
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
   - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`)
   - 260811-activity-health-telemetry Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... (related `260602-transport-equivalence-certification`, `260530-shell-lane-spawn-semantics`)
-  - 261220-state-contract-resolution-debt Consolidate state contract resolution
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -152,7 +151,6 @@ Neither dated vote is a literal current queue.
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
 - **[T261219-practitioner-narrative-guides]** Practitioner narrative guides
 - **[T261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient]** Surface Gemini finishMessage and classify malformed function calls as transient
-- **[T261220-state-contract-resolution-debt]** Consolidate state contract resolution
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -217,11 +215,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261220-state-contract-resolution-debt]** Consolidate state contract resolution
 - **[T261219-xtrace-pipeline-attribution]** Preserve Pipeline Context in `sections=xtrace` Output Headings
 - **[T261219-xtrace-attribution-fidelity]** Preserve assignment context and readable live xtrace
 - **[T261219-xml-tool-call-bash-exec-repair]** Repair/Normalize Malformed `<tool_call><function=bash exec>` Misfires
 - **[T261219-vim-edit-loads-invoking-plugin-and-binary]** Ensure `toas edit` / `toas new --edit` Load the Invoking `toas` Plugin and Binary in Vim
-- **[T261219-unify-kind-file-fence-headers]** Unify `kind=file` Fence Header Rendering Across `read_file`, `$ cat`, and `xtrace`
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

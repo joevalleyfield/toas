@@ -252,20 +252,11 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
     role = turn.get("role", "state")
     kind = "STATE" if role == "state" else "STATE-DIFF"
     marker = turn.get("marker") or f"## TOAS:{role.upper()}/1"
-    marker_info = parse_state_marker(marker)
-    if marker_info:
-        kind = marker_info["kind"]
-        handle = marker_info["handle"]
-        source_handle = marker_info["source_handle"]
-        target_handle = marker_info["target_handle"]
-        is_key = marker_info["is_key"]
-        state_number = marker_info["state_number"]
-    else:
-        state_number = 1
-        handle = "1"
-        source_handle = None
-        target_handle = None
-        is_key = False
+    marker_info = parse_state_marker(marker) or {
+        "kind": kind, "handle": "1", "source_handle": None,
+        "target_handle": None, "is_key": False, "state_number": 1,
+    }
+    kind = marker_info["kind"]
 
     body = turn.get("content", "").strip()
     fence_match = re.match(r"^(`{3,})yaml\s*\n([\s\S]*?)\n\1\s*$", body)
@@ -290,41 +281,24 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
         if not isinstance(protocol_val, (str, dict)):
             raise ValueError("state turn protocol must be a string or mapping")
         if isinstance(protocol_val, dict):
-            if "handle" in protocol_val and not isinstance(protocol_val["handle"], str):
-                raise ValueError("protocol handle must be a string")
-            if "instructions" in protocol_val and not isinstance(protocol_val["instructions"], str):
-                raise ValueError("protocol instructions must be a string")
-            if "instructions_ref" in protocol_val and not isinstance(protocol_val["instructions_ref"], str):
-                raise ValueError("protocol instructions_ref must be a string")
-            if "ref" in protocol_val and not isinstance(protocol_val["ref"], str):
-                raise ValueError("protocol ref must be a string")
-            if "anchor" in protocol_val and not isinstance(protocol_val["anchor"], str):
-                raise ValueError("protocol anchor must be a string")
+            for field in ("handle", "instructions", "instructions_ref", "ref", "anchor"):
+                if field in protocol_val and not isinstance(protocol_val[field], str):
+                    raise ValueError(f"protocol {field} must be a string")
             if "schema" in protocol_val and not isinstance(protocol_val["schema"], dict):
                 raise ValueError("protocol schema must be a mapping")
             if "tools" in protocol_val and not isinstance(protocol_val["tools"], (list, dict)):
                 raise ValueError("protocol tools must be a list or mapping")
     if "instructions" in payload and not isinstance(payload["instructions"], str):
         raise ValueError("state turn instructions must be a string")
-    if "user_tool_calls" in payload and (
-        not isinstance(payload["user_tool_calls"], list)
-        or not all(isinstance(call, dict) for call in payload["user_tool_calls"])
-    ):
-        raise ValueError("state turn user_tool_calls must be an array of objects")
-    if "pending_tools" in payload and (
-        not isinstance(payload["pending_tools"], list)
-        or not all(isinstance(call, dict) for call in payload["pending_tools"])
-    ):
-        raise ValueError("state turn pending_tools must be an array of objects")
-    if "tool_calls" in payload and (
-        not isinstance(payload["tool_calls"], list)
-        or not all(isinstance(call, dict) for call in payload["tool_calls"])
-    ):
-        raise ValueError("state turn tool_calls must be an array of objects")
-    if "outcome" in payload and not isinstance(payload["outcome"], str):
-        raise ValueError("state turn outcome must be a string")
-    if "report" in payload and not isinstance(payload["report"], str):
-        raise ValueError("state turn report must be a string")
+    for field in ("user_tool_calls", "pending_tools", "tool_calls"):
+        if field in payload and (
+            not isinstance(payload[field], list)
+            or not all(isinstance(call, dict) for call in payload[field])
+        ):
+            raise ValueError(f"state turn {field} must be an array of objects")
+    for field in ("outcome", "report"):
+        if field in payload and not isinstance(payload[field], str):
+            raise ValueError(f"state turn {field} must be a string")
     if "continue_on_error" in payload and not isinstance(payload["continue_on_error"], bool):
         raise ValueError("state turn continue_on_error must be a boolean")
 
@@ -338,11 +312,9 @@ def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
     if kind == "STATE-DIFF" and not isinstance(payload.get("state_patch"), dict):
         raise ValueError("state-diff turn must contain a state_patch mapping")
     payload["turn_type"] = "state" if kind == "STATE" else "state_diff"
-    payload["handle"] = handle
-    payload["source_handle"] = source_handle
-    payload["target_handle"] = target_handle
-    payload["is_key"] = is_key
-    payload["state_number"] = state_number if state_number is not None else 1
+    for field in ("handle", "source_handle", "target_handle", "is_key"):
+        payload[field] = marker_info[field]
+    payload["state_number"] = marker_info["state_number"] if marker_info["state_number"] is not None else 1
     payload["format"] = format_name
     return payload
 
@@ -1886,17 +1858,7 @@ def _normalize_resolved_tools(
     proto_str = base.get("protocol") or "TOAS batch calls; validate and execute only on a later explicit step"
 
     if isinstance(tools_val, list):
-        filtered_registry = {k: v for k, v in REGISTRY.items() if k in tools_val}
-        defs = tool_definitions(filtered_registry)
-        for name in tools_val:
-            if name not in defs:
-                defs[name] = {"description": name, "required_args": [], "optional_args": []}
-        return {
-            **base,
-            "available": sorted(tools_val),
-            "definitions": defs,
-            "protocol": proto_str,
-        }
+        tools_val = {"available": tools_val, "protocol": proto_str}
     if isinstance(tools_val, dict):
         if "definitions" in tools_val or "available" in tools_val:
             merged = {**base, **tools_val}
@@ -1912,7 +1874,6 @@ def _normalize_resolved_tools(
             elif "definitions" in tools_val and "available" not in tools_val:
                 merged["available"] = sorted(tools_val["definitions"].keys())
             return merged
-
         is_tool_map = bool(tools_val) and all(
             isinstance(v, dict) and ("required_args" in v or "description" in v or "arg_types" in v or k in REGISTRY)
             for k, v in tools_val.items()
@@ -1973,16 +1934,13 @@ def resolve_state_turn_protocol(
         if "turn_type" in target or "role" in target or "marker" in target:
             parsed = target if "turn_type" in target else parse_state_turn(target)
             protocol = parsed.get("protocol")
-            if protocol is not None:
-                resolved = resolve_state_turn_protocol(protocol, turns=turns, seen_refs=seen_refs)
-                if "instructions" in parsed and (not isinstance(protocol, dict) or "instructions" not in protocol):
+            resolved = resolve_state_turn_protocol(protocol, turns=turns, seen_refs=seen_refs)
+            if protocol is None:
+                if isinstance(parsed.get("instructions"), str):
                     resolved["instructions"] = parsed["instructions"]
-                return resolved
-            if "instructions" in parsed and isinstance(parsed["instructions"], str):
-                base = default_protocol()
-                base["instructions"] = parsed["instructions"]
-                return base
-            return default_protocol()
+            elif "instructions" in parsed and (not isinstance(protocol, dict) or "instructions" not in protocol):
+                resolved["instructions"] = parsed["instructions"]
+            return resolved
 
         if "ref" in target:
             ref_target = str(target["ref"]).strip()
@@ -1993,40 +1951,24 @@ def resolve_state_turn_protocol(
                     base = default_protocol()
                 else:
                     raise
-            result = copy.deepcopy(base)
-            if "instructions_ref" in target and isinstance(target["instructions_ref"], str):
-                result["instructions"] = load_state_instructions(target["instructions_ref"])
-            if "instructions" in target and isinstance(target["instructions"], str):
-                result["instructions"] = target["instructions"]
-            if "schema" in target:
-                if isinstance(target["schema"], dict) and isinstance(result.get("schema"), dict):
-                    result["schema"] = {**result["schema"], **target["schema"]}
-                else:
-                    result["schema"] = target["schema"]
-            if "tools" in target:
-                result["tools"] = _normalize_resolved_tools(target["tools"], result.get("tools"))
-            for k, v in target.items():
-                if k not in {"ref", "instructions", "instructions_ref", "schema", "tools"}:
-                    result[k] = v
-            return result
         else:
             base = default_protocol()
-            result = copy.deepcopy(base)
-            if "instructions_ref" in target and isinstance(target["instructions_ref"], str):
-                result["instructions"] = load_state_instructions(target["instructions_ref"])
-            if "instructions" in target and isinstance(target["instructions"], str):
-                result["instructions"] = target["instructions"]
-            if "schema" in target:
-                if isinstance(target["schema"], dict) and isinstance(result.get("schema"), dict):
-                    result["schema"] = {**result["schema"], **target["schema"]}
-                else:
-                    result["schema"] = target["schema"]
-            if "tools" in target:
-                result["tools"] = _normalize_resolved_tools(target["tools"], result.get("tools"))
-            for k, v in target.items():
-                if k not in {"instructions", "instructions_ref", "schema", "tools"}:
-                    result[k] = v
-            return result
+        result = copy.deepcopy(base)
+        if isinstance(target.get("instructions_ref"), str):
+            result["instructions"] = load_state_instructions(target["instructions_ref"])
+        if isinstance(target.get("instructions"), str):
+            result["instructions"] = target["instructions"]
+        if "schema" in target:
+            if isinstance(target["schema"], dict) and isinstance(result.get("schema"), dict):
+                result["schema"] = {**result["schema"], **target["schema"]}
+            else:
+                result["schema"] = target["schema"]
+        if "tools" in target:
+            result["tools"] = _normalize_resolved_tools(target["tools"], result.get("tools"))
+        for k, v in target.items():
+            if k not in {"ref", "instructions", "instructions_ref", "schema", "tools"}:
+                result[k] = v
+        return result
 
     raise ValueError(f"invalid protocol specification: {target!r}")
 
