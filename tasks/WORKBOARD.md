@@ -7,23 +7,22 @@
 
 ### Current focus — 2026-12-20
 
+- **Gemini REST `code-fences` prompt parity landed.** Live `gemini-4-helium`
+  trials confirmed a ~7–13% stochastic `<|call|>` prior in long `RESULT`-heavy
+  contexts even under `toolConfig: NONE`, while `code-fences` lacked
+  `action-lane_v2`'s explicit ban on provider-native and `<tool_call>` syntax.
+  Aligned `action-lane-fence-read_v1.txt`, added unit coverage, verified clean
+  fresh multi-turn CLI runs, and closed [Gemini `finishMessage` and malformed-call handling](closed/261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient.md)
+  (native-lane advertisement/harvesting stays under [tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md)).
 - **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
-  bring together faithful shell/file output, protocol recovery, offline delegation,
-  history repair, and the practitioner guides. The [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
-  captures the 6.55% debt reduction and gate. Post-tag full checks passed locally;
-  hosted confirmation of this exact release is pending.
-- **CLI setup intake resolved.** [Unknown LLM keys](closed/261220-config-llm-unknown-key-typeerror.md)
-  report actionable diagnostics. [Dated transcript creation](closed/261220-toas-new-unbound-session-path.md)
-  now points operators to explicit session selection for ordinary and offline
-  steps. Actual fresh CLI runs verified both paths and append-only journal behavior.
-- **Next focus (decided in cycle): model protocol reliability.** Use the live
-  [Gemini malformed-call follow-up](open/261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient.md)
-  to evaluate whether text-callable prompt guidance prevents repeated native-call
-  misfires and improves successful tool execution. Capture effective request and
-  output from the same real route, and advance a fix if the trial supports it.
-- **Release tripwire reset.** Next debt target is `<= 359.14` (current `371.78`).
-  Continue operator work and use bounded responsibility consolidation when a
-  meaningful seam is available.
+  and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
+  are in place; hosted confirmation of this tag is pending.
+- **Next focus & release tripwire.** Next debt target is `<= 359.14` (current
+  `371.78`, top debt files `src/toas/runtime/state_step.py`, `src/toas/graph.py`,
+  `src/toas/runtime/step_runtime.py`). Pair upcoming operator work (new intake,
+  [reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md), or
+  [state transition fluidity](open/261111-state-transition-fluidity.md)) with
+  bounded debt consolidation when a natural seam opens.
 
 ### Queue reading
 
@@ -145,7 +144,6 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
-- **[T261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient]** Surface Gemini finishMessage and classify malformed function calls as transient
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

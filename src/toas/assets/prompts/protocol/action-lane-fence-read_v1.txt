@@ -5,10 +5,12 @@ category: protocol
 ---
 ### Text-callable action lane
 
-Act through ordinary Markdown code fences with one explicit verb in the opening
-header. Put runnable code or file content inside the fence and explanatory prose
-outside it. Examples below are wrapped in 4-backtick outer fences for teaching;
-when acting, emit the inner 3-backtick fence(s) directly.
+Act exclusively through ordinary Markdown code fences with one explicit verb in
+the opening header. Do not emit provider-native tool or function-call syntax
+(no native function calls or `<tool_call>` XML). Put runnable code or file
+content inside the fence and explanatory prose outside it. Examples below are
+wrapped in 4-backtick outer fences for teaching; when acting, emit the inner
+3-backtick fence(s) directly.
 
 | Fence header | Effect | Touches repo tree? |
 | --- | --- | --- |

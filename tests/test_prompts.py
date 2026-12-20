@@ -937,4 +937,21 @@ def test_state_instructions_reflect_bounded_profile_and_declared_bounds():
     assert "`max_lines` / `max_bytes` / `max_line_length`" in rendered
 
 
+def test_fence_lane_prompt_prohibits_native_and_xml_tool_calls_in_text_lane():
+    for ref in ("code-fences", "protocol/action-lane-fence-read_v1"):
+        rendered = load_prompt_ref(ref).replace("\n", " ")
+        assert "Do not emit provider-native tool or function-call syntax" in rendered
+        assert "`<tool_call>` XML" in rendered
+
+    native_rendered = load_prompt_ref(
+        "code-fences",
+        options=PromptRenderOptions(
+            skill_advertisement=CapabilityAdvertisementPolicy(lane="native"),
+            prompt_ingress="none",
+        ),
+    )
+    assert "Do not emit provider-native tool or function-call syntax" not in native_rendered
+    assert "### TOAS NATIVE ACTION LANE" in native_rendered
+
+
 
