@@ -5,7 +5,7 @@ import contextvars
 import json
 import threading
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -15,6 +15,9 @@ from typing import Any
 from ..llm import BackendResponse
 from ..llm_request_controls import active_request_timeout
 from .async_activity_store_api import AsyncRun, clear_cancel_closer, register_cancel_closer
+from .policy_edges import load_operator_config_for_workdir
+from .policy_loader import resolve_executable_grant_policy
+from .shell_time_limit import active_execution_limit
 
 CANCEL_POLL_SLICE_S = 0.05
 _TurnHooks = tuple[int | None, Callable[[Any], None], Callable[[Callable[[], None]], None]]
@@ -174,3 +177,52 @@ def invoke_worker_model(
     if _is_timeout_exception(value):
         return None, "timed_out"
     raise value
+
+
+@contextmanager
+def worker_execution_scope(
+    *,
+    workspace_root: Path,
+    parent_workspace_root: Path,
+    control: WorkerControl,
+    delegation_ctx: Any,
+):
+    """Apply strict workspace bounds and enforce parent assistant executable policy inside a worker."""
+    from .. import step as step_mod
+    from .. import tools as tools_mod
+
+    with ExitStack() as stack:
+        stack.enter_context(tools_mod.workspace_policy(roots=[str(workspace_root)], mode="strict", base=str(workspace_root)))
+        stack.enter_context(
+            active_execution_limit(
+                remaining_s_fn=lambda: control.deadline - control.clock(),
+                is_cancelled_fn=control.cancelled,
+            )
+        )
+        if tools_mod._EXECUTION_AUTHORITY != "assistant":
+            op_config = (
+                delegation_ctx.operator_config
+                if (delegation_ctx is not None and delegation_ctx.operator_config is not None)
+                else load_operator_config_for_workdir(parent_workspace_root)
+            )
+            working = list(delegation_ctx.working) if delegation_ctx is not None and delegation_ctx.working is not None else []
+            events = list(delegation_ctx.events) if delegation_ctx is not None and delegation_ctx.events is not None else None
+            stack.enter_context(
+                tools_mod.shell_allow_policy(
+                    allowed_commands=step_mod.resolve_effective_shell_allowed(working, op_config, events),
+                )
+            )
+            stack.enter_context(
+                tools_mod._executable_grant_policy(
+                    policy=resolve_executable_grant_policy(workspace_root=parent_workspace_root, config=op_config),
+                    authority="assistant",
+                    session_context=tools_mod._EXECUTION_SESSION_CONTEXT.get(),
+                )
+            )
+            stack.enter_context(
+                tools_mod.assistant_execution_policy(
+                    timeout_s=op_config.shell.assistant_timeout_s,
+                    timeout_source="delegation",
+                )
+            )
+        yield

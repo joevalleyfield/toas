@@ -10,6 +10,7 @@ from typing import Any
 
 import yaml
 
+from ..capability_prompts import render_tool_signature_lines
 from ..config import CapabilityAdvertisementPolicy, OperatorConfig
 from ..graph import active_policy_state, message_lineage, read_log
 from ..skills.discovery import Skill, SkillCatalog
@@ -310,6 +311,21 @@ def build_worker_messages(
         f"You are an isolated TOAS skill worker executing skill `{skill.name}`.",
         "The parent conversation is omitted from your initial messages. Do not modify its transcript or history. Do not invoke TOAS or delegate another worker.",
         f"Allowed tools: {tools_desc}.",
+        *(
+            (
+                "Tool signatures (use only these exact argument names):",
+                "```yaml",
+                *render_tool_signature_lines(policy.allowed_tools),
+                "```",
+            )
+            if policy.allowed_tools
+            else ()
+        ),
+        *(
+            ("For `exec`, pass `argv` as a list of strings (direct subprocess, no shell chaining such as `&&`, `|`, or `cd`).",)
+            if "exec" in policy.allowed_tools
+            else ()
+        ),
         f"Execution workspace: {workspace_root}.",
         "If you use exec, honor workspace and parent session boundaries. Include paths changed by shell commands in your final outputs.artifacts list.",
         f"Turn budget: {policy.max_turns} turns.",

@@ -1350,3 +1350,77 @@ def test_delegate_skill_cancellation_and_timeout_variants(tmp_path: Path):
     finally:
         monkeypatch_ctx2.undo()
     assert res_delta_cancel["status"] == "cancelled"
+
+
+def test_delegate_skill_advertises_exact_allowed_tool_signatures(tmp_path: Path):
+    _write_skill(tmp_path, "editor", frontmatter="allowed_tools: [read_file, replace_block, exec]")
+    seen_system: list[str] = []
+
+    def runner(messages: list[dict[str, str]]) -> str:
+        seen_system.append(messages[0]["content"])
+        return "Done."
+
+    with workspace_policy(roots=[str(tmp_path)], mode="strict", base=str(tmp_path)), dsw.delegated_model_runner(runner):
+        res = execute_call(
+            {
+                "tool_name": "delegate_skill",
+                "args": {
+                    "name": "editor",
+                    "task": "Edit file",
+                    "write_enabled": True,
+                    "allowed_tools": ["read_file", "replace_block", "exec"],
+                },
+            }
+        )
+    assert res["status"] == "completed"
+    system_prompt = seen_system[0]
+    assert "- replace_block (args: path, search_block, replacement_block" in system_prompt
+    assert "- exec (args: argv, optional: cwd, timeout_s, env)" in system_prompt
+    assert "no shell chaining" in system_prompt
+    assert "- write_file (" not in system_prompt
+
+
+def test_user_turn_delegate_skill_honors_parent_shell_grants_and_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+):
+    _write_skill(tmp_path, "runner", frontmatter="allowed_tools: [exec]")
+    (tmp_path / ".toas").mkdir()
+    (tmp_path / ".toas/session.md").write_text(
+        "## TOAS:USER\n\n```yaml\noperation: delegate_skill\narguments:\n"
+        "  name: runner\n  task: Run allowed python and denied echo\n"
+        "  write_enabled: true\n  allowed_tools: [exec]\n```\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".toas/policy.py").write_text(
+        "import sys\n"
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(\n"
+        "    default=False,\n"
+        "    payload_hook=lambda req: req.argv[:2] == (sys.executable, '-c'),\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    server, captured = _start_openai_capture_server([
+        f"```yaml\noperation: exec\narguments:\n  argv: [{json.dumps(sys.executable)}, -c, \"print('worker_ok')\"]\n```",
+        "```yaml\noperation: exec\narguments:\n  argv: [echo, blocked_by_policy]\n```",
+        '```json\n{"status": "completed", "summary": "Ran python; echo blocked"}\n```',
+    ])
+    try:
+        (tmp_path / ".toas/config.toml").write_text(
+            f'[runtime]\nstreaming_mode = "disabled"\n'
+            f'[llm]\nbase_url = "http://127.0.0.1:{server.server_port}/v1"\nmodel = "test"\n'
+            f'[shell]\nallowed_commands = [{json.dumps(sys.executable)}, "echo"]\n',
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("TOAS_RPC_MODE", "off")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["toas", "step"])
+        cli_main()
+        out = capsys.readouterr().out
+        assert "[OK] delegate_skill: runner [completed]: Ran python; echo blocked" in out, out
+        assert "worker_ok" in captured[1]["body"]["messages"][-1]["content"]
+        assert "disallows runtime: echo blocked_by_policy" in captured[2]["body"]["messages"][-1]["content"]
+    finally:
+        server.shutdown()
+

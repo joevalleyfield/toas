@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from .assets.loader import load_packaged_asset
 from .backend_policy import BackendGenerationPolicy, default_backend_policy
 from .config import DEFAULT_CAPABILITY_ADVERTISEMENT, CapabilityAdvertisementPolicy
@@ -223,6 +225,19 @@ def render_python_toolset_definitions(
     return "\n".join(lines)
 
 
+def render_tool_signature_lines(tools: Iterable[str]) -> list[str]:
+    """Render compact YAML signature lines for each registered tool name."""
+    lines = ["tools:"]
+    for name in tools:
+        tool = REGISTRY[name]
+        required = ", ".join(tool.required_args) if tool.required_args else "none"
+        optional = f", optional: {', '.join(tool.optional_args)}" if tool.optional_args else ""
+        lines.append(f"- {name} (args: {required}{optional})")
+        if tool.default_args:
+            lines.append(f"  defaults: {', '.join(tool.default_args)}")
+    return lines
+
+
 def render_tool_definitions(
     *,
     profile: str = "core",
@@ -243,15 +258,8 @@ def render_tool_definitions(
         "When invoking workspace actions, use only the following effective tool signatures:",
         "",
         "```yaml",
-        "tools:",
+        *render_tool_signature_lines(tools),
     ]
-    for name in tools:
-        tool = REGISTRY[name]
-        required = ", ".join(tool.required_args) if tool.required_args else "none"
-        optional = f", optional: {', '.join(tool.optional_args)}" if tool.optional_args else ""
-        lines.append(f"- {name} (args: {required}{optional})")
-        if tool.default_args:
-            lines.append(f"  defaults: {', '.join(tool.default_args)}")
     lines.extend(
         [
             "```",

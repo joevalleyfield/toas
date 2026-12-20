@@ -22,6 +22,7 @@ from .delegated_skill_execution import (
     WorkerControl,
     invoke_worker_model,
     resolve_trace_writer,
+    worker_execution_scope,
 )
 from .delegated_skill_policy import (
     WRITE_DELEGATION_TOOLS,
@@ -41,7 +42,7 @@ from .delegation_guard import _ACTIVE_WORKER, delegated_worker_active
 from .model_invocation_contracts import resolve_active_model_settings
 from .policy_edges import load_operator_config_for_workdir
 from .request_ops import resolve_events_path
-from .shell_time_limit import ShellRunCancelled, active_execution_limit, current_active_run
+from .shell_time_limit import ShellRunCancelled, current_active_run
 
 MAX_TRACE_TEXT_CHARS = 2000
 TERMINAL_STATUSES: frozenset[str] = frozenset({"completed", "blocked", "failed", "cancelled", "timed_out"})
@@ -199,18 +200,15 @@ def _run_single_worker_call(
 def _execute_worker_plan(
     plan: list[dict[str, Any]], *, run: _WorkerRun, turn: int,
 ) -> tuple[str, list[str], list[dict[str, Any]], str | None]:
-    from ..tools import workspace_policy
-
     rendered_parts: list[str] = []
     diagnostics: list[str] = []
     outcomes: list[dict[str, Any]] = []
     aborted: str | None = None
-    with (
-        workspace_policy(roots=[str(run.workspace_root)], mode="strict", base=str(run.workspace_root)),
-        active_execution_limit(
-            remaining_s_fn=lambda: run.control.deadline - run.control.clock(),
-            is_cancelled_fn=run.control.cancelled,
-        ),
+    with worker_execution_scope(
+        workspace_root=run.workspace_root,
+        parent_workspace_root=run.parent_workspace_root,
+        control=run.control,
+        delegation_ctx=_DELEGATION_CONTEXT.get(),
     ):
         for call in plan:
             rendered, diag, outcome, was_cancelled = _run_single_worker_call(
@@ -234,6 +232,7 @@ class _WorkerRun:
     diagnostics: list[str]
     runner: ModelRunner
     control: WorkerControl
+    parent_workspace_root: Path
     trace: TraceWriter | None = None
     handoff: ArtifactHandoff = field(default_factory=ArtifactHandoff)
 
@@ -374,6 +373,7 @@ def run_delegated_skill(
             is_cancelled=ctx.is_cancelled if ctx is not None else None,
             active_run=current_active_run(),
         ),
+        parent_workspace_root=workspace_root,
         trace=resolve_trace_writer(workspace_root, run_id, policy.persist_trace),
     )
     run.trace_event(
