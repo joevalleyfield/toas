@@ -954,4 +954,15 @@ def test_fence_lane_prompt_prohibits_native_and_xml_tool_calls_in_text_lane():
     assert "### TOAS NATIVE ACTION LANE" in native_rendered
 
 
+def test_handoff_prompts_scope_workarounds_under_observations():
+    for ref in ("compaction/handoff_v1", "compaction/handoff_v2"):
+        rendered = load_prompt_ref(ref).replace("\n", " ")
+        assert "Keep tactical tool/parser workarounds here" in rendered
+        assert "`scope`" in rendered
+        assert "`anchor`" in rendered
+        assert "`revisit when`" in rendered
+        assert "Put session-observed workarounds" in rendered
+        assert "and do-not-repeat lessons." not in rendered
+
+
 

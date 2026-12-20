@@ -37,7 +37,10 @@ deferred, superseded, or done. Only include plans that still matter.
 
 ### Observations
 Capture key findings, constraints, bugs, performance notes, and non-obvious
-behaviors.
+behaviors. Keep tactical tool/parser workarounds here rather than under
+`Policy / Procedure Updates`; label each with its narrow `scope`, last-seen
+`anchor` (commit/version/date/model), and event-based `revisit when` trigger
+(for example, parser change, model switch, or noticeable workaround cost).
 
 ### Actions Taken
 List concrete actions already performed: commands run, files edited, tests
@@ -50,7 +53,9 @@ bookmark state, rebases, squashes, merges, and links to issues if present.
 
 ### Policy / Procedure Updates
 Record durable rules for future work: coding or architectural constraints,
-workflow rules, test strategy decisions, and do-not-repeat lessons.
+workflow rules, and test strategy decisions. Put session-observed workarounds
+or "do-not-repeat" patches in `Observations` with a scope and revisit trigger
+unless they are established repo or operator invariants.
 
 ### Open Questions
 Only include unresolved questions that materially affect next steps.

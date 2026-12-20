@@ -210,9 +210,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261220-toas-new-unbound-session-path]** `toas new <slug>` leaves bare `toas step` / `toas offline run` failing on missing `.toas/session.md`
 - **[T261220-state-contract-resolution-debt]** Consolidate state contract resolution
+- **[T261220-scope-tactical-workarounds-in-compaction-handoff-prompts]** Scope tactical workarounds in compaction handoff prompts
 - **[T261220-gemini-rest-driver-consolidation]** Consolidate Gemini REST driver and wire handling
 - **[T261220-config-llm-unknown-key-typeerror]** Unknown `[llm]` keys in `config.toml` raise raw `TypeError`
-- **[T261220-cli-user-shell-live-output-adoption]** Keep CLI live shell progress out of adopted stdout
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
