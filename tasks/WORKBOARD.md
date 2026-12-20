@@ -7,27 +7,23 @@
 
 ### Current focus — 2026-12-20
 
-- **Practitioner narrative guides & `delegate_skill` hardening (complete).**
-  The [offline stepping and delegation walkthrough](../docs/guides/offline-stepping-and-delegation.md)
-  completes [the guides task](closed/261219-practitioner-narrative-guides.md),
-  alongside [working in the transcript](../docs/guides/working-in-the-transcript.md)
-  and [continuing long-running work](../docs/guides/continuing-long-running-work.md).
-  Live discovery also fixed `delegate_skill` worker tool-signature advertisement
-  and parent shell-grant/policy enforcement from `TOAS:USER` turns (`5c6d1b53`),
-  and filed two `tasks/in/` notes (`[llm]` unknown-key `TypeError` and `toas new`
-  unbound `.toas/session.md`) for the next triage pass.
-- **Hosted CI & local mimic (closed).**
-  [CI tag checkout and local mimic](closed/261218-ci-checkout-tags-and-local-mimic.md)
-  closed after hosted GitHub Actions run `50352977192` passed across
-  `ubuntu-24.04`, `macos-15`, and `windows-2022`.
-- **Model protocol recovery.** XML fence repair, Gemini malformed-call
-  diagnostics, self-corrected fence recovery, and raw finish-message provenance
-  have landed. Check live model behavior before promoting prompt experiments
-  (such as native-call discouragement in text-callable mode).
-- **Release tripwire ready (`0.0.9.0` -> next tag).** Closing the CI and guides
-  tasks reached the `20`-closed-task volume tripwire (`20` closed tasks, `21`
-  feat/fix commits), and the `3.4%` burn-down gate is READY (`371.78` vs
-  `<= 384.31`, `6.55%` reduction). Next cycle starts with a due release review.
+- **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
+  bring together faithful shell/file output, protocol recovery, offline delegation,
+  history repair, and the practitioner guides. The [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
+  captures the 6.55% debt reduction and gate. Post-tag full checks passed locally;
+  hosted confirmation of this exact release is pending.
+- **CLI setup intake resolved.** [Unknown LLM keys](closed/261220-config-llm-unknown-key-typeerror.md)
+  report actionable diagnostics. [Dated transcript creation](closed/261220-toas-new-unbound-session-path.md)
+  now points operators to explicit session selection for ordinary and offline
+  steps. Actual fresh CLI runs verified both paths and append-only journal behavior.
+- **Next focus (decided in cycle): model protocol reliability.** Use the live
+  [Gemini malformed-call follow-up](open/261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient.md)
+  to evaluate whether text-callable prompt guidance prevents repeated native-call
+  misfires and improves successful tool execution. Capture effective request and
+  output from the same real route, and advance a fix if the trial supports it.
+- **Release tripwire reset.** Next debt target is `<= 359.14` (current `371.78`).
+  Continue operator work and use bounded responsibility consolidation when a
+  meaningful seam is available.
 
 ### Queue reading
 
