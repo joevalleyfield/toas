@@ -154,9 +154,10 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261218-ci-checkout-tags-and-local-mimic]** Fix the cross-platform GitHub Actions CI failure caused by shallow tagless checkouts and provide a local CI mimic script that reproduces the hosted ru...
 - **[T261219-configurable-outer-fence-visibility-for-silent-xtrace-commands]** Configurable outer-fence visibility for silent xtrace commands
-- **[T261219-llm-input-envelope-workdir-resolution]** Resolve `llm_input_messages(..., envelope=True)` Config From `events_path` Workspace
 - **[T261219-practitioner-narrative-guides]** Practitioner narrative guides
+- **[T261219-remove-toas-stdio-contract-prototype]** Remove `toas_stdio_contract.vim` Prototype and Test Driver
 - **[T261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient]** Surface Gemini finishMessage and classify malformed function calls as transient
+- **[T261219-vim-edit-loads-invoking-plugin-and-binary]** Ensure `toas edit` / `toas new --edit` Load the Invoking `toas` Plugin and Binary in Vim
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -225,7 +226,7 @@ should return only with a current timing reproduction.
 - **[T261219-xtrace-attribution-fidelity]** Preserve assignment context and readable live xtrace
 - **[T261219-xml-tool-call-bash-exec-repair]** Repair/Normalize Malformed `<tool_call><function=bash exec>` Misfires
 - **[T261219-unify-kind-file-fence-headers]** Unify `kind=file` Fence Header Rendering Across `read_file`, `$ cat`, and `xtrace`
-- **[T261219-jj-scratch-no-colocate]** Make the bundled `jj-scratch-workspace` helper create workspaces without a git worktree, so agents inside a filesystem sandbox can create and use them...
+- **[T261219-setuptools-scm-version-from-tags]** Derive Package Version From Release Tags via `setuptools-scm`
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

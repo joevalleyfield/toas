@@ -597,9 +597,9 @@ def transcript_text(
     return TranscriptOutcome(text=raw_text)
 
 
-def _active_channel_input_turns(events: list[dict]) -> list[dict] | None:
+def _active_channel_input_turns(events: list[dict], *, workdir: Path) -> list[dict] | None:
     try:
-        text = _resolve_session_path(events).read_text(encoding="utf-8")
+        text = (workdir / _resolve_session_path(events, workdir=workdir)).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
 
@@ -629,8 +629,9 @@ def llm_input_messages(
         source_tokens=source_tokens,
         head_id=head_id,
     )
+    workdir = events_path.parent.parent if events_path.parent.name == ".toas" else events_path.parent
     if inspect_active_channel and head_id is None and source_tokens is None:
-        channel_turns = _active_channel_input_turns(events)
+        channel_turns = _active_channel_input_turns(events, workdir=workdir)
         if channel_turns is not None:
             if not envelope:
                 return LLMInputOutcome(messages=project_llm_input_from_messages(channel_turns))
@@ -640,15 +641,14 @@ def llm_input_messages(
             return LLMInputOutcome(messages=shape_messages_for_packet(packet))
     if not envelope:
         return LLMInputOutcome(messages=project_llm_input(events, head_id=selected))
-    # Envelope view mirrors live generation: the shared core projection plus the
-    # one message-content layer above it (`shape_messages_for_packet`). Transport
-    # re-rendering (e.g. single_user_blob) is not a message-content change and is
-    # intentionally not reflected here.
+    # Envelope view mirrors live generation: core projection plus packet shaping.
+    # Transport re-rendering (e.g. single_user_blob) is not a message-content
+    # change and is intentionally not reflected here.
     working = message_lineage(events, head_id=selected)
     session_overrides = active_config_overrides(
         events, head_id=selected, lineage_ids={str(m["id"]) for m in working if isinstance(m.get("id"), str)} or None,
     )
-    config = apply_overrides(config_from_discovered_paths(workdir=Path.cwd()), session_overrides)
+    config = apply_overrides(config_from_discovered_paths(workdir=workdir), session_overrides)
     base_settings, settings_sources = settings_for_runtime(config, session_overrides=session_overrides)
     return LLMInputOutcome(messages=project_model_input_envelope(
         working=working, events=events, operator_config=config, base_settings=base_settings,
@@ -1118,7 +1118,7 @@ def reasoning_text(*, events_path: Path, message_ref: str | None = None) -> Reas
 
 def session_path_text(*, events_path: Path) -> SessionPathOutcome:
     events = read_log(str(events_path))
-    return SessionPathOutcome(path=_resolve_session_path(events).as_posix())
+    return SessionPathOutcome(path=_resolve_session_path(events, workdir=Path.cwd()).as_posix())
 
 
 def surface_lines(*, events_path: Path) -> SurfaceLinesOutcome:
@@ -1301,8 +1301,8 @@ def _prov_summary(counts: dict[str, int]) -> str:
     return " ".join(parts) if parts else "?"
 
 
-def _resolve_session_path(events: list[dict]) -> Path:
-    file_config = config_from_discovered_paths(workdir=Path.cwd())
+def _resolve_session_path(events: list[dict], *, workdir: Path) -> Path:
+    file_config = config_from_discovered_paths(workdir=workdir)
     operator_config = apply_overrides(file_config, active_config_overrides(events))
     selected_surface_id = active_surface_id(events)
     if isinstance(selected_surface_id, str) and selected_surface_id:

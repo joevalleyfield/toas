@@ -3,8 +3,9 @@
 
 Checks alignment with ``docs/release-process.md`` and ``docs/releases/README.md``:
 - Release version matches ``EPOCH.MAJOR.MINOR.PATCH[-rN]`` (no ``v`` prefix).
-- ``pyproject.toml`` defines a valid ``[project].version`` (independent of release
-  tags by default; pass ``--require-package-version-match`` to enforce equality).
+- ``pyproject.toml`` declares a static package version or derives it with
+  setuptools-scm (pass ``--require-package-version-match`` to check the
+  checkout package version against the requested release).
 - Git tag exactly matches the release version (and no ``v<version>`` alias exists).
 - ``docs/releases/<version>.md`` exists with exact filename, ``# TOAS <version>``
   H1 heading, valid ``Release date: YYYY-MM-DD`` line, and non-empty body.
@@ -23,6 +24,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import tomllib
+
+from setuptools_scm import get_version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RELEASE_VERSION_RE = re.compile(
@@ -77,7 +80,7 @@ def _git_tags(repo_root: Path) -> list[str]:
 
 
 def read_package_version(repo_root: Path) -> tuple[str | None, str | None]:
-    """Read ``[project].version`` from ``pyproject.toml``.
+    """Resolve the static or setuptools-scm package version in the checkout.
 
     Returns ``(version, error_message)``.
     """
@@ -92,6 +95,14 @@ def read_package_version(repo_root: Path) -> tuple[str | None, str | None]:
     if not isinstance(project, dict):
         return None, "pyproject.toml is missing [project] table"
     version = project.get("version")
+    if "version" in project.get("dynamic", []):
+        scm_config = data.get("tool", {}).get("setuptools_scm")
+        if version is not None or not isinstance(scm_config, dict):
+            return None, "dynamic project.version requires [tool.setuptools_scm] and no static version"
+        try:
+            return get_version(root=str(repo_root), **scm_config), None
+        except (LookupError, TypeError, ValueError) as exc:
+            return None, f"failed to resolve setuptools-scm package version: {exc}"
     if not isinstance(version, str) or not version.strip():
         return None, "pyproject.toml is missing a non-empty [project].version"
     return version.strip(), None
@@ -227,6 +238,7 @@ def validate_release(
     require_package_version_match: bool = False,
     require_review_record: bool = False,
     tags: set[str] | None = None,
+    package_version_result: tuple[str | None, str | None] | None = None,
 ) -> ReleaseValidationReport:
     """Validate release artifacts for ``version`` against TOAS release policy."""
     errors: list[str] = []
@@ -237,10 +249,10 @@ def validate_release(
             f"invalid release version {version!r}: expected EPOCH.MAJOR.MINOR.PATCH[-rN] with no 'v' prefix"
         )
 
-    package_version, pkg_err = read_package_version(repo_root)
+    package_version, pkg_err = package_version_result if package_version_result is not None else read_package_version(repo_root)
     if pkg_err is not None:
         errors.append(pkg_err)
-    elif package_version != version:
+    elif package_version not in {version, version.replace("-r", ".post")}:
         msg = f"pyproject.toml version {package_version!r} differs from release version {version!r}"
         if require_package_version_match:
             errors.append(msg)
@@ -308,6 +320,7 @@ def validate_all_releases(
     """Validate every git tag and release-note file in the repository."""
     tag_set = set(_git_tags(repo_root))
     versions = discover_release_versions(repo_root)
+    package_version_result = read_package_version(repo_root)
     return [
         validate_release(
             version,
@@ -316,6 +329,7 @@ def validate_all_releases(
             require_package_version_match=require_package_version_match,
             require_review_record=True,
             tags=tag_set,
+            package_version_result=package_version_result,
         )
         for version in versions
     ]
@@ -366,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--require-package-version-match",
         action="store_true",
-        help="Fail if pyproject.toml [project].version differs from the release version.",
+        help="Fail if the checkout package version differs from the release version.",
     )
     parser.add_argument(
         "--require-review-record",

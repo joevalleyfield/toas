@@ -503,7 +503,9 @@ LLM-input projection guardrails:
   from a single completed ordinary answer call matching the resolved endpoint
   URL, protocol, and requested model, while keeping authored/edited turns,
   fallback output, absent reasoning, route mismatches, and missing or ambiguous
-  attribution stripped).
+  attribution stripped). The CLI inspects the current workspace. When calling
+  the operator API with an explicit journal path, workspace configuration and
+  active-channel transcript lookup follow that journal’s workspace.
 
 ## Inspection, Provenance, And Scale Aids
 

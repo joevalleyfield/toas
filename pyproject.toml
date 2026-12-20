@@ -47,6 +47,7 @@ dev = [
     "pytest-timeout>=2.3.1",
     "pytest-xdist>=3.8.0",
     "ruff>=0.15.10",
+    "setuptools-scm>=8",
     "types-pyyaml>=6.0.12.20260408",
     "pywinpty>=3.0 ; sys_platform == 'win32'",
 ]

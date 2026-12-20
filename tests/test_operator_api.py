@@ -1897,6 +1897,40 @@ def test_llm_input_envelope_without_artifacts_matches_core(tmp_path):
     assert envelope.messages == core.messages
 
 
+@pytest.mark.parametrize("journal_path", [".toas/events.jsonl", "events.jsonl"])
+def test_llm_input_envelope_uses_target_workspace(tmp_path, monkeypatch, journal_path):
+    caller = tmp_path / "caller"
+    target = tmp_path / "target"
+    caller.mkdir()
+    target.mkdir()
+    monkeypatch.chdir(caller)
+    (caller / "toas.toml").write_text('[llm]\ntarget = "unavailable"\n', encoding="utf-8")
+    (target / "toas.toml").write_text(
+        '[session]\nmodel_turn_ids = "short"\ntranscript_path = "draft.md"\n', encoding="utf-8",
+    )
+    (caller / ".toas").mkdir()
+    (caller / ".toas/session.md").write_text("## TOAS:CHANNEL sidebar\nforeign draft\n", encoding="utf-8")
+    events_path = target / journal_path
+    events_path.parent.mkdir(exist_ok=True)
+    journal = b'{"id":"m_abcdef123456","parent":null,"role":"user","content":"target history","metadata":{}}\n'
+    events_path.write_bytes(journal)
+    draft = target / "draft.md"
+    draft_text = "## TOAS:CHANNEL sidebar\ntarget draft\n"
+
+    # With no target active channel, only the target workspace controls the journal view.
+    projected = llm_input_messages(events_path=events_path, envelope=True)
+    assert projected.messages == [{"role": "user", "content": "[m_a*bcdef1]\ntarget history"}]
+    assert llm_input_messages(events_path=events_path, envelope=True, inspect_active_channel=True) == projected
+    core = llm_input_messages(events_path=events_path, inspect_active_channel=True)
+    assert core.messages == [{"role": "user", "content": "target history"}]
+
+    draft.write_text(draft_text, encoding="utf-8")
+    active = llm_input_messages(events_path=events_path, envelope=True, inspect_active_channel=True)
+    assert active.messages == [{"role": "user", "content": "target draft"}]
+    assert draft.read_text(encoding="utf-8") == draft_text
+    assert events_path.read_bytes() == journal
+
+
 def test_query_surfaces_keep_independent_hot_history_local_without_lcp_stitching(tmp_path):
     events_path = tmp_path / ".toas" / "events.jsonl"
     segments_dir = events_path.parent / "segments"
