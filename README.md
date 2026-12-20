@@ -230,6 +230,7 @@ coverage, and [docs/release-process.md](docs/release-process.md) for the
 | --- | --- |
 | [README.md](README.md) | Everyday operator workflows and quick start |
 | [docs/guides/working-in-the-transcript.md](docs/guides/working-in-the-transcript.md) | Practitioner walkthrough: `xtrace`, in-place repair, capability walls, closed channels, and `llm-input` |
+| [docs/guides/continuing-long-running-work.md](docs/guides/continuing-long-running-work.md) | Compaction, successor restoration, model-input inspection and historical continuation |
 | [docs/capabilities.md](docs/capabilities.md) | Normative CLI, slash-command, config, and runtime reference |
 | [docs/vision.md](docs/vision.md) | Conceptual model, sources of truth, and core invariants |
 | [docs/roadmap.md](docs/roadmap.md) | Strategic direction and sequencing posture |
