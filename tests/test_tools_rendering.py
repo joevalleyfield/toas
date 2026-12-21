@@ -1169,7 +1169,7 @@ def test_render_fenced_output_spillover_and_opt_out(tmp_path):
     assert "Output exceeded threshold" not in not_spilled
     assert "item_81" in not_spilled
 
-    # kind="file" does not spill by default
+    # kind="file" does not spill by default (both render_fenced_output and render_import_block)
     file_block = render_fenced_output(
         content=content,
         kind="file",
@@ -1178,6 +1178,12 @@ def test_render_fenced_output_spillover_and_opt_out(tmp_path):
         scratch_dir=scratch_dir,
     )
     assert "Output exceeded threshold" not in file_block
+    import_block = render_import_block(
+        content=content,
+        path="doc.txt",
+        scratch_dir=scratch_dir,
+    )
+    assert "Output exceeded threshold" not in import_block
 
 
 @pytest.mark.parametrize(

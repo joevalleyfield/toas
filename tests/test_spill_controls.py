@@ -431,3 +431,102 @@ def test_find_explicit_limit_sets_bounded_and_stays_inline_past_default(tmp_path
         omitted_out = shape_result_content(omitted)
         assert "Output exceeded threshold" in omitted_out
         assert "Limits: 80 lines (default), 4000 bytes (default)" in omitted_out
+
+
+def test_exec_reader_kind_file_honors_max_lines_and_bounded_defaults(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "big.txt"
+    full_text = "".join(f"row-{i:03d}\n" for i in range(1, 201))
+    target.write_text(full_text, encoding="utf-8")
+
+    # 1. exec cat with max_lines=120 spills kind=file block with Limits line and scratch file
+    cat_declared = execute_call({"tool_name": "exec", "args": {"argv": ["cat", str(target)]}, "max_lines": 120})
+    cat_declared_out = shape_result_content(cat_declared)
+    assert "Output exceeded threshold" in cat_declared_out
+    assert "Limits: 120 lines (declared), 50000 bytes (bounded profile), preview 120 lines (declared)." in cat_declared_out
+    assert "kind=file" in cat_declared_out
+    assert "lines=1..120 of 200 mode=head" in cat_declared_out
+    assert "80 lines remaining in:" in cat_declared_out
+    scratch_rel_path = cat_declared_out.splitlines()[-1]
+    assert scratch_rel_path.startswith(".toas/scratch/")
+    assert (tmp_path / scratch_rel_path).read_text(encoding="utf-8") == full_text.rstrip("\n")
+
+    # 2. exec cat without max_lines is unbounded and spills at default threshold (80 lines)
+    cat_default = execute_call({"tool_name": "exec", "args": {"argv": ["cat", str(target)]}})
+    cat_default_out = shape_result_content(cat_default)
+    assert "Output exceeded threshold" in cat_default_out
+    assert "Limits: 80 lines (default), 4000 bytes (default)." in cat_default_out
+    assert "kind=file" in cat_default_out
+    assert "lines=1..40 of 200 mode=head" in cat_default_out
+
+    # 3. Bounded reader (head -n 120) without max_lines stays inline under bounded profile (500 lines)
+    head_default = execute_call({"tool_name": "exec", "args": {"argv": ["head", "-n", "120", str(target)]}})
+    head_default_out = shape_result_content(head_default)
+    assert "Output exceeded threshold" not in head_default_out
+    assert "Limits:" not in head_default_out
+    assert "kind=file" in head_default_out
+    assert "line_start=1 line_end=120" in head_default_out
+    assert "row-120" in head_default_out
+
+    # 4. Bounded reader with declared max_lines=50 spills at 50 lines
+    head_declared = execute_call({"tool_name": "exec", "args": {"argv": ["head", "-n", "120", str(target)]}, "max_lines": 50})
+    head_declared_out = shape_result_content(head_declared)
+    assert "Output exceeded threshold" in head_declared_out
+    assert "Limits: 50 lines (declared), 50000 bytes (bounded profile), preview 50 lines (declared)." in head_declared_out
+    assert "kind=file" in head_declared_out
+    assert "lines=1..50 of 120 mode=head" in head_declared_out
+
+    # 5. Clamped unspilled exec cat emits the Limits note
+    small = tmp_path / "small.txt"
+    small.write_text("".join(f"s-{i:02d}\n" for i in range(1, 21)), encoding="utf-8")
+    clamped = execute_call({"tool_name": "exec", "args": {"argv": ["cat", str(small)]}, "max_lines": 5000})
+    clamped_out = shape_result_content(clamped)
+    assert "Output exceeded threshold" not in clamped_out
+    assert "Limits: 1000 lines (declared, clamped from 5000 by safety brake 1000)" in clamped_out
+    assert "kind=file" in clamped_out
+
+
+def test_xtrace_reader_sections_honor_max_lines_and_bounded_defaults(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "trace.txt"
+    full_text = "".join(f"item-{i:03d}\n" for i in range(1, 151))
+    target.write_text(full_text, encoding="utf-8")
+
+    # cat inside xtrace with max_lines=15 spills the inner kind=file block
+    xtrace_cat = execute_call({
+        "tool_name": "shell_script",
+        "args": {"script": f"echo before\ncat {target}\n", "sections": "xtrace"},
+        "max_lines": 15,
+    })
+    xtrace_cat_out = shape_result_content(xtrace_cat)
+    assert "sections=xtrace" in xtrace_cat_out
+    assert "$ echo before\nbefore" in xtrace_cat_out
+    assert "Output exceeded threshold" in xtrace_cat_out
+    assert "Limits: 15 lines (declared), 8000 bytes (declared), preview 15 lines (declared)." in xtrace_cat_out
+    assert "kind=file" in xtrace_cat_out
+    assert "lines=1..15 of 150 mode=head" in xtrace_cat_out
+    assert "135 lines remaining in:" in xtrace_cat_out
+
+    # Bounded head inside xtrace without max_lines stays inline under bounded profile (500 lines)
+    xtrace_head_inline = execute_call({
+        "tool_name": "shell_script",
+        "args": {"script": f"head -n 100 {target}\n", "sections": "xtrace"},
+    })
+    xtrace_head_inline_out = shape_result_content(xtrace_head_inline)
+    assert "sections=xtrace" in xtrace_head_inline_out
+    assert "Output exceeded threshold" not in xtrace_head_inline_out
+    assert "kind=file" in xtrace_head_inline_out
+    assert "line_start=1 line_end=100" in xtrace_head_inline_out
+    assert "item-100" in xtrace_head_inline_out
+
+    # Bounded head inside xtrace with max_lines=20 spills at 20 lines
+    xtrace_head_spilled = execute_call({
+        "tool_name": "shell_script",
+        "args": {"script": f"head -n 100 {target}\n", "sections": "xtrace"},
+        "max_lines": 20,
+    })
+    xtrace_head_spilled_out = shape_result_content(xtrace_head_spilled)
+    assert "Output exceeded threshold" in xtrace_head_spilled_out
+    assert "Limits: 20 lines (declared), 50000 bytes (bounded profile), preview 20 lines (declared)." in xtrace_head_spilled_out
+    assert "kind=file" in xtrace_head_spilled_out
+    assert "lines=1..20 of 100 mode=head" in xtrace_head_spilled_out

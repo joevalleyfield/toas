@@ -7,22 +7,22 @@
 
 ### Current focus — 2026-12-20
 
-- **Native tool name discoverability closed.** Re-exercised `lane = "native"`
-  on `localhost:8080` (`Muse-Glimmer-1.5-30B Q4_K_XL`), confirming outbound
-  core schemas and native `find`/`read_file` correlation, and resolved the
-  remaining unknown-tool recovery dead end under [the closed task](closed/261128-native-tool-name-discoverability.md).
-  Unknown-tool `RESULT` blocks now surface visible alias/near-match
-  suggestions, available tools, `capability_help`, and lane-appropriate shapes
-  scoped to active `capability_advertisement` and worker `allowed_tools` while
-  keeping registry/execution error payloads and shell grants intact.
+- **Shell `kind=file` spill gating restored.** Fixed a regression in
+  [the closed task](closed/261220-restore-spill-gating-on-shell-stdout-kind-file-import-blocks.md)
+  where `render_shell_stdout_import_block` and `_render_shell_stream`'s
+  `render_reader` lambda omitted `allow_spill=True` on `kind=file` blocks,
+  restoring `max_lines`, default/bounded spill thresholds, `Limits:` reporting,
+  and scratch pointers for `exec` readers (`cat`, `head`, `tail`, `sed -n`)
+  and `sections=xtrace`.
 - **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
   and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
   are in place; hosted confirmation of this tag is pending. Release review
-  is below tripwire thresholds; debt dropped slightly to `371.38` against the
-  `<= 359.14` 3.4% burn-down target.
-- **Decided (cycle): next focus on release-gate debt burn-down or incoming intake.**
+  is below tripwire thresholds (`0d` since tag); debt stands at `371.37`
+  against the `<= 359.14` 3.4% burn-down target.
+- **Decided (cycle): next focus on incoming intake, active staged-view work, or debt burn-down.**
   Prefer new operator intake in `tasks/in/` if it arrives first; otherwise
-  take a bounded decomposition slice on top debt files
+  advance [staged tool-call view separation](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
+  or take a bounded decomposition slice on top debt files
   (`src/toas/runtime/state_step.py`, `src/toas/graph.py`,
   `src/toas/runtime/step_runtime.py`) toward the `<= 359.14` gate ahead of the
   next release review.
@@ -147,7 +147,6 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
-- **[T261220-restore-spill-gating-on-shell-stdout-kind-file-import-blocks]** Restore spill gating on shell stdout kind=file import blocks
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
 <!-- WORKBOARD:NOW:END -->
 
@@ -217,7 +216,7 @@ should return only with a current timing reproduction.
 - **[T261220-toas-new-unbound-session-path]** `toas new <slug>` leaves bare `toas step` / `toas offline run` failing on missing `.toas/session.md`
 - **[T261220-state-contract-resolution-debt]** Consolidate state contract resolution
 - **[T261220-scope-tactical-workarounds-in-compaction-handoff-prompts]** Scope tactical workarounds in compaction handoff prompts
-- **[T261220-require-matching-indent-on-closing-markdown-fences-and-document-outer-backticks]** Require matching indent on closing Markdown fences and document outer backticks
+- **[T261220-restore-spill-gating-on-shell-stdout-kind-file-import-blocks]** Restore spill gating on shell stdout kind=file import blocks
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

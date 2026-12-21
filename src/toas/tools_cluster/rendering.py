@@ -165,7 +165,7 @@ def _render_shell_stream(result: dict, *, stream: str, tool_name: str, spill: "S
     if sections_mode in {"auto", "xtrace"}:
         options = SectionRenderOptions.from_result(
             result, stream=stream, tool_name=tool_name, render_block=renderer, fence_for=_sized_backtick_fence,
-            render_reader=lambda *, bounded=False, **kw: render_import_block(spill=replace(spill, bounded=bounded or spill.bounded), **kw),
+            render_reader=lambda *, bounded=False, **kw: render_import_block(allow_spill=True, spill=replace(spill, bounded=bounded or spill.bounded), **kw),
         )
         if (sectioned := render_sectioned_output(content, options=options)) is not None:
             return sectioned
@@ -630,8 +630,7 @@ def render_shell_stdout_import_block(result: dict, *, spill: SpillRequest | None
         content=stdout,
         path=clean_path,
         source=_shell_source_text(argv),
-        line_start=line_start,
-        line_end=line_end,
+        line_start=line_start, line_end=line_end, allow_spill=True,
         spill=replace(spill or SpillRequest(), bounded=reader.bounded or bool(spill and spill.bounded)),
     )
 

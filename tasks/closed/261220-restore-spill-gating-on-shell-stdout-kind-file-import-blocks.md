@@ -33,10 +33,10 @@ Observed in `../transcript-tree/.toas/session-261220-1746-fix-fts5-search-query-
 
 ## In Scope
 
-- [ ] Pass `allow_spill=True` in `render_shell_stdout_import_block` (`src/toas/tools_cluster/rendering.py:629`).
-- [ ] Pass `allow_spill=True` in `_render_shell_stream`'s `render_reader` lambda (`src/toas/tools_cluster/rendering.py:168`).
-- [ ] Add regression tests covering `exec cat` (and sectioned/xtrace reader output) with `max_lines` so spilling and the `Limits:` line are enforced on `kind=file` blocks.
-- [ ] Keep `render_fenced_output`'s default `allow_spill=None` behavior unchanged unless a narrower invariant warrants changing it.
+- [x] Pass `allow_spill=True` in `render_shell_stdout_import_block` (`src/toas/tools_cluster/rendering.py:629`).
+- [x] Pass `allow_spill=True` in `_render_shell_stream`'s `render_reader` lambda (`src/toas/tools_cluster/rendering.py:168`).
+- [x] Add regression tests covering `exec cat` (and sectioned/xtrace reader output) with `max_lines` so spilling and the `Limits:` line are enforced on `kind=file` blocks.
+- [x] Keep `render_fenced_output`'s default `allow_spill=None` behavior unchanged unless a narrower invariant warrants changing it.
 
 ## Out of Scope
 
@@ -49,3 +49,15 @@ Observed in `../transcript-tree/.toas/session-261220-1746-fix-fts5-search-query-
 2. Sectioned/xtrace reader blocks rendered via `_render_shell_stream`'s `render_reader` lambda honor declared spill controls and spill when thresholds are exceeded.
 3. Existing `render_import_block` callers that rely on `allow_spill=None` remain unaffected.
 4. `./scripts/check.sh` passes with 100% coverage.
+
+## Completion Evidence
+
+- `src/toas/tools_cluster/rendering.py`: passed `allow_spill=True` in `render_shell_stdout_import_block` and in `_render_shell_stream`'s `render_reader` lambda (`render_import_block(...)`), keeping `render_fenced_output`'s `allow_spill=None` default and `normalize_tool_plan` / `normalize_native_tool_calls` envelope placement untouched.
+- `tests/test_spill_controls.py`: added `test_exec_reader_kind_file_honors_max_lines_and_bounded_defaults` and `test_xtrace_reader_sections_honor_max_lines_and_bounded_defaults` covering `exec cat`, `exec head`, and `shell_script` `sections="xtrace"` with and without `max_lines`, bounded defaults, and clamped `Limits:` output.
+- `tests/test_tools_rendering.py`: extended `test_render_fenced_output_spillover_and_opt_out` to assert `render_import_block(..., kind="file")` with default `allow_spill=None` remains unspilled.
+- End-to-end inspection: verified `execute_call` + `shape_result_content` for `exec cat` (`max_lines=120` and omitted), `exec head -n 120`, `shell_script` (`sections="xtrace"`, `max_lines=120`), and `step()` on `bash exec max_lines=5` and `$ cat`.
+- Verified: `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh` passed (`5509 passed, 9 skipped`, 100.00% coverage across `36047` statements, `17` acceptance tests, `ruff`, `mypy` across `227` source files, workboard invariants, and `scripts/check_metrics.py` with `src/toas/tools_cluster/rendering.py:C0302` lowered in `scripts/metrics_baseline.json`).
+
+## Release Note
+
+Shell reader outputs (`cat`, `head`, `tail`, `sed -n`) and `sections=xtrace` reader blocks rendered as `kind=file` now pass `allow_spill=True`, restoring `max_lines` and default/bounded spill gating along with `Limits:` reporting and scratch spill pointers.
