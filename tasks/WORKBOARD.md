@@ -116,6 +116,7 @@ Neither dated vote is a literal current queue.
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
   - 260627-history-affordances-semantic-restaging History Affordances And Semantic Restaging (related `260626-transcript-parallelism-design-pressures`, `260524-exploratory-work-representation-model`)
   - 260811-activity-health-telemetry Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... (related `260602-transport-equivalence-certification`, `260530-shell-lane-spawn-semantics`)
+  - 261221-state-request-reference-fidelity State request reference fidelity
 - 260627-release-process-and-weekly-release-lane Release Process And Weekly Release Lane (related `260628-project-checks-and-ci-posture`, `260627-release-helper-tooling`)
 <!-- WORKBOARD:RELATIONSHIP_TREE:END -->
 
@@ -150,6 +151,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
+- **[T261221-state-request-reference-fidelity]** State request reference fidelity
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
