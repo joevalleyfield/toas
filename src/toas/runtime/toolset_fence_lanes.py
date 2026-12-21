@@ -10,8 +10,16 @@ from typing import Any
 import yaml
 
 from ..graph import normalize_tool_plan
+from ..tools_cluster.registry import SPILL_CONTROLS
 from .fence_activation import FenceActivation, resolve_fence_body_text
-from .markdown_fence import MarkdownFence, scan_block_reference_fences, scan_markdown_fences
+from .markdown_fence import (
+    MarkdownFence,
+    scan_block_reference_fences,
+    scan_markdown_fences,
+    sized_backtick_fence,
+)
+
+_CALL_CONTROLS = (*SPILL_CONTROLS, "continue_on_error")
 
 
 def is_toolset_fence(activation: FenceActivation) -> bool:
@@ -152,7 +160,10 @@ def _parse_python_call(
     )
     if error is not None:
         return None, error
-    entry: dict[str, Any] = {"tool_name": tool_name, "args": args, "toolset": ns}
+    entry: dict[str, Any] = {
+        "tool_name": tool_name, "args": args, "toolset": ns,
+        "continue_on_error": args.pop("continue_on_error", None),
+    }
     if intent_value is not None:
         entry["intention"] = intent_value
     return entry, None
@@ -187,7 +198,10 @@ def parse_python_toolset_body(
         call_toolsets.append(parsed_call.pop("toolset"))
         raw_calls.append(parsed_call)
 
-    return _attach_call_toolsets(raw_calls, call_toolsets), None
+    plan, error = normalize_tool_plan(raw_calls)
+    if plan is None:
+        return None, error
+    return _attach_call_toolsets(plan, call_toolsets), None
 
 
 def parse_toolset_fence_plan(
@@ -223,7 +237,8 @@ def render_python_toolset_calls(calls: list[dict[str, Any]], *, staged: bool = F
         ns = str(call.get("toolset") or "toas")
         if ns not in toolsets:
             toolsets.append(ns)
-        parts = [f"{key}={value!r}" for key, value in (call.get("args") or {}).items()]
+        kwargs = {**(call.get("args") or {}), **{key: call[key] for key in _CALL_CONTROLS if key in call}}
+        parts = [f"{key}={value!r}" for key, value in kwargs.items()]
         intention = call.get("intention")
         if isinstance(intention, str) and intention.strip():
             parts.append(f"intent={intention!r}")
@@ -231,7 +246,8 @@ def render_python_toolset_calls(calls: list[dict[str, Any]], *, staged: bool = F
     header_toolset = ",".join(toolsets or ["toas"])
     verb = "staged" if staged else "exec"
     body = "\n".join(lines)
-    return f"```python {verb} toolset={header_toolset}\n{body}\n```"
+    fence = sized_backtick_fence(body)
+    return f"{fence}python {verb} toolset={header_toolset}\n{body}\n{fence}"
 
 
 def extract_staged_python_toolset_plan(content: str) -> list[dict[str, Any]]:

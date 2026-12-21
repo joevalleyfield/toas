@@ -115,6 +115,7 @@ def test_python_toolset_fence_parses_calls_intent_and_refs(tmp_path):
         ("toas.read_file(path=1 + 2)\n", "declarative literal arguments or ref(...) only"),
         ('toas.read_file(path="a.py", intent="")\n', "intent must be a non-empty string"),
         ('toas.read_file(path="a.py", intent="a", intention="b")\n', "duplicate intent argument"),
+        ('toas.read_file(path="a.py", continue_on_error="true")\n', "continue_on_error must be a boolean"),
         ("toas.read_file(path='a.py')\n", None),
     ],
 )
@@ -277,6 +278,41 @@ def test_render_plan_recovery_python_toolset_format_and_code_fences_prompt():
     assert "```yaml" not in prompt
     assert "operation: skill" not in prompt
     assert extract_all_fence_plans(prompt) == []
+
+
+def test_python_toolset_recovery_preserves_normalized_controls_and_literals():
+    plan = [
+        {
+            "tool_name": "read_file", "args": {"path": "a.py", "show_line_numbers": False},
+            "intention": "inspect", "max_lines": 1, "spill_mode": "tail", "continue_on_error": False,
+        },
+        {
+            "tool_name": "exec", "args": {"argv": ["cat"], "input": "````\nlast", "timeout_s": None},
+            "continue_on_error": True,
+        },
+    ]
+    rendered = render_python_toolset_calls(plan)
+    assert rendered.startswith("`````python exec toolset=toas\n")
+    assert parse_fence_plan(scan_markdown_fences(rendered)[0], content=rendered) == plan
+    staged = render_python_toolset_calls(plan, staged=True)
+    assert extract_staged_plan(staged) == plan
+    assert ActionPlan.from_normalized_plan(plan, toolset="toas").as_normalized_plan() == plan
+
+
+def test_python_toolset_continue_on_error_executes_later_call(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = (
+        "## TOAS:USER\n\n"
+        "```python exec toolset=toas\n"
+        "toas.read_file(path='missing.py', continue_on_error=True)\n"
+        "toas.write_file(path='after.txt', content='after failure', overwrite=False)\n"
+        "```\n"
+    )
+    _, nodes = step(source, [])
+    rendered = "\n".join(node["content"] for node in nodes)
+    assert "[ERROR] read_file" in rendered
+    assert "[OK] write_file" in rendered
+    assert (tmp_path / "after.txt").read_text(encoding="utf-8") == "after failure"
 
 
 def test_body_marker_toolset_fences_and_yaml_write_non_execution():

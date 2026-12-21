@@ -121,6 +121,8 @@ Rules for `replace`:
   prefer a short read-only command with a literal workspace-relative path and
   bounded line range, or use `read_file` when listed.
 - Use `python exec toolset=toas` for declarative TOAS tool calls (`toas.<tool>(k=v, ...)`,
-  with optional `intent="..."` or `ref("<block_id>")` for a prior inert block). A
+  with optional `intent="..."` or `ref("<block_id>")` for a prior inert block).
+  Set `continue_on_error=True` on an individual call to continue after its failure;
+  eligible tools accept their spill controls as keyword arguments. A
   conversational or synthesis response with no action block is correct when no
   local operation is yet useful.

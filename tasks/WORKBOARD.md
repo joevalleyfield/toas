@@ -109,7 +109,6 @@ Neither dated vote is a literal current queue.
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
   - 261220-separate-operator-llm-and-comms-views-for-staged-tool-calls Separate operator, LLM, and comms views for staged tool calls
-    - 261221-python-toolset-recovery-fidelity Preserve Python toolset retry and remainder semantics
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -149,7 +148,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
-- **[T261221-python-toolset-recovery-fidelity]** Preserve Python toolset retry and remainder semantics
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -214,11 +212,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261221-python-toolset-recovery-fidelity]** Preserve Python toolset retry and remainder semantics
 - **[T261220-treat-quoted-heredoc-bodies-as-opaque-in-shell-script-tokenizer]** Treat quoted heredoc bodies as opaque in shell_script tokenizer
 - **[T261220-toas-new-unbound-session-path]** `toas new <slug>` leaves bare `toas step` / `toas offline run` failing on missing `.toas/session.md`
 - **[T261220-state-contract-resolution-debt]** Consolidate state contract resolution
 - **[T261220-scope-tactical-workarounds-in-compaction-handoff-prompts]** Scope tactical workarounds in compaction handoff prompts
-- **[T261220-restore-spill-gating-on-shell-stdout-kind-file-import-blocks]** Restore spill gating on shell stdout kind=file import blocks
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
