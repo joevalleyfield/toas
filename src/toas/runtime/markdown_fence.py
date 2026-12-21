@@ -10,6 +10,12 @@ _CLOSING_RE = re.compile(r"^(?P<indent> {0,3})(?P<ticks>`{3,})[ \t]*$")
 _INFO_TOKEN_RE = re.compile(r'''(?:(?:"(?:\\.|[^"\\])*")|(?:'(?:\\.|[^'\\])*')|[^\s"'])+''')
 
 
+def sized_backtick_fence(content: str) -> str:
+    """Choose a delimiter longer than every backtick run in the payload."""
+    longest = max((len(match.group(0)) for match in re.finditer(r"`+", content)), default=0)
+    return "`" * max(3, longest + 1)
+
+
 @dataclass(frozen=True)
 class FenceAttribute:
     """One parsed ``name=value`` fence-header attribute with raw source spans."""

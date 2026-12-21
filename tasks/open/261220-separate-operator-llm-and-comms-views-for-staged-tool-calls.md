@@ -25,8 +25,8 @@ See `docs/terminology.md` ("Stateful View Terms") for the self-contained vocabul
 
 ## In Scope
 
-- [ ] Immediate seam: align `native_tool_ingress.py` with an honest `` ```json `` fence (and adaptive outer backticks) and teach the structured-call lane to accept `` ```json `` alongside `` ```yaml `` — or offer an explicit operator presentation choice (`json` vs real `yaml`).
-- [ ] Design frame: define staged tool calls as three aliasing partial views over `events.jsonl` (operator view in `session.md`, LLM view in `llm-input`, comms view on the wire), bound by `GetPut`, `PutGet-by-meaning`, and a faithfulness gate on edits.
+- [x] Immediate seam: align `native_tool_ingress.py` with an honest `` ```json `` fence (and adaptive outer backticks) and teach the structured-call lane to accept `` ```json `` alongside `` ```yaml `` — or offer an explicit operator presentation choice (`json` vs real `yaml`).
+- [x] Design frame: define staged tool calls as three aliasing partial views over `events.jsonl` (operator view in `session.md`, LLM view in `llm-input`, comms view on the wire), bound by `GetPut`, `PutGet-by-meaning`, and a faithfulness gate on edits.
 - [ ] Future follow-on spike: explore a human-shaped operator view (signature line + typed inline scalars + adaptive syntax-highlighted body fences) backed by round-trip tests and explicit opaque carriers only where needed.
 
 ## Out of Scope
@@ -38,3 +38,29 @@ See `docs/terminology.md` ("Stateful View Terms") for the self-contained vocabul
 
 1. Staged native tool calls no longer emit JSON under a `yaml` fence label, and outer backtick length adapts to inner runs.
 2. Operator, LLM, and comms view responsibilities and `GetPut` / `PutGet-by-meaning` / faithfulness-gate contracts are captured cleanly for follow-on implementation slices.
+
+## Implementation evidence (2026-12-21)
+
+- Decided (cycle): use `json exec`, the established explicit structured-fence
+  lane. An unmarked JSON data fence stays inert. The legacy YAML ingress remains
+  available. Shared delimiter sizing serves native, XML repair, and inert output.
+- `/extract` recognizes active JSON and retains the authored JSON fence in its
+  default view. Explicit projection overrides still produce the requested shape.
+  Vim recognizes and highlights the adaptive JSON frontier.
+- The native request/result correlation is attached to the original adopted
+  assistant message, exact typed request, execution occurrence, and result
+  digests. Reconciliation keeps unmodified history identity and branches edits.
+  Failed or edited/copy/repeated batches continue in text form rather than
+  attributing modified effects to the old provider call IDs.
+- [Stateful staged-call view contract](../../docs/terminology.md#staged-native-tool-calls)
+  captures the mechanism and current faithfulness boundary.
+
+Verified (CLI with deterministic OpenAI fixture): a payload containing four consecutive backticks staged under a five-backtick `json exec` delimiter, executed exactly once on the next step, and produced a matching tool response on the following native request with the original call ID and arguments. The durable prefix remained byte-equivalent in record semantics, with a matching execution ID and result digest.
+
+Full `./scripts/check.sh` passed (5,512 tests, 9 skipped, 100% statement coverage; 17 acceptance tests; timing, Ruff, mypy, workboard, and design-metric gates). Native JSON and historical YAML partial/retry paths both pass.
+
+Remaining exploration: prototype the human-shaped operator view described above.
+Include round trips from native JSON carrying multiline or fence-bearing strings,
+argument scalar types, and provider-only correlation facts. Specify how a
+presentation-only edit could retain a verified correlation across a branch
+without restoring provider metadata to a materially changed plan.

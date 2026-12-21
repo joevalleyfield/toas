@@ -66,7 +66,7 @@ TOAS separates the single durable **referent** (`events.jsonl`) from the three v
   - The single canonical record of truth (`events.jsonl`, for example `tool_request` and `llm_call.response_tool_calls`). Views alias it; they do not own separate copies of truth.
 
 - `partial view`
-  - A view that intentionally omits trivia or provider fields it cannot express (for example `call_id` or wire framing). Editing through a partial view updates only what the view can see and keeps hidden referent fields intact.
+  - A view that intentionally omits trivia or provider fields it cannot express (for example `call_id` or wire framing). Writing a partial view preserves historical hidden referent fields. Applying them to a new branch additionally requires a faithful correlation.
 
 - `GetPut`
   - Reading a view and writing it back unedited is a no-op: no drift, no normalization, and no loss of hidden referent detail.
@@ -75,10 +75,38 @@ TOAS separates the single durable **referent** (`events.jsonl`) from the three v
   - After writing `g` through a view, reading the view back must mean what `g` means. Byte-for-byte equality is required only when `g` is already in the view's own canonical spelling.
 
 - `faithfulness gate`
-  - Before accepting a write through a view, verify that the view did not hide a semantically meaningful part of the construct being replaced. If it did, refuse the write rather than silently dropping fields the caller could not see.
+  - Before accepting a write through a view, verify that the view did not hide a semantically meaningful part of the construct being replaced. If it did, refuse the lossy projection. An authoritative transcript edit may still create a new branch with text projection.
 
 - `opaque carrier` / `carrier smell`
   - An escape-hatch encoding that preserves something a view cannot represent natively (for example dumping JSON inside a `` ```yaml `` fence). Opaque beats wrong, but every carrier marks a gap in view alignment that should eventually be eliminated rather than normalized.
+
+### Staged native tool calls
+
+The operator view exposes the normalized ordered operations and typed arguments
+as an editable `json exec` fence. Its delimiter exceeds every backtick run in
+the encoded body. A plain `json` fence is inert. Older native projections under
+`yaml`, as well as authored text-callable YAML, remain valid execution inputs.
+
+The durable model-call response retains the provider call IDs, argument
+spelling, response text, and provider-specific metadata. A request/result batch
+records what actually executed and the ordered result occurrences. A native
+LLM input projects a provider assistant tool-call turn and matching tool-result
+turns only when the original lineage, advertised tools, normalized typed plan,
+unique execution occurrence, and adopted result digests agree. The comms adapter
+encodes these messages in the provider's protocol and retains provider-specific
+metadata where applicable. Text lanes project the authored transcript.
+
+GetPut for an untouched adopted transcript retains the durable message identity
+and hidden model-call details. PutGet-by-meaning for edits means the re-read
+transcript and resulting tool request express the edited intent. The transcript
+remains authoritative and divergent edits append a branch. Historical facts are
+immutable. An edit can invalidate the original provider correlation, even when
+only presentation changed. The faithfulness gate then falls back to text
+projection, preserving the edited intent and the historical provider facts.
+Partial, repeated, copied, or altered-result batches have the same safeguard.
+Recovery may render normalized, real YAML and a staged inert remainder, with
+its own recorded execution occurrence. Recovering a failed call does not certify
+the original native batch as faithfully adopted.
 
 ## Architecture Axes (Do Not Conflate)
 

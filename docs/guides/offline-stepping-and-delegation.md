@@ -190,7 +190,7 @@ When the model calls `exec` with `["mkdir", "reports"]`, `.toas/policy.py` denie
       "role": "user"
     },
     {
-      "content": "[READY] native tool calls: 1 request(s) staged for the next step.\n\n```yaml\n[\n  {\n    \"tool_name\": \"exec\",\n    \"args\": {\n      \"argv\": [\n        \"mkdir\",\n        \"reports\"\n      ],\n      \"cwd\": \"/private/tmp/toas-offline-demo\"\n    }\n  }\n]\n```",
+      "content": "[READY] native tool calls: 1 request(s) staged for the next step.\n\n```json exec\n[\n  {\n    \"tool_name\": \"exec\",\n    \"args\": {\n      \"argv\": [\n        \"mkdir\",\n        \"reports\"\n      ],\n      \"cwd\": \"/private/tmp/toas-offline-demo\"\n    }\n  }\n]\n```",
       "role": "assistant"
     },
     {

@@ -669,12 +669,21 @@ def test_native_generation_stages_once_then_uses_ordinary_assistant_execution(na
 
 
 @pytest.mark.parametrize("edited", [False, True], ids=["persisted-frontier", "edited-frontier"])
+@pytest.mark.parametrize("legacy_yaml", [False, True])
 def test_native_partial_failure_journals_attempt_on_executed_frontier(
-    native_generation, tmp_path, monkeypatch, capsys, edited,
+    native_generation, tmp_path, monkeypatch, capsys, edited, legacy_yaml,
 ):
     from toas import cli
     from toas.graph import read_log
 
+    if legacy_yaml:
+        # Reproduce historical projection, before native messages used JSON exec.
+        from toas.runtime import step_generation_runtime
+        project = step_generation_runtime.project_native_tool_calls
+        monkeypatch.setattr(
+            step_generation_runtime, "project_native_tool_calls",
+            lambda content, calls: project(content, calls).replace("```json exec", "```yaml"),
+        )
     _, response = native_generation
     response["tool_calls"].extend([
         {"id": "missing", "type": "function", "function": {"name": "read_file", "arguments": '{"path":"missing.txt"}'}},
@@ -766,14 +775,31 @@ def test_malformed_native_batch_is_inspectable_and_never_stages_valid_prefix(nat
 
 
 def test_native_batch_preserves_multiple_requests_and_fence_bearing_arguments(native_generation):
-    from toas.graph import extract_plan
+    from toas.runtime.executable_fence_lanes import extract_all_fence_plans
 
     runner, response = native_generation
     text = '```\n```yaml\noperation: echo\narguments: {text: accidental}\n```\n[[/inert]]'
     response["tool_calls"][0]["function"]["arguments"] = json.dumps({"text": text})
     response["tool_calls"].append({"id": "call_2", "type": "function", "function": {"name": "echo", "arguments": '{"text":"second"}'}})
     node = runner.generate([{"role": "user", "content": "echo"}])
-    assert extract_plan(node["content"]) == [{"tool_name": "echo", "args": {"text": text}}, {"tool_name": "echo", "args": {"text": "second"}}]
+    assert "````json exec\n" in node["content"]
+    from toas.runtime.frontier_resolution import extract_frontier_assistant_candidates
+    candidates, skipped = extract_frontier_assistant_candidates(node["content"])
+    assert not skipped
+    assert len(candidates) == 1
+    assert candidates[0]["adopt"].startswith("````json exec\n")
+    assert candidates[0]["adopt_verbose"] == candidates[0]["adopt"]
+    assert extract_all_fence_plans(candidates[0]["adopt"].replace("json exec", "json")) == []
+    assert extract_frontier_assistant_candidates(candidates[0]["adopt"].replace("json exec", "json")) == ([], [])
+    yaml_candidates, _ = extract_frontier_assistant_candidates(node["content"], projection_shape="yaml")
+    assert yaml_candidates[0]["adopt"].startswith("```yaml\n")
+    [(plan, _, toolset)] = extract_all_fence_plans(node["content"])
+    assert toolset == "toas"
+    assert plan == [{"tool_name": "echo", "args": {"text": text}}, {"tool_name": "echo", "args": {"text": "second"}}]
+    invalid = candidates[0]["adopt"].replace('"echo"', '"unknown_tool"')
+    rejected, diagnostics = extract_frontier_assistant_candidates(invalid)
+    assert not rejected
+    assert diagnostics[0].startswith("json. invalid tool plan item:")
 
 
 def test_merge_nested_dicts_recurses():

@@ -5,6 +5,7 @@ import json
 
 from ..graph import normalize_tool_plan
 from ..tools_cluster.rendering import render_fenced_output
+from .markdown_fence import sized_backtick_fence
 
 
 def normalize_native_tool_calls(calls: list[dict]) -> list[dict]:
@@ -34,7 +35,7 @@ def project_native_tool_calls(content: str, calls: list[dict]) -> str:
         blocks.append(render_fenced_output(content=json.dumps(calls, ensure_ascii=False, indent=2), kind="native-calls", source="model", language="json", allow_spill=False))
     else:
         outcome = f"[READY] native tool calls: {len(plan)} request(s) staged for the next step."
-        # JSON is valid YAML and escapes embedded newlines/backticks in arguments.
-        # The existing structured lane remains the single execution path.
-        blocks.append("```yaml\n" + json.dumps(plan, ensure_ascii=False, indent=2) + "\n```")
+        body = json.dumps(plan, ensure_ascii=False, indent=2)
+        fence = sized_backtick_fence(body)
+        blocks.append(f"{fence}json exec\n{body}\n{fence}")
     return "\n\n".join([outcome, *blocks])

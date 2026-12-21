@@ -31,6 +31,13 @@ def _scenario_config(scenario: str) -> tuple[str, str, str, str]:
             event,
             "[OK] shell: exit=0",
         )
+    if scenario == "tool_json_operation_wrapper":
+        return (
+            "rtoolwrapper1",
+            '## TOAS:ASSISTANT\n\n````json exec\n[{"tool_name": "shell_script", "args": {"script": "# ```"}}]\n````\n',
+            "",
+            "tool: shell_script",
+        )
     if scenario == "tool_operation_wrapper":
         return (
             "rtoolwrapper1",
@@ -177,7 +184,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
         plugin_path = _vim_quote(root / "vim" / "plugin" / "toas.vim")
         session_quoted = _vim_quote(session_path)
         out_path = _vim_quote(out)
-        if scenario == "tool_operation_wrapper":
+        if scenario in {"tool_operation_wrapper", "tool_json_operation_wrapper"}:
             script_lines = [
                 "set nocompatible",
                 "set hidden",
@@ -194,16 +201,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 "let g:extract_fn = matchstr(g:toas_function_dump, '<SNR>\\d\\+_toas_extract_frontier_tool_name_from_lines')",
                 "let g:kind_fn = matchstr(g:toas_function_dump, '<SNR>\\d\\+_toas_note_run_kind')",
                 "let g:tool_meta_fn = matchstr(g:toas_function_dump, '<SNR>\\d\\+_toas_note_tool_event_meta')",
-                "let g:frontier_lines = [",
-                "      \\ '## TOAS:USER',",
-                "      \\ '',",
-                "      \\ '```yaml',",
-                "      \\ '- tool_name: shell_script',",
-                "      \\ '  arguments:',",
-                "      \\ '    script: |',",
-                "      \\ '      sleep 3',",
-                "      \\ '```',",
-                "      \\ ]",
+                f"let g:frontier_lines = json_decode('{json.dumps(session_text.splitlines())}')",
                 "let g:tool_name = call(function(g:extract_fn), [g:frontier_lines])",
                 f"call call(function(g:kind_fn), ['{run_id}', 'tool'])",
                 "call call(function(g:tool_meta_fn), ['" + run_id + "', {'lane': 'tool', 'payload': {'operation': g:tool_name}}])",
@@ -760,7 +758,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
             and "## RESULT" in result.get("text", "")
             and required_text in result.get("text", "")
         )
-        if scenario in {"tool_operation_wrapper", "tool_shell_prompt_wrapper", "tool_quoted_shell_prompt_wrapper", "tool_quoted_yaml_wrapper"}:
+        if scenario in {"tool_operation_wrapper", "tool_json_operation_wrapper", "tool_shell_prompt_wrapper", "tool_quoted_shell_prompt_wrapper", "tool_quoted_yaml_wrapper"}:
             if scenario in {"tool_quoted_shell_prompt_wrapper", "tool_quoted_yaml_wrapper"}:
                 ok = result.get("text", '') == ''
             else:

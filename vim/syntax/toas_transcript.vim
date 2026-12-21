@@ -27,6 +27,8 @@ syn match toasProseReference '\[\[[a-zA-Z0-9_-]\+\%(|[^]]\+\)\?\]\]'
 unlet! b:current_syntax
 syn include @toasYaml syntax/yaml.vim
 unlet! b:current_syntax
+syn include @toasJson syntax/json.vim
+unlet! b:current_syntax
 syn include @toasToml syntax/toml.vim
 unlet! b:current_syntax
 syn include @toasPython syntax/python.vim
@@ -37,6 +39,9 @@ unlet! b:current_syntax
 syn region toasBacktickFence transparent
       \ start='^ \{0,3}\z(`\{3,}\)[^`]*$' end='^ \{0,3}\z1`*[ \t]*$'
       \ contains=NONE
+syn region toasJsonFence matchgroup=toasFenceDelimiter
+      \ start='^ \{0,3}\z(`\{3,}\)json\%([ \t]\+exec\)\?[ \t]*$'
+      \ end='^ \{0,3}\z1`*[ \t]*$' keepend contains=@toasJson
 syn region toasTildeFence transparent
       \ start='^ \{0,3}\z(\~\{3,}\).*$' end='^ \{0,3}\z1\~*[ \t]*$'
       \ contains=NONE

@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from ..config import SpillPolicy
 from ..runtime.action_plan import normalize_warnings
+from ..runtime.markdown_fence import sized_backtick_fence
 from ..shell_grants import compound_shell_command_count
 from .error_guidance import active_tool_visibility, repair_hint_for_error, unknown_tool_guidance
 from .output_readers import parse_reader_command, resolve_reader_line_bounds
@@ -164,7 +165,7 @@ def _render_shell_stream(result: dict, *, stream: str, tool_name: str, spill: "S
     renderer = partial(render_fenced_output, kind=stream, source=f"tool.{tool_name}", spill=spill)
     if sections_mode in {"auto", "xtrace"}:
         options = SectionRenderOptions.from_result(
-            result, stream=stream, tool_name=tool_name, render_block=renderer, fence_for=_sized_backtick_fence,
+            result, stream=stream, tool_name=tool_name, render_block=renderer, fence_for=sized_backtick_fence,
             render_reader=lambda *, bounded=False, **kw: render_import_block(allow_spill=True, spill=replace(spill, bounded=bounded or spill.bounded), **kw),
         )
         if (sectioned := render_sectioned_output(content, options=options)) is not None:
@@ -636,14 +637,9 @@ def render_shell_stdout_import_block(result: dict, *, spill: SpillRequest | None
 
 
 def _format_fenced_block(*, language: str, kind: str, attrs: list[str], body: str) -> str:
-    fence = _sized_backtick_fence(body)
+    fence = sized_backtick_fence(body)
     header = " ".join([language, "toas-output", f"kind={kind}", *attrs])
     return f"{fence}{header}\n{body}{fence}"
-
-
-def _sized_backtick_fence(content: str) -> str:
-    max_run = max((len(match.group(0)) for match in re.finditer(r"`+", content)), default=0)
-    return "`" * max(3, max_run + 1)
 
 
 def _format_fence_attr(value: str) -> str:

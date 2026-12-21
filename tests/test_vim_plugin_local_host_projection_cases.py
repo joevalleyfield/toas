@@ -36,8 +36,9 @@ def test_local_host_tool_result_scope_marker_preserves_user_projection():
     assert "[OK] shell: exit=0" in result["text"]
 
 
-def test_local_host_tool_wrapper_shows_tool_identity_without_llm_fields():
-    result = _run("tool_operation_wrapper")
+@pytest.mark.parametrize("scenario", ["tool_operation_wrapper", "tool_json_operation_wrapper"])
+def test_local_host_tool_wrapper_shows_tool_identity_without_llm_fields(scenario):
+    result = _run(scenario)
     assert result["run_id"] == "rtoolwrapper1"
     assert result["status"] == "running"
     assert result["run_kind"] == "tool"

@@ -13,6 +13,7 @@ from ..shell_intent import (
     strip_inert_regions,
 )
 from ..tools import validate_call
+from .executable_fence_lanes import parse_json_exec_fence
 from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
 from .toolset_fence_lanes import (
@@ -364,15 +365,22 @@ def _build_xml_fence_repair_candidate(repair, *, projection_shape: str) -> tuple
     return candidate, None
 
 
-def _append_xml_assistant_candidates(
+def _append_explicit_assistant_candidates(
     content: str, *, candidates: list[dict], skipped: list[str], projection_shape: str
 ) -> None:
     indexed: list[tuple[int, dict]] = []
-    for tool_plan, offset in extract_xml_tool_call_plans(content):
+    plans: list[tuple[list[dict], int, str, str | None]] = [(plan, offset, "xml", None) for plan, offset in extract_xml_tool_call_plans(content)]
+    plans.extend(
+        (plan, fence.opening_offset, "json", content[fence.opening_offset:fence.closing_line_end].rstrip())
+        for fence in scan_markdown_fences(content) if (plan := parse_json_exec_fence(fence)) is not None
+    )
+    for tool_plan, offset, language, authored in plans:
         candidate, invalid = _build_tool_plan_candidate(tool_plan, projection_shape=projection_shape)
         if invalid is not None or candidate is None:
-            skipped.append(f"xml. invalid tool plan item: {invalid}")
+            skipped.append(f"{language}. invalid tool plan item: {invalid}")
         else:
+            if authored is not None and projection_shape == "auto":
+                candidate.update(preview=authored, adopt=authored, preview_verbose=authored, adopt_verbose=authored)
             indexed.append((offset, candidate))
     for repair in extract_malformed_xml_fence_repairs(content):
         candidate, error = _build_xml_fence_repair_candidate(repair, projection_shape=projection_shape)
@@ -485,5 +493,5 @@ def extract_frontier_assistant_candidates(content: str, *, projection_shape: str
             continue
         if looks_callable:
             skipped.append(f"{i}. callable-looking YAML block did not match supported shapes")
-    _append_xml_assistant_candidates(content, candidates=candidates, skipped=skipped, projection_shape=projection_shape)
+    _append_explicit_assistant_candidates(content, candidates=candidates, skipped=skipped, projection_shape=projection_shape)
     return candidates, skipped

@@ -1498,7 +1498,9 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
   endif
 
   let l:in_fence = ''
+  let l:fence_length = 0
   let l:current_yaml_tool = ''
+  let l:json_lines = []
   let l:intents = []
 
   for l:raw in a:lines[l:start :]
@@ -1506,18 +1508,38 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
     if l:trimmed =~# '^>'
       continue
     endif
-    if l:trimmed =~# '^```'
+    let l:ticks = matchstr(l:trimmed, '^`\{3,}')
+    if !empty(l:ticks)
       if l:in_fence !=# ''
+        if l:trimmed !=# l:ticks || strlen(l:ticks) < l:fence_length
+          continue
+        endif
         if l:in_fence ==# 'yaml' && l:current_yaml_tool !=# ''
           call add(l:intents, l:current_yaml_tool)
           let l:current_yaml_tool = ''
+        elseif l:in_fence ==# 'json'
+          try
+            let l:plan = json_decode(join(l:json_lines, "\n"))
+            if type(l:plan) == v:t_list && !empty(l:plan) && type(l:plan[0]) == v:t_dict
+              let l:name = get(l:plan[0], 'tool_name', '')
+              if type(l:name) == v:t_string && l:name =~# '^[a-zA-Z0-9_-]\+$'
+                call add(l:intents, l:name)
+              endif
+            endif
+          catch
+            " An unfinished edit is not a callable JSON plan.
+          endtry
         endif
         let l:in_fence = ''
       else
-        let l:tag = tolower(trim(matchstr(l:trimmed, '^```\s*\zs.*')))
+        let l:fence_length = strlen(l:ticks)
+        let l:tag = tolower(trim(strpart(l:trimmed, l:fence_length)))
         if l:tag =~# '^ya\?ml\>'
           let l:in_fence = 'yaml'
           let l:current_yaml_tool = ''
+        elseif l:tag ==# 'json exec'
+          let l:in_fence = 'json'
+          let l:json_lines = []
         else
           let l:in_fence = 'other'
         endif
@@ -1525,7 +1547,9 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
       continue
     endif
 
-    if l:in_fence ==# 'yaml'
+    if l:in_fence ==# 'json'
+      call add(l:json_lines, l:raw)
+    elseif l:in_fence ==# 'yaml'
       if l:current_yaml_tool ==# '' && l:raw =~# '^ \{0,2\}\%(-\s*\)\?\%(tool_name\|operation\):'
         let l:val = matchstr(l:trimmed, '^\%(-\s*\)\?\%(tool_name\|operation\):\s*\zs[^\t\r\n #]\+')
         let l:cand = substitute(substitute(l:val, "^['\"]", '', ''), "['\"]$", '', '')

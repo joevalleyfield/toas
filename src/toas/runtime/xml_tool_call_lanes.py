@@ -12,7 +12,7 @@ from ..graph import normalize_tool_plan
 from ..tools_cluster.rendering import render_fenced_output
 from .executable_fence_lanes import diagnose_executable_fence, parse_fence_plan
 from .fence_activation import _LANGUAGE_ALIASES, classify_fence_activation
-from .markdown_fence import MarkdownFence, scan_markdown_fences
+from .markdown_fence import MarkdownFence, scan_markdown_fences, sized_backtick_fence
 
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 _FUNCTION_RE = re.compile(r"<function=([A-Za-z0-9_.-]+)>\s*(.*?)\s*</function>", re.DOTALL)
@@ -240,8 +240,7 @@ def _clean_repaired_body(raw_body: str) -> str:
 
 
 def _render_markdown_fence(info_string: str, body: str) -> str:
-    longest = max((len(m.group(0)) for m in re.finditer(r"`+", body)), default=0)
-    fence = "`" * max(3, longest + 1)
+    fence = sized_backtick_fence(body)
     return f"{fence}{info_string}\n{body}\n{fence}" if body else f"{fence}{info_string}\n{fence}"
 
 
