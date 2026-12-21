@@ -5,27 +5,22 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-20
+### Current focus — 2026-12-21
 
-- **Shell `kind=file` spill gating restored.** Fixed a regression in
-  [the closed task](closed/261220-restore-spill-gating-on-shell-stdout-kind-file-import-blocks.md)
-  where `render_shell_stdout_import_block` and `_render_shell_stream`'s
-  `render_reader` lambda omitted `allow_spill=True` on `kind=file` blocks,
-  restoring `max_lines`, default/bounded spill thresholds, `Limits:` reporting,
-  and scratch pointers for `exec` readers (`cat`, `head`, `tail`, `sed -n`)
-  and `sections=xtrace`.
+- **Native staged tool-call presentation shipped.** [The staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
+  now has honest adaptive `json exec` fences, default `/extract` preview,
+  Vim recognition, and a documented correlation contract. The original call
+  and its result remain correlated on faithful adoption. Edited branches
+  retain transcript authority and use text fallback when correlation is lost.
+  The remaining work is the human-shaped presentation spike.
 - **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
   and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
-  are in place; hosted confirmation of this tag is pending. Release review
-  is below tripwire thresholds (`0d` since tag); debt stands at `371.37`
-  against the `<= 359.14` 3.4% burn-down target.
-- **Decided (cycle): next focus on incoming intake, active staged-view work, or debt burn-down.**
-  Prefer new operator intake in `tasks/in/` if it arrives first; otherwise
-  advance [staged tool-call view separation](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
-  or take a bounded decomposition slice on top debt files
-  (`src/toas/runtime/state_step.py`, `src/toas/graph.py`,
-  `src/toas/runtime/step_runtime.py`) toward the `<= 359.14` gate ahead of the
-  next release review.
+  are in place. The release tripwire remains below threshold, with debt
+  `371.37` against the next ceiling `359.14`.
+- **Decided (cycle):** advance the human-shaped staged-call editing trial if
+  a representative multiline write/edit can demonstrate improved usability
+  while retaining typed arguments and faithful correlation. Prefer new
+  operator intake or a due release obligation when either arises.
 
 ### Queue reading
 

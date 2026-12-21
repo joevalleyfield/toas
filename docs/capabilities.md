@@ -181,19 +181,21 @@ Native function responses are harvested into this same editable action lane.
 OpenAI-compatible JSON and streaming responses retain call ids, names, argument
 JSON, and call order; Gemini's normalized calls use the same ingress. A
 call-only response does not require assistant prose, and reasoning stays separate.
-Generation stages the requests; a later ordinary step executes them under
-assistant capability policy. Native calls own operation intent in a mixed
+Generation stages the requests as an editable `json exec` fence with a delimiter
+longer than any backtick run in its body. A later ordinary step executes the
+adopted requests under assistant capability policy. Plain `json` fences remain
+inert, and historical staged YAML and authored callable YAML still work. Native calls own operation intent in a mixed
 response, whose accompanying text remains visible in an inert block. Malformed
 native batches stage no requests, and incomplete native streams fail generation.
 Original text and native calls remain in `llm_call.response`, including minimal
-trace mode. With native schemas active on an OpenAI-compatible chat target,
-append the emitted result blocks unchanged to return one complete execution
-batch to the model. TOAS sends the original assistant call envelope and one
-tool message for each call ID on the next generation step. Changed plans or
+trace mode. With native schemas active on a supported chat target, append the
+emitted result blocks unchanged to return one complete execution batch to the
+model. TOAS correlates the original assistant calls and tool results on the
+next generation step using the provider protocol. Changed plans or
 result blocks, repeated attempts, partial batches, and older journals without
-execution evidence stay in the ordinary text projection. Gemini REST advertises
-visible selected tools with an explicit native lane and sends adopted results
-in the ordinary text projection. Full model-call trace
+execution evidence stay in the ordinary text projection. Gemini REST correlates
+faithfully adopted native calls and results using `functionCall` and
+`functionResponse`, retaining provider correlation fields. Full model-call trace
 shows the actual request messages. Literal XML in response text has its own
 harvester. Malformed `<tool_call><function=<lang> exec ...>` misfires
 (outside protected fences and `[[inert]]` spans) normalize into executable

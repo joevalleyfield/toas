@@ -59,6 +59,11 @@ Verified (CLI with deterministic OpenAI fixture): a payload containing four cons
 
 Full `./scripts/check.sh` passed (5,512 tests, 9 skipped, 100% statement coverage; 17 acceptance tests; timing, Ruff, mypy, workboard, and design-metric gates). Native JSON and historical YAML partial/retry paths both pass.
 
+Full check passed: 5512 tests, 9 skipped, 100% coverage (36055 statements),
+17 acceptance scenarios, timing gate, Ruff, mypy, workboard and metrics.
+The PM separately replayed the CLI smoke and inspected the native request
+and durable records.
+
 Remaining exploration: prototype the human-shaped operator view described above.
 Include round trips from native JSON carrying multiline or fence-bearing strings,
 argument scalar types, and provider-only correlation facts. Specify how a
