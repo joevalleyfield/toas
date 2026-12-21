@@ -147,6 +147,7 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
+- **[T261220-restore-spill-gating-on-shell-stdout-kind-file-import-blocks]** Restore spill gating on shell stdout kind=file import blocks
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
 <!-- WORKBOARD:NOW:END -->
 
