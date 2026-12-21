@@ -58,6 +58,28 @@ This glossary defines terms that are easy to rotate or conflate during architect
 - `projection`
   - Rendered output view (for example `RESULT` blocks) derived from durable/transport data; not itself canonical durable message history.
 
+## Stateful View Terms (Operator / LLM / Comms)
+
+TOAS separates the single durable **referent** (`events.jsonl`) from the three views rendered from it: the **operator view** (`session.md`), the **LLM view** (`llm-input`), and the **comms view** (provider wire JSON/XML). Use these terms when designing or editing how structured records (such as staged tool calls) cross those boundaries.
+
+- `referent`
+  - The single canonical record of truth (`events.jsonl`, for example `tool_request` and `llm_call.response_tool_calls`). Views alias it; they do not own separate copies of truth.
+
+- `partial view`
+  - A view that intentionally omits trivia or provider fields it cannot express (for example `call_id` or wire framing). Editing through a partial view updates only what the view can see and keeps hidden referent fields intact.
+
+- `GetPut`
+  - Reading a view and writing it back unedited is a no-op: no drift, no normalization, and no loss of hidden referent detail.
+
+- `PutGet-by-meaning`
+  - After writing `g` through a view, reading the view back must mean what `g` means. Byte-for-byte equality is required only when `g` is already in the view's own canonical spelling.
+
+- `faithfulness gate`
+  - Before accepting a write through a view, verify that the view did not hide a semantically meaningful part of the construct being replaced. If it did, refuse the write rather than silently dropping fields the caller could not see.
+
+- `opaque carrier` / `carrier smell`
+  - An escape-hatch encoding that preserves something a view cannot represent natively (for example dumping JSON inside a `` ```yaml `` fence). Opaque beats wrong, but every carrier marks a gap in view alignment that should eventually be eliminated rather than normalized.
+
 ## Architecture Axes (Do Not Conflate)
 
 - `ownership`
