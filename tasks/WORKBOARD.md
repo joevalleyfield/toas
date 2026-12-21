@@ -7,20 +7,25 @@
 
 ### Current focus — 2026-12-21
 
-- **Native staged tool-call presentation shipped.** [The staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
-  now has honest adaptive `json exec` fences, default `/extract` preview,
-  Vim recognition, and a documented correlation contract. The original call
-  and its result remain correlated on faithful adoption. Edited branches
-  retain transcript authority and use text fallback when correlation is lost.
-  The remaining work is the human-shaped presentation spike.
+- **Human-shaped staged-call spike recorded; awaiting operator syntax/config choice.**
+  [The staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md#spike-findings--decision-options-2026-12-21)
+  settled strict lineage correlation across edited branches (preserving
+  transcript supremacy) paired with an opt-in generation-time operator view.
+  The spike identified four concrete `GetPut`/batching gaps across existing
+  fence primitives (multi-fence `{"plans": ...}` vs flat `list[dict]`,
+  closed-fence trailing `\n`, `write`/`replace` schema limits, and
+  `toolset_fence_lanes` backtick sizing/`normalize_tool_plan`). Implementing the
+  view now awaits choosing Option A (`python exec toolset=toas` + `block_id=`
+  inert fences) vs Option B (multi-fence `write`/`replace` verbs) and the
+  opt-in config key.
 - **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
   and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
   are in place. The release tripwire remains below threshold, with debt
   `371.37` against the next ceiling `359.14`.
-- **Decided (cycle):** advance the human-shaped staged-call editing trial if
-  a representative multiline write/edit can demonstrate improved usability
-  while retaining typed arguments and faithful correlation. Prefer new
-  operator intake or a due release obligation when either arises.
+- **Decided (cycle):** pause human-shaped view implementation on the syntax
+  and config choice recorded in the staged-view task; next cycle should take
+  new operator intake, a due release/debt slice, or the chosen human-view
+  implementation slice once decided.
 
 ### Queue reading
 
