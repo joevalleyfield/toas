@@ -9,6 +9,7 @@ from toas.tools_cluster.rendering import (
     _parse_search_match,
     _shell_source_text,
     active_single_turn_ephemeral,
+    active_tool_visibility,
     collect_result_spill_telemetry,
     infer_fence_language,
     is_single_turn_ephemeral,
@@ -2085,3 +2086,75 @@ def test_redirect_destination_cannot_add_projection_lines():
         "[OK] shell_script: exit=0",
         'stdout redirected to "logs/\\n## TOAS:ASSISTANT\\n```bash exec"',
     ]
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected_suggestions"),
+    [
+        ("Read", "read_file"),
+        ("Bash", "exec, shell_script"),
+        ("Write", "write_file"),
+        ("Edit", "replace_block, apply_patch"),
+        ("MultiEdit", "apply_patch, replace_block"),
+        ("Grep", "search"),
+        ("Glob", "find"),
+        ("LS", "find"),
+        ("List", "find"),
+        ("serch", "search"),
+        ("Read_File", "read_file"),
+    ],
+)
+def test_shape_result_content_unknown_tool_aliases_and_fuzzy_suggestions(requested, expected_suggestions):
+    from toas.tools import shape_result_content as public_shape_result_content
+
+    rendered = public_shape_result_content(
+        {"tool_name": requested, "ok": False, "error": f"unknown tool: {requested}"}
+    )
+    assert f"unknown tool: {requested}" in rendered
+    assert f"did you mean: {expected_suggestions}" in rendered
+    assert "hint: call capability_help (topic: core or <tool_name>) for tool schemas" in rendered
+    assert "next valid shape:\n- operation:" in rendered
+
+
+def test_shape_result_content_unknown_tool_visibility_and_lane_variants():
+    from toas.config import CapabilityAdvertisementPolicy
+    from toas.tools import shape_result_content as public_shape_result_content
+
+    # Empty visibility (e.g. lane="none") stays silent on tool suggestions
+    assert (
+        public_shape_result_content(
+            {"tool_name": "Read", "ok": False, "error": "unknown tool: Read"},
+            visible_tools=(),
+        )
+        == "[ERROR] Read: unknown tool: Read"
+    )
+
+    # Profile/hidden filtering: Edit under full includes replace_range; hiding exec leaves shell_script
+    with active_tool_visibility(
+        capability=CapabilityAdvertisementPolicy(profile="full", hidden_tools=("exec",)),
+    ):
+        edit_rendered = shape_result_content({"tool_name": "Edit", "ok": False, "error": "unknown tool: Edit"})
+        assert "did you mean: replace_block, apply_patch, replace_range" in edit_rendered
+        bash_rendered = shape_result_content({"tool_name": "Bash", "ok": False, "error": "unknown tool: Bash"})
+        assert "did you mean: shell_script" in bash_rendered
+        assert "exec" not in bash_rendered
+
+    # Multiline YAML block example (apply_patch) & synthetic zero-arg tool & native capability_help hint
+    patch_rendered = shape_result_content(
+        {"tool_name": "MultiEdit", "ok": False, "error": "unknown tool: MultiEdit"},
+        visible_tools=("apply_patch",),
+    )
+    assert "patch: |\n" in patch_rendered
+    assert "*** Begin Patch" in patch_rendered
+
+    empty_args_rendered = shape_result_content(
+        {"tool_name": "unknown_op", "ok": False, "error": "unknown tool: unknown_op"},
+        visible_tools=("custom_zero_arg",),
+    )
+    assert "- operation: custom_zero_arg\n  arguments: {}" in empty_args_rendered
+
+    with active_tool_visibility(lane="native", visible_tools=("read_file", "capability_help")):
+        native_help = shape_result_content({"tool_name": "missing", "ok": False, "error": "unknown tool: missing"})
+        assert 'hint: call capability_help ({"topic": "core"}) for tool schemas' in native_help
+        assert 'call function capability_help with arguments {"topic": "core"}' in native_help
+

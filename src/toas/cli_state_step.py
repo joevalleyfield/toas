@@ -43,7 +43,7 @@ from .runtime.step_options import (
     StateTurnHints,
 )
 from .tools_cluster.registry import active_shell_sections_policy
-from .tools_cluster.rendering import active_spill_policy
+from .tools_cluster.rendering import active_spill_policy, active_tool_visibility
 from .transcript import parse_transcript
 
 __all__ = ["StateSessionFiles", "StateStepRequest", "StateTurnHints", "run_state_step"]
@@ -343,6 +343,7 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
         )
         with (
             active_spill_policy(env.operator_config.spill),
+            active_tool_visibility(capability=env.operator_config.capability_advertisement),
             active_shell_sections_policy(
                 env.operator_config.shell.user_sections,
                 env.operator_config.shell.assistant_sections,

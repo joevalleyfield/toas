@@ -1410,13 +1410,25 @@ please run this
 
     new_nodes, out = step(transcript, [])
 
+    expected_content = (
+        "[ERROR] missing:\n"
+        "```text toas-output kind=result source=tool.missing potency=inert status=error\n"
+        "unknown tool: missing\n"
+        "available tools: read_file, search, find, write_file, replace_block, apply_patch, exec, shell_script, capability_help, capture_task_thread, claim, skill\n"
+        "hint: call capability_help (topic: core or <tool_name>) for tool schemas\n"
+        "next valid shape:\n"
+        "- operation: capability_help\n"
+        "  arguments:\n"
+        '    topic: "core"\n'
+        "```"
+    )
     assert _without_execution_timing(new_nodes) == [
             {
                 "role": "user",
                 "content": "please run this\n```yaml\n- tool_name: missing\n  args: {}\n```",
                 "provenance": {"source": "user_authored"},
             },
-            _tool_result("[ERROR] missing: unknown tool: missing", payload={"tool_name": "missing", "ok": False, "summary": "unknown tool: missing", "error": "unknown tool: missing", "failure_kind": "validation", "outcome": "failed"}),
+            _tool_result(expected_content, payload={"tool_name": "missing", "ok": False, "summary": "unknown tool: missing", "error": "unknown tool: missing", "failure_kind": "validation", "outcome": "failed"}),
         ]
     assert out == new_nodes[1:]
 
@@ -4868,4 +4880,70 @@ def test_step_fence_bounds_warnings_and_bad_instruction_diagnostics(tmp_path, mo
     _, out_refused = step(refused, [])
     assert len(out_refused) == 1
     assert out_refused[0]["content"] == "[ERROR] executable fence `bash exec`: cwd value must not be empty"
+
+
+def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
+    from toas.config import CapabilityAdvertisementPolicy, OperatorConfig
+
+    transcript = "## TOAS:USER\n```yaml\n- tool_name: Read\n  args: {path: README.md}\n```\n"
+
+    # lane="none" advertises no tools at all
+    _, out_none = step(
+        transcript, [],
+        config=OperatorConfig(capability_advertisement=CapabilityAdvertisementPolicy(lane="none")),
+    )
+    assert out_none[0]["content"] == "[ERROR] Read: unknown tool: Read"
+    assert out_none[0]["payload"]["failure_kind"] == "validation"
+
+    # hidden_tools hides read_file and capability_help -> never leaked
+    _, out_hidden = step(
+        transcript, [],
+        config=OperatorConfig(
+            capability_advertisement=CapabilityAdvertisementPolicy(
+                profile="core", hidden_tools=("read_file", "capability_help"),
+            ),
+        ),
+    )
+    hidden_content = out_hidden[0]["content"]
+    assert "read_file" not in hidden_content
+    assert "capability_help" not in hidden_content
+    assert "available tools: search, find" in hidden_content
+
+    # lane="native" with native_tools subset avoids YAML shapes and unadvertised tools
+    _, out_native = step(
+        transcript, [],
+        config=OperatorConfig(
+            capability_advertisement=CapabilityAdvertisementPolicy(
+                lane="native", native_tools=("read_file", "find"),
+            ),
+        ),
+    )
+    native_content = out_native[0]["content"]
+    assert "did you mean: read_file" in native_content
+    assert "available tools: read_file, find" in native_content
+    assert "capability_help" not in native_content
+    assert 'call function read_file with arguments {"path": "<value>"}' in native_content
+    assert "- operation:" not in native_content
+
+    # lane="native" with explicit empty native_tools=[] fails closed (advertises no tools)
+    _, out_empty_native = step(
+        transcript, [],
+        config=OperatorConfig(
+            capability_advertisement=CapabilityAdvertisementPolicy(lane="native", native_tools=()),
+        ),
+    )
+    assert out_empty_native[0]["content"] == "[ERROR] Read: unknown tool: Read"
+
+    # Legacy native_echo=True (lane=None, profile="full") advertises only echo in native shape
+    _, out_legacy_echo = step(
+        transcript, [],
+        config=OperatorConfig(
+            capability_advertisement=CapabilityAdvertisementPolicy(profile="full", native_echo=True),
+        ),
+    )
+    echo_content = out_legacy_echo[0]["content"]
+    assert "available tools: echo" in echo_content
+    assert "read_file" not in echo_content
+    assert 'call function echo with arguments {"text": "<value>"}' in echo_content
+
 

@@ -22,7 +22,7 @@ from ..graph import normalize_tool_plan
 from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 from ..prompts import PromptRenderOptions
 from ..tools_cluster.registry import active_shell_sections_policy
-from ..tools_cluster.rendering import active_spill_policy
+from ..tools_cluster.rendering import active_spill_policy, active_tool_visibility
 from ..transcript import _lcp, _normalize_anchor_index, _normalize_bind_index
 from .action_plan import ActionPlan
 from .delegated_skill_worker import delegation_runtime_context
@@ -852,9 +852,9 @@ def _execute_frontier_consequences(
         stream_stdout_enabled=stream_stdout_enabled,
     )
     from .shell_runtime import active_shell_runtime
-
     with (
         active_shell_runtime(env.config.runtime.shell_runtime), active_spill_policy(env.config.spill),
+        active_tool_visibility(capability=env.config.capability_advertisement),
         delegation_runtime_context(operator_config=env.config, working=env.working, events=env.events),
         active_claim_branch(working=env.working, events=env.events),
     ):
@@ -1365,7 +1365,7 @@ def _handle_user_or_control_frontier(
         frontier.setdefault("metadata", {})["execution_requires_evidence"] = True
     for candidate in candidates:
         consequence_start = len(consequences)
-        with active_spill_policy(env.config.spill):
+        with active_spill_policy(env.config.spill), active_tool_visibility(capability=env.config.capability_advertisement):
             _run_user_intent_candidate(
                 env,
                 candidate=candidate,

@@ -2,8 +2,8 @@ import json
 import os
 import re
 import shlex
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -15,6 +15,7 @@ from uuid import uuid4
 from ..config import SpillPolicy
 from ..runtime.action_plan import normalize_warnings
 from ..shell_grants import compound_shell_command_count
+from .error_guidance import active_tool_visibility, repair_hint_for_error, unknown_tool_guidance
 from .output_readers import parse_reader_command, resolve_reader_line_bounds
 from .output_sections import (
     SectionRenderOptions,
@@ -185,7 +186,7 @@ def _shell_result_lines(result: dict, *, status: str, tool_name: str) -> list[st
         lines.append(f"Script path ({label}): {json.dumps(script_path)}")
     if status == "ERROR":
         detail = str(result.get("error") or result.get("summary") or "")
-        if hint := _repair_hint_for_error(tool_name=tool_name, detail=detail):
+        if hint := repair_hint_for_error(tool_name=tool_name, detail=detail):
             lines.extend(["next valid shape:", hint])
 
     spill = SpillRequest.from_result(result)
@@ -865,8 +866,10 @@ def render_default_success(result: dict, *, status: str, tool_name: str) -> str:
 def render_default_error(result: dict, *, status: str, tool_name: str) -> str:
     detail = result.get("error") or result.get("summary") or result.get("content") or ""
     if isinstance(detail, str):
-        hint = _repair_hint_for_error(tool_name=tool_name, detail=detail)
-        if hint:
+        if detail.startswith("unknown tool:"):
+            if guidance := unknown_tool_guidance(tool_name=tool_name, detail=detail):
+                detail = f"{detail}\n{guidance}"
+        elif hint := repair_hint_for_error(tool_name=tool_name, detail=detail):
             detail = f"{detail}\nnext valid shape:\n{hint}"
         if "\n" in detail:
             spill_mode = result.get("spill_mode")
@@ -881,66 +884,6 @@ def render_default_error(result: dict, *, status: str, tool_name: str) -> str:
                 spill=SpillRequest(spill_mode=spill_mode),
             )
     return _format_status_header(result, status=status, tool_name=tool_name, detail=detail)
-
-
-def _repair_hint_for_error(*, tool_name: str, detail: str) -> str | None:
-    missing_match = re.search(r"missing (.+)$", detail)
-    if detail.startswith("invalid arguments for tool ") and missing_match is not None:
-        missing = [part.strip() for part in missing_match.group(1).split(",") if part.strip()]
-        if missing:
-            args_lines = [f"    {name}: <value>" for name in missing]
-            return "\n".join(
-                [
-                    f"- operation: {tool_name}",
-                    "  arguments:",
-                    *args_lines,
-                ]
-            )
-
-    if tool_name in {"exec", "shell"}:
-        if "argv must be a non-empty list[str]" in detail or "must be a string or scalar" in detail:
-            return (
-                f"- operation: {tool_name}\n"
-                "  arguments:\n"
-                "    argv: [\"pwd\"]"
-            )
-        if "cwd must be a string" in detail:
-            return (
-                f"- operation: {tool_name}\n"
-                "  arguments:\n"
-                "    argv: [\"pwd\"]\n"
-                "    cwd: \".\""
-            )
-    if tool_name == "shell_script":
-        if "script must be a non-empty string" in detail:
-            return (
-                "- operation: shell_script\n"
-                "  arguments:\n"
-                "    script: |\n"
-                "      pwd\n"
-                "      ls -la"
-            )
-    if tool_name == "capability_help":
-        if "topic must be a non-empty string" in detail:
-            return (
-                "- operation: capability_help\n"
-                "  arguments:\n"
-                "    topic: core"
-            )
-    if tool_name == "apply_patch":
-        if "patch must be a non-empty string" in detail or "patch must start with" in detail:
-            return (
-                "- operation: apply_patch\n"
-                "  arguments:\n"
-                "    patch: |\n"
-                "      *** Begin Patch\n"
-                "      *** Update File: path/to/file.txt\n"
-                "      @@\n"
-                "      -old\n"
-                "      +new\n"
-                "      *** End Patch"
-            )
-    return None
 
 
 RESULT_RENDERERS: dict[str, Callable[[dict], str]] = {
@@ -1008,12 +951,25 @@ SUCCESS_RENDERERS: dict[str, Callable[[dict], str]] = {
 }
 
 
+def _render_with_scopes(
+    result: dict, *, single_turn_ephemeral: bool | None, visible_tools: Iterable[str] | None, lane: str | None,
+) -> str:
+    with ExitStack() as stack:
+        if single_turn_ephemeral is not None:
+            stack.enter_context(active_single_turn_ephemeral(bool(single_turn_ephemeral)))
+        if visible_tools is not None or lane is not None:
+            stack.enter_context(active_tool_visibility(visible_tools=visible_tools, lane=lane))
+        return _shape_result_content_body(result)
+
+
 def shape_result_content(
     result: dict,
     *,
     single_turn_ephemeral: bool | None = None,
     ephemeral: bool | None = None,
     collect_spill_telemetry: bool = False,
+    visible_tools: Iterable[str] | None = None,
+    lane: str | None = None,
 ) -> str:
     if single_turn_ephemeral is None:
         single_turn_ephemeral = ephemeral
@@ -1022,21 +978,18 @@ def shape_result_content(
 
     captured = _SPILL_RESULTS.get()
     if not collect_spill_telemetry or captured is None or id(result) in captured:
-        if single_turn_ephemeral is not None:
-            with active_single_turn_ephemeral(bool(single_turn_ephemeral)):
-                return _shape_result_content_body(result)
-        return _shape_result_content_body(result)
+        return _render_with_scopes(
+            result, single_turn_ephemeral=single_turn_ephemeral, visible_tools=visible_tools, lane=lane,
+        )
 
     observations: list[dict] = []
     tool_name = str(result.get("tool_name") or "other")
     observation_token = _SPILL_OBSERVATIONS.set(observations)
     tool_token = _SPILL_TOOL_NAME.set(tool_name)
     try:
-        if single_turn_ephemeral is not None:
-            with active_single_turn_ephemeral(bool(single_turn_ephemeral)):
-                rendered = _shape_result_content_body(result)
-        else:
-            rendered = _shape_result_content_body(result)
+        rendered = _render_with_scopes(
+            result, single_turn_ephemeral=single_turn_ephemeral, visible_tools=visible_tools, lane=lane,
+        )
     finally:
         _SPILL_TOOL_NAME.reset(tool_token)
         _SPILL_OBSERVATIONS.reset(observation_token)

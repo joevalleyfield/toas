@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from .assets.loader import load_packaged_asset
 from .backend_policy import BackendGenerationPolicy, default_backend_policy
@@ -179,6 +180,39 @@ def _visible_tool_names(profile: str, hidden_tools: tuple[str, ...]) -> list[str
 def visible_tool_names(*, profile: str = "core", hidden_tools: tuple[str, ...] = ()) -> tuple[str, ...]:
     """Return effective registry tool names for prompt composition."""
     return tuple(_visible_tool_names(profile, hidden_tools))
+
+
+@dataclass(frozen=True)
+class EffectiveToolVisibility:
+    """Resolved visible tool names and active advertisement lane for a capability policy."""
+
+    tools: tuple[str, ...]
+    lane: str
+
+
+def resolve_effective_tool_visibility(
+    capability: CapabilityAdvertisementPolicy = DEFAULT_CAPABILITY_ADVERTISEMENT,
+) -> EffectiveToolVisibility:
+    """Resolve effective visible tool names and active lane from capability advertisement policy."""
+    lane = capability.lane
+    if lane == "none":
+        return EffectiveToolVisibility(tools=(), lane="none")
+    visible = visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools)
+    if lane == "text-callable":
+        return EffectiveToolVisibility(tools=visible, lane="text-callable")
+    visible_set = set(visible)
+    if lane == "native":
+        tools = visible if capability.native_tools is None else tuple(
+            name for name in dict.fromkeys(capability.native_tools) if name in visible_set
+        )
+        return EffectiveToolVisibility(tools=tools, lane="native")
+    if capability.native_tools is not None:
+        tools = tuple(name for name in dict.fromkeys(capability.native_tools) if name in visible_set)
+        return EffectiveToolVisibility(tools=tools, lane="native")
+    if capability.native_echo:
+        tools = tuple(name for name in ("echo",) if name in visible_set)
+        return EffectiveToolVisibility(tools=tools, lane="native")
+    return EffectiveToolVisibility(tools=visible, lane="text-callable")
 
 
 def _render_python_toolset_signatures(tools: tuple[str, ...]) -> list[str]:

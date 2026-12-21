@@ -24,7 +24,7 @@ from ..graph import (
 )
 from ..graph_journal_lock_edges import journal_write_lock
 from ..prompts import load_prompt_ref
-from ..tools_cluster.rendering import active_spill_policy
+from ..tools_cluster.rendering import active_spill_policy, active_tool_visibility
 from ..transcript import (
     TranscriptChannel,
     TranscriptChannelError,
@@ -335,7 +335,15 @@ def _try_channel_frontier_intents(
         config_sources=context.config_sources, stream_stdout_enabled=intents.stream_stdout_enabled,
     )
     consequences: list[dict] = []
-    with active_shell_runtime(config.runtime.shell_runtime), active_spill_policy(config.spill):
+    with (
+        active_shell_runtime(config.runtime.shell_runtime),
+        active_spill_policy(config.spill),
+        active_tool_visibility(
+            visible_tools=projection.native_tools if config.capability_advertisement.lane == "native" else None,
+            lane="native" if config.capability_advertisement.lane == "native" else None,
+            capability=None if config.capability_advertisement.lane == "native" else config.capability_advertisement,
+        ),
+    ):
         step_runtime._route_frontier_consequence_path(
             step_runtime.FrontierRunEnv(
                 step_mod=step_mod, events=request.events, working=projection.authored_turns,
@@ -474,27 +482,17 @@ def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | No
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
     main_lineage = message_lineage(request.events) if request.events else []
     step_head_id = main_lineage[-1].get("id") if main_lineage else None
-    step_lineage_ids = {
-        event_id
-        for event in main_lineage
-        if isinstance(event_id := event.get("id"), str) and event_id
-    }
+    step_lineage_ids = {eid for event in main_lineage if isinstance(eid := event.get("id"), str) and eid}
     try:
         _, config_sources, generation_runner, stream_state = resolve_runtime_generation_context(
-            deps=request.deps,
-            events_path=request.events_path,
-            events=request.events,
-            head_id=step_head_id,
-            lineage_ids=step_lineage_ids,
+            deps=request.deps, events_path=request.events_path, events=request.events,
+            head_id=step_head_id, lineage_ids=step_lineage_ids,
         )
     except RuntimeError as exc:
         raise SystemExit(f"failed to resolve llm api key: {exc}") from exc
     request.callbacks.apply_to_runner(generation_runner)
     request.stream.apply_to_runner(generation_runner)
     return run_channel_step(
-        request,
-        main_lineage=main_lineage,
-        generation_runner=generation_runner,
-        stream_state=stream_state,
-        config_sources=config_sources,
+        request, main_lineage=main_lineage, generation_runner=generation_runner,
+        stream_state=stream_state, config_sources=config_sources,
     )

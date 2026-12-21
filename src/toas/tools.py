@@ -1,5 +1,5 @@
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -1000,17 +1000,12 @@ def execute_plan(
 
 
 def shape_result_content(
-    result: dict,
-    *,
-    single_turn_ephemeral: bool | None = None,
-    ephemeral: bool | None = None,
-    collect_spill_telemetry: bool = False,
+    result: dict, *, single_turn_ephemeral: bool | None = None, ephemeral: bool | None = None,
+    collect_spill_telemetry: bool = False, visible_tools: Iterable[str] | None = None, lane: str | None = None,
 ) -> str:
     return shape_tool_result_content(
-        result,
-        single_turn_ephemeral=single_turn_ephemeral,
-        ephemeral=ephemeral,
-        collect_spill_telemetry=collect_spill_telemetry,
+        result, single_turn_ephemeral=single_turn_ephemeral, ephemeral=ephemeral,
+        collect_spill_telemetry=collect_spill_telemetry, visible_tools=visible_tools, lane=lane,
     )
 
 

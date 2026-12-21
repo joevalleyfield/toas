@@ -16,6 +16,7 @@ from ..config import OperatorConfig
 from ..graph import extract_plan
 from ..llm import BackendResponse, Settings, call_backend
 from ..skills.discovery import Skill, SkillCatalog, discover_skills
+from ..tools_cluster.rendering import active_tool_visibility
 from .delegated_skill_execution import (
     TURN_CALL_HOOKS,
     TraceWriter,
@@ -204,11 +205,14 @@ def _execute_worker_plan(
     diagnostics: list[str] = []
     outcomes: list[dict[str, Any]] = []
     aborted: str | None = None
-    with worker_execution_scope(
-        workspace_root=run.workspace_root,
-        parent_workspace_root=run.parent_workspace_root,
-        control=run.control,
-        delegation_ctx=_DELEGATION_CONTEXT.get(),
+    with (
+        worker_execution_scope(
+            workspace_root=run.workspace_root,
+            parent_workspace_root=run.parent_workspace_root,
+            control=run.control,
+            delegation_ctx=_DELEGATION_CONTEXT.get(),
+        ),
+        active_tool_visibility(visible_tools=run.policy.allowed_tools, lane="text-callable"),
     ):
         for call in plan:
             rendered, diag, outcome, was_cancelled = _run_single_worker_call(

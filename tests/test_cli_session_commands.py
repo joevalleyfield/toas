@@ -1841,3 +1841,57 @@ def test_run_step_debug_prompt_progress_file(monkeypatch, tmp_path):
     )
 
     assert runner.debug_prompt_progress_file == "/tmp/debug.log"
+
+
+def test_offline_step_recovers_from_unknown_tool_in_text_callable_lane(tmp_path, monkeypatch, capsys):
+    import httpx
+    from openai import OpenAI
+
+    from toas import cli, llm
+    from toas.graph import read_log
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    (tmp_path / "hello.txt").write_text("hello from file\n", encoding="utf-8")
+    (state / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n[capability_advertisement]\nlane = "text-callable"\n',
+        encoding="utf-8",
+    )
+    (state / "session.md").write_text(
+        "## TOAS:USER\nRead hello.txt\n\n## TOAS:ASSISTANT\n```yaml\noperation: Read\narguments:\n  path: hello.txt\n```\n",
+        encoding="utf-8",
+    )
+    seen_requests: list[dict] = []
+    replies = iter([
+        "```yaml\noperation: read_file\narguments:\n  path: hello.txt\n```",
+        "The file says: hello from file.",
+    ])
+
+    def reply(req):
+        seen_requests.append(json.loads(req.content))
+        return httpx.Response(
+            200,
+            json={"model": "local", "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": next(replies)}}]},
+        )
+
+    client = OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
+    monkeypatch.setattr(llm, "get_client", lambda _settings: client)
+
+    cli.run_step(max_turns=4, offline=True)
+    out = capsys.readouterr().out
+    assert "did you mean: read_file" in out
+    assert "[OK] read_file:" in out
+    assert "hello from file" in out
+    assert len(seen_requests) == 2
+    first_prompt = seen_requests[0]["messages"][-1]["content"]
+    assert "did you mean: read_file" in first_prompt
+    assert "available tools: read_file," in first_prompt
+    assert "capability_help" in first_prompt
+    events = read_log(str(state / "events.jsonl"))
+    tool_results = [e["payload"] for e in events if e.get("kind") == "tool_result"]
+    assert tool_results[0]["error"] == "unknown tool: Read"
+    assert tool_results[0]["failure_kind"] == "validation"
+    assert tool_results[1]["ok"] is True
+

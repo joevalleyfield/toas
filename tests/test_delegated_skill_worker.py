@@ -1424,3 +1424,53 @@ def test_user_turn_delegate_skill_honors_parent_shell_grants_and_policy(
     finally:
         server.shutdown()
 
+
+def test_delegate_skill_scopes_unknown_tool_rendering_to_allowed_tools(tmp_path: Path, monkeypatch):
+    import toas.runtime.delegated_skill_worker as dsw
+    from toas.tools import REGISTRY, Tool
+
+    _write_skill(tmp_path, "reader", frontmatter="delegatable: true\nallowed_tools: [read_file]")
+    (tmp_path / "note.txt").write_text("hi\n", encoding="utf-8")
+
+    # Simulate an inner shape_result_content call during worker execution (e.g. from a permitted composite tool)
+    observed: list[str] = []
+
+    def fake_read(_args):
+        observed.append(
+            shape_result_content({"tool_name": "Bash", "ok": False, "error": "unknown tool: Bash"})
+        )
+        return {"tool_name": "read_file", "ok": True, "summary": "ok", "path": "note.txt", "content": "hi", "display_content": "hi"}
+
+    monkeypatch.setitem(
+        REGISTRY,
+        "read_file",
+        Tool(name="read_file", required_args=("path",), runner=fake_read, arg_types={"path": "str"}),
+    )
+
+    responses = iter([
+        "```yaml\noperation: Read\narguments:\n  path: note.txt\n```",
+        "```yaml\noperation: read_file\narguments:\n  path: note.txt\n```",
+        "Done.",
+    ])
+    feedback: list[str] = []
+
+    def stand_in(messages: list[dict[str, str]]) -> str:
+        if len(messages) > 2:
+            feedback.append(messages[-1]["content"])
+        return next(responses)
+
+    res = dsw.run_delegate_skill_tool(
+        {"name": "reader", "task": "Read note.txt"},
+        workspace_root=tmp_path,
+        model_runner=stand_in,
+    )
+    assert res["ok"] is True
+    assert "tool not permitted for delegated worker (allowed: read_file)" in feedback[0]
+    assert "write_file" not in feedback[0]
+    assert len(observed) == 1
+    assert "available tools: read_file" in observed[0]
+    assert "exec" not in observed[0]
+    assert "shell_script" not in observed[0]
+    assert "write_file" not in observed[0]
+
+
