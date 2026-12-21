@@ -2830,6 +2830,53 @@ def test_generation_runner_state_packet_fires_on_llm_completion(tmp_path):
     assert completions[1].content_origin == "answer"
 
 
+def test_generation_runner_projects_empty_native_tool_call_completion(tmp_path):
+    from toas.config import OperatorConfig
+    from toas.runtime.step_generation_runtime import GenerationCompletion, GenerationRunner
+
+    events_path = tmp_path / "events.jsonl"
+    events_path.touch()
+    completions: list[GenerationCompletion] = []
+    runner = GenerationRunner(
+        deps=SimpleNamespace(
+            project_llm_input_from_messages=lambda msgs: msgs,
+            resolve_selected_endpoint=lambda _cfg, _sett: ("http://localhost", "default"),
+            resolve_selected_model=lambda _cfg, _sett: ("test-model", "default"),
+            resolve_secret=lambda _key: None,
+        ),
+        operator_config=OperatorConfig(),
+        base_settings=SimpleNamespace(
+            llm_base_url="http://localhost",
+            llm_transport_mode="chat_messages",
+            llm_trace="minimal",
+        ),
+        settings_sources={"transport": "default"},
+        policy=SimpleNamespace(max_tokens=100),
+        events_path=events_path,
+        stream_state={},
+        on_llm_completion=completions.append,
+    )
+    runner.prepare_request = lambda _working: SimpleNamespace(messages=[])
+    runner.build_artifacts = lambda _plan, result: result.node
+    tool_calls = [{"id": "c1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"hi"}'}}]
+
+    runner.execute_with_retry = lambda _plan: SimpleNamespace(
+        node={"content": "", "response": {"tool_calls": tool_calls, "content_origin": "answer"}},
+        attempt=1,
+        max_attempts=1,
+    )
+    runner.generate([])
+    assert completions[0].content.startswith("[READY] native tool calls: 1 request(s) staged for the next step.")
+
+    runner.execute_with_retry = lambda _plan: SimpleNamespace(
+        node={"content": "Preamble.", "response": {"tool_calls": tool_calls, "content_origin": "answer"}},
+        attempt=1,
+        max_attempts=1,
+    )
+    runner.generate([])
+    assert completions[1].content == "Preamble."
+
+
 def test_generation_runner_canonicalizes_assistant_yaml_and_preserves_raw_response_content(tmp_path):
     from types import SimpleNamespace
 

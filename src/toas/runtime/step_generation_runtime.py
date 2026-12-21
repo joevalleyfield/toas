@@ -421,10 +421,10 @@ class GenerationRunner:
         plan = self.prepare_request(working)
         result = self.execute_with_retry(plan)
         if self.on_llm_completion is not None:
-            response = result.node.get("response")
-            if not isinstance(response, dict):
-                response = {}
+            response = raw_response if isinstance((raw_response := result.node.get("response")), dict) else {}
             content = result.node.get("content")
+            if (native_calls := response.get("tool_calls")) and not (isinstance(content, str) and content.strip()):
+                content = project_native_tool_calls(content if isinstance(content, str) else "", native_calls)
             reasoning_content = response.get("reasoning_content")
             content_origin = response.get("content_origin", "answer")
             self.on_llm_completion(
