@@ -1517,6 +1517,37 @@ def test_build_multi_state_sequence_packet_expands_references(tmp_path):
     assert '"read_file"' in sys_msg
 
 
+@pytest.mark.parametrize("sequence", [False, True])
+def test_state_packet_whole_and_range_references_use_authored_block(tmp_path, sequence):
+    from toas.runtime.state_step import build_multi_state_sequence_packet
+    from toas.transcript import parse_transcript
+
+    events = tmp_path / "events.jsonl"
+    events.write_text(json.dumps({
+        "kind": "tool_result", "payload": {"stdout": "```text block_id=ib_edit\nOld first\nOld second\n```"},
+    }) + "\n", encoding="utf-8")
+    session = (
+        "## TOAS:USER\n\n```python block_id=ib_edit\nNew first\nNew second\n```\n\n"
+        "## TOAS:STATE/1\n\nstate: {goal: read}\n"
+    )
+    state = {"whole": {"ref": "ib_edit"}, "slice": {"ref": "ib_edit:2-2"}}
+    if sequence:
+        packet = build_multi_state_sequence_packet(
+            events_path=events, state=state, turns=parse_transcript(session),
+            start_index=1, session_text=session,
+        )
+    else:
+        packet = build_state_step_packet(
+            events_path=events, state=state, observation={}, session_text=session,
+        )
+    assert packet["state"]["whole"].startswith("```python block_id=ib_edit")
+    assert "New first\nNew second" in packet["state"]["whole"]
+    assert "Old" not in packet["state"]["whole"]
+    assert packet["state"]["slice"].startswith("```python ")
+    assert "New second" in packet["state"]["slice"]
+    assert "New first" not in packet["state"]["slice"]
+
+
 def test_extract_inert_blocks_by_id_handles_nested_structures():
     data = {
         "outer": [
@@ -1680,6 +1711,8 @@ def test_expand_inert_blocks_bounded_slice_notation(tmp_path):
 
     ref_missing = "missing_file.py:1-5"
     assert expand_inert_blocks(ref_missing, {}, {}, workspace_root=tmp_path) == ref_missing
+    scratch_file.unlink()
+    assert expand_inert_blocks(ref_scratch, {}, {}, workspace_root=tmp_path) == ref_scratch
 
     # File without slice: (ref: sample.py)
     expanded_whole_file = expand_inert_blocks("(ref: sample.py)", {}, {}, workspace_root=tmp_path)

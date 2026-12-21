@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 
 import pytest
@@ -61,6 +62,31 @@ def test_transcript_recovers_original_attempt_for_adoption(state_batch):
     assert "Second recorded body" not in json.dumps(observation)
     assert session.read_bytes() == adopted
     assert journal.read_bytes() == history
+
+
+def test_infer_from_uses_adopted_branch_for_condensed_block(state_batch):
+    cli, session, journal, sample = state_batch
+    branch_a = session.read_text()
+    sample.write_text("Original branch result\n")
+    first = cli("step")
+    block_id = re.search(r"block_id=(ib_\w+)", first).group(1)
+    condensed = first.replace("Original branch result", f"(ref: {block_id})")
+
+    # A sibling copies and edits an inert block with the same ID. Its new tool
+    # output has a different ID, so the authored copy remains in the journal.
+    sample.write_text("Different sibling file\n")
+    session.write_text(
+        f"## TOAS:USER\n\n```python block_id={block_id}\nSibling edited result\n```\n\n"
+        + branch_a.replace("goal: verify", "goal: sibling")
+    )
+    cli("step")
+    session.write_text(branch_a + condensed + "\n## TOAS:USER\n\n/infer-from 1\n")
+    before = session.read_bytes(), journal.read_bytes()
+    messages = json.loads(cli("step", "--preview-request"))["request_messages"]
+    projected = json.dumps(messages)
+    assert "Original branch result" in projected
+    assert "Sibling edited result" not in projected
+    assert (session.read_bytes(), journal.read_bytes()) == before
 
 
 def journal_rows(journal):
