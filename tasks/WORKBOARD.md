@@ -7,25 +7,25 @@
 
 ### Current focus — 2026-12-21
 
-- **Human-shaped staged-call spike recorded; awaiting operator syntax/config choice.**
-  [The staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md#spike-findings--decision-options-2026-12-21)
-  settled strict lineage correlation across edited branches (preserving
-  transcript supremacy) paired with an opt-in generation-time operator view.
-  The spike identified four concrete `GetPut`/batching gaps across existing
-  fence primitives (multi-fence `{"plans": ...}` vs flat `list[dict]`,
-  closed-fence trailing `\n`, `write`/`replace` schema limits, and
-  `toolset_fence_lanes` backtick sizing/`normalize_tool_plan`). Implementing the
-  view now awaits choosing Option A (`python exec toolset=toas` + `block_id=`
-  inert fences) vs Option B (multi-fence `write`/`replace` verbs) and the
-  opt-in config key.
+- **Python toolset recovery fidelity shipped.** The [closed recovery task](closed/261221-python-toolset-recovery-fidelity.md)
+  demonstrates a failed call retaining spill bounds through an edited retry,
+  then promoting an inert remainder with adaptive delimiters and honoring
+  per-call continuation. The three fresh CLI steps preserved exact file
+  bytes and append-only journal prefixes. Generic redirection authority remains
+  governed by the existing script-fence contract.
+- **Human-shaped staged-call view awaits operator choice.** The
+  [staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md#decision-needed-before-implementing-human-shaped-view)
+  settles strict lineage correlation and records the remaining syntax/config
+  choice. The Python recovery groundwork is complete; multi-fence batching,
+  body fidelity, verb schemas, and editor support remain relevant to that choice.
 - **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
   and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
-  are in place. The release tripwire remains below threshold, with debt
-  `371.37` against the next ceiling `359.14`.
-- **Decided (cycle):** pause human-shaped view implementation on the syntax
-  and config choice recorded in the staged-view task; next cycle should take
-  new operator intake, a due release/debt slice, or the chosen human-view
-  implementation slice once decided.
+  are in place. The tripwire remains below threshold (10 feat/fix, 9 closures),
+  with debt `371.37` against the next ceiling `359.14`.
+- **Decided (cycle):** absent new intake or a due review, prioritize a real Vim
+  workflow through the existing Python toolset recovery lane, addressing any
+  reachable highlighting or frontier-tool detection gap. The new native-view
+  syntax/config choice remains available for operator direction.
 
 ### Queue reading
 
