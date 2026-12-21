@@ -64,8 +64,25 @@ Full check passed: 5512 tests, 9 skipped, 100% coverage (36055 statements),
 The PM separately replayed the CLI smoke and inspected the native request
 and durable records.
 
-Remaining exploration: prototype the human-shaped operator view described above.
-Include round trips from native JSON carrying multiline or fence-bearing strings,
-argument scalar types, and provider-only correlation facts. Specify how a
-presentation-only edit could retain a verified correlation across a branch
-without restoring provider metadata to a materially changed plan.
+## Spike Findings & Decision Options (2026-12-21)
+
+Verified in an isolated spike on baseline `uqlkznkz` (`47f9d953`) using a 3-call native batch (`write_file` with nested 3/4-backtick content and no trailing newline, `replace_block` with `expected_count=1`, `match_mode="strict"`, `ensure_trailing_newline=true`, and `capture_task_thread` with mixed `bool`/`None`/multiline string scalars):
+
+1. **Multi-fence `tool_request` batching gap (`src/toas/runtime/session_step_edges.py:55-71`, `src/toas/runtime/native_tool_results.py:42-47`)**:
+   - `extract_all_fence_plans` emits one `plan` candidate per active fence. On a multi-fence turn (e.g. `markdown write` + `python replace` + `python exec toolset=toas`), `_selected_plan_payload` intentionally persists `{"plans": [{"requests": ...}, ...]}` (a `dict`, tested in `tests/test_runtime_session_step_edges.py:148` and `tests/test_operator_api.py:978`).
+   - `_correlate_batch` requires `json.dumps(plan, sort_keys=True) == json.dumps(requests[0]["payload"], sort_keys=True)` where `plan` is a flat `list[dict]`. Consequently, a multi-fence batch produces `tool_request.payload` as a `dict` and silently drops back to text projection (`has_tool_calls=False`) even when every call and result matches.
+2. **`GetPut` / `PutGet-by-meaning` gaps in existing fence primitives**:
+   - **Trailing newlines (`src/toas/runtime/markdown_fence.py:138`)**: Closed Markdown fences always end `fence.body` with `\n` (unless empty). `write` (`body_mode="raw"`), `replace`/`search` (`body_mode="raw"`), and `toolset_fence_lanes._resolve_ref_target` (`candidate.body`) all retain that trailing `\n` (unlike `_resolve_fence_stdin`, which strips one `\n`). Any string argument without a trailing `\n` (common in `write_file` and `replace_block` with `ensure_trailing_newline=true`) mutates by gaining `\n`, failing exact `plan` correlation.
+   - **Verb-fence schema limits (`src/toas/runtime/fence_activation.py`, `src/toas/runtime/executable_fence_lanes.py`)**: `write` and `replace` reject `intent`/`intention` (`activation form has unknown attributes`); `replace` rejects string `search_indent`/`replacement_indent` (`tools.py:864-865` allows `int | str`); `bash exec` compiles to `shell_script` (not `exec` with `argv`), strips all trailing newlines, and strips `$ ` prefixes.
+   - **Toolset-fence gaps (`src/toas/runtime/toolset_fence_lanes.py`)**: `render_python_toolset_calls` hardcodes 3 backticks instead of `sized_backtick_fence` and drops top-level call controls lifted by `normalize_tool_plan` (`SPILL_CONTROLS`, `continue_on_error`, `out`/`err`/`stdin`); `parse_python_toolset_body` places kwargs directly in `args` rather than normalizing through `normalize_tool_plan`.
+   - **Vim parity (`vim/syntax/toas_transcript.vim`, `vim/plugin/toas.vim:1536-1565`)**: Only `json` / `json exec` and fixed-3-backtick `yaml`/`toml`/`inert` have syntax delegation and frontier tool-name detection; `python exec toolset=toas`, `<lang> write`, `<lang> replace`, and adaptive `block_id=` fences are not yet wired.
+3. **Presentation-only edits across branches (`src/toas/runtime/step_runtime.py:491-561`, `src/toas/runtime/native_tool_results.py:61`)**:
+   - Any edit to an adopted or staged assistant turn (verified with JSON whitespace-only reformatting via `cli.run_step()`) breaks `_lcp` before that turn and branches with a new `message["id"]`, no `metadata.native_tool_round_trip`, and no `llm_call` (`message_id` remains on the original unedited turn), falling back to `['user', 'assistant', 'user']` text projection.
+   - Re-correlating across a branch would also risk violating transcript supremacy (`AGENTS.md`): `_correlate_batch` projects `llm_call.response["content"]`, which would silently overwrite any operator prose edit in `session.md`. Settled design: keep strict lineage correlation on edits (matching `docs/terminology.md#staged-native-tool-calls` and `llm.reasoning_roundtrip = "same_route"`), and pair it with an opt-in generation-time operator view so untouched adoption satisfies `GetPut`.
+
+## Decision Needed Before Implementing Human-Shaped View
+
+- **Syntax shape**:
+  - *Option A (`python exec toolset=toas` + adjacent `inert` `<lang> block_id=` fences via `ref(...)`)*: stays one active fence (preserving flat `list[dict]` `tool_request.payload` without changing `{"plans": ...}`), handles all tools and scalar types, and avoids trailing-newline mutation if non-`\n`-terminated strings remain inline Python string literals while `\n`-terminated multiline strings use `block_id=`/`ref(...)` (plus `sized_backtick_fence` and `normalize_tool_plan` wiring in `toolset_fence_lanes.py`).
+  - *Option B (Multi-fence native verbs `<lang> write` / `<lang> replace` + `python exec toolset=toas` fallback)*: idiomatic per-file verb headers, but requires teaching `_correlate_batch` to correlate flattened `{"plans": ...}` batches, extending `write`/`replace` for `intent=` / string `*_indent` / trailing-newline fidelity (e.g. `trailing_newline=false`), and handling multi-candidate partial failure recovery.
+- **Config selector**: choose the opt-in config surface (e.g., `extraction.native_call_view = "json" | "python"` vs extending `extraction.projection_shape`).
