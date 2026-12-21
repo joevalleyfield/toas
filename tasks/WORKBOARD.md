@@ -7,22 +7,25 @@
 
 ### Current focus — 2026-12-20
 
-- **Gemini REST `code-fences` prompt parity landed.** Live `gemini-4-helium`
-  trials confirmed a ~7–13% stochastic `<|call|>` prior in long `RESULT`-heavy
-  contexts even under `toolConfig: NONE`, while `code-fences` lacked
-  `action-lane_v2`'s explicit ban on provider-native and `<tool_call>` syntax.
-  Aligned `action-lane-fence-read_v1.txt`, added unit coverage, verified clean
-  fresh multi-turn CLI runs, and closed [Gemini `finishMessage` and malformed-call handling](closed/261219-surface-gemini-finishmessage-and-classify-malformed-function-calls-as-transient.md)
-  (native-lane advertisement/harvesting stays under [tool-intent ingress separation](open/260803-tool-intent-ingress-separation.md)).
+- **Quoted heredoc execution fixed.** A live local-model failure treated
+  Markdown/Python data as disallowed shell commands or unmatched quotes.
+  [The closed task](closed/261220-treat-quoted-heredoc-bodies-as-opaque-in-shell-script-tokenizer.md)
+  records the shared tokenizer change and fresh CLI execution, including
+  denial of an actual trailing command before any side effect. The full
+  gate passed (5,491 tests, 100% coverage, 17 acceptance tests).
 - **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
   and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
-  are in place; hosted confirmation of this tag is pending.
-- **Next focus & release tripwire.** Next debt target is `<= 359.14` (current
-  `371.78`, top debt files `src/toas/runtime/state_step.py`, `src/toas/graph.py`,
-  `src/toas/runtime/step_runtime.py`). Pair upcoming operator work (new intake,
-  [reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md), or
-  [state transition fluidity](open/261111-state-transition-fluidity.md)) with
-  bounded debt consolidation when a natural seam opens.
+  are in place; hosted confirmation of this tag is pending. Release review
+  is below tripwire thresholds; debt is `371.65` against `<= 359.14`.
+- **Decided (cycle): next focus on native tool name discoverability.**
+  [The existing task](open/261128-native-tool-name-discoverability.md) records
+  Qwen guessing `Read` and `Bash`. Native-lane default advertisement of
+  visible profile tools has now shipped. Reexercise a real model's native
+  invocation and unknown-tool recovery with the effective request captured;
+  improve actionable feedback or advertisement if the failure persists.
+  Preserve explicit native-lane selection and grant policy. Prefer new
+  operator intake if it arrives first, and pair future work with natural
+  debt reductions.
 
 ### Queue reading
 
