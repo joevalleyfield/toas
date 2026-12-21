@@ -7,25 +7,25 @@
 
 ### Current focus — 2026-12-20
 
-- **Quoted heredoc execution fixed.** A live local-model failure treated
-  Markdown/Python data as disallowed shell commands or unmatched quotes.
-  [The closed task](closed/261220-treat-quoted-heredoc-bodies-as-opaque-in-shell-script-tokenizer.md)
-  records the shared tokenizer change and fresh CLI execution, including
-  denial of an actual trailing command before any side effect. The full
-  gate passed (5,491 tests, 100% coverage, 17 acceptance tests).
+- **Native tool name discoverability closed.** Re-exercised `lane = "native"`
+  on `localhost:8080` (`Muse-Glimmer-1.5-30B Q4_K_XL`), confirming outbound
+  core schemas and native `find`/`read_file` correlation, and resolved the
+  remaining unknown-tool recovery dead end under [the closed task](closed/261128-native-tool-name-discoverability.md).
+  Unknown-tool `RESULT` blocks now surface visible alias/near-match
+  suggestions, available tools, `capability_help`, and lane-appropriate shapes
+  scoped to active `capability_advertisement` and worker `allowed_tools` while
+  keeping registry/execution error payloads and shell grants intact.
 - **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
   and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
   are in place; hosted confirmation of this tag is pending. Release review
-  is below tripwire thresholds; debt is `371.65` against `<= 359.14`.
-- **Decided (cycle): next focus on native tool name discoverability.**
-  [The existing task](open/261128-native-tool-name-discoverability.md) records
-  Qwen guessing `Read` and `Bash`. Native-lane default advertisement of
-  visible profile tools has now shipped. Reexercise a real model's native
-  invocation and unknown-tool recovery with the effective request captured;
-  improve actionable feedback or advertisement if the failure persists.
-  Preserve explicit native-lane selection and grant policy. Prefer new
-  operator intake if it arrives first, and pair future work with natural
-  debt reductions.
+  is below tripwire thresholds; debt dropped slightly to `371.38` against the
+  `<= 359.14` 3.4% burn-down target.
+- **Decided (cycle): next focus on release-gate debt burn-down or incoming intake.**
+  Prefer new operator intake in `tasks/in/` if it arrives first; otherwise
+  take a bounded decomposition slice on top debt files
+  (`src/toas/runtime/state_step.py`, `src/toas/graph.py`,
+  `src/toas/runtime/step_runtime.py`) toward the `<= 359.14` gate ahead of the
+  next release review.
 
 ### Queue reading
 
@@ -144,7 +144,6 @@ Neither dated vote is a literal current queue.
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
 - **[T261111-state-transition-fluidity]** Make it possible to enter structured state from conversation and return with a useful handoff, while preserving the operator's transcript and durable ...
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 <!-- WORKBOARD:NOW:END -->
