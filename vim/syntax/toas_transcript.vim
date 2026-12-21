@@ -39,9 +39,6 @@ unlet! b:current_syntax
 syn region toasBacktickFence transparent
       \ start='^ \{0,3}\z(`\{3,}\)[^`]*$' end='^ \{0,3}\z1`*[ \t]*$'
       \ contains=NONE
-syn region toasJsonFence matchgroup=toasFenceDelimiter
-      \ start='^ \{0,3}\z(`\{3,}\)json\%([ \t]\+exec\)\?[ \t]*$'
-      \ end='^ \{0,3}\z1`*[ \t]*$' keepend contains=@toasJson
 syn region toasTildeFence transparent
       \ start='^ \{0,3}\z(\~\{3,}\).*$' end='^ \{0,3}\z1\~*[ \t]*$'
       \ contains=NONE
@@ -76,26 +73,35 @@ syn region toasTranscriptChannel transparent
       \ start='^## TOAS:CHANNEL[ \t]\+[a-zA-Z0-9_][a-zA-Z0-9_.-]*\%([ \t]\+[a-zA-Z0-9_][a-zA-Z0-9_.-]*=[^ \t]\+\)*[ \t]*$'
       \ matchgroup=toasChannelEnd end='^## /TOAS:CHANNEL[ \t]*$'
       \ matchgroup=NONE end='^\ze## TOAS:\%(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE-DIFF\|STATE\|CHANNEL\)\%([ \t/]\|$\)'
-      \ contains=TOP,toasTranscriptChannel,toasYamlFence,toasTomlFence,toasInertFence
+      \ contains=TOP,toasTranscriptChannel
 
-" Preserve the main-turn recovery anchor for the existing delegated fences.
-" Within a channel, only the actual fence delimiter can end the fence.
+" Preserve the main-turn recovery anchor for delegated and inert fences.
+" Within a channel, only the matching closing fence delimiter can end the fence.
 let s:role_reset = '## TOAS:\%(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE-DIFF\|STATE\)\%([ \t/]\|$\)'
-for [s:language, s:group, s:contents] in [
-      \ ['yaml', 'Yaml', '@toasYaml'],
-      \ ['toml', 'Toml', '@toasToml'],
-      \ ['inert', 'Inert', 'NONE'],
+let s:closing = '^ \{0,3}\z1`*[ \t]*$'
+let s:outer_recovery = '^\ze' . s:role_reset
+let s:inert_block_tail = '[ \t]\+inert[ \t]\+[^`]*\<block_id=[^`]*$'
+let s:python_toolset_header = 'python[ \t]\+\%(\%(exec\|staged\)[ \t]\+[^`]*\<toolsets\?=[^`]*\|[^`]*\<toolsets\?=[^ \t`]\+[ \t]\+\%(exec\|staged\)\>[^`]*\)$'
+for [s:header, s:group, s:contents] in [
+      \ ['yaml\%([ \t]\+exec\%([ \t]\+toolsets\?=[^`]*\)\?\)\?[ \t]*$', 'Yaml', '@toasYaml'],
+      \ ['toml[ \t]*$', 'Toml', '@toasToml'],
+      \ ['json\%([ \t]\+exec\%([ \t]\+toolsets\?=[^`]*\)\?\)\?[ \t]*$', 'Json', '@toasJson'],
+      \ ['inert[ \t]*$', 'Inert', 'NONE'],
+      \ ['[^`[:space:]]\+' . s:inert_block_tail, 'InertBlock', 'NONE'],
+      \ ['python' . s:inert_block_tail, 'InertBlockPython', '@toasPython'],
+      \ ['yaml' . s:inert_block_tail, 'InertBlockYaml', '@toasYaml'],
+      \ ['toml' . s:inert_block_tail, 'InertBlockToml', '@toasToml'],
+      \ ['json' . s:inert_block_tail, 'InertBlockJson', '@toasJson'],
+      \ [s:python_toolset_header, 'PythonToolset', '@toasPython'],
       \ ]
-  let s:opening = '^ \{0,3}\`\`\`' . s:language . '[ \t]*$'
-  let s:closing = '^ \{0,3}\`\{3,}[ \t]*$'
-  let s:outer_recovery = '^\ze' . s:role_reset
+  let s:opening = '^ \{0,3}\z(`\{3,}\)' . s:header
   execute 'syn region toas' . s:group . 'Fence matchgroup=toasFenceDelimiter'
         \ . ' start=+' . s:opening . '+ end=+' . s:closing . '\|' . s:outer_recovery . '+ keepend contains=' . s:contents
   execute 'syn region toasChannel' . s:group . 'Fence matchgroup=toasFenceDelimiter'
         \ . ' start=+' . s:opening . '+ end=+' . s:closing . '+ keepend contains=' . s:contents
         \ . ' contained containedin=toasTranscriptChannel'
 endfor
-unlet s:language s:group s:contents s:opening s:closing s:outer_recovery
+unlet s:header s:group s:contents s:opening s:closing s:outer_recovery s:inert_block_tail s:python_toolset_header
 
 " Flat body-wide subregion ownership inside ## TOAS:USER turns.
 " RESULT and nested ASSISTANT subregions own their bodies and reset flatly

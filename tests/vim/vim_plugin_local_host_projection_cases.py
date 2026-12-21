@@ -38,6 +38,41 @@ def _scenario_config(scenario: str) -> tuple[str, str, str, str]:
             "",
             "tool: shell_script",
         )
+    if scenario == "tool_python_toolset_single_line_wrapper":
+        return (
+            "rtoolwrapper1",
+            '## TOAS:ASSISTANT\n\n```python exec toolset=toas\ntoas.shell_script(script="echo hi")\n```\n',
+            "",
+            "tool: shell_script",
+        )
+    if scenario == "tool_python_toolset_multiline_adaptive_wrapper":
+        return (
+            "rtoolwrapper1",
+            '## TOAS:ASSISTANT\n\n````python exec toolsets="toas,github"\n# ignore comment\ngithub.get_issue(\n    repo="tim/toas",\n    body="""\n```\nhello\n```\n""",\n)\ntoas.read_file(path="README.md")\n````\n',
+            "",
+            "tool: get_issue",
+        )
+    if scenario == "tool_python_toolset_after_inert_blocks_wrapper":
+        return (
+            "rtoolwrapper1",
+            "## TOAS:ASSISTANT\n\n````python inert block_id=b1\ntoas.fake_call(x=1)\n````\n\n```yaml inert block_id=b2\n- tool_name: fake_yaml\n```\n\n```python exec toolset=toas\ntoas.write_file(path='foo.py', content=ref('b1'))\n```\n",
+            "",
+            "tool: write_file",
+        )
+    if scenario == "tool_python_staged_wrapper":
+        return (
+            "rtoolpystaged1",
+            "## TOAS:ASSISTANT\n\n````python staged toolset=toas\ntoas.write_file(path='foo.py', content='hi')\n````\n",
+            "",
+            "",
+        )
+    if scenario == "tool_inert_block_only_wrapper":
+        return (
+            "rtoolinertonly1",
+            "## TOAS:ASSISTANT\n\n````python inert block_id=b1\ntoas.write_file(path='foo.py', content='hi')\n````\n\n```yaml inert block_id=b2\n- tool_name: fake_yaml\n```\n",
+            "",
+            "",
+        )
     if scenario == "tool_operation_wrapper":
         return (
             "rtoolwrapper1",
@@ -184,7 +219,14 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
         plugin_path = _vim_quote(root / "vim" / "plugin" / "toas.vim")
         session_quoted = _vim_quote(session_path)
         out_path = _vim_quote(out)
-        if scenario in {"tool_operation_wrapper", "tool_json_operation_wrapper"}:
+        if scenario in {
+            "tool_operation_wrapper",
+            "tool_json_operation_wrapper",
+            "tool_python_toolset_single_line_wrapper",
+            "tool_python_toolset_multiline_adaptive_wrapper",
+            "tool_python_toolset_after_inert_blocks_wrapper",
+        }:
+            frontier_json = json.dumps(session_text.splitlines()).replace("'", "''")
             script_lines = [
                 "set nocompatible",
                 "set hidden",
@@ -201,7 +243,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 "let g:extract_fn = matchstr(g:toas_function_dump, '<SNR>\\d\\+_toas_extract_frontier_tool_name_from_lines')",
                 "let g:kind_fn = matchstr(g:toas_function_dump, '<SNR>\\d\\+_toas_note_run_kind')",
                 "let g:tool_meta_fn = matchstr(g:toas_function_dump, '<SNR>\\d\\+_toas_note_tool_event_meta')",
-                f"let g:frontier_lines = json_decode('{json.dumps(session_text.splitlines())}')",
+                f"let g:frontier_lines = json_decode('{frontier_json}')",
                 "let g:tool_name = call(function(g:extract_fn), [g:frontier_lines])",
                 f"call call(function(g:kind_fn), ['{run_id}', 'tool'])",
                 "call call(function(g:tool_meta_fn), ['" + run_id + "', {'lane': 'tool', 'payload': {'operation': g:tool_name}}])",
@@ -309,8 +351,13 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 f"call writefile([json_encode(g:result)], '{out_path}')",
                 "qa!",
             ]
-        elif scenario in {"tool_python_code_block_wrapper", "tool_prose_annotation_wrapper"}:
-            escaped_frontier = [f"      \\ '{line}'," for line in session_text.rstrip().split("\n")]
+        elif scenario in {
+            "tool_python_code_block_wrapper",
+            "tool_prose_annotation_wrapper",
+            "tool_python_staged_wrapper",
+            "tool_inert_block_only_wrapper",
+        }:
+            frontier_json = json.dumps(session_text.rstrip().split("\n")).replace("'", "''")
             script_lines = [
                 "set nocompatible",
                 "set hidden",
@@ -321,9 +368,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 "silent function /toas_extract_frontier_tool_name_from_lines",
                 "redir END",
                 "let g:extract_fn = matchstr(g:toas_function_dump, '<SNR>\\d\\+_toas_extract_frontier_tool_name_from_lines')",
-                "let g:frontier_lines = [",
-                *escaped_frontier,
-                "      \\ ]",
+                f"let g:frontier_lines = json_decode('{frontier_json}')",
                 "let g:tool_name = call(function(g:extract_fn), [g:frontier_lines])",
                 "let g:result = {",
                 "      \\ 'run_id': '',",
@@ -758,7 +803,16 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
             and "## RESULT" in result.get("text", "")
             and required_text in result.get("text", "")
         )
-        if scenario in {"tool_operation_wrapper", "tool_json_operation_wrapper", "tool_shell_prompt_wrapper", "tool_quoted_shell_prompt_wrapper", "tool_quoted_yaml_wrapper"}:
+        if scenario in {
+            "tool_operation_wrapper",
+            "tool_json_operation_wrapper",
+            "tool_python_toolset_single_line_wrapper",
+            "tool_python_toolset_multiline_adaptive_wrapper",
+            "tool_python_toolset_after_inert_blocks_wrapper",
+            "tool_shell_prompt_wrapper",
+            "tool_quoted_shell_prompt_wrapper",
+            "tool_quoted_yaml_wrapper",
+        }:
             if scenario in {"tool_quoted_shell_prompt_wrapper", "tool_quoted_yaml_wrapper"}:
                 ok = result.get("text", '') == ''
             else:
@@ -796,7 +850,12 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
                 and required_text in lines
                 and not any(line.startswith("## TOAS:ASSISTANT") for line in lines)
             )
-        if scenario in {"tool_python_code_block_wrapper", "tool_prose_annotation_wrapper"}:
+        if scenario in {
+            "tool_python_code_block_wrapper",
+            "tool_prose_annotation_wrapper",
+            "tool_python_staged_wrapper",
+            "tool_inert_block_only_wrapper",
+        }:
             ok = result.get("text", "") == ""
         if scenario == "speculative_tool_overridden_by_llm":
             ok = (

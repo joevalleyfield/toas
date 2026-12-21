@@ -300,3 +300,192 @@ Execute (nested file fences retain language and outer output scope):
   Assert SyntaxAt(9, 4) ==# 'toasFenceDelimiter'
   Assert SyntaxAt(10, 2) =~# '\cyaml'
   Assert SyntaxAt(13, 4) ==# 'toasRoleAssistant'
+
+Execute (python exec/staged toolset fences delegate Python syntax across adaptive lengths, subregions, channels, and role resets):
+  call setline(1, [
+        \ '## TOAS:USER',
+        \ '## RESULT',
+        \ '````python exec toolset=toas',
+        \ '# comment before call',
+        \ 'toas.write_file(path="foo.py", content="```")',
+        \ '```',
+        \ '````',
+        \ '````python staged toolsets="toas,github"',
+        \ 'def staged_fn():',
+        \ '    return "```"',
+        \ '````',
+        \ '## TOAS:ASSISTANT',
+        \ '````python exec toolset=toas',
+        \ 'def unclosed():',
+        \ '## TOAS:USER',
+        \ 'recovered outside channel',
+        \ '## TOAS:CHANNEL helper',
+        \ '````python exec toolset=toas',
+        \ '## TOAS:USER',
+        \ 'def inside_channel():',
+        \ '```',
+        \ '    return 1',
+        \ '````',
+        \ '## /TOAS:CHANNEL'])
+  set syntax=markdown
+  syntax on
+  unlet! b:current_syntax
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(3, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(4, 2) =~# 'pythonComment'
+  Assert SyntaxAt(5, 23) =~# 'pythonString'
+  Assert SyntaxAt(6, 2) ==# 'toasPythonToolsetFence'
+  Assert SyntaxAt(7, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(8, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(9, 2) =~# 'pythonStatement'
+  Assert SyntaxAt(11, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(13, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(14, 2) =~# 'pythonStatement'
+  Assert SyntaxAt(15, 4) ==# 'toasRoleUser'
+  Assert SyntaxAt(16, 2) !~# 'python\|toasPythonToolsetFence'
+  Assert SyntaxAt(18, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(19, 2) =~# 'pythonComment'
+  Assert SyntaxAt(20, 2) =~# 'pythonStatement'
+  Assert SyntaxAt(21, 2) ==# 'toasChannelPythonToolsetFence'
+  Assert SyntaxAt(23, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(24, 4) ==# 'toasChannelEnd'
+
+Execute (inert block_id fences delegate recognized languages, keep unrecognized bodies inert across adaptive lengths, and respect channels/role resets):
+  call setline(1, [
+        \ '## TOAS:USER',
+        \ '## RESULT',
+        \ '````python inert block_id=b1',
+        \ 'def hi():',
+        \ '```',
+        \ '    return "ok"',
+        \ '````',
+        \ '```yaml inert block_id=b2',
+        \ 'key: 42',
+        \ '```',
+        \ '```toml inert block_id=b3',
+        \ 'mode = "on"',
+        \ '```',
+        \ '```json inert block_id=b4',
+        \ '{"ok": true}',
+        \ '```',
+        \ '`````markdown inert block_id=b5',
+        \ '````python',
+        \ 'x = 1',
+        \ '````',
+        \ '`````',
+        \ '```text inert block_id=b6',
+        \ 'plain inert text',
+        \ '```',
+        \ '````text inert block_id=b7',
+        \ 'unclosed inert text',
+        \ '## TOAS:ASSISTANT',
+        \ 'recovered after unclosed inert block',
+        \ '## TOAS:CHANNEL helper',
+        \ '````markdown inert block_id=b8',
+        \ '## TOAS:USER',
+        \ '```',
+        \ '````',
+        \ '````python inert block_id=b9',
+        \ 'def ch():',
+        \ '```',
+        \ '````',
+        \ '## /TOAS:CHANNEL'])
+  set syntax=markdown
+  syntax on
+  unlet! b:current_syntax
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(3, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(4, 2) =~# 'pythonStatement'
+  Assert SyntaxAt(5, 2) ==# 'toasInertBlockPythonFence'
+  Assert SyntaxAt(7, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(8, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(9, 2) =~# '\cyaml'
+  Assert SyntaxAt(11, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(12, 2) =~# '\ctoml'
+  Assert SyntaxAt(14, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(15, 3) =~# '\cjson'
+  Assert SyntaxAt(17, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(18, 2) ==# 'toasInertBlockFence'
+  Assert SyntaxAt(20, 2) ==# 'toasInertBlockFence'
+  Assert SyntaxAt(21, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(22, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(23, 2) ==# 'toasInertBlockFence'
+  Assert SyntaxAt(25, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(27, 4) ==# 'toasRoleAssistant'
+  Assert SyntaxAt(28, 2) !~# 'toasInertBlock'
+  Assert SyntaxAt(30, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(31, 2) ==# 'toasChannelInertBlockFence'
+  Assert SyntaxAt(32, 2) ==# 'toasChannelInertBlockFence'
+  Assert SyntaxAt(33, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(34, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(35, 2) =~# 'pythonStatement'
+  Assert SyntaxAt(36, 2) ==# 'toasChannelInertBlockPythonFence'
+  Assert SyntaxAt(37, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(38, 4) ==# 'toasChannelEnd'
+
+Execute (yaml, toml, and inert fences match adaptive backtick delimiter lengths outside and inside channels):
+  call setline(1, [
+        \ '## TOAS:ASSISTANT',
+        \ '````yaml',
+        \ '```',
+        \ 'key: value',
+        \ '````',
+        \ '`````toml',
+        \ '````',
+        \ 'mode = "fast"',
+        \ '`````',
+        \ '````inert',
+        \ '```',
+        \ 'inert body',
+        \ '````',
+        \ '## TOAS:CHANNEL helper',
+        \ '````yaml',
+        \ '## TOAS:USER',
+        \ '```',
+        \ 'nested: 1',
+        \ '````',
+        \ '````toml',
+        \ '```',
+        \ 'flag = true',
+        \ '````',
+        \ '````inert',
+        \ '```',
+        \ 'channel inert',
+        \ '````',
+        \ '## /TOAS:CHANNEL'])
+  set syntax=markdown
+  syntax on
+  unlet! b:current_syntax
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(2, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(3, 2) ==# 'toasYamlFence'
+  Assert SyntaxAt(4, 2) =~# '\cyaml'
+  Assert SyntaxAt(5, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(6, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(7, 2) ==# 'toasTomlFence'
+  Assert SyntaxAt(8, 2) =~# '\ctoml'
+  Assert SyntaxAt(9, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(10, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(11, 2) ==# 'toasInertFence'
+  Assert SyntaxAt(12, 2) ==# 'toasInertFence'
+  Assert SyntaxAt(13, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(15, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(16, 2) =~# '\cyaml'
+  Assert SyntaxAt(17, 2) ==# 'toasChannelYamlFence'
+  Assert SyntaxAt(18, 2) =~# '\cyaml'
+  Assert SyntaxAt(19, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(20, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(21, 2) ==# 'toasChannelTomlFence'
+  Assert SyntaxAt(22, 2) =~# '\ctoml'
+  Assert SyntaxAt(23, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(24, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(25, 2) ==# 'toasChannelInertFence'
+  Assert SyntaxAt(26, 2) ==# 'toasChannelInertFence'
+  Assert SyntaxAt(27, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(28, 4) ==# 'toasChannelEnd'

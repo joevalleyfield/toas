@@ -1479,6 +1479,43 @@ function! s:toas_run_elapsed_label(run_id) abort
   return s:toas_format_elapsed_label(l:seconds)
 endfunction
 
+function! s:toas_parse_python_toolset_header(raw_tag) abort
+  let l:lower_tokens = split(tolower(a:raw_tag))
+  if empty(l:lower_tokens) || l:lower_tokens[0] !=# 'python'
+    return []
+  endif
+  let l:rest = l:lower_tokens[1 :]
+  if index(l:rest, 'exec') < 0
+        \ || index(l:rest, 'staged') >= 0
+        \ || index(l:rest, 'inert') >= 0
+        \ || index(l:rest, 'write') >= 0
+        \ || index(l:rest, 'replace') >= 0
+    return []
+  endif
+  if a:raw_tag =~? '\<toolset=' && a:raw_tag =~? '\<toolsets='
+    return []
+  endif
+  let l:m = matchlist(a:raw_tag, '\c\%(^\|[ \t]\)toolsets\?=\("[^"]*"\|''[^'']*''\|[^ \t]\+\)')
+  if empty(l:m)
+    return []
+  endif
+  let l:raw_val = l:m[1]
+  if (l:raw_val =~# '^".*"$' || l:raw_val =~# "^'.*'$") && strlen(l:raw_val) >= 2
+    let l:raw_val = strpart(l:raw_val, 1, strlen(l:raw_val) - 2)
+  endif
+  let l:toolsets = []
+  for l:part in split(l:raw_val, ',', 1)
+    let l:name = trim(l:part)
+    if l:name ==# ''
+      return []
+    endif
+    if index(l:toolsets, l:name) < 0
+      call add(l:toolsets, l:name)
+    endif
+  endfor
+  return l:toolsets
+endfunction
+
 function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
   if type(a:lines) != type([])
     return ''
@@ -1501,6 +1538,8 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
   let l:fence_length = 0
   let l:current_yaml_tool = ''
   let l:json_lines = []
+  let l:python_toolsets = []
+  let l:current_python_tool = ''
   let l:intents = []
 
   for l:raw in a:lines[l:start :]
@@ -1529,17 +1568,34 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
           catch
             " An unfinished edit is not a callable JSON plan.
           endtry
+        elseif l:in_fence ==# 'python' && l:current_python_tool !=# ''
+          call add(l:intents, l:current_python_tool)
+          let l:current_python_tool = ''
+          let l:python_toolsets = []
         endif
         let l:in_fence = ''
       else
         let l:fence_length = strlen(l:ticks)
-        let l:tag = tolower(trim(strpart(l:trimmed, l:fence_length)))
-        if l:tag =~# '^ya\?ml\>'
+        let l:raw_tag = trim(strpart(l:trimmed, l:fence_length))
+        let l:tag = tolower(l:raw_tag)
+        let l:tokens = split(l:tag)
+        if empty(l:tokens) || l:tokens[0] ==# 'inert' || l:tokens[0] ==# 'toas-output'
+              \ || index(l:tokens[1 :], 'inert') >= 0 || index(l:tokens[1 :], 'staged') >= 0
+          let l:in_fence = 'other'
+        elseif l:tokens[0] =~# '^ya\?ml$'
           let l:in_fence = 'yaml'
           let l:current_yaml_tool = ''
-        elseif l:tag ==# 'json exec'
+        elseif l:tokens[0] ==# 'json' && index(l:tokens[1 :], 'exec') >= 0
           let l:in_fence = 'json'
           let l:json_lines = []
+        elseif l:tokens[0] ==# 'python'
+          let l:python_toolsets = s:toas_parse_python_toolset_header(l:raw_tag)
+          if !empty(l:python_toolsets)
+            let l:in_fence = 'python'
+            let l:current_python_tool = ''
+          else
+            let l:in_fence = 'other'
+          endif
         else
           let l:in_fence = 'other'
         endif
@@ -1555,6 +1611,13 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
         let l:cand = substitute(substitute(l:val, "^['\"]", '', ''), "['\"]$", '', '')
         if l:cand =~# '^[a-zA-Z0-9_-]\+$'
           let l:current_yaml_tool = l:cand
+        endif
+      endif
+    elseif l:in_fence ==# 'python'
+      if l:current_python_tool ==# '' && l:trimmed !~# '^#'
+        let l:call_match = matchlist(l:raw, '^\s*\([a-zA-Z_][a-zA-Z0-9_]*\)\.\([a-zA-Z_][a-zA-Z0-9_]*\)[ \t]*(')
+        if !empty(l:call_match) && index(l:python_toolsets, l:call_match[1]) >= 0
+          let l:current_python_tool = l:call_match[2]
         endif
       endif
     elseif l:in_fence ==# ''

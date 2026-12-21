@@ -36,13 +36,22 @@ def test_local_host_tool_result_scope_marker_preserves_user_projection():
     assert "[OK] shell: exit=0" in result["text"]
 
 
-@pytest.mark.parametrize("scenario", ["tool_operation_wrapper", "tool_json_operation_wrapper"])
-def test_local_host_tool_wrapper_shows_tool_identity_without_llm_fields(scenario):
+@pytest.mark.parametrize(
+    ("scenario", "expected_tool"),
+    [
+        ("tool_operation_wrapper", "shell_script"),
+        ("tool_json_operation_wrapper", "shell_script"),
+        ("tool_python_toolset_single_line_wrapper", "shell_script"),
+        ("tool_python_toolset_multiline_adaptive_wrapper", "get_issue"),
+        ("tool_python_toolset_after_inert_blocks_wrapper", "write_file"),
+    ],
+)
+def test_local_host_tool_wrapper_shows_tool_identity_without_llm_fields(scenario, expected_tool):
     result = _run(scenario)
     assert result["run_id"] == "rtoolwrapper1"
     assert result["status"] == "running"
     assert result["run_kind"] == "tool"
-    assert "tool: shell_script" in result["text"]
+    assert f"tool: {expected_tool}" in result["text"]
     assert "## TOAS:RUN " in result["text"]
     assert "stream: thinking=" not in result["text"]
     assert "progress: prompt " not in result["text"]
@@ -115,8 +124,16 @@ def test_local_host_channel_projection_preserves_inner_assistant_without_outer_h
     assert not any(line.startswith("## TOAS:ASSISTANT") for line in lines)
 
 
-def test_python_code_block_does_not_seed_tool_identity():
-    result = _run("tool_python_code_block_wrapper")
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "tool_python_code_block_wrapper",
+        "tool_python_staged_wrapper",
+        "tool_inert_block_only_wrapper",
+    ],
+)
+def test_non_executable_fences_do_not_seed_tool_identity(scenario):
+    result = _run(scenario)
     assert result["text"] == ""
 
 
