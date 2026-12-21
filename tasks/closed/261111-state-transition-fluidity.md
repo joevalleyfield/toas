@@ -9,7 +9,7 @@ Related: `260926-state-step-requirements` (state runtime family); `261111-toas-n
 
 # Fluid in/out of the STATE flow
 
-Status: OPEN; requirements reference with the initial workflow shipped and verified.
+Status: CLOSED; repeated round trips verified through fresh CLI processes.
 
 ## Objective
 
@@ -46,11 +46,29 @@ owned by the state-step requirements family.
 - Any seed-selection surface (`/prompt` covers message seeding; no
   `## TOAS:SEED`).
 
-## Follow-on threshold
+## Closure verification (2026-12-21)
 
-Use a concrete operator trace to identify the next missing transition or
-handoff behavior before opening another implementation slice. The spike notes
-below preserve design history.
+Verified on baseline `42f4e925` with ten fresh `toas step --session` processes,
+RPC disabled, and a deterministic loopback OpenAI-compatible endpoint. Each
+returned turn was adopted into the working transcript. The first episode seeded
+from the initial login-refresh conversation, completed, then accepted an operator
+correction about the cookie path. Its next packet contained the correction and
+the current auth state. `/done` emitted the corrected report. Ordinary conversation
+resumed before a second `/state Fix logs` command.
+
+The second seed request included the original conversation, corrected auth handoff,
+and intervening chat. The second state packet contained only `goal: Fix logs` and
+`context: log format`, with no first-episode inputs or state. It restarted at
+`[[alpha]]`, advanced to `STATE/2`, and generated its own handoff. Both the state
+request preview and final ordinary preview exactly matched the messages delivered
+to the endpoint. The final request contained both episode handoffs, the initial
+and intervening conversation, and the new summary request. All ten durable journal
+snapshots preserved their predecessor byte-for-byte as a prefix, and every message
+in the final journal had distinct identity and explicit parentage through the two
+episodes. No consequential workflow defect was reproduced. The existing entry/exit
+implementation fulfills the requirement, so no runtime or schema change is needed.
+
+The spike notes below preserve design history.
 
 ## Spike Findings (2026-12-03)
 
@@ -148,3 +166,7 @@ Prototyped `/state` entry + `/done` exit in `state-fluidity-spike`:
       validation errors so retries/operators can diagnose malformed JSON.
     - Retain leading assistant prose from state-step responses in the
       transcript while keeping pure state-mode packets free of it.
+
+## Release Note
+
+Repeated conversation-to-state round trips now have end-to-end verification, including operator corrections, separate episode state, and both handoffs in the next ordinary model request.
