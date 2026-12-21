@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 import yaml
 
-from ..graph import normalize_tool_plan
 from ..shell_intent import (
     _retained_lines_with_offsets,
     extract_yaml_blocks,
@@ -16,6 +15,7 @@ from ..tools import validate_call
 from .executable_fence_lanes import parse_json_exec_fence
 from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
+from .tool_plan_normalization import normalize_tool_plan
 from .toolset_fence_lanes import (
     extract_staged_python_toolset_plan,
     has_python_toolset_fence,

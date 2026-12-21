@@ -13,7 +13,6 @@ from uuid import uuid4
 import yaml
 
 from ..config import OperatorConfig
-from ..graph import extract_plan
 from ..llm import BackendResponse, Settings, call_backend
 from ..skills.discovery import Skill, SkillCatalog, discover_skills
 from ..tools_cluster.rendering import active_tool_visibility
@@ -44,6 +43,7 @@ from .model_invocation_contracts import resolve_active_model_settings
 from .policy_edges import load_operator_config_for_workdir
 from .request_ops import resolve_events_path
 from .shell_time_limit import ShellRunCancelled, current_active_run
+from .tool_plan_normalization import extract_plan
 
 MAX_TRACE_TEXT_CHARS = 2000
 TERMINAL_STATUSES: frozenset[str] = frozenset({"completed", "blocked", "failed", "cancelled", "timed_out"})

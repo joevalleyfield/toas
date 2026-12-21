@@ -8,8 +8,6 @@ from uuid import uuid4
 
 from ..config import OperatorConfig
 from ..graph import (
-    extract_plan,
-    extract_user_shell_plan,
     write_command_context_record,
     write_command_request_record,
     write_command_result_record,
@@ -31,6 +29,7 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .native_tool_results import rendered_result_digest
 from .operator_command_parse import split_operator_command
 from .policy_edges import extract_node_policy_updates
+from .tool_plan_normalization import extract_plan, extract_user_shell_plan
 
 
 def sanitize_secret_command_content(content: str) -> str:

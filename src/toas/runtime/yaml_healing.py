@@ -199,7 +199,7 @@ def _is_callable_block(text: str) -> bool:
 
 
 def _validate_healed_yaml(healed: str) -> bool:
-    from ..graph import normalize_tool_plan
+    from .tool_plan_normalization import normalize_tool_plan
 
     parsed = yaml.safe_load(healed)
     plan, err = normalize_tool_plan(parsed)

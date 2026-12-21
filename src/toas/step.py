@@ -16,7 +16,8 @@ from .config import (
     valid_config_keys,
 )
 from .backend_policy import generation_policy_from_config as _generation_policy_from_config
-from .graph import extract_plan_with_status, project_llm_input_from_messages
+from .graph import project_llm_input_from_messages
+from .runtime.tool_plan_normalization import extract_plan_with_status
 from .llm import Settings as _Settings
 from .prompts import list_prompt_assets, load_prompt_ref
 from .runtime.action_plan import attach_call_warnings
@@ -41,15 +42,9 @@ from .runtime.result_nodes import (
     validate_result_node,
 )
 from .runtime.settled_claims import CLAIM_USAGE
-from .shell_intent import (
-    extract_loose_command as _extract_loose_command,
-)
-from .shell_intent import (
-    has_turn_header_inert_directive as _has_turn_header_inert_directive,
-)
-from .shell_intent import (
-    extract_user_tail_shell_command as _extract_user_shell_command,
-)
+from .shell_intent import extract_loose_command as _extract_loose_command
+from .shell_intent import has_turn_header_inert_directive as _has_turn_header_inert_directive
+from .shell_intent import extract_user_tail_shell_command as _extract_user_shell_command
 from .shell_intent import extract_user_tail_shell_command_with_status
 from .shell_intent import shell_argv_from_command as _extract_user_shell_argv
 from .shell_grants import normalize_shell_grants, parse_shell_grant

@@ -8,11 +8,11 @@ import shlex
 from dataclasses import dataclass
 from typing import Any
 
-from ..graph import normalize_tool_plan
 from ..tools_cluster.rendering import render_fenced_output
 from .executable_fence_lanes import diagnose_executable_fence, parse_fence_plan
 from .fence_activation import _LANGUAGE_ALIASES, classify_fence_activation
 from .markdown_fence import MarkdownFence, scan_markdown_fences, sized_backtick_fence
+from .tool_plan_normalization import normalize_tool_plan
 
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 _FUNCTION_RE = re.compile(r"<function=([A-Za-z0-9_.-]+)>\s*(.*?)\s*</function>", re.DOTALL)

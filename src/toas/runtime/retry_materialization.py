@@ -5,9 +5,9 @@ from dataclasses import dataclass
 
 import yaml
 
-from ..graph import normalize_tool_plan
 from .fence_activation import body_marker_timeout_target, classify_fence_activation
 from .markdown_fence import fence_attributes, scan_markdown_fences
+from .tool_plan_normalization import normalize_tool_plan
 
 
 @dataclass(frozen=True)

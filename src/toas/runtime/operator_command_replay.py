@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, Any, cast
 import yaml
 
 from ..assets.presentation_loader import render_template
-from ..graph import normalize_tool_plan
 from ..shell_intent import extract_yaml_blocks, strip_inert_regions
 from ..tools import validate_call
 from .operator_command_registry import (
     OperatorCommandDescriptor,
     build_command_result_node,
 )
+from .tool_plan_normalization import normalize_tool_plan
 
 
 def render_extract_candidates(

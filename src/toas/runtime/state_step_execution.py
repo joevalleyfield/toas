@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..graph import append_state_step_records, normalize_tool_plan, read_log
+from ..graph import append_state_step_records, read_log
 from ..graph import state_step_records as _state_step_records
 from .state_step_artifacts import ToolOutcomeError, capture_tool_outcome_artifacts
 from .state_step_inference import StepContext, run_inference_phase
+from .tool_plan_normalization import normalize_tool_plan
 from .tool_stream_context import emit_tool_done, emit_tool_start, is_tool_done_emitted
 
 

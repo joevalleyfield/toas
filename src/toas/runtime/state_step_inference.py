@@ -9,12 +9,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..graph import append_state_step_records, normalize_tool_plan, write_llm_call_record
+from ..graph import append_state_step_records, write_llm_call_record
 from .state_step_response import (
     StateResponseError,
     _format_response_preview,
     _parse_state_response_details,
 )
+from .tool_plan_normalization import normalize_tool_plan
 
 
 @dataclass(frozen=True)

@@ -18,7 +18,6 @@ from ..config import (
 )
 from ..config_overrides import delete_config_override, merge_config_updates
 from ..config_parsing import config_set_value, endpoint_config_field
-from ..graph import normalize_tool_plan
 from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 from ..prompts import PromptRenderOptions
 from ..tools_cluster.registry import active_shell_sections_policy
@@ -53,6 +52,7 @@ from .step_result_runtime import (
     mark_or_select_plan_failure,
     should_stop_following_candidates,
 )
+from .tool_plan_normalization import normalize_tool_plan
 from .toolset_fence_lanes import has_python_toolset_fence, render_python_toolset_calls
 from .xml_tool_call_lanes import diagnose_xml_fence_near_miss
 

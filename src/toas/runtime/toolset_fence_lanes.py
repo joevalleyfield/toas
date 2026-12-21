@@ -9,7 +9,6 @@ from typing import Any
 
 import yaml
 
-from ..graph import normalize_tool_plan
 from ..tools_cluster.registry import SPILL_CONTROLS
 from ..tools_cluster.rendering import infer_fence_language
 from .fence_activation import FenceActivation, resolve_fence_body_text
@@ -19,6 +18,7 @@ from .markdown_fence import (
     scan_markdown_fences,
     sized_backtick_fence,
 )
+from .tool_plan_normalization import normalize_tool_plan
 
 _CALL_CONTROLS = (*SPILL_CONTROLS, "continue_on_error")
 # Per-tool human-view spec: (body arg names to extract as inert blocks, language or "path").

@@ -4,7 +4,6 @@ import re
 
 import yaml
 
-from ..graph import normalize_tool_plan
 from ..shell_intent import (
     _retained_lines_with_offsets,
     extract_user_shell_command_spans,
@@ -15,6 +14,7 @@ from .executable_fence_lanes import diagnose_executable_fence, extract_all_fence
 from .fence_activation import classify_fence_activation
 from .frontier_resolution import extract_operator_command_spans, yaml_sources_with_offsets
 from .markdown_fence import scan_markdown_fences
+from .tool_plan_normalization import normalize_tool_plan
 from .xml_tool_call_lanes import extract_xml_tool_call_plans
 
 _YAML_BLOCK_RE = re.compile(r"```yaml\s*\n(.*?)\n```", re.DOTALL)

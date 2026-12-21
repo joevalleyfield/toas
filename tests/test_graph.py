@@ -2280,8 +2280,10 @@ def test_extract_user_shell_plan_supports_tail_yaml_command_multiline():
 
 
 def test_extract_user_shell_plan_returns_none_when_complete_tail_command_cannot_split(monkeypatch):
-    monkeypatch.setattr(graph_mod, "extract_user_tail_shell_command_with_status", lambda _content: ("echo hi", True))
-    monkeypatch.setattr(graph_mod, "shell_argv_from_command", lambda _command: None)
+    import toas.runtime.tool_plan_normalization as tool_plan_mod
+
+    monkeypatch.setattr(tool_plan_mod, "extract_user_tail_shell_command_with_status", lambda _content: ("echo hi", True))
+    monkeypatch.setattr(tool_plan_mod, "shell_argv_from_command", lambda _command: None)
     assert extract_user_shell_plan("$ echo hi") is None
 
 
@@ -2794,8 +2796,8 @@ def test_graph_additional_coverage(tmp_path, monkeypatch):
     assert err == "expected mapping"
 
     # Mock shell command parser error
-    import toas.graph as graph_mod
-    monkeypatch.setattr(graph_mod, "_normalize_shell_call_from_command", lambda cmd: (None, "mocked shell error"))
+    import toas.runtime.tool_plan_normalization as tool_plan_mod
+    monkeypatch.setattr(tool_plan_mod, "_normalize_shell_call_from_command", lambda cmd: (None, "mocked shell error"))
 
     plan, err = normalize_tool_plan({"command": "echo 'unclosed quote"})
     assert plan is None

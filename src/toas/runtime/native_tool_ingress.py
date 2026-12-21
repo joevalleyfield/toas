@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 
-from ..graph import normalize_tool_plan
 from ..tools_cluster.rendering import render_fenced_output
 from .markdown_fence import sized_backtick_fence
+from .tool_plan_normalization import normalize_tool_plan
 from .toolset_fence_lanes import render_python_toolset_calls
 
 

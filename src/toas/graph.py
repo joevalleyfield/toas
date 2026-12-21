@@ -4,11 +4,10 @@ import json
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from gzip import open as gzip_open
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 from .graph_control_state_edges import (
     POLICY_SCOPES,  # noqa: F401 - compatibility export from the graph facade
@@ -182,13 +181,30 @@ from .graph_stitch_edges import (
 from .graph_stitch_edges import (
     selected_scope_lcp_stitch as _selected_scope_lcp_stitch,
 )
-from .shell_intent import (
-    extract_user_structured_shell_command,
-    extract_user_tail_shell_command_with_status,
-    shell_argv_from_command,
-    strip_inert_regions,
+from .runtime.tool_plan_normalization import (
+    _YAML_BLOCK_RE as _YAML_BLOCK_RE,
 )
-from .tools_cluster.registry import SPILL_CONTROLS
+from .runtime.tool_plan_normalization import (
+    _as_tool_plan as _as_tool_plan,
+)
+from .runtime.tool_plan_normalization import (
+    _normalize_shell_call_from_command as _normalize_shell_call_from_command,
+)
+from .runtime.tool_plan_normalization import (
+    _normalize_tool_call as _normalize_tool_call,
+)
+from .runtime.tool_plan_normalization import (
+    extract_plan as extract_plan,
+)
+from .runtime.tool_plan_normalization import (
+    extract_plan_with_status as extract_plan_with_status,
+)
+from .runtime.tool_plan_normalization import (
+    extract_user_shell_plan as extract_user_shell_plan,
+)
+from .runtime.tool_plan_normalization import (
+    normalize_tool_plan as normalize_tool_plan,
+)
 from .transcript import _lcp, render_transcript
 
 _AUTO_GIT_SHA = object()
@@ -1185,105 +1201,82 @@ def _message_id_sort_key(message_id: str) -> tuple[int, int | str]:
     return (1, message_id)
 
 
+def _summarize_message_event(event: dict) -> str:
+    first_line = event["content"].splitlines()[0] if event["content"] else ""
+    annotations: list[str] = []
+    metadata = event.get("metadata")
+    if isinstance(metadata, dict):
+        for meta_key, prefix in (("intent_execution", "intent"), ("queue_update", "queue")):
+            entry = metadata.get(meta_key)
+            if isinstance(entry, dict):
+                entry_id = entry.get("id")
+                if isinstance(entry_id, str) and entry_id:
+                    annotations.append(f"{prefix}:{entry_id}")
+    suffix = f" [{' '.join(annotations)}]" if annotations else ""
+    return f"{event['id']} {event['role']}: {first_line}{suffix}"
+
+
+def _optional_title_suffix(payload: dict) -> str:
+    title = payload.get("title")
+    return f" title={title}" if isinstance(title, str) and title else ""
+
+
+def _summarize_llm_call(_event: dict, payload: dict) -> str:
+    status = "error" if "error" in payload else "ok"
+    model = payload.get("response_model") or payload.get("requested_model") or payload.get("model")
+    extras: list[str] = []
+    if isinstance(duration := payload.get("duration_ms"), int):
+        extras.append(f"duration_ms={duration}")
+    usage = payload.get("usage")
+    if isinstance(usage, dict) and isinstance(usage.get("total_tokens"), int):
+        extras.append(f"tokens={usage['total_tokens']}")
+    suffix = f" {' '.join(extras)}" if extras else ""
+    return f"llm_call model={model} {status}{suffix}"
+
+
+_EVENT_SUMMARIZERS: dict[str, Callable[[dict, dict], str]] = {
+    "anchor": lambda _e, p: f"anchor node_id={p['node_id']} offset={p['offset']}",
+    "command_context": lambda _e, p: (
+        f"command_context cwd={p['cwd']} previous_cwd={p['previous_cwd']}"
+        if p.get("previous_cwd")
+        else f"command_context cwd={p['cwd']}"
+    ),
+    "workspace_scope": lambda _e, p: f"workspace_scope mode={p.get('mode')} roots={len(p.get('roots', []))}",
+    "command_request": lambda _e, p: f"command_request /{p.get('command')}",
+    "command_result": lambda e, p: (
+        f"command_result related_to={e.get('related_to', '-')} {'ok' if p.get('ok', True) else 'error'}"
+    ),
+    "execution_queue": lambda _e, p: f"execution_queue id={p.get('id', '-')} status={p.get('status', 'unknown')}",
+    "lens_artifact": lambda _e, p: f"lens_artifact action={p.get('action', 'unknown')}{_optional_title_suffix(p)}",
+    "intent": lambda _e, p: (
+        f"intent id={p.get('intent_id', '-')} status={p.get('status', 'unknown')}{_optional_title_suffix(p)}"
+    ),
+    "coordination_state": lambda _e, p: (
+        f"coordination_state id={p.get('id', '-')} "
+        f"{p.get('procedure_id', '-')}/{p.get('step_id', '-')} "
+        f"{p.get('subject_surface_id', '-')} [{p.get('status', 'unknown')}]"
+    ),
+    "tool_request": lambda e, _p: f"tool_request related_to={e['related_to']}",
+    "tool_result": lambda e, p: (
+        f"tool_result related_to={e['related_to']} {'ok' if p.get('ok', True) else 'error'}"
+    ),
+    "llm_call": _summarize_llm_call,
+    "run": lambda _e, p: f"run id={p.get('run_id', '-')} status={p.get('status', 'unknown')}",
+    "backend_lifecycle": lambda _e, p: (
+        f"backend_lifecycle action={p.get('action', '?')} "
+        f"status={p.get('status', 'unknown')} mode={p.get('mode', '?')}"
+    ),
+}
+
+
 def summarize_event(event: dict) -> str:
     if "role" in event and "content" in event:
-        first_line = event["content"].splitlines()[0] if event["content"] else ""
-        annotations: list[str] = []
-        metadata = event.get("metadata")
-        if isinstance(metadata, dict):
-            intent_execution = metadata.get("intent_execution")
-            if isinstance(intent_execution, dict):
-                intent_id = intent_execution.get("id")
-                if isinstance(intent_id, str) and intent_id:
-                    annotations.append(f"intent:{intent_id}")
-            queue_update = metadata.get("queue_update")
-            if isinstance(queue_update, dict):
-                queue_id = queue_update.get("id")
-                if isinstance(queue_id, str) and queue_id:
-                    annotations.append(f"queue:{queue_id}")
-        suffix = f" [{' '.join(annotations)}]" if annotations else ""
-        return f"{event['id']} {event['role']}: {first_line}{suffix}"
-
+        return _summarize_message_event(event)
     kind = event.get("kind", "unknown")
-    if kind == "anchor":
-        return f"anchor node_id={event['payload']['node_id']} offset={event['payload']['offset']}"
-    if kind == "command_context":
-        payload = event["payload"]
-        prev = payload.get("previous_cwd")
-        if prev:
-            return f"command_context cwd={payload['cwd']} previous_cwd={prev}"
-        return f"command_context cwd={payload['cwd']}"
-    if kind == "workspace_scope":
-        payload = event["payload"]
-        return f"workspace_scope mode={payload.get('mode')} roots={len(payload.get('roots', []))}"
-    if kind == "command_request":
-        payload = event["payload"]
-        return f"command_request /{payload.get('command')}"
-    if kind == "command_result":
-        payload = event["payload"]
-        status = "ok" if payload.get("ok", True) else "error"
-        return f"command_result related_to={event.get('related_to', '-')} {status}"
-    if kind == "execution_queue":
-        payload = event.get("payload", {})
-        queue_id = payload.get("id", "-")
-        status = payload.get("status", "unknown")
-        return f"execution_queue id={queue_id} status={status}"
-    if kind == "lens_artifact":
-        payload = event.get("payload", {})
-        action = payload.get("action", "unknown")
-        title = payload.get("title")
-        if isinstance(title, str) and title:
-            return f"lens_artifact action={action} title={title}"
-        return f"lens_artifact action={action}"
-    if kind == "intent":
-        payload = event.get("payload", {})
-        intent_id = payload.get("intent_id", "-")
-        status = payload.get("status", "unknown")
-        title = payload.get("title")
-        if isinstance(title, str) and title:
-            return f"intent id={intent_id} status={status} title={title}"
-        return f"intent id={intent_id} status={status}"
-    if kind == "coordination_state":
-        payload = event.get("payload", {})
-        return "coordination_state id={id} {procedure}/{step} {surface} [{status}]".format(
-            id=payload.get("id", "-"), procedure=payload.get("procedure_id", "-"),
-            step=payload.get("step_id", "-"), surface=payload.get("subject_surface_id", "-"),
-            status=payload.get("status", "unknown"),
-        )
-    if kind == "tool_request":
-        return f"tool_request related_to={event['related_to']}"
-    if kind == "tool_result":
-        payload = event["payload"]
-        status = "ok" if payload.get("ok", True) else "error"
-        return f"tool_result related_to={event['related_to']} {status}"
-    if kind == "llm_call":
-        status = "error" if "error" in event["payload"] else "ok"
-        model = (
-            event["payload"].get("response_model")
-            or event["payload"].get("requested_model")
-            or event["payload"].get("model")
-        )
-        duration = event["payload"].get("duration_ms")
-        usage = event["payload"].get("usage")
-        extras = []
-        if isinstance(duration, int):
-            extras.append(f"duration_ms={duration}")
-        if isinstance(usage, dict) and isinstance(usage.get("total_tokens"), int):
-            extras.append(f"tokens={usage['total_tokens']}")
-        suffix = f" {' '.join(extras)}" if extras else ""
-        return f"llm_call model={model} {status}{suffix}"
-    if kind == "run":
-        payload = event.get("payload", {})
-        run_id = payload.get("run_id", "-")
-        status = payload.get("status", "unknown")
-        return f"run id={run_id} status={status}"
-    if kind == "backend_lifecycle":
-        payload = event.get("payload", {})
-        action = payload.get("action", "?")
-        status = payload.get("status", "unknown")
-        mode = payload.get("mode", "?")
-        return f"backend_lifecycle action={action} status={status} mode={mode}"
-    return kind
+    summarizer = _EVENT_SUMMARIZERS.get(kind)
+    if summarizer is None:
+        return kind
+    return summarizer(event, event.get("payload", {}))
 
 
 def alignment_anchor_index(
@@ -1364,295 +1357,6 @@ def lineage_messages(events: list[dict], head_id: str | None = None) -> list[dic
 
 def project_llm_input(events: list[dict], head_id: str | None = None) -> list[dict]:
     return project_llm_input_from_messages(lineage_messages(events, head_id=head_id))
-
-
-_YAML_BLOCK_RE = re.compile(r"```yaml\s*\n(.*?)\n```", re.DOTALL)
-
-
-def _normalize_tool_call(item: object) -> tuple[dict | None, str | None]:
-    if not isinstance(item, dict):
-        return None, "expected mapping"
-
-    name_fields = {
-        field_name: item.get(field_name)
-        for field_name in ("tool_name", "operation", "name", "tool")
-        if item.get(field_name) is not None
-    }
-    distinct_names: list[object] = []
-    for field_value in name_fields.values():
-        if not any(field_value == existing for existing in distinct_names):
-            distinct_names.append(field_value)
-    if len(distinct_names) > 1:
-        if set(name_fields) == {"tool_name", "operation"}:
-            return None, "conflicting callable keys: tool_name and operation"
-        return None, "conflicting callable keys: tool_name, operation, name, tool"
-    name = next(iter(name_fields.values()), None)
-
-    command = item.get("command")
-    cmd = item.get("cmd")
-    if command is not None and cmd is not None and command != cmd:
-        return None, "conflicting shell command keys: command and cmd"
-    command_text = command if command is not None else cmd
-
-    if name is None and isinstance(command_text, str) and command_text.strip():
-        normalized_shell, shell_error = _normalize_shell_call_from_command(command_text)
-        if normalized_shell is None:
-            return None, shell_error
-        return normalized_shell, None
-
-    if name is not None and command_text is not None:
-        return None, "conflicting callable keys: shell command with tool_name/operation"
-
-    if not isinstance(name, str) or not name.strip():
-        return None, "missing callable name"
-
-    args = item.get("args")
-    arguments = item.get("arguments")
-    params = item.get("params")
-    parameters = item.get("parameters")
-    provided_arg_fields = {
-        field_name: field_value
-        for field_name, field_value in (
-            ("args", args),
-            ("arguments", arguments),
-            ("params", params),
-            ("parameters", parameters),
-        )
-        if field_value is not None
-    }
-    distinct_arg_values: list[object] = []
-    for field_value in provided_arg_fields.values():
-        if not any(field_value == existing for existing in distinct_arg_values):
-            distinct_arg_values.append(field_value)
-    if len(distinct_arg_values) > 1:
-        if "parameters" not in provided_arg_fields:
-            return None, "conflicting argument keys: args, arguments, params"
-        return None, "conflicting argument keys: args, arguments, params, parameters"
-    normalized_args = next(iter(provided_arg_fields.values()), None)
-    if normalized_args is None:
-        normalized_args = {}
-    if not isinstance(normalized_args, dict):
-        return None, "arguments must be a mapping"
-
-    raw_name = name.strip()
-    canonical_name = "exec" if raw_name == "shell" else raw_name
-
-    if canonical_name == "exec":
-        # A misplaced sequence can still be valid YAML, leaving the arguments
-        # mapping empty. Recover only an explicit local shell call with no
-        # other misplaced payload fields.
-        misplaced_argv = item.get("argv")
-        if (
-            not normalized_args
-            and isinstance(misplaced_argv, list)
-            and misplaced_argv
-            and misplaced_argv[0]
-            and all(isinstance(part, str) for part in misplaced_argv)
-            and {"operation", "tool_name"} & name_fields.keys()
-            and {"args", "arguments", "params", "parameters"} & item.keys()
-            and item.keys() <= {
-                "operation", "tool_name", "args", "arguments", "params", "parameters",
-                "argv", "intent", "intention", *SPILL_CONTROLS,
-            }
-        ):
-            normalized_args = {"argv": misplaced_argv}
-        command = normalized_args.get("command")
-        cmd = normalized_args.get("cmd")
-        argv = normalized_args.get("argv")
-        if command is not None and cmd is not None and command != cmd:
-            return None, "conflicting shell command keys: command and cmd"
-        command_text = command if command is not None else cmd
-        if argv is not None and command_text is not None:
-            normalized_shell, _ = _normalize_shell_call_from_command(command_text)
-            if normalized_shell is None or normalized_shell["args"]["argv"] != argv:
-                return None, "conflicting shell payload keys: argv with command/cmd"
-            normalized_args.pop("cmd", None)
-            normalized_args["command"] = normalized_shell["args"]["command"]
-            normalized_args["argv"] = normalized_shell["args"]["argv"]
-        elif argv is None and command_text is not None:
-            if not isinstance(command_text, str) or not command_text.strip():
-                return None, "invalid shell command: command/cmd must be a non-empty string"
-            normalized_shell, shell_error = _normalize_shell_call_from_command(command_text)
-            if normalized_shell is None:
-                return None, shell_error
-            normalized_args.pop("cmd", None)
-            normalized_args["command"] = normalized_shell["args"]["command"]
-            normalized_args["argv"] = normalized_shell["args"]["argv"]
-
-    intent_values = [
-        scope[key]
-        for scope in (item, normalized_args)
-        for key in ("intent", "intention")
-        if scope.get(key) is not None
-    ]
-    normalized_intent = next(iter(intent_values), None)
-    if any(value != normalized_intent for value in intent_values):
-        return None, "conflicting intent keys: intent and intention"
-    normalized: dict = {
-        "tool_name": canonical_name,
-        "args": {
-            key: value
-            for key, value in normalized_args.items()
-            if key not in ("intent", "intention") and key not in SPILL_CONTROLS
-        },
-    }
-    if normalized_intent is not None:
-        if not isinstance(normalized_intent, str):
-            return None, "intent must be a string"
-        trimmed = normalized_intent.strip()
-        if trimmed:
-            normalized["intention"] = trimmed
-    for spill_key in SPILL_CONTROLS:
-        top_val = item.get(spill_key)
-        arg_val = normalized_args.get(spill_key)
-        if top_val is not None and arg_val is not None and top_val != arg_val:
-            return None, f"conflicting spill control key: {spill_key}"
-        val = top_val if top_val is not None else arg_val
-        if val is not None:
-            normalized[spill_key] = val
-    label = item.get("label")
-    if label is not None:
-        if not isinstance(label, str) or not label.strip():
-            return None, "label must be a non-empty string"
-        normalized["label"] = label.strip()
-    target = item.get("target")
-    if target is not None:
-        if not isinstance(target, str) or not target.strip():
-            return None, "target must be a non-empty string"
-        normalized["target"] = target.strip()
-    for io_key in ("out", "err", "stdin"):
-        val = item.get(io_key)
-        if val is None and isinstance(item.get("args"), dict):
-            val = item["args"].get(io_key)
-        if val is not None:
-            if not isinstance(val, str) or not val.strip():
-                return None, f"{io_key} must be a non-empty string"
-            normalized[io_key] = val.strip()
-    for append_key in ("append_out", "append_err"):
-        val = item.get(append_key)
-        if val is None and isinstance(item.get("args"), dict):
-            val = item["args"].get(append_key)
-        if val is not None:
-            if not isinstance(val, bool):
-                return None, f"{append_key} must be a boolean"
-            normalized[append_key] = val
-    continue_on_error = item.get("continue_on_error")
-    if continue_on_error is not None:
-        if not isinstance(continue_on_error, bool):
-            return None, "continue_on_error must be a boolean"
-        normalized["continue_on_error"] = continue_on_error
-    return normalized, None
-
-
-def _normalize_shell_call_from_command(command: str) -> tuple[dict | None, str | None]:
-    if not isinstance(command, str) or not command.strip():
-        return None, "missing shell command"
-    cleaned = command.strip("\n") if "\n" in command else command.strip()
-    if "\n" in cleaned:
-        argv = ["sh", "-lc", cleaned]
-    else:
-        parsed = shell_argv_from_command(cleaned)
-        argv = parsed if parsed is not None else ["sh", "-lc", cleaned]
-    return {"tool_name": "exec", "args": {"argv": argv, "command": cleaned}}, None
-
-
-def normalize_tool_plan(parsed: object) -> tuple[list[dict] | None, str | None]:
-    if isinstance(parsed, dict) and isinstance(parsed.get("pending_tools"), list):
-        coe = parsed.get("continue_on_error")
-        if coe is not None and not isinstance(coe, bool):
-            return None, "continue_on_error must be a boolean"
-        plan, error = normalize_tool_plan(parsed["pending_tools"])
-        if plan is not None and coe is not None:
-            plan = [{**c, "continue_on_error": coe} if "continue_on_error" not in c else c for c in plan]
-        return plan, error
-    if isinstance(parsed, dict):
-        normalized, error = _normalize_tool_call(parsed)
-        return ([normalized], None) if normalized is not None else (None, error)
-    if isinstance(parsed, list):
-        plan = []
-        for item in parsed:
-            normalized, error = _normalize_tool_call(item)
-            if normalized is None:
-                return None, error
-            plan.append(normalized)
-        return plan, None
-    return None, "expected mapping or list of mappings"
-
-
-def _as_tool_plan(parsed: object) -> list[dict] | None:
-    plan, _ = normalize_tool_plan(parsed)
-    return plan
-
-
-def extract_plan_with_status(content: str, *, yaml_position: str = "tail") -> tuple[list[dict] | None, bool]:
-    matches = _YAML_BLOCK_RE.findall(strip_inert_regions(content))
-    if not matches:
-        return None, False
-
-    if yaml_position == "tail":
-        try:
-            parsed = yaml.safe_load(matches[-1])
-        except yaml.YAMLError:
-            return None, False
-        return _as_tool_plan(parsed), False
-
-    if yaml_position == "first":
-        try:
-            parsed = yaml.safe_load(matches[0])
-        except yaml.YAMLError:
-            return None, False
-        return _as_tool_plan(parsed), False
-
-    if yaml_position == "any":
-        plans: list[list[dict]] = []
-        for block in matches:
-            try:
-                parsed = yaml.safe_load(block)
-            except yaml.YAMLError:
-                continue
-            plan = _as_tool_plan(parsed)
-            if plan is not None:
-                plans.append(plan)
-        if len(plans) == 1:
-            return plans[0], False
-        if len(plans) > 1:
-            return None, True
-        return None, False
-
-    raise ValueError(f"invalid yaml_position: {yaml_position}")
-
-
-def extract_plan(content: str, *, yaml_position: str = "tail"):
-    plan, _ = extract_plan_with_status(content, yaml_position=yaml_position)
-    return plan
-
-
-def extract_user_shell_plan(content: str):
-    tail_command, tail_complete = extract_user_tail_shell_command_with_status(content)
-    if tail_command is not None and tail_complete:
-        if "\n" not in tail_command and shell_argv_from_command(tail_command) is None:
-            return None
-        return [{"tool_name": "shell_script", "args": {"script": tail_command}}]
-
-    plan, _ = extract_plan_with_status(content, yaml_position="tail")
-    if isinstance(plan, list) and len(plan) == 1:
-        call = plan[0]
-        if call.get("tool_name") == "exec":
-            args = call.get("args")
-            if isinstance(args, dict):
-                argv = args.get("argv")
-                if isinstance(argv, list) and all(isinstance(part, str) for part in argv) and argv:
-                    return [call]
-
-    command = extract_user_structured_shell_command(content)
-    if command is None:
-        return None
-    if "\n" in command:
-        return [{"tool_name": "exec", "args": {"argv": ["sh", "-lc", command], "command": command}}]
-    argv = shell_argv_from_command(command)
-    if argv is None:
-        return [{"tool_name": "exec", "args": {"argv": ["sh", "-lc", command], "command": command}}]
-    return [{"tool_name": "exec", "args": {"argv": argv, "command": command}}]
 
 
 _CROCKFORD_BASE32_TABLE = str.maketrans(
