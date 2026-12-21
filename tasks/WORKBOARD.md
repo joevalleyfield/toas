@@ -144,7 +144,6 @@ Neither dated vote is a literal current queue.
 - **[T261128-native-tool-name-discoverability]** Investigate guessed native tool names
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
-- **[T261220-treat-quoted-heredoc-bodies-as-opaque-in-shell-script-tokenizer]** Treat quoted heredoc bodies as opaque in shell_script tokenizer
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -209,11 +208,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261220-treat-quoted-heredoc-bodies-as-opaque-in-shell-script-tokenizer]** Treat quoted heredoc bodies as opaque in shell_script tokenizer
 - **[T261220-toas-new-unbound-session-path]** `toas new <slug>` leaves bare `toas step` / `toas offline run` failing on missing `.toas/session.md`
 - **[T261220-state-contract-resolution-debt]** Consolidate state contract resolution
 - **[T261220-scope-tactical-workarounds-in-compaction-handoff-prompts]** Scope tactical workarounds in compaction handoff prompts
 - **[T261220-require-matching-indent-on-closing-markdown-fences-and-document-outer-backticks]** Require matching indent on closing Markdown fences and document outer backticks
-- **[T261220-gemini-rest-driver-consolidation]** Consolidate Gemini REST driver and wire handling
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

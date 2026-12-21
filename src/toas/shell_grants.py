@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .runtime.executable_grants import ExecutableGrantDecision, ExecutableGrantPolicy, Matcher
-from .shell_intent import _scan_shell_line, _shell_command_complete, _ShellScanState
 
 _EXACT_RE = re.compile(r"^(?:[A-Za-z]:[\\/])?[A-Za-z0-9._+/\\-]+$")
 _PREFIX_RE = re.compile(r"^(?:[A-Za-z]:[\\/])?[A-Za-z0-9._+/\\-]+$")
@@ -74,24 +73,19 @@ class ShellScriptSegmentation:
 class ShellScriptCommandSegmenter:
     """Segment pipeline/logical shell script text into leading command tokens."""
 
-    _OPERATORS = frozenset({"|", "||", "&&", ";"})
+    _OPERATORS = frozenset({"|", "|&", "||", "&&", "&", ";"})
     _CONTROL_WORDS = frozenset({"if", "then", "elif", "else", "fi", "while", "until", "do", "done"})
     _GROUPING_TOKENS = frozenset({"{", "}", "(", ")"})
 
     def segment(self, script: str) -> ShellScriptSegmentation:
-        stripped = script.strip()
-        if not stripped:
+        if not script.strip():
             return ShellScriptSegmentation(status="empty", commands=())
         commands: list[str] = []
-        for span_index, span in enumerate(iter_logical_shell_spans(stripped)):
-            try:
-                tokens = shell_tokens(span)
-            except ValueError as exc:
-                return ShellScriptSegmentation(
-                    status="parse_error",
-                    commands=(),
-                    error=f"span {span_index}: {exc}",
-                )
+        try:
+            spans = shell_token_spans(script)
+        except ValueError as exc:
+            return ShellScriptSegmentation(status="parse_error", commands=(), error=str(exc))
+        for tokens in spans:
             expect_command = True
             in_for_header = False
             for token in tokens:
@@ -108,6 +102,7 @@ class ShellScriptCommandSegmenter:
                     continue
                 if expect_command and (
                     token in self._CONTROL_WORDS or token in self._GROUPING_TOKENS or is_assignment_word(token)
+                    or _HEREDOC_START.fullmatch(token) is not None
                 ):
                     continue
                 if expect_command:
@@ -119,25 +114,6 @@ class ShellScriptCommandSegmenter:
 
     def __call__(self, script: str) -> list[str]:
         return list(self.segment(script).commands)
-
-
-def iter_logical_shell_spans(script: str) -> list[str]:
-    spans: list[str] = []
-    current: list[str] = []
-    state = _ShellScanState()
-    for raw_line in script.splitlines():
-        current.append(raw_line)
-        state = _scan_shell_line(raw_line, state)
-        if _shell_command_complete(state):
-            span = "\n".join(current).strip()
-            if span:
-                spans.append(span)
-            current = []
-    if current:
-        span = "\n".join(current).strip()
-        if span:
-            spans.append(span)
-    return spans
 
 
 def _consume_single_quoted(text: str, start: int) -> int:
@@ -210,7 +186,10 @@ def _consume_shell_word(script: str, start: int) -> tuple[str, int]:
     chunk_start = i
     while i < n:
         cur = script[i]
-        if cur.isspace() or cur in {"|", "&", ";", "(", ")"}:
+        if cur == "&" and i > start and script[i - 1] in "<>":
+            i += 1
+            continue
+        if cur.isspace() or cur in {"|", "&", ";", "(", ")"} or script.startswith("<<", i):
             break
         cont = _line_continuation_len(script, i)
         if cont:
@@ -235,37 +214,77 @@ def _consume_shell_word(script: str, start: int) -> tuple[str, int]:
     return "".join(parts), i
 
 
-def shell_tokens(script: str) -> list[str]:
-    """Tokenize a shell span with POSIX quote escaping and nested $(...) support."""
-    tokens: list[str] = []
-    n = len(script)
+_SHELL_OPERATOR = re.compile(r"<<<|&&|\|\||\|&|&>|[|&;()]")
+
+# Recognize delimiters whose quote removal is unambiguous.
+_HEREDOC_START = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\\\n]*)"|([A-Za-z0-9_.-]+))(?=$|[ \t\n;&|<>()])""")
+
+
+@dataclass(frozen=True)
+class _Heredoc:
+    delimiter: str
+    strip_tabs: bool
+    quoted: bool
+
+
+def _consume_heredoc_bodies(script: str, start: int, pending: list[_Heredoc]) -> int:
+    for heredoc in pending:
+        while start < len(script):
+            newline = script.find("\n", start)
+            end = len(script) if newline == -1 else newline
+            line = script[start:end]
+            start = end + 1 if newline != -1 else end
+            if (line.lstrip("\t") if heredoc.strip_tabs else line) == heredoc.delimiter:
+                break
+            if not heredoc.quoted and ("$(" in line or "`" in line or line.endswith("\\")):
+                raise ValueError("shell_tokens: expanding heredoc body; quote the delimiter to use literal data")
+        else:
+            raise ValueError(f"shell_tokens: unterminated heredoc {heredoc.delimiter!r}")
+    pending.clear()
+    return start
+
+
+def shell_token_spans(script: str) -> list[list[str]]:
+    """Tokenize logical lines, consuming literal heredoc payloads at the next newline."""
+    spans: list[list[str]] = [[]]
+    pending: list[_Heredoc] = []
     i = 0
-    while i < n:
+    while i < len(script):
         ch = script[i]
-        if ch.isspace():
-            i += 1
-            continue
         cont = _line_continuation_len(script, i)
         if cont:
             i += cont
-            continue
-        if ch == "#":
-            newline = script.find("\n", i)
-            if newline == -1:
-                break
-            i = newline + 1
-            continue
-        if i + 1 < n and script[i : i + 2] in {"||", "&&", "|&"}:
-            tokens.append(script[i : i + 2])
-            i += 2
-            continue
-        if ch in {"|", "&", ";", "(", ")"}:
-            tokens.append(ch)
+        elif ch == "\n":
+            spans.append([])
+            i = _consume_heredoc_bodies(script, i + 1, pending)
+        elif ch.isspace():
             i += 1
-            continue
-        word, i = _consume_shell_word(script, i)
-        tokens.append(word)
-    return tokens
+        elif ch == "#":
+            newline = script.find("\n", i)
+            i = len(script) if newline == -1 else newline
+        elif operator := _SHELL_OPERATOR.match(script, i):
+            spans[-1].append(operator.group())
+            i = operator.end()
+        elif script.startswith("<<", i):
+            match = _HEREDOC_START.match(script, i)
+            if match is None:
+                raise ValueError("shell_tokens: unsupported heredoc delimiter; use a quoted literal delimiter")
+            strip_tabs, single, double, unquoted = match.groups()
+            delimiter = next(value for value in (single, double, unquoted) if value is not None)
+            pending.append(_Heredoc(delimiter, bool(strip_tabs), unquoted is None))
+            spans[-1].append(match.group())
+            i = match.end()
+        else:
+            word, i = _consume_shell_word(script, i)
+            spans[-1].append(word)
+    if pending:
+        raise ValueError(f"shell_tokens: unterminated heredoc {pending[0].delimiter!r}")
+    return spans
+
+
+def shell_tokens(script: str) -> list[str]:
+    """Tokenize a shell span with POSIX quote escaping and nested $(...) support."""
+    return [token for span in shell_token_spans(script) for token in span]
 
 
 def is_assignment_word(token: str) -> bool:

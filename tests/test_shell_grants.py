@@ -194,3 +194,50 @@ def test_shell_grants_accept_windows_drive_and_backslash_paths():
     assert shell_command_allowed(win_py, ["prefix:D:\\a\\toas\\"]) is True
     with pytest.raises(ValueError, match="invalid exact grant"):
         normalize_shell_grants(("foo:bar",))
+
+
+@pytest.mark.parametrize(
+    "script, commands",
+    [
+        ("cat <<'EOF'\ndrop; bogus\nit's literal $(bogus)\nEOF\necho end", ("cat", "echo")),
+        ("cat<<-'EOF'\n\tit’s literal\n\tEOF\npython -V", ("cat", "python")),
+        ('cat <<"E O F"\n\'unmatched\nE O F', ("cat",)),
+        ("cat <<'A' <<'B' # comment\nB\nA\ndrop; bogus\nB\npython -V", ("cat", "python")),
+        ("cat <<'EOF' ; bogus\nbody\nEOF", ("cat", "bogus")),
+        ("cat <<'EOF' | head -1\nbody\nEOF", ("cat", "head")),
+        ("cat <<'EOF' |\nbody\nEOF\nhead -1", ("cat", "head")),
+        ("cat <<'EOF' &&\nbody\nEOF\nbogus", ("cat", "bogus")),
+        ("cat <<'EOF' 2>&1\nbody\nEOF", ("cat",)),
+        ("cat <<'EOF' &>out\nbody\nEOF", ("cat",)),
+        ("cat <<'EOF' & bogus\nbody\nEOF", ("cat", "bogus")),
+        ("cat <<'EOF' |& bogus\nbody\nEOF", ("cat", "bogus")),
+        ("<<'EOF' cat\nbody\nEOF", ("cat",)),
+        ("cat <<EOF\nplain text $HOME ${name}\nEOF", ("cat",)),
+        ("cat <<'EOF' \\\n  >out\nbody\nEOF", ("cat",)),
+        ("cat <<'EOF'\nEOF \nnot the end\nEOF", ("cat",)),
+        ("cat <<< 'hello' && echo ok", ("cat", "echo")),
+        ("echo '<<EOF' # literal\necho done", ("echo", "echo")),
+    ],
+)
+def test_segment_shell_script_consumes_heredocs_in_lexical_order(script, commands):
+    assert segment_shell_script(script).commands == commands
+
+
+@pytest.mark.parametrize(
+    "script, diagnostic",
+    [
+        ("cat <<'EOF'\nbody", "unterminated heredoc"),
+        ("cat <<'EOF'\nEOF ", "unterminated heredoc"),
+        ("cat <<'EOF'", "unterminated heredoc"),
+        ("cat <<'EOF' && echo ok # comment", "unterminated heredoc"),
+        ("cat <<'A' <<'B'\nA\n", "unterminated heredoc"),
+        ("cat <<EOF\n$(bogus)\nEOF", "expanding heredoc"),
+        ("cat <<EOF\nfoo\\\nEOF", "expanding heredoc"),
+        ("cat <<'E'OF\nEOF", "unsupported heredoc delimiter"),
+    ],
+)
+def test_segment_shell_script_rejects_ambiguous_or_incomplete_heredocs(script, diagnostic):
+    result = segment_shell_script(script)
+    assert result.status == "parse_error"
+    assert not result.commands
+    assert result.error is not None and diagnostic in result.error

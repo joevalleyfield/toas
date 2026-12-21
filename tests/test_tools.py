@@ -2549,3 +2549,16 @@ def test_capability_help_operator_commands_from_registry():
     command_lines = [line for line in content.splitlines() if line.startswith("- ")]
     assert len(command_lines) == len(result["commands"])
     assert all("]: usage: /" in line for line in command_lines)
+
+
+def test_shell_script_executes_quoted_heredoc_without_granting_payload_commands():
+    script = "cat <<'EOF'\ndrop; bogus\nit's literal $(bogus)\nEOF\necho done"
+    with shell_allow_policy(allowed_commands=("cat", "echo")):
+        result = execute_call({"tool_name": "shell_script", "args": {"script": script}})
+        assert result["exit_code"] == 0
+        assert "drop; bogus" in result["stdout"]
+        assert "it's literal $(bogus)" in result["stdout"]
+        assert "done" in result["stdout"]
+        for blocked in ("bogus <<'EOF'\nbody\nEOF", script + "\nbogus"):
+            with pytest.raises(RuntimeError, match="tool shell_script disallows command: bogus"):
+                execute_call({"tool_name": "shell_script", "args": {"script": blocked}})

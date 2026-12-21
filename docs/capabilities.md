@@ -212,6 +212,7 @@ Built-in tool layer includes bounded model-addressable capabilities such as:
 - executable Markdown fences (`bash exec`, `python exec`, `replace`, with `cwd=`, `stdin=`, `out=`, `err=`, `append_out=`, `append_err=`, `timeout_s=`, `continue_on_error=`, and `max_lines`/`max_bytes`/`max_line_length` bounds)
   - plain single-token `<language>` fences (` ```bash `, ` ```python `, ` ```json `, ` ```yaml `, ` ```rust `, ` ```sql `, etc.) can also activate via a leading comment directive matching `^(?:#|//|--)\s*toas:\s+<directive>` on line 1 (or line 2 when line 1 is a `#!` shebang); the directive line is stripped before execution, materialization, or toolset parsing, while `inert`, `toas-output`, and passive metadata (`block_id=`, `source=`, `search`, etc.) stay inert and conflicting header+body markers fail closed
 - configurable shell runtime (`[runtime] shell_runtime = [...]`) for shell scripts and user commands requiring shell syntax
+- Quoted heredocs such as `cat <<'EOF'` and tab-stripping `<<-'EOF'` treat the body as literal data during assistant shell-command grant checks. The introducing command and commands outside the body still require grants. Terminators must match exactly (except leading tabs for `<<-`). Unquoted heredocs containing command substitutions or trailing backslashes require an explicit operator override or a quoted delimiter.
 
 ### Script output attribution
 

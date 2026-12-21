@@ -27,10 +27,9 @@ from ..runtime.tool_stream_context import emit_tool_done, redirected_tool_stream
 from ..shell_grants import (
     compound_shell_command_count,
     is_assignment_word,
-    iter_logical_shell_spans,
     segment_shell_script,
     shell_command_decision,
-    shell_tokens,
+    shell_token_spans,
 )
 from .registry import apply_spill_controls, extract_spill_controls, script_stream_text
 from .rendering import get_active_spill_policy
@@ -741,11 +740,11 @@ def shell_script_has_bounded_intent(script: str) -> bool:
     if not isinstance(script, str) or not script.strip():
         return False
     saw_bounded_command = False
-    for span in iter_logical_shell_spans(script.strip()):
-        try:
-            tokens = shell_tokens(span)
-        except ValueError:
-            return False
+    try:
+        spans = shell_token_spans(script)
+    except ValueError:
+        return False
+    for tokens in spans:
         for logical_cmd in _split_token_groups(tokens, _LOGICAL_SHELL_OPERATORS):
             if not logical_cmd:
                 continue
