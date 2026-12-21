@@ -7,25 +7,23 @@
 
 ### Current focus — 2026-12-21
 
-- **Tool-plan normalization extracted & I/O alias bug fixed.**
-  [261221-tool-plan-normalization-and-graph-debt](closed/261221-tool-plan-normalization-and-graph-debt.md)
-  moved tool-plan parsing/normalization out of `graph.py` into
-  `src/toas/runtime/tool_plan_normalization.py`, fixed I/O channel
-  lifting/validation (`out`, `err`, `stdin`, `append_out`, `append_err`) across
-  `arguments`, `params`, and `parameters`, and replaced `summarize_event`'s
-  cascade with a lookup table.
-- **Release `0.0.10.0` debt gate cleared.** Total design debt dropped from
-  `368.95` to `351.01` (`<= 359.14` 3.4% burn-down target, reduced `5.58%`;
-  `graph.py` dropped from `28.95` to `11.02`, shedding `17.93` points). The
-  release tripwire remains below threshold (1 day, 12 closed tasks).
-- **Native call presentation is ready for actual usage.** The
-  [opt-in Python view](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
-  and [Vim parity](closed/261221-vim-python-toolset-and-inert-block-parity.md)
-  have shipped. Keep JSON as the default; evaluate non-newline-terminated
-  multiline readability through actual editing before extending the syntax.
-- **Decided (cycle):** prioritize the next operator-facing state-mode or
-  `state_step.py` / `step_runtime.py` slice when new intake or runtime evidence
-  surfaces, with release debt gating already green.
+- **Repeated conversation/state transitions verified.** Two consecutive
+  inference-assisted `/state` episodes retained the first corrected handoff
+  and intervening conversation, isolated the second state packet, and carried
+  both handoffs into the next ordinary request. Closed
+  [261111-state-transition-fluidity](closed/261111-state-transition-fluidity.md)
+  against shipped behavior. The deterministic endpoint establishes request
+  fidelity; actual model quality remains a separate question.
+- **Next release debt gate ready.** The
+  [tool-plan normalization extraction](closed/261221-tool-plan-normalization-and-graph-debt.md)
+  corrected channel aliases and reduced global debt to `351.01` (target
+  `<= 359.14`). The release tripwire remains below threshold.
+- **Decided (cycle):** prioritize source-preserving recovery for a concrete
+  mixed assistant proposal with a failed operation and remaining plan. Reconcile
+  the outstanding [source-reference contract](open/260831-transcript-source-reference-operations.md)
+  with shipped `/extract`, `/stage`, and `/run` behavior; fix reachable gaps in
+  the operator's recovery path. Keep actual native Python view usage as the
+  evidence threshold for changing its syntax or default.
 
 ### Queue reading
 

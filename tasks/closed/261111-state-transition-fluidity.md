@@ -3,7 +3,7 @@ FKA:
 AKA: fluid state in/out; conversation<->state transition
 Legacy index:
 
-keywords: state-step, transition, transcript, fluidity, conversation, operator-ergonomics, design
+keywords: state-step, transition, transcript, fluidity, conversation, operator-ergonomics, design, historical
 Depends on:
 Related: `260926-state-step-requirements` (state runtime family); `261111-toas-new-edit-sessions` (out-of-scope note pointed here)
 
@@ -169,4 +169,4 @@ Prototyped `/state` entry + `/done` exit in `state-fluidity-spike`:
 
 ## Release Note
 
-Repeated conversation-to-state round trips now have end-to-end verification, including operator corrections, separate episode state, and both handoffs in the next ordinary model request.
+none
