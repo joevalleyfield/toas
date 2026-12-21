@@ -7,27 +7,24 @@
 
 ### Current focus — 2026-12-21
 
-- **Vim parity for Python toolset and adaptive `inert block_id=` fences shipped.**
-  [261221-vim-python-toolset-and-inert-block-parity](closed/261221-vim-python-toolset-and-inert-block-parity.md)
-  adds adaptive `>= 3` backtick syntax delegation (`python exec/staged toolset=...`,
-  `<lang> inert block_id=...`, `yaml`, `toml`, `json`, `inert`), channel isolation,
-  role-heading recovery, and frontier tool-name detection for `python exec toolset=...`
-  while keeping `python staged toolset=...` and `<lang> inert ...` non-executable.
-- **Opt-in human-shaped native call view (Option A) & recovery fidelity shipped.**
-  `extraction.native_call_view = "python"`
-  ([staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md#option-a-implementation-2026-12-21))
-  and [Python toolset recovery](closed/261221-python-toolset-recovery-fidelity.md)
-  preserve exact `GetPut` round-tripping, single-batch native correlation,
-  spill bounds, and per-call continuation.
-- **Release `0.0.10.0` & debt watch.** The [release notes](../docs/releases/0.0.10.0.md)
-  and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
-  are in place; the tripwire stays below threshold (`1d` since tag), while the
-  3.4% design-metric burn-down gate is at `371.36` vs next target `<= 359.14`
-  (top debt files `state_step.py`, `graph.py`, `step_runtime.py`).
-- **Decided (cycle):** keep `extraction.native_call_view = "json"` as the
-  default while exercising `"python"` in Vim on real multiline calls; prioritize
-  a bounded debt decomposition slice on `state_step.py`, `graph.py`, or
-  `step_runtime.py` ahead of the next release window.
+- **State request reference fidelity shipped.**
+  [261221-state-request-reference-fidelity](closed/261221-state-request-reference-fidelity.md)
+  fixes stale authored whole-block/header projection and sibling-branch evidence
+  substitution in `/infer-from`. Both request paths share reference preparation;
+  fresh CLI previews preserve the authored transcript and durable journal.
+- **Native call presentation is ready for actual usage.** The
+  [opt-in Python view](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
+  and [Vim parity](closed/261221-vim-python-toolset-and-inert-block-parity.md)
+  have shipped. Keep JSON as the default; evaluate non-newline-terminated
+  multiline readability through actual editing before extending the syntax.
+- **Release `0.0.10.0` debt watch.** The tripwire is below threshold (1 day,
+  13 `feat`/`fix` commits, 11 closures). Design debt is `368.95` vs target
+  `<= 359.14`; this cycle reduced it by 2.41 points while fixing state
+  request fidelity (top remaining files `graph.py`, `state_step.py`,
+  `step_runtime.py`).
+- **Decided (cycle):** prioritize the next cohesive debt slice around a
+  shared journal or request responsibility with a concrete operator consequence,
+  unless new intake or release review changes the priority.
 
 ### Queue reading
 

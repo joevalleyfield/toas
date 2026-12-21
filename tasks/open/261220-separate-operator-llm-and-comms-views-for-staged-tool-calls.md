@@ -88,7 +88,8 @@ Implemented the opt-in Option A human-shaped staged-call view behind `extraction
 - `render_python_toolset_calls(..., extract_blocks=True)` extracts multiline `\n`-terminated body strings into sized `<lang> inert block_id=bN` fences referenced by `ref('bN')` ahead of one active `python exec toolset=toas` fence. Non-`\n`-terminated strings and all non-string scalars/controls remain inline Python literals for exact `GetPut` round-tripping and single-batch native correlation.
 - Wired `extraction.native_call_view` through `src/toas/config.py`, `src/toas/config_parsing.py`, `src/toas/assets/config/defaults.toml`, `src/toas/assets/help/config.yaml`, `src/toas/runtime/native_tool_ingress.py`, `src/toas/runtime/step_generation_runtime.py`, and `docs/capabilities.md`.
 
+Vim syntax and frontier parity shipped in [261221-vim-python-toolset-and-inert-block-parity](../closed/261221-vim-python-toolset-and-inert-block-parity.md).
+
 Remaining follow-on iteration (deferred until usage surfaces friction):
-- Vim syntax/frontier detection for `python exec toolset=toas` and adaptive `inert block_id=` fences.
 - Multiline readability for non-`\n`-terminated strings (if inline escapes prove noisy in practice).
 - Optional per-tool verb-fence view (Option B) only if `python exec toolset=toas` + `block_id=` inert blocks falls short in real editing sessions.
