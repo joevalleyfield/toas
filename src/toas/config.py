@@ -31,6 +31,7 @@ class ExtractionPolicy:
     operator_command: bool = True
     shell_staging: str = "auto"
     projection_shape: str = "auto"
+    native_call_view: str = "json"
 
 
 @dataclass(frozen=True)
@@ -495,9 +496,7 @@ def discover_config_paths(*, workdir: Path, home: Path | None = None) -> tuple[P
     return (*paths, override) if override is not None else paths
 
 
-def config_from_discovered_paths_with_diagnostics(
-    *, workdir: Path, home: Path | None = None
-) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
+def config_from_discovered_paths_with_diagnostics(*, workdir: Path, home: Path | None = None) -> tuple[OperatorConfig, tuple[ConfigDiagnostic, ...]]:
     config = apply_overrides(OperatorConfig(), config_assets.load_default_config_nested())
     diagnostics: list[ConfigDiagnostic] = []
     for path in discover_config_paths(workdir=workdir, home=home):

@@ -13,19 +13,21 @@
   per-call continuation. The three fresh CLI steps preserved exact file
   bytes and append-only journal prefixes. Generic redirection authority remains
   governed by the existing script-fence contract.
-- **Human-shaped staged-call view awaits operator choice.** The
-  [staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md#decision-needed-before-implementing-human-shaped-view)
-  settles strict lineage correlation and records the remaining syntax/config
-  choice. The Python recovery groundwork is complete; multi-fence batching,
-  body fidelity, verb schemas, and editor support remain relevant to that choice.
+- **Opt-in human-shaped native call view (Option A) shipped.**
+  [The staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md#option-a-implementation-2026-12-21)
+  now exposes `extraction.native_call_view = "python"` (default `"json"`),
+  using a per-tool body lookup table to extract newline-terminated multiline
+  arguments into sized `inert` `<lang> block_id=` fences referenced via
+  `ref(...)` inside a single `python exec toolset=toas` fence. This preserves
+  exact `GetPut` round-tripping and single-batch native result correlation.
 - **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
   and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
   are in place. The tripwire remains below threshold (10 feat/fix, 9 closures),
   with debt `371.37` against the next ceiling `359.14`.
-- **Decided (cycle):** absent new intake or a due review, prioritize a real Vim
-  workflow through the existing Python toolset recovery lane, addressing any
-  reachable highlighting or frontier-tool detection gap. The new native-view
-  syntax/config choice remains available for operator direction.
+- **Decided (cycle):** keep `extraction.native_call_view = "json"` as the
+  default while exercising `"python"` on real multiline native calls; next
+  iteration can target Vim support for `python exec toolset=toas` / adaptive
+  `inert block_id=` fences or any friction surfaced in real editing sessions.
 
 ### Queue reading
 

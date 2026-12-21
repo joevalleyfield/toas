@@ -17,6 +17,7 @@ user_shell = true
 operator_command = true
 shell_staging = "auto"
 projection_shape = "auto"
+native_call_view = "json"
 
 [generation]
 thinking_mode = "disabled"

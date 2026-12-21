@@ -95,7 +95,7 @@
     "src/toas/cli_spill_commands.py:run_cli_spill:R0914": 16,
     "src/toas/cli_surface_commands.py:run_prompt:R0913": 7,
     "src/toas/cli_surface_commands.py:run_transcript:R0913": 11,
-    "src/toas/config.py:<module>:C0302": 512,
+    "src/toas/config.py:<module>:C0302": 511,
     "src/toas/config.py:EndpointCatalogEntry:R0902": 13,
     "src/toas/config.py:OperatorConfig:R0902": 16,
     "src/toas/config.py:RuntimePolicy:R0902": 12,

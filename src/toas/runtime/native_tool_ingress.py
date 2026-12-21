@@ -6,6 +6,7 @@ import json
 from ..graph import normalize_tool_plan
 from ..tools_cluster.rendering import render_fenced_output
 from .markdown_fence import sized_backtick_fence
+from .toolset_fence_lanes import render_python_toolset_calls
 
 
 def normalize_native_tool_calls(calls: list[dict]) -> list[dict]:
@@ -24,7 +25,7 @@ def normalize_native_tool_calls(calls: list[dict]) -> list[dict]:
     return plan
 
 
-def project_native_tool_calls(content: str, calls: list[dict]) -> str:
+def project_native_tool_calls(content: str, calls: list[dict], *, view: str = "json") -> str:
     blocks = []
     if content:
         blocks.append(render_fenced_output(content=content, kind="native-text", source="model", language="text", allow_spill=False))
@@ -35,7 +36,10 @@ def project_native_tool_calls(content: str, calls: list[dict]) -> str:
         blocks.append(render_fenced_output(content=json.dumps(calls, ensure_ascii=False, indent=2), kind="native-calls", source="model", language="json", allow_spill=False))
     else:
         outcome = f"[READY] native tool calls: {len(plan)} request(s) staged for the next step."
-        body = json.dumps(plan, ensure_ascii=False, indent=2)
-        fence = sized_backtick_fence(body)
-        blocks.append(f"{fence}json exec\n{body}\n{fence}")
+        if view == "python":
+            blocks.append(render_python_toolset_calls(plan, extract_blocks=True))
+        else:
+            body = json.dumps(plan, ensure_ascii=False, indent=2)
+            fence = sized_backtick_fence(body)
+            blocks.append(f"{fence}json exec\n{body}\n{fence}")
     return "\n\n".join([outcome, *blocks])

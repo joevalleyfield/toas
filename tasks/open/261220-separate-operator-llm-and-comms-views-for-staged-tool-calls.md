@@ -80,9 +80,15 @@ Verified in an isolated spike on baseline `uqlkznkz` (`47f9d953`) using a 3-call
    - Any edit to an adopted or staged assistant turn (verified with JSON whitespace-only reformatting via `cli.run_step()`) breaks `_lcp` before that turn and branches with a new `message["id"]`, no `metadata.native_tool_round_trip`, and no `llm_call` (`message_id` remains on the original unedited turn), falling back to `['user', 'assistant', 'user']` text projection.
    - Re-correlating across a branch would also risk violating transcript supremacy (`AGENTS.md`): `_correlate_batch` projects `llm_call.response["content"]`, which would silently overwrite any operator prose edit in `session.md`. Settled design: keep strict lineage correlation on edits (matching `docs/terminology.md#staged-native-tool-calls` and `llm.reasoning_roundtrip = "same_route"`), and pair it with an opt-in generation-time operator view so untouched adoption satisfies `GetPut`.
 
-## Decision Needed Before Implementing Human-Shaped View
+## Option A Implementation (2026-12-21)
 
-- **Syntax shape**:
-  - *Option A (`python exec toolset=toas` + adjacent `inert` `<lang> block_id=` fences via `ref(...)`)*: stays one active fence (preserving flat `list[dict]` `tool_request.payload` without changing `{"plans": ...}`), handles all tools and scalar types, and avoids trailing-newline mutation if non-`\n`-terminated strings remain inline Python string literals while `\n`-terminated multiline strings use `block_id=`/`ref(...)`. The Python recovery renderer now uses `sized_backtick_fence` and its parser uses `normalize_tool_plan`.
-  - *Option B (Multi-fence native verbs `<lang> write` / `<lang> replace` + `python exec toolset=toas` fallback)*: idiomatic per-file verb headers, but requires teaching `_correlate_batch` to correlate flattened `{"plans": ...}` batches, extending `write`/`replace` for `intent=` / string `*_indent` / trailing-newline fidelity (e.g. `trailing_newline=false`), and handling multi-candidate partial failure recovery.
-- **Config selector**: choose the opt-in config surface (e.g., `extraction.native_call_view = "json" | "python"` vs extending `extraction.projection_shape`).
+Implemented the opt-in Option A human-shaped staged-call view behind `extraction.native_call_view = "json" | "python"` (default `"json"`):
+
+- Added a declarative per-tool body lookup table (`_TOOL_BODY_SPECS`) in `src/toas/runtime/toolset_fence_lanes.py` mapping `write_file`, `replace_block`, `replace_range`, `shell_script`, `python_script`, `powershell_script`, and `capture_task_thread` to their body arguments and language inference rules (`infer_fence_language(path)` or explicit language).
+- `render_python_toolset_calls(..., extract_blocks=True)` extracts multiline `\n`-terminated body strings into sized `<lang> inert block_id=bN` fences referenced by `ref('bN')` ahead of one active `python exec toolset=toas` fence. Non-`\n`-terminated strings and all non-string scalars/controls remain inline Python literals for exact `GetPut` round-tripping and single-batch native correlation.
+- Wired `extraction.native_call_view` through `src/toas/config.py`, `src/toas/config_parsing.py`, `src/toas/assets/config/defaults.toml`, `src/toas/assets/help/config.yaml`, `src/toas/runtime/native_tool_ingress.py`, `src/toas/runtime/step_generation_runtime.py`, and `docs/capabilities.md`.
+
+Remaining follow-on iteration (deferred until usage surfaces friction):
+- Vim syntax/frontier detection for `python exec toolset=toas` and adaptive `inert block_id=` fences.
+- Multiline readability for non-`\n`-terminated strings (if inline escapes prove noisy in practice).
+- Optional per-tool verb-fence view (Option B) only if `python exec toolset=toas` + `block_id=` inert blocks falls short in real editing sessions.

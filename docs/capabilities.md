@@ -182,7 +182,10 @@ OpenAI-compatible JSON and streaming responses retain call ids, names, argument
 JSON, and call order; Gemini's normalized calls use the same ingress. A
 call-only response does not require assistant prose, and reasoning stays separate.
 Generation stages the requests as an editable `json exec` fence with a delimiter
-longer than any backtick run in its body. A later ordinary step executes the
+longer than any backtick run in its body (set `extraction.native_call_view = "python"`
+to opt into a tool-dependent `python exec toolset=toas` view that extracts
+newline-terminated multiline bodies into sized `inert` `<lang> block_id=` fences
+referenced with `ref(...)`). A later ordinary step executes the
 adopted requests under assistant capability policy. Plain `json` fences remain
 inert, and historical staged YAML and authored callable YAML still work. Native calls own operation intent in a mixed
 response, whose accompanying text remains visible in an inert block. Malformed

@@ -11,6 +11,7 @@ import yaml
 
 from ..graph import normalize_tool_plan
 from ..tools_cluster.registry import SPILL_CONTROLS
+from ..tools_cluster.rendering import infer_fence_language
 from .fence_activation import FenceActivation, resolve_fence_body_text
 from .markdown_fence import (
     MarkdownFence,
@@ -20,6 +21,16 @@ from .markdown_fence import (
 )
 
 _CALL_CONTROLS = (*SPILL_CONTROLS, "continue_on_error")
+# Per-tool human-view spec: (body arg names to extract as inert blocks, language or "path").
+_TOOL_BODY_SPECS: dict[str, tuple[tuple[str, ...], str]] = {
+    "write_file": (("content",), "path"),
+    "replace_block": (("search_block", "replacement_block"), "path"),
+    "replace_range": (("replacement_block",), "path"),
+    "shell_script": (("script",), "bash"),
+    "python_script": (("script",), "python"),
+    "powershell_script": (("script",), "powershell"),
+    "capture_task_thread": (("evidence",), "markdown"),
+}
 
 
 def is_toolset_fence(activation: FenceActivation) -> bool:
@@ -229,25 +240,52 @@ def parse_toolset_fence_plan(
     return None, None
 
 
-def render_python_toolset_calls(calls: list[dict[str, Any]], *, staged: bool = False) -> str:
+def _render_call_kwargs(
+    call: dict[str, Any],
+    *,
+    blocks: list[str] | None,
+) -> list[str]:
+    kwargs = {**(call.get("args") or {}), **{key: call[key] for key in _CALL_CONTROLS if key in call}}
+    body_args, lang_hint = _TOOL_BODY_SPECS.get(call["tool_name"], ((), "text")) if blocks is not None else ((), "text")
+    parts: list[str] = []
+    for key, value in kwargs.items():
+        if blocks is not None and key in body_args and isinstance(value, str) and "\n" in value and value.endswith("\n"):
+            block_id = f"b{len(blocks) + 1}"
+            path = kwargs.get("path")
+            lang = infer_fence_language(path) if lang_hint == "path" and isinstance(path, str) else lang_hint
+            fence = sized_backtick_fence(value)
+            blocks.append(f"{fence}{lang} inert block_id={block_id}\n{value}{fence}")
+            parts.append(f"{key}=ref({block_id!r})")
+        else:
+            parts.append(f"{key}={value!r}")
+    intention = call.get("intention")
+    if isinstance(intention, str) and intention.strip():
+        parts.append(f"intent={intention!r}")
+    return parts
+
+
+def render_python_toolset_calls(
+    calls: list[dict[str, Any]],
+    *,
+    staged: bool = False,
+    extract_blocks: bool = False,
+) -> str:
     """Render normalized tool calls as a ``python exec toolset=...`` (or staged inert) fence."""
     toolsets: list[str] = []
     lines: list[str] = []
+    blocks: list[str] | None = [] if extract_blocks else None
     for call in calls:
         ns = str(call.get("toolset") or "toas")
         if ns not in toolsets:
             toolsets.append(ns)
-        kwargs = {**(call.get("args") or {}), **{key: call[key] for key in _CALL_CONTROLS if key in call}}
-        parts = [f"{key}={value!r}" for key, value in kwargs.items()]
-        intention = call.get("intention")
-        if isinstance(intention, str) and intention.strip():
-            parts.append(f"intent={intention!r}")
+        parts = _render_call_kwargs(call, blocks=blocks)
         lines.append(f"{ns}.{call['tool_name']}({', '.join(parts)})")
     header_toolset = ",".join(toolsets or ["toas"])
     verb = "staged" if staged else "exec"
     body = "\n".join(lines)
     fence = sized_backtick_fence(body)
-    return f"{fence}python {verb} toolset={header_toolset}\n{body}\n{fence}"
+    active = f"{fence}python {verb} toolset={header_toolset}\n{body}\n{fence}"
+    return "\n\n".join([*blocks, active]) if blocks else active
 
 
 def extract_staged_python_toolset_plan(content: str) -> list[dict[str, Any]]:

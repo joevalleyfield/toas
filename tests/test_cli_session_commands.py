@@ -682,7 +682,7 @@ def test_native_partial_failure_journals_attempt_on_executed_frontier(
         project = step_generation_runtime.project_native_tool_calls
         monkeypatch.setattr(
             step_generation_runtime, "project_native_tool_calls",
-            lambda content, calls: project(content, calls).replace("```json exec", "```yaml"),
+            lambda content, calls, **kwargs: project(content, calls, **kwargs).replace("```json exec", "```yaml"),
         )
     _, response = native_generation
     response["tool_calls"].extend([
@@ -800,6 +800,92 @@ def test_native_batch_preserves_multiple_requests_and_fence_bearing_arguments(na
     rejected, diagnostics = extract_frontier_assistant_candidates(invalid)
     assert not rejected
     assert diagnostics[0].startswith("json. invalid tool plan item:")
+
+
+def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(native_generation):
+    from dataclasses import replace
+
+    from toas.runtime.executable_fence_lanes import extract_all_fence_plans
+    from toas.runtime.native_tool_ingress import normalize_native_tool_calls
+    from toas.runtime.native_tool_results import project_native_tool_results
+
+    runner, response = native_generation
+    runner.operator_config = replace(
+        runner.operator_config,
+        extraction=replace(runner.operator_config.extraction, native_call_view="python"),
+    )
+    md_content = "# Notes\n````text\nexample\n````\n"
+    search_py = "def foo():\n    return 1\n"
+    replacement_no_nl = "def foo():\n    return 2"
+    script_sh = "echo one\necho two\n"
+    response["tool_calls"] = [
+        {"id": "c1", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": "docs/notes.md", "content": md_content})}},
+        {
+            "id": "c2",
+            "type": "function",
+            "function": {
+                "name": "replace_block",
+                "arguments": json.dumps({
+                    "path": "src/app.py",
+                    "search_block": search_py,
+                    "replacement_block": replacement_no_nl,
+                    "expected_count": 1,
+                    "match_mode": "strict",
+                    "ensure_trailing_newline": True,
+                }),
+            },
+        },
+        {"id": "c3", "type": "function", "function": {"name": "shell_script", "arguments": json.dumps({"script": script_sh})}},
+        {
+            "id": "c4",
+            "type": "function",
+            "function": {
+                "name": "capture_task_thread",
+                "arguments": json.dumps({"title": "Check", "kind": "note", "blocks_progress": True, "active_task_id": None}),
+            },
+        },
+    ]
+    node = runner.generate([{"role": "user", "content": "update"}])
+    content = node["content"]
+    assert "`````markdown inert block_id=b1\n" in content
+    assert "```python inert block_id=b2\n" in content
+    assert "```bash inert block_id=b3\n" in content
+    assert "```python exec toolset=toas\n" in content
+    assert "toas.write_file(path='docs/notes.md', content=ref('b1'))" in content
+    assert "toas.replace_block(path='src/app.py', search_block=ref('b2'), replacement_block='def foo():\\n    return 2', expected_count=1, match_mode='strict', ensure_trailing_newline=True)" in content
+    assert "toas.shell_script(script=ref('b3'))" in content
+    assert "toas.capture_task_thread(title='Check', kind='note', blocks_progress=True, active_task_id=None)" in content
+
+    [(plan, _, toolset)] = extract_all_fence_plans(content)
+    assert toolset == "toas"
+    expected_plan = normalize_native_tool_calls(response["tool_calls"])
+    assert json.dumps(plan, sort_keys=True) == json.dumps(expected_plan, sort_keys=True)
+
+    # Confirm exact native result correlation with single flat tool_request batch.
+    from toas.runtime.native_tool_results import rendered_result_digest
+
+    results = [
+        {
+            "kind": "tool_result",
+            "related_to": "n2",
+            "payload": {"tool_name": req["tool_name"], "ok": True},
+            "metadata": {"execution_id": "exec1", "operation_index": idx, "transcript_digest": rendered_result_digest({"role": "user", "content": "ok"})},
+        }
+        for idx, req in enumerate(plan)
+    ]
+    events = [
+        {"kind": "llm_call", "payload": {"message_id": "n2", "response": {"content": "", "tool_calls": response["tool_calls"]}}},
+        {"kind": "tool_request", "related_to": "n2", "payload": plan, "metadata": {"execution_id": "exec1"}},
+        *results,
+    ]
+    working = [
+        {"id": "n1", "role": "user", "content": "update"},
+        {"id": "n2", "role": "assistant", "content": content, "metadata": {"native_tool_round_trip": True}},
+        *[{"role": "user", "content": "ok"} for _ in plan],
+    ]
+    projected = project_native_tool_results(working, events=events, advertised_names={"write_file", "replace_block", "shell_script", "capture_task_thread"}, project_text=lambda msgs: msgs)
+    assert projected[1]["tool_calls"] == response["tool_calls"]
+    assert [m["tool_call_id"] for m in projected[2:]] == ["c1", "c2", "c3", "c4"]
 
 
 def test_merge_nested_dicts_recurses():

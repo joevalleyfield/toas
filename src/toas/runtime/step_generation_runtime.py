@@ -382,7 +382,7 @@ class GenerationRunner:
         healed_content = normalize_xml_fence_tool_calls(heal_assistant_completion(raw_content)) if isinstance(raw_content, str) else raw_content
         native_calls = response.get("tool_calls")
         if native_calls:
-            healed_content = project_native_tool_calls(raw_content, native_calls)
+            healed_content = project_native_tool_calls(raw_content, native_calls, view=self.operator_config.extraction.native_call_view)
         elif isinstance(raw_content, str) and healed_content != raw_content:
             node["projection_replaces_answer"] = True
         node["content"] = healed_content
@@ -424,7 +424,7 @@ class GenerationRunner:
             response = raw_response if isinstance((raw_response := result.node.get("response")), dict) else {}
             content = result.node.get("content")
             if (native_calls := response.get("tool_calls")) and not (isinstance(content, str) and content.strip()):
-                content = project_native_tool_calls(content if isinstance(content, str) else "", native_calls)
+                content = project_native_tool_calls(content if isinstance(content, str) else "", native_calls, view=self.operator_config.extraction.native_call_view)
             reasoning_content = response.get("reasoning_content")
             content_origin = response.get("content_origin", "answer")
             self.on_llm_completion(
