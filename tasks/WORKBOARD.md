@@ -7,27 +7,27 @@
 
 ### Current focus — 2026-12-21
 
-- **Python toolset recovery fidelity shipped.** The [closed recovery task](closed/261221-python-toolset-recovery-fidelity.md)
-  demonstrates a failed call retaining spill bounds through an edited retry,
-  then promoting an inert remainder with adaptive delimiters and honoring
-  per-call continuation. The three fresh CLI steps preserved exact file
-  bytes and append-only journal prefixes. Generic redirection authority remains
-  governed by the existing script-fence contract.
-- **Opt-in human-shaped native call view (Option A) shipped.**
-  [The staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md#option-a-implementation-2026-12-21)
-  now exposes `extraction.native_call_view = "python"` (default `"json"`),
-  using a per-tool body lookup table to extract newline-terminated multiline
-  arguments into sized `inert` `<lang> block_id=` fences referenced via
-  `ref(...)` inside a single `python exec toolset=toas` fence. This preserves
-  exact `GetPut` round-tripping and single-batch native result correlation.
-- **Release `0.0.10.0` cut locally.** The [release notes](../docs/releases/0.0.10.0.md)
+- **Vim parity for Python toolset and adaptive `inert block_id=` fences shipped.**
+  [261221-vim-python-toolset-and-inert-block-parity](closed/261221-vim-python-toolset-and-inert-block-parity.md)
+  adds adaptive `>= 3` backtick syntax delegation (`python exec/staged toolset=...`,
+  `<lang> inert block_id=...`, `yaml`, `toml`, `json`, `inert`), channel isolation,
+  role-heading recovery, and frontier tool-name detection for `python exec toolset=...`
+  while keeping `python staged toolset=...` and `<lang> inert ...` non-executable.
+- **Opt-in human-shaped native call view (Option A) & recovery fidelity shipped.**
+  `extraction.native_call_view = "python"`
+  ([staged-view task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md#option-a-implementation-2026-12-21))
+  and [Python toolset recovery](closed/261221-python-toolset-recovery-fidelity.md)
+  preserve exact `GetPut` round-tripping, single-batch native correlation,
+  spill bounds, and per-call continuation.
+- **Release `0.0.10.0` & debt watch.** The [release notes](../docs/releases/0.0.10.0.md)
   and [review record](recurring/runs/2026-12-20-release-review-weekly-tagged-lane.md)
-  are in place. The tripwire remains below threshold (10 feat/fix, 9 closures),
-  with debt `371.37` against the next ceiling `359.14`.
+  are in place; the tripwire stays below threshold (`1d` since tag), while the
+  3.4% design-metric burn-down gate is at `371.36` vs next target `<= 359.14`
+  (top debt files `state_step.py`, `graph.py`, `step_runtime.py`).
 - **Decided (cycle):** keep `extraction.native_call_view = "json"` as the
-  default while exercising `"python"` on real multiline native calls; next
-  iteration can target Vim support for `python exec toolset=toas` / adaptive
-  `inert block_id=` fences or any friction surfaced in real editing sessions.
+  default while exercising `"python"` in Vim on real multiline calls; prioritize
+  a bounded debt decomposition slice on `state_step.py`, `graph.py`, or
+  `step_runtime.py` ahead of the next release window.
 
 ### Queue reading
 
