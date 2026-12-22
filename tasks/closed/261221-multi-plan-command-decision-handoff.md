@@ -49,3 +49,32 @@ Probed at baseline `5ab828e4` using a two-plan assistant turn (`echo` followed b
 3. Focused tests in `tests/test_runtime_session_step_edges.py` and
    `tests/test_runtime_offline_runner.py` (or `tests/test_cli_session_commands.py`),
    plus full `./scripts/check.sh`.
+
+## Resolution (2026-12-22)
+
+The journal resolves the denied operation by its plan and operation indices
+from the complete selected request. Both single and compound request payloads
+preserve the command identity, arguments, and original source plan. Compound
+script denials remain free-text because authorization of one subprocess cannot
+authorize replay of a whole script.
+
+Verified plan indices 0 and 1 with allow and deny, including deletion/replay of
+the paused transcript for deny. The existing one-shot contract remains: allow
+executes exactly the blocked operation, deny stops the plan, and unattempted
+work remains visible in the original plan in journal/transcript/model input.
+Completed prefix side effects do not repeat, and journal bytes before the
+pause remain intact.
+
+Fresh CLI processes verified both plan indices: offline run emitted
+`allow_deny` and exited 2, status proved the pending decision, and offline
+resume --reply allow --max-turns 1 exited 0 with `turn_limit (1 turn(s))`.
+The approval was appended as a command request and successful command result,
+only the approved directory was created, and the suffix remained unattempted.
+
+Also verified fresh-process deny with a deterministic local model fixture,
+both with the original session and after deleting it. Both choices stopped the
+plan and reached quiescence without re-running the prefix. The preserved
+session's actual model request contained the completed and blocked RESULT
+blocks. The deleted-session path instead omitted both blocks due to the
+existing message-only reconstruction path. Tracked separately in
+[261222-offline-replay-paused-results](../open/261222-offline-replay-paused-results.md).

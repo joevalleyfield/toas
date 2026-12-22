@@ -331,3 +331,14 @@ def extract_user_shell_plan(content: str) -> list[dict] | None:
 
     command = extract_user_structured_shell_command(content)
     return [_build_exec_shell_call(command)] if command is not None else None
+
+
+def recorded_command_decision(plan: list[dict] | dict, denial: dict | None) -> dict | None:
+    """Resolve an executable grant denial to the authored operation across persisted plan shapes."""
+    if denial is None or denial["tool_name"] not in {"exec", "shell"}:
+        return None
+    plans = [plan] if isinstance(plan, list) else [entry["requests"] for entry in plan["plans"]]
+    plan_index, operation_index = denial["plan_index"], denial["operation_index"]
+    selected = plans[plan_index] if 0 <= plan_index < len(plans) else []
+    operation = selected[operation_index] if 0 <= operation_index < len(selected) else {}
+    return operation if operation.get("tool_name") in {"exec", "shell"} and operation.get("args", {}).get("argv") == denial["argv"] else None

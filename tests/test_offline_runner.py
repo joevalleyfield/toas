@@ -69,8 +69,29 @@ def offline_env(monkeypatch, tmp_path, capsys):
     return run_cli, workspace, transcript, events
 
 
-def test_permission_block_sink_and_allow_resume_loop(offline_env, capsys):
+def _split_plan(transcript: Path, plan_index: int | None) -> None:
+    if plan_index is None:
+        return
+    commands = [
+        {"tool_name": "shell", "args": {"argv": ["touch", "prefix-marker"]}},
+        {"tool_name": "shell", "args": {"argv": ["mkdir", "denied-marker"]}},
+        {"tool_name": "shell", "args": {"argv": ["touch", "suffix-marker"]}},
+    ]
+    split = 1 if plan_index == 1 else 2
+    first = "\n".join(
+        f"- tool_name: shell\n  args: {{argv: [{', '.join(call['args']['argv'])}]}}"
+        for call in commands[:split]
+    )
+    second = json.dumps(commands[split:])
+    transcript.write_text(
+        f"## TOAS:ASSISTANT\n\n```yaml\n{first}\n```\n\n```json exec\n{second}\n```\n", encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("plan_index", [None, 0, 1])
+def test_permission_block_sink_and_allow_resume_loop(offline_env, capsys, plan_index):
     _run_cli, workspace, transcript, events = offline_env
+    _split_plan(transcript, plan_index)
     sink_file = workspace / "notifications" / "latest.block.json"
 
     blocked = run_offline(
@@ -95,6 +116,7 @@ def test_permission_block_sink_and_allow_resume_loop(offline_env, capsys):
     assert sink_payload["block_kind"] == "permission"
     assert sink_payload["response_shape"] == "allow_deny"
     assert sink_payload["decision"]["grant_denial"]["argv"] == ["mkdir", "denied-marker"]
+    assert sink_payload["decision"]["grant_denial"]["plan_index"] == (plan_index or 0)
     assert f"toas offline resume {blocked.block.block_id} --reply <allow|deny>" in sink_payload["resume_hint"]
 
     # Durable history has block + run(blocked) without allocating message-event IDs for them.
@@ -103,6 +125,14 @@ def test_permission_block_sink_and_allow_resume_loop(offline_env, capsys):
     assert any(r.get("kind") == "run" and r["payload"]["status"] == "blocked" for r in records)
     assert all("role" in m and "id" in m for m in message_events(records))
     journal_prefix = events.read_bytes()
+    request = next(r for r in records if r.get("kind") == "tool_request")
+    denial = next(r for r in records if r.get("kind") == "tool_result" and "grant_denial" in r["payload"])
+    requests = request["payload"] if plan_index is None else [
+        item for plan in request["payload"]["plans"] for item in plan["requests"]
+    ]
+    assert denial["metadata"]["command_decision"] == requests[1]
+    assert requests[2]["args"]["argv"] == ["touch", "suffix-marker"]
+    prefix_time = Path("prefix-marker").stat().st_mtime_ns
 
     # Refuses starting a new run while blocked on the same session.
     with pytest.raises(ValueError, match="session is blocked"):
@@ -126,7 +156,9 @@ def test_permission_block_sink_and_allow_resume_loop(offline_env, capsys):
     assert resumed.turns_executed == 2
     assert Path("denied-marker").is_dir()
     assert not Path("suffix-marker").exists()
+    assert Path("prefix-marker").stat().st_mtime_ns == prefix_time
     assert len(seen_messages) == 1
+    assert "suffix-marker" in str(seen_messages[0])
     assert "Directory created and task complete." in transcript.read_text(encoding="utf-8")
 
     # Append-only invariant: original journal bytes preserved; block_resolution + succeeded appended.
@@ -181,8 +213,10 @@ def test_overlapping_offline_replies_resolve_block_once(offline_env, monkeypatch
     assert not Path("suffix-marker").exists()
 
 
-def test_permission_block_deny_resume_and_replay_from_history(offline_env):
+@pytest.mark.parametrize("plan_index", [None, 0, 1])
+def test_permission_block_deny_resume_and_replay_from_history(offline_env, plan_index):
     _run_cli, workspace, transcript, events = offline_env
+    _split_plan(transcript, plan_index)
     sink_dir = workspace / "sink-dir"
     sink_dir.mkdir()
 
@@ -194,6 +228,9 @@ def test_permission_block_deny_resume_and_replay_from_history(offline_env):
     assert blocked.status == "blocked" and blocked.block is not None
     assert blocked.sink_path == str((sink_dir / f"{blocked.block.block_id}.block.json").resolve())
 
+    assert blocked.block.response_shape == "allow_deny"
+    journal_prefix = events.read_bytes()
+    prefix_time = Path("prefix-marker").stat().st_mtime_ns
     # Delete working transcript to verify replay reconstruction from events.jsonl.
     transcript.unlink()
     assert not transcript.exists()
@@ -211,6 +248,9 @@ def test_permission_block_deny_resume_and_replay_from_history(offline_env):
     assert transcript.exists()
     assert not Path("denied-marker").exists()
     assert "Understood; stopping without mkdir." in transcript.read_text(encoding="utf-8")
+    assert not Path("suffix-marker").exists()
+    assert Path("prefix-marker").stat().st_mtime_ns == prefix_time
+    assert events.read_bytes().startswith(journal_prefix)
 
 
 def test_authorization_block_uses_free_text_resume(offline_env):

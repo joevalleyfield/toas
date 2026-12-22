@@ -29,7 +29,11 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .native_tool_results import rendered_result_digest
 from .operator_command_parse import split_operator_command
 from .policy_edges import extract_node_policy_updates
-from .tool_plan_normalization import extract_plan, extract_user_shell_plan
+from .tool_plan_normalization import (
+    extract_plan,
+    extract_user_shell_plan,
+    recorded_command_decision,
+)
 
 
 def sanitize_secret_command_content(content: str) -> str:
@@ -289,18 +293,9 @@ def stitch_frontier_records(
             # Keep the block on the denial record so a process cannot leave a
             # persisted denial without its decision identity.
             payload = node.get("payload", {"content": node["content"]})
-            denial = payload.get("grant_denial")
-            if (
-                denial is not None
-                and denial["tool_name"] in {"exec", "shell"}
-                and denial["plan_index"] == 0
-                and isinstance(persisted_plan, list)
-                and 0 <= denial["operation_index"] < len(persisted_plan)
-            ):
-                operation = persisted_plan[denial["operation_index"]]
-                if operation.get("tool_name") in {"exec", "shell"} and operation.get("args", {}).get("argv") == denial["argv"]:
-                    occurrence["command_decision"] = operation
-                    node["_command_decision_id"] = execution_id
+            if (operation := recorded_command_decision(persisted_plan, payload.get("grant_denial"))) is not None:
+                occurrence["command_decision"] = operation
+                node["_command_decision_id"] = execution_id
             write_tool_result_record(
                 str(events_path),
                 message_id=frontier["id"],
