@@ -21,6 +21,7 @@ class HelpTopic:
     aliases: tuple[str, ...]
     summary: str
     facets: dict[str, HelpFacet]
+    see_also: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,7 @@ def load_config_help_catalog() -> ConfigHelpCatalog:
                 topic_id=topic_id.strip(),
                 aliases=_string_tuple(raw_topic.get("aliases"), field="aliases", ref=asset.ref),
                 summary=topic_summary.strip(),
+                see_also=_string_tuple(raw_topic.get("see_also"), field="see_also", ref=asset.ref),
                 facets={name: _facet(value, ref=asset.ref) for name, value in raw_facets.items()},
             )
         )
@@ -138,6 +140,7 @@ def render_config_help(query: str | None = None, *, valid_keys: list[str]) -> st
             lines.extend(["", "related keys:", *(f"  {key}" for key in facet.related_keys)])
         if facet.next_actions:
             lines.extend(["", "next:", *(f"  {action}" for action in facet.next_actions)])
+        lines.extend(_render_related_topics(topic, "/help config"))
         return "\n".join(lines)
 
     normalized = query.strip().casefold()
@@ -163,7 +166,8 @@ def render_config_help(query: str | None = None, *, valid_keys: list[str]) -> st
     if not results:
         return (
             f"config help: no matches for {query!r}\n"
-            "hint: try a concept such as models or generation, or an exact key; "
+            f"topics: {', '.join(topic.topic_id for topic in catalog.topics)}\n"
+            "hint: use /help config <topic> or an exact key; "
             "use /config show for live state"
         )
     lines = [f"config help search: {query}", "matching keys:"]
@@ -173,6 +177,24 @@ def render_config_help(query: str | None = None, *, valid_keys: list[str]) -> st
         lines.append(f"  {key}{suffix} (matched by {reason})")
     lines.extend(["", "inspect: /config show <filter>", "set: /config set <key> <value>"])
     return "\n".join(lines)
+
+
+def render_config_navigation(query: str, topic: HelpTopic | None, *, show_flat: bool, show_sources: bool) -> str:
+    """Navigate a keyless concept, or explain a failed config filter."""
+    if topic is not None and topic.see_also:
+        suffix = " --sources" if show_sources else " --flat" if show_flat else ""
+        return "\n".join([f"config show: {topic.topic_id}", topic.summary, "", "next:",
+                          *(f"  /config show {related}{suffix}" for related in topic.see_also),
+                          f"  /help config {topic.topic_id}"])
+    return (
+        f"config show: no matching keys for {query!r}\n"
+        "hint: use /help config to search configuration concepts, or "
+        "/config show --flat for all current keys"
+    )
+
+
+def _render_related_topics(topic: HelpTopic, command: str) -> list[str]:
+    return ["", "see also:", *(f"  {command} {related}" for related in topic.see_also)] if topic.see_also else []
 
 
 def render_plain_help(query: str) -> str | None:
@@ -189,4 +211,5 @@ def render_plain_help(query: str) -> str | None:
         lines.extend(["", f"configuration: /help config {topic.topic_id}"])
     if facet.next_actions:
         lines.extend(["", "next:", *(f"  {action}" for action in facet.next_actions)])
+    lines.extend(_render_related_topics(topic, "/help"))
     return "\n".join(lines)

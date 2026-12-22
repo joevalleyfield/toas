@@ -985,6 +985,36 @@ def test_help_handler_resolves_topics_and_multiword_queries():
     assert "shell.allowed" in out_config_shell[0]["content"]
 
 
+def test_limits_help_and_config_navigation():
+    import toas.step as step_mod
+
+    context = _ctx()
+    overview = handle_config_help_commands("config", ["show"], step_mod=step_mod, context=context)[0]
+    assert "/config show models|generation|extraction|runtime|execution|spill" in overview["content"]
+    assert "/config show limits" in overview["content"]
+    for topic in ("limits", "bounds"):
+        for prefix in ([], ["config"]):
+            result = handle_config_help_commands("help", [*prefix, topic], step_mod=step_mod, context=context)[0]
+            command = "/help config" if prefix else "/help"
+            for related in ("generation", "execution", "spill"):
+                assert f"{command} {related}" in result["content"]
+        for flags in ([], ["--flat"], ["--sources"]):
+            result = handle_config_help_commands("config", ["show", topic, *flags], step_mod=step_mod, context=context)[0]
+            assert "config show: limits" in result["content"]
+            for related in ("generation", "execution", "spill"):
+                assert " ".join(["/config show", related, *flags]) in result["content"]
+            assert "spill.threshold_lines =" not in result["content"]
+            assert "config_update" not in result
+    for topic in ("generation", "execution", "spill"):
+        for prefix in ([], ["config"]):
+            result = handle_config_help_commands("help", [*prefix, topic], step_mod=step_mod, context=context)[0]
+            for related in {"limits", "generation", "execution", "spill"} - {topic}:
+                assert " ".join(["/help", *prefix, related]) in result["content"]
+    for topic in ("spill", "thresholds"):
+        result = handle_config_help_commands("config", ["show", topic], step_mod=step_mod, context=context)[0]
+        assert "spill.threshold_lines =" in result["content"]
+
+
 def test_config_help_handler_config_paths(tmp_path):
     import toas.step as step_mod
 

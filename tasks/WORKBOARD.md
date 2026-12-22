@@ -144,7 +144,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
-- **[T261222-crosslink-help-and-config-discovery-around-limits-bounds-and-spill]** Crosslink help and config discovery around limits, bounds, and spill
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -211,9 +210,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261222-offline-replay-paused-results]** Preserve paused execution results when reconstructing offline sessions
 - **[T261222-lossless-shell-candidate-projection]** Preserve shell candidate parameters when materializing
+- **[T261222-crosslink-help-and-config-discovery-around-limits-bounds-and-spill]** Crosslink help and config discovery around limits, bounds, and spill
 - **[T261222-bound-source-reference-recovery]** Keep retry within the selected assistant plan
 - **[T261221-vim-python-toolset-and-inert-block-parity]** Vim parity for Python toolset and adaptive inert block_id fences
-- **[T261221-tool-plan-normalization-and-graph-debt]** Extract tool-plan normalization and reduce graph.py design debt
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

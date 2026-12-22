@@ -53,7 +53,17 @@ topics:
         summary: "Endpoints can be configured with base_url, default_model, models, provider, api_key_source, api_key_ref, and notes using `/config endpoint set NAME.FIELD VALUE`. For environment-variable authentication, api_key_source is env and api_key_ref is the variable name (default: TOAS_LLM_API_KEY). First setup: add an endpoint, run /models refresh NAME, then use a displayed /model select NAME MODEL command. Selection creates its target automatically; a default model is optional. `live` reads the endpoint without writing; `known` reads local catalog state; `refresh` probes and writes the catalog; target creation is local and non-probing."
         related_keys: [llm.target, llm.model, llm.endpoints, llm.targets, llm.base_url, llm.api_key_source, llm.api_key_ref, llm.provider, llm.reasoning_roundtrip, backend.mode]
         next_actions: ["/config show models", "/config show models --flat", "/config show models --sources", "/config endpoint list", "/config endpoint add NAME BASE_URL", "/config endpoint set NAME.api_key_ref ENV_VAR_NAME", "/config values llm.reasoning_roundtrip", "/models live [ENDPOINT] [--details|--raw]", "/models known [ENDPOINT] [--details]", "/models refresh [ENDPOINT] [--details|--raw]", "/model select ENDPOINT MODEL", "/config target list", "/model targets", "/model select TARGET"]
+  - id: limits
+    aliases: [limit, bounds, output-limits, token-limits, timeout-limits]
+    summary: "Choose the kind of limit you want to inspect: generated token budgets, assistant shell timeouts, or tool output thresholds and safety brakes (spill)."
+    see_also: [generation, execution, spill]
+    facets:
+      plain:
+        next_actions: [/config show limits]
+      config:
+        next_actions: [/config show limits]
   - id: generation
+    see_also: [limits, execution, spill]
     aliases: [generate, thinking, tokens, retries]
     summary: "Generation settings control thinking, output budgets, retries, and request transport."
     facets:
@@ -193,6 +203,7 @@ topics:
           - "/config set runtime.thinking_stream_mode enabled"
           - "/config set runtime.prompt_progress_mode enabled"
   - id: execution
+    see_also: [limits, generation, spill]
     aliases: [execute, run, action, actions, subprocess, shell, grants]
     summary: "Execution governs assistant shell command bounds, allowed commands, and tool write mutations."
     facets:
@@ -219,7 +230,8 @@ topics:
           - "/config show execution --sources"
           - "/shell list"
   - id: spill
-    aliases: [spillage, bounded, brake, safety-brake]
+    see_also: [limits, generation, execution]
+    aliases: [spillage, bounded, brake, safety-brake, thresholds]
     summary: "Spill policy governs inline output thresholds, bounded profiles, preview truncation, and safety brakes."
     facets:
       plain:

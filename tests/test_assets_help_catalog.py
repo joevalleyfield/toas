@@ -89,6 +89,7 @@ def test_config_help_renders_overview_curated_and_search_results():
     assert "matched by description" in description
     no_match = render_config_help("unknown", valid_keys=["llm.model"])
     assert "no matches" in no_match
+    assert all(topic.topic_id in no_match for topic in load_config_help_catalog().topics)
 
 
 def test_config_help_precedence_topic_exposes_winning_source_guidance():

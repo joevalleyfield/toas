@@ -137,7 +137,7 @@ INERT_REGION_END = "[[/inert]]"
 def render_session_help() -> str:
     lines: list[str] = [
         "help (compact):",
-        "topics: /help full | /help commands | /help tools | /help cli | /help approvals | /help config | /help history | /help capabilities | /help <topic>",
+        "topics: /help full | /help commands | /help tools | /help cli | /help approvals | /help config | /help history | /help capabilities | /help limits | /help <topic>",
         "common quick actions:",
         "  /run [oN|oN..]         run all, or an operation from the first plan",
         "  /stage [oN|oN..]       defer a source reference for a later /run",

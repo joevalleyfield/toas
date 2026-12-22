@@ -80,7 +80,8 @@ overview: |-
   next:
     /config show --flat
     /config show --sources
-    /config show models|generation|extraction|runtime|execution
+    /config show models|generation|extraction|runtime|execution|spill
+    /config show limits
     /config endpoint list
     /config target list
 target_overview: |-

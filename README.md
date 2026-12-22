@@ -196,8 +196,9 @@ for notification hooks and expired or edited pauses.
 
 `/config set <key> <value>` applies to the current session; add
 `--scope workspace` to persist to `.toas/config.toml` (or `toas.toml` when
-present). Inspect effective values and winning layers with
-`/config show <key> --sources`:
+present). Discover token budgets, shell timeouts, and tool output thresholds
+with `/help limits` or `/config show limits`. Inspect effective values and
+winning layers with `/config show <key> --sources`:
 
 ```toml
 [llm]

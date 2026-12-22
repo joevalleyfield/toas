@@ -12,6 +12,7 @@ from typing import Any
 from .. import config_parsing
 from ..assets.help_catalog import (
     load_config_help_catalog,
+    render_config_navigation,
     resolve_config_help_keys,
     resolve_config_help_topic,
 )
@@ -453,13 +454,9 @@ def _config_show_result(args: list[str], *, step_mod, context: OperatorCommandCo
         context.working, context.config, context.events,
     )
     keys = _config_key_matches(list(flat), filter_text)
-    if filter_text is not None and not keys:
-        return (
-            f"config show: no matching keys for {filter_text!r}\n"
-            "hint: use /help config to search configuration concepts, or "
-            "/config show for all current keys"
-        )
     model_topic = resolve_config_help_topic(load_config_help_catalog(), filter_text) if filter_text else None
+    if filter_text is not None and not keys:
+        return render_config_navigation(filter_text, model_topic, show_flat=show_flat, show_sources=show_sources)
     if filter_text and model_topic is not None and model_topic.topic_id == "models" and not show_sources and not show_flat:
         return _config_models_overview(step_mod=step_mod, context=context)
     if filter_text and (filter_text == "shell" or (model_topic is not None and model_topic.topic_id == "execution")) and not show_sources and not show_flat:

@@ -28,13 +28,13 @@ Additionally, the curated `/config show` overview (`src/toas/assets/presentation
 
 ## In Scope
 
-- [ ] Add a `see_also` (crosslinking) mechanism to `HelpTopic` / `HelpFacet` in `src/toas/assets/help_catalog.py` and render it in both plain and config help outputs so related topics link to each other both up (to hub/overview topics) and down (to focused topics).
-- [ ] Add a lightweight `limits` hub topic (or agreed equivalent) in `src/toas/assets/help/config.yaml` that bridges the three limit buckets without dumping every key into one flat `/config show` list: token budgets (`generation`), command timeouts (`execution`/`shell`), and output thresholds/safety brakes (`spill`).
-- [ ] Decide alias placement for `bounds` (and related terms like `thresholds`/`ceiling`) so `/help bounds`, `/help config bounds`, and `/config show bounds` land somewhere useful.
-- [ ] Crosslink `generation`, `execution`, and `spill` to each other (and back up to `limits`) via `see_also`.
-- [ ] Surface `spill` in the curated `/config show` overview `next:` list (`src/toas/assets/presentation/config.yaml`).
-- [ ] Replace the hardcoded `models or generation` miss hint in `render_config_help` with topic discovery grounded in the loaded catalog.
-- [ ] Add/update tests covering `/help`, `/help config`, and `/config show` for `limits`, `bounds`, and `spill` crosslinking, and inspect rendered CLI output end-to-end.
+- [x] Add a `see_also` (crosslinking) mechanism to `HelpTopic` / `HelpFacet` in `src/toas/assets/help_catalog.py` and render it in both plain and config help outputs so related topics link to each other both up (to hub/overview topics) and down (to focused topics).
+- [x] Add a lightweight `limits` hub topic (or agreed equivalent) in `src/toas/assets/help/config.yaml` that bridges the three limit buckets without dumping every key into one flat `/config show` list: token budgets (`generation`), command timeouts (`execution`/`shell`), and output thresholds/safety brakes (`spill`).
+- [x] Decide alias placement for `bounds` (and related terms like `thresholds`/`ceiling`) so `/help bounds`, `/help config bounds`, and `/config show bounds` land somewhere useful.
+- [x] Crosslink `generation`, `execution`, and `spill` to each other (and back up to `limits`) via `see_also`.
+- [x] Surface `spill` in the curated `/config show` overview `next:` list (`src/toas/assets/presentation/config.yaml`).
+- [x] Replace the hardcoded `models or generation` miss hint in `render_config_help` with topic discovery grounded in the loaded catalog.
+- [x] Add/update tests covering `/help`, `/help config`, and `/config show` for `limits`, `bounds`, and `spill` crosslinking, and inspect rendered CLI output end-to-end.
 
 ## Out of Scope
 
@@ -49,3 +49,36 @@ Additionally, the curated `/config show` overview (`src/toas/assets/presentation
 3. The curated `/config show` overview includes `spill` in its `next:` navigation.
 4. No-match hints in `render_config_help` do not hardcode only `models or generation`.
 5. Relevant tests pass and rendered outputs are inspected from an operator perspective.
+
+
+## Resolution (2026-12-22)
+
+Decided (cycle): `limits` is the navigation hub and `bounds` is an alias;
+`thresholds` aliases `spill`, while `ceiling` remains a descriptive key
+search in config help to preserve discovery of the precise brake settings.
+Topic-level `see_also` links connect the hub and all three focused topics
+bidirectionally in both help presentations. The keyless hub's config display
+uses the same links for focused live-state navigation and propagates `--flat`
+and `--sources`. Bare help and the curated config overview expose the hub.
+
+Verified via fresh offline CLI steps in a scratch workspace: `/help limits`,
+`/help bounds`, `/help config bounds`, `/help config spill`, `/config show`,
+`/config show limits`, and `/config show bounds --sources` all rendered the
+expected links. Following `/config show spill --sources` displayed effective
+spill thresholds and their winning sources; the config help miss listed
+catalog topic IDs. Scratch session and journal remained empty for the
+injected read-only control commands. A separate authored control turn with
+`/help limits` and `/config show bounds` produced two inert result views and
+exactly one control message, two command requests and two successful command
+results in durable history, with no model call or config update. No
+configuration semantics changed.
+
+Full `./scripts/check.sh` passed: 5,616 tests, 9 skipped, 100% statement
+coverage, 17 acceptance tests, timing, Ruff, mypy, workboard, and design
+metrics.
+
+## Release Note
+
+Discover token budgets, shell timeouts, and tool output bounds via `/help limits`
+and `/config show limits` (also `bounds`). Related help topics crosslink and
+focused live configuration views are accessible directly from the navigation.
