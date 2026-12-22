@@ -148,6 +148,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
 - **[T261221-mixed-user-reference-turn-recovery]** Mixed user/reference turn failure recovery
+- **[T261221-multi-plan-command-decision-handoff]** Multi-plan assistant grant-denial command-decision handoff
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
