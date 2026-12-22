@@ -8,8 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import yaml
-
 from ..config import (
     OperatorConfig,
     _nested_override,
@@ -18,7 +16,7 @@ from ..config import (
 )
 from ..config_overrides import delete_config_override, merge_config_updates
 from ..config_parsing import config_set_value, endpoint_config_field
-from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
+from ..graph_message_edges import POLICY_OVERLAY_RE
 from ..prompts import PromptRenderOptions
 from ..tools_cluster.registry import active_shell_sections_policy
 from ..tools_cluster.rendering import active_spill_policy, active_tool_visibility
@@ -28,18 +26,19 @@ from .delegated_skill_worker import delegation_runtime_context
 from .environment_policy import active_provenance_env
 from .executable_grants import ExecutionSessionContext
 from .frontier_resolution import (
-    extract_plan_source,
     extract_staged_plan,
-    render_plan_as_yaml_preview,
     render_plan_recovery,
     render_promoted_staged_plan,
 )
 from .intent_arbitration_edges import select_user_intent_candidates
-from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
 from .operator_command_registry import get_default_operator_command_registry
 from .operator_config_endpoint_ops import endpoint_declaration_update
-from .plan_recovery_projection import RecoveryRenderOptions, resolve_recovery_plan_parts
+from .plan_recovery_projection import (
+    RecoveryRenderOptions,
+    render_mixed_turn_retry_content,
+    resolve_recovery_plan_parts,
+)
 from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import ReconciliationDiagnostics, ReconciliationHandoff
@@ -52,7 +51,6 @@ from .step_result_runtime import (
     mark_or_select_plan_failure,
     should_stop_following_candidates,
 )
-from .tool_plan_normalization import normalize_tool_plan
 from .xml_tool_call_lanes import diagnose_xml_fence_near_miss
 
 logger = logging.getLogger(__name__)
@@ -1253,33 +1251,25 @@ def _build_assistant_auto_staged_plan(*, step_mod, plan, config) -> dict:
     }
 
 
-def _mixed_turn_retry_content(*, content: str, candidate: dict, failed_index: int) -> str:
-    position = candidate["position"]
-    position = position if position is not None else 0
-    fence = next(
-        (fence for fence in scan_markdown_fences(content) if fence.opening_offset <= position < fence.closing_offset),
-        None,
-    )
-    start = fence.opening_offset if fence is not None else content.rfind("\n", 0, position) + 1
-    for overlay in POLICY_OVERLAY_RE.finditer(content):
-        if overlay.start() < start < overlay.end():
-            return POLICY_OVERLAY_START + "\n" + content[start:].strip()
-    if candidate["kind"] != "plan" or failed_index == 0:
-        return content[start:].strip()
-
-    plan = candidate["value"]
-    source = extract_plan_source(content, plan=plan, source_position=position)
-    authored = "".join(source.operation_sources[failed_index:]).strip() if source is not None else ""
-    try:
-        authored_plan = normalize_tool_plan(yaml.safe_load(authored))[0]
-    except yaml.YAMLError:
-        authored_plan = None
-    remaining_plan = (
-        f"```yaml\n{authored}\n```" if authored_plan == plan[failed_index:]
-        else render_plan_as_yaml_preview(plan[failed_index:], projection_shape="yaml")
-    )
-    suffix = content[fence.closing_line_end:].strip() if fence is not None else ""
-    return "\n\n".join(part for part in (remaining_plan, suffix) if part)
+def _mixed_turn_retry_node(
+    *,
+    frontier: dict,
+    candidate: dict,
+    failed_index: int = 0,
+    recovery_content: str | None = None,
+) -> dict:
+    return {
+        "role": frontier["role"],
+        "content": render_mixed_turn_retry_content(
+            content=frontier["content"],
+            candidate=candidate,
+            failed_index=failed_index,
+            recovery_content=recovery_content,
+        ),
+        "metadata": {"transient_projection": "mixed_turn_retry"},
+        "provenance": {"source": "adopted", "mixed_turn_retry": True},
+        "recovery_transition": "frontier",
+    }
 
 
 def _handle_user_or_control_frontier(
@@ -1318,7 +1308,15 @@ def _handle_user_or_control_frontier(
                 record_execution=bool(retry),
             )
         emitted = consequences[consequence_start:]
-        if any(node.get("recovery_transition") == "frontier" for node in emitted):
+        recovery_idx = next(
+            (index for index, node in enumerate(emitted) if node.get("recovery_transition") == "frontier"),
+            None,
+        )
+        if recovery_idx is not None:
+            if recover_on_failure:
+                consequences[consequence_start + recovery_idx] = _mixed_turn_retry_node(
+                    frontier=frontier, candidate=candidate, recovery_content=emitted[recovery_idx]["content"],
+                )
             break
         failed_index = next(
             (
@@ -1329,15 +1327,9 @@ def _handle_user_or_control_frontier(
             None,
         )
         if recover_on_failure and failed_index is not None:
-            consequences.append({
-                "role": frontier["role"],
-                "content": _mixed_turn_retry_content(
-                    content=frontier["content"], candidate=candidate, failed_index=failed_index,
-                ),
-                "metadata": {"transient_projection": "mixed_turn_retry"},
-                "provenance": {"source": "adopted", "mixed_turn_retry": True},
-                "recovery_transition": "frontier",
-            })
+            consequences.append(
+                _mixed_turn_retry_node(frontier=frontier, candidate=candidate, failed_index=failed_index)
+            )
             break
         for node in emitted:
             if isinstance(node, dict):

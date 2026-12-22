@@ -63,3 +63,15 @@ Probed at baseline `5ab828e4`:
    the emitted retry turn), end-to-end CLI output is inspected, and full
    `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh`
    passes.
+
+## Release Note
+
+Mixed `## TOAS:USER` and `## TOAS:CONTROL` turns containing `/run` now preserve unattempted trailing turn operations, enclosing `<!-- TOAS:POLICY -->` framing, and `mixed_turn_retry` semantics when `/run` fails, so adopting and stepping the edited retry runs the fixed operation, any remaining `/run` tail, and the trailing turn operations in source order without re-running the completed prefix.
+
+## Completion Evidence
+
+- Extracted unified `render_mixed_turn_retry_content` (with `_mixed_plan_remainder_body`) in `src/toas/runtime/plan_recovery_projection.py` and `_mixed_turn_retry_node` in `src/toas/runtime/step_runtime.py`:
+  - When `_handle_user_or_control_frontier` encounters a `recovery_transition == "frontier"` node from `/run` inside a mixed turn (`recover_on_failure` is `True`), it wraps the rendered retry/remainder/note content with the unattempted trailing suffix after `/run`, preserves any enclosing `<!-- TOAS:POLICY -->` ... `<!-- /TOAS:POLICY -->` overlay, and emits a `mixed_turn_retry` node (`metadata: {"transient_projection": "mixed_turn_retry"}`, `provenance: {"source": "adopted", "mixed_turn_retry": True}`, `recovery_transition: "frontier"`) under `frontier["role"]`.
+  - Standalone `/run` turns (`recover_on_failure` is `False`) preserve their existing non-transient adopted recovery node and persistence behavior.
+  - Unmaterializable-timeout inert previews (`retry_note is not None`) keep the trailing turn operations outside the closed `text toas-output potency=inert` fence.
+- Verified with focused tests in `tests/test_runtime_step_runtime.py` and `tests/test_cli.py`, real `toas step` CLI runs inspecting stdout and `.toas/events.jsonl` across user, control, policy-overlay, cascading failure, and `retry_note` scenarios, `scripts/check_metrics.py --update-ratchet`, and full `./scripts/check.sh`.

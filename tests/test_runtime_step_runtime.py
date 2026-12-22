@@ -3845,6 +3845,118 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
     assert stopped is True
 
 
+def test_mixed_user_and_control_run_failure_preserves_trailing_ops_and_overlays(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "ok1.txt").write_text("one\n", encoding="utf-8")
+    (tmp_path / "ok2.txt").write_text("two\n", encoding="utf-8")
+    assistant = (
+        "```yaml\n"
+        "- tool_name: echo # prefix-ref\n"
+        "  args:\n"
+        "    text: ref-ok\n"
+        "- tool_name: read_file # first-fail\n"
+        "  args:\n"
+        "    path: miss1.txt\n"
+        "- tool_name: read_file # second-fail\n"
+        "  args:\n"
+        "    path: miss2.txt\n"
+        "```\n"
+    )
+    user_turn = (
+        "<!-- TOAS:POLICY -->\n"
+        "/shell add ruby\n"
+        "/run p1\n"
+        "<!-- /TOAS:POLICY -->\n"
+        "/shell remove ruby\n"
+        "$ echo trailing-shell\n"
+    )
+    log = [
+        {"role": "user", "content": "propose", "id": "u0"},
+        {"role": "assistant", "content": assistant, "id": "a1"},
+    ]
+    base_transcript = "## TOAS:USER\n\npropose\n\n## TOAS:ASSISTANT\n\n" + assistant + "\n"
+    new_nodes, consequences = run_step(
+        transcript=base_transcript + f"## TOAS:USER\n\n{user_turn}\n",
+        log=log,
+    )
+    assert new_nodes[0]["metadata"]["execution_requires_evidence"] is True
+    retry_node = consequences[-1]
+    assert retry_node["role"] == "user"
+    assert retry_node["metadata"] == {"transient_projection": "mixed_turn_retry"}
+    assert retry_node["provenance"] == {"source": "adopted", "mixed_turn_retry": True}
+    assert retry_node["recovery_transition"] == "frontier"
+    retry_content = retry_node["content"]
+    assert retry_content.startswith("<!-- TOAS:POLICY -->\nRetry failed operation (edit directly, then step):")
+    assert "/shell add ruby" not in retry_content
+    assert "text: ref-ok" not in retry_content
+    assert "path: miss1.txt" in retry_content
+    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o3.." in retry_content
+    assert "<!-- /TOAS:POLICY -->\n/shell remove ruby\n$ echo trailing-shell" in retry_content
+
+    # Edit first failed operation and step; second operation in /run fails and still preserves trailing ops.
+    fixed_step1 = retry_content.replace("miss1.txt", "ok1.txt")
+    step2_log = [*log, {"role": "user", "content": user_turn, "id": "u1", "metadata": {"execution_requires_evidence": True}}]
+    _, step2_out = run_step(
+        transcript=base_transcript + f"## TOAS:USER\n\n{user_turn}\n\n## TOAS:USER\n\n{fixed_step1}\n",
+        log=step2_log,
+    )
+    retry_node_2 = step2_out[-1]
+    assert retry_node_2["metadata"] == {"transient_projection": "mixed_turn_retry"}
+    assert "path: miss2.txt" in retry_node_2["content"]
+    assert "ok1.txt" not in retry_node_2["content"]
+    assert "<!-- /TOAS:POLICY -->\n/shell remove ruby\n$ echo trailing-shell" in retry_node_2["content"]
+
+    # Control turn preserves control role and trailing ops.
+    ctrl_turn = "/config set spill.threshold_lines 90\n/run p1.o2..\n/config show spill.threshold_lines --flat\n"
+    _, ctrl_out = run_step(
+        transcript=base_transcript + f"## TOAS:CONTROL\n\n{ctrl_turn}\n",
+        log=log,
+    )
+    ctrl_retry = ctrl_out[-1]
+    assert ctrl_retry["role"] == "control"
+    assert ctrl_retry["metadata"] == {"transient_projection": "mixed_turn_retry"}
+    assert "/config set spill.threshold_lines 90" not in ctrl_retry["content"]
+    assert "/run p1.o3.." in ctrl_retry["content"]
+    assert ctrl_retry["content"].endswith("/config show spill.threshold_lines --flat")
+
+    # Standalone /run keeps its non-transient adopted recovery node.
+    _, standalone_out = run_step(
+        transcript=base_transcript + "## TOAS:USER\n\n/run p1.o2..\n",
+        log=log,
+    )
+    standalone_retry = standalone_out[-1]
+    assert standalone_retry["role"] == "user"
+    assert "metadata" not in standalone_retry
+    assert standalone_retry["provenance"]["source"] == "adopted"
+    assert "mixed_turn_retry" not in standalone_retry["provenance"]
+    assert "source_reference" in standalone_retry["provenance"]
+
+
+def test_mixed_run_unmaterializable_timeout_keeps_trailing_ops_outside_inert_fence(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assistant = (
+        "```json exec\n"
+        '[{"tool_name": "find", "args": {"path": "missing_dir"}}, {"tool_name": "echo", "args": {"text": "tail"}}]\n'
+        "```\n"
+    )
+    user_turn = "/shell add ruby\n/run p1\n/shell remove ruby\n$ echo after-inert\n"
+    log = [
+        {"role": "user", "content": "propose", "id": "u0"},
+        {"role": "assistant", "content": assistant, "id": "a1"},
+    ]
+    _, out = run_step(
+        transcript=f"## TOAS:USER\n\npropose\n\n## TOAS:ASSISTANT\n\n{assistant}\n\n## TOAS:USER\n\n{user_turn}\n",
+        log=log,
+    )
+    retry = out[-1]
+    assert retry["metadata"] == {"transient_projection": "mixed_turn_retry"}
+    content = retry["content"]
+    assert "Timeout could not be safely materialized:" in content
+    assert "````text toas-output potency=inert" in content
+    assert content.rstrip().endswith("````\n\n/shell remove ruby\n$ echo after-inert")
+
+
+
 
 
 

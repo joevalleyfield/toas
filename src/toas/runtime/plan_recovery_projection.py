@@ -5,6 +5,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+import yaml
+
 from .executable_fence_lanes import parse_fence_plan
 from .fence_activation import FenceActivation, classify_fence_activation
 from .markdown_fence import (
@@ -304,3 +306,65 @@ def resolve_recovery_plan_parts(
             retry_text=retry_content or failed_source,
         ) if remainder else None,
     )
+
+
+def _mixed_plan_remainder_body(
+    *,
+    content: str,
+    candidate: dict[str, Any],
+    failed_index: int,
+    suffix: str,
+) -> str:
+    from .frontier_resolution import extract_plan_source, render_plan_as_yaml_preview
+    from .tool_plan_normalization import normalize_tool_plan
+
+    plan = candidate["value"]
+    source = extract_plan_source(content, plan=plan, source_position=candidate["position"])
+    authored = "".join(source.operation_sources[failed_index:]).strip() if source is not None else ""
+    try:
+        authored_plan = normalize_tool_plan(yaml.safe_load(authored))[0]
+    except yaml.YAMLError:
+        authored_plan = None
+    remaining_plan = (
+        f"```yaml\n{authored}\n```"
+        if authored_plan == plan[failed_index:]
+        else render_plan_as_yaml_preview(plan[failed_index:], projection_shape="yaml")
+    )
+    return "\n\n".join(part for part in (remaining_plan, suffix) if part)
+
+
+def render_mixed_turn_retry_content(
+    *,
+    content: str,
+    candidate: dict[str, Any],
+    failed_index: int,
+    recovery_content: str | None = None,
+) -> str:
+    """Build the retry body for a failed mixed-turn candidate, preserving overlays and trailing ops."""
+    from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
+
+    position = candidate["position"]
+    pos = position if position is not None else 0
+    fence = next(
+        (item for item in scan_markdown_fences(content) if item.opening_offset <= pos < item.closing_offset),
+        None,
+    )
+    start = fence.opening_offset if fence is not None else content.rfind("\n", 0, pos) + 1
+    in_overlay = any(overlay.start() < start < overlay.end() for overlay in POLICY_OVERLAY_RE.finditer(content))
+    if fence is not None:
+        suffix = content[fence.closing_line_end :].strip()
+    elif recovery_content is not None and position is not None:
+        line_end = content.find("\n", pos)
+        suffix = content[line_end + 1 :].strip() if line_end != -1 else ""
+    else:
+        suffix = ""
+
+    if recovery_content is not None:
+        body = "\n\n".join(part for part in (recovery_content.strip(), suffix) if part)
+    elif in_overlay or candidate["kind"] != "plan" or failed_index == 0:
+        body = content[start:].strip()
+    else:
+        body = _mixed_plan_remainder_body(
+            content=content, candidate=candidate, failed_index=failed_index, suffix=suffix,
+        )
+    return f"{POLICY_OVERLAY_START}\n{body}" if in_overlay else body

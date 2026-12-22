@@ -4993,6 +4993,125 @@ def test_mixed_step_retains_unsupported_fence_as_failed_source(monkeypatch, tmp_
     assert [event["payload"]["action"] for event in events if event.get("kind") == "policy_override"] == ["add"]
 
 
+def test_mixed_user_and_control_run_recovery_resumes_end_to_end(monkeypatch, tmp_path, capsys, fake_shell_subprocess):
+    from toas.graph import (
+        active_shell_scope_grants,
+        project_transcript,
+        read_log,
+        write_message_events,
+    )
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "found.txt").write_text("ok-content\n", encoding="utf-8")
+    session = Path(".toas/session.md")
+    events_path = Path(".toas/events.jsonl")
+    assistant = (
+        "```yaml\n"
+        "- tool_name: echo\n"
+        "  args:\n"
+        "    text: ref-prefix\n"
+        "- tool_name: read_file\n"
+        "  args:\n"
+        "    path: missing.txt\n"
+        "- tool_name: echo\n"
+        "  args:\n"
+        "    text: ref-tail\n"
+        "```\n"
+    )
+    write_message_events(
+        str(events_path),
+        [{"role": "user", "content": "propose"}, {"role": "assistant", "content": assistant}],
+    )
+    base = project_transcript(read_log(str(events_path)))
+    mixed_user = (
+        f"{base}\n\n## TOAS:USER\n\n"
+        "/shell add ruby\n"
+        "/run p1\n"
+        "/shell remove ruby\n"
+        "```yaml\n- operation: echo\n  arguments: {text: user-tail}\n```\n"
+        "$ echo shell-after\n"
+    )
+    session.write_text(mixed_user, encoding="utf-8")
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    assert "[OK] echo: ref-prefix" in rendered
+    assert "[ERROR] read_file:" in rendered
+    assert "echo: ref-tail" not in rendered
+    assert "echo: user-tail" not in rendered
+    assert "[OK] exec: exit=0" not in rendered
+
+    events = read_log(str(events_path))
+    assert "ruby" in active_shell_scope_grants(events)["session"]["added"]
+    staged = [ev for ev in events if ev.get("kind") == "staged_recovery"]
+    assert len(staged) == 1
+    assert staged[0]["payload"]["role"] == "user"
+    rebuilt = project_transcript(events)
+    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o3.." in rebuilt
+    assert "/shell remove ruby" in rebuilt
+    assert "text: user-tail" in rebuilt
+    assert "$ echo shell-after" in rebuilt
+
+    retry_start = rendered.rindex("## TOAS:USER\n\nRetry failed operation")
+    fixed_retry = rendered[retry_start:].replace("missing.txt", "found.txt")
+    session.write_text(f"{mixed_user}\n{fixed_retry}", encoding="utf-8")
+    cli.run_step()
+    resumed = capsys.readouterr().out
+    assert "echo: ref-prefix" not in resumed
+    assert "[OK] read_file: found.txt" in resumed
+    assert "[OK] echo: ref-tail" in resumed
+    assert "[OK] echo: user-tail" in resumed
+    assert "shell-after" in resumed or "[OK] exec: exit=0" in resumed
+    events = read_log(str(events_path))
+    assert "ruby" in active_shell_scope_grants(events)["session"]["removed"]
+    assert sum(
+        ev.get("kind") == "command_request" and ev.get("payload", {}).get("command") == "shell"
+        and ev["payload"].get("args") == ["add", "ruby"]
+        for ev in events
+    ) == 1
+
+    # Also verify mixed ## TOAS:CONTROL turn with /workspace + /run + /config end-to-end.
+    ctrl_dir = tmp_path / "ctrl_proj"
+    ctrl_dir.mkdir()
+    (ctrl_dir / "found.txt").write_text("ctrl-ok\n", encoding="utf-8")
+    events_ctrl = tmp_path / "ctrl" / ".toas" / "events.jsonl"
+    session_ctrl = tmp_path / "ctrl" / ".toas" / "session.md"
+    events_ctrl.parent.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path / "ctrl")
+    write_message_events(
+        str(events_ctrl),
+        [{"role": "user", "content": "propose"}, {"role": "assistant", "content": assistant}],
+    )
+    ctrl_base = project_transcript(read_log(str(events_ctrl)))
+    ctrl_source = (
+        f"{ctrl_base}\n\n## TOAS:CONTROL\n\n"
+        f"/workspace add {ctrl_dir}\n"
+        "/run p1.o2..\n"
+        "/config set spill.threshold_lines 91\n"
+    )
+    session_ctrl.write_text(ctrl_source, encoding="utf-8")
+    cli.run_step()
+    ctrl_rendered = capsys.readouterr().out
+    assert "[ERROR] read_file:" in ctrl_rendered
+    assert "80 -> 91" not in ctrl_rendered
+    ctrl_events = read_log(str(events_ctrl))
+    ctrl_staged = [ev for ev in ctrl_events if ev.get("kind") == "staged_recovery"]
+    assert len(ctrl_staged) == 1
+    assert ctrl_staged[0]["payload"]["role"] == "control"
+    ctrl_retry_start = ctrl_rendered.rindex("## TOAS:CONTROL\n\nRetry failed operation")
+    ctrl_fixed = (
+        ctrl_rendered[ctrl_retry_start:]
+        .replace("missing.txt", str(ctrl_dir / "found.txt"))
+    )
+    session_ctrl.write_text(f"{ctrl_source}\n{ctrl_fixed}", encoding="utf-8")
+    cli.run_step()
+    ctrl_resumed = capsys.readouterr().out
+    assert "ctrl-ok" in ctrl_resumed
+    assert "[OK] echo: ref-tail" in ctrl_resumed
+    assert "spill.threshold_lines: 80 -> 91" in ctrl_resumed
+
+
+
 def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
     monkeypatch, tmp_path, capsys, fake_shell_subprocess,
 ):
