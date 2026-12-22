@@ -42,7 +42,8 @@ def resolve_same_route_reasoning_by_message_id(
     norm_url = settings.llm_base_url.strip().rstrip("/")
     norm_protocol = settings.llm_provider.strip().lower()
     norm_model = model_name(settings).strip()
-    if not norm_url or not norm_protocol or not norm_model:
+    # Only the chat-message transport of the OpenAI driver serializes reasoning_content.
+    if norm_protocol != "openai" or settings.llm_transport_mode != "chat_messages" or not norm_url or not norm_model:
         return {}
     assistant_ids = {
         msg["id"]

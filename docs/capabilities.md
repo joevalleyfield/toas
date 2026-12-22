@@ -514,12 +514,14 @@ LLM-input projection guardrails:
   - assistant `<think>...</think>` content is stripped
   - adjacent user turns are coalesced
 - `toas llm-input --envelope` mirrors live generation's packet/system shaping,
-  `session.model_turn_ids`, and `llm.reasoning_roundtrip = "same_route"`
-  (which carries structured `reasoning_content` onto eligible assistant turns
-  from a single completed ordinary answer call matching the resolved endpoint
-  URL, protocol, and requested model, while keeping authored/edited turns,
+  `session.model_turn_ids`, and `llm.reasoning_roundtrip = "same_route"`.
+  On OpenAI-compatible `chat_messages` transport, roundtrip carries structured
+  `reasoning_content` from a single completed ordinary answer call matching the
+  resolved endpoint URL, protocol, and requested model. Authored/edited turns,
   fallback output, absent reasoning, route mismatches, and missing or ambiguous
-  attribution stripped). The CLI inspects the current workspace. When calling
+  attribution are excluded. Gemini REST and `single_user_blob` omit structured
+  reasoning from both the envelope and request. Journal retention and `toas reasoning`
+  retrieval remain independent. The CLI inspects the current workspace. When calling
   the operator API with an explicit journal path, workspace configuration and
   active-channel transcript lookup follow that journal’s workspace.
 

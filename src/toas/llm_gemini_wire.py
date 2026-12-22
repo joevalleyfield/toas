@@ -201,15 +201,14 @@ def _collect_candidate_parts(
     on_stream_text: Callable[[GeminiResponseState, str], bool] | None,
 ) -> None:
     for part in candidate.get("content", {}).get("parts", []):
-        if "text" in part:
+        if "text" in part and part.get("thought") is not True:
             text = part["text"]
             if on_stream_text is not None:
                 if on_stream_text(state, text):
                     break
             else:
                 state.content_parts.append(text)
-        elif "thought" in part:
-            reasoning = part["thought"]
+        elif isinstance(reasoning := part.get("text", part.get("thought")), str):
             state.reasoning_parts.append(reasoning)
             if callbacks.on_reasoning_delta is not None:
                 callbacks.on_reasoning_delta(reasoning)

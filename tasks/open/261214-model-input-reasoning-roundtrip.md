@@ -132,6 +132,42 @@ direct transcript edit workflow supports operator-reviewed distillation cleanly,
 prevents `/compact` open-question stalls when constraint reasoning stayed in
 `reasoning_content`, and cuts cold successor prompt size by ~1,045–1,352 tokens.
 
+## Transport fidelity (verified 2026-12-21)
+
+Baseline `1231365e` exposed two fake-positive previews: the envelope included
+`reasoning_content` on matching Gemini REST and OpenAI `single_user_blob`
+routes while the actual transport discarded it. The configured opt-in now
+projects structured reasoning only for the OpenAI-compatible `chat_messages`
+transport, including when an operator switches routes or transport. Gemini
+REST and blob transport still retain and retrieve reasoning independently.
+`/config` help and capabilities document this boundary.
+
+A second failure shared the same obligation: Gemini REST returned a text part
+marked `thought: true`, but TOAS included that text in authored assistant output
+instead of the retained reasoning artifact. The shared JSON/SSE adapter now
+classifies boolean-marked thought text as reasoning, preserving the supported
+legacy string-valued thought shape and the existing reasoning-only fallback.
+The [Gemini Part schema](https://ai.google.dev/api/caching#Part) documents the
+boolean field. Previously journaled answers remain whatever the operator adopted.
+
+Fresh CLI probes at `/tmp/toas-reasoning-cycle/fixed/` exercised two ordinary
+turns each over OpenAI chat messages, OpenAI single-user blob, and Gemini REST
+JSON/SSE (plus legacy string thought JSON). The first emitted assistant answer
+excluded reasoning in every route, `toas reasoning` retrieved the recorded
+artifact, and only the OpenAI chat-message route included prior reasoning in
+`toas llm-input --envelope`, `toas step --preview-request-pretty`, and the actual
+wire request. Authored transcript bytes and prior journal prefixes were preserved.
+Focused tests reproduced three failures before the fixes and all 161 passed
+thereafter. Full check passed 5,595 tests, nine skips, 100% statement coverage,
+17 acceptance scenarios, timing, Ruff, mypy, workboard and design ratchets.
+
+**Decided (cycle).** The existing same-route opt-in is destination
+transport-aware. Cross-route transfer of plaintext requires a distinct explicit
+operator policy and an established receiving route; there is no automatic
+cross-route injection or fabricated Gemini signature. The existing deliberate
+operator-reviewed handoff provides a path for cross-route context distillation.
+Keep opaque-item support grounded in a concrete endpoint requirement.
+
 ## Remaining work
 
 Cross-route transfer remains open. Opaque items await an endpoint that requires

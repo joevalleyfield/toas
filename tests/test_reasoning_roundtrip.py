@@ -339,8 +339,9 @@ def test_reasoning_roundtrip_skips_incomplete_route_and_legacy_ids(tmp_path: Pat
     assert out == [{"role": "user", "content": "u"}, {"role": "assistant", "content": "a"}]
 
 
+@pytest.mark.parametrize(("provider", "transport"), [("openai", "chat_messages"), ("openai", "single_user_blob"), ("gemini-rest", "chat_messages")])
 def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
-    tmp_path: Path, monkeypatch, capsys,
+    tmp_path: Path, monkeypatch, capsys, provider: str, transport: str,
 ) -> None:
     import toas.llm as llm_module
 
@@ -369,6 +370,13 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
                     }
                 ],
             }
+            if provider == "gemini-rest":
+                payload = {
+                    "candidates": [{"content": {"parts": [
+                        {"text": f"Reasoning {idx}", "thought": True},
+                        {"text": f"Answer {idx}", "thought": False},
+                    ]}, "finishReason": "STOP"}],
+                }
             raw = json.dumps(payload).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -392,8 +400,9 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
             '[llm]\n'
             f'base_url = "http://127.0.0.1:{port}/v1"\n'
             'model = "qwen4-test"\n'
-            'provider = "openai"\n'
+            f'provider = "{provider}"\n'
             'reasoning_roundtrip = "same_route"\n'
+            f'[generation]\ntransport_mode = "{transport}"\n'
             '[runtime]\nstreaming_mode = "disabled"\n',
             encoding="utf-8",
         )
@@ -402,7 +411,10 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
         cli.run_step()
         first_stdout = capsys.readouterr().out
         assert len(seen_requests) == 1
-        assert seen_requests[0]["messages"] == [{"role": "user", "content": "First question"}]
+        assert "Answer 1" in first_stdout
+        assert "Reasoning 1" not in first_stdout
+        if provider == "openai" and transport == "chat_messages":
+            assert seen_requests[0]["messages"] == [{"role": "user", "content": "First question"}]
 
         session_path.write_text(
             session_path.read_text(encoding="utf-8") + "\n" + first_stdout + "\n## TOAS:USER\n\nSecond question\n",
@@ -410,16 +422,33 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
         )
         events_path = tmp_path / ".toas" / "events.jsonl"
         events_before = read_log(str(events_path))
-        assert any(e.get("kind") == "llm_call" for e in events_before)
+        assert any(e.get("payload", {}).get("response", {}).get("reasoning_content") == "Reasoning 1"
+                   for e in events_before if e.get("kind") == "llm_call")
+        journal_prefix = events_path.read_bytes()
+        authored_transcript = session_path.read_bytes()
         cli.run_step()
         capsys.readouterr()
 
         assert len(seen_requests) == 2
-        assert seen_requests[1]["messages"] == [
+        assert events_path.read_bytes().startswith(journal_prefix)
+        assert session_path.read_bytes() == authored_transcript
+        expected = [
             {"role": "user", "content": "First question"},
-            {"role": "assistant", "content": "Answer 1", "reasoning_content": "Reasoning 1"},
+            {"role": "assistant", "content": "Answer 1"},
             {"role": "user", "content": "Second question"},
         ]
+        if provider == "openai" and transport == "chat_messages":
+            expected[1]["reasoning_content"] = "Reasoning 1"
+            assert seen_requests[1]["messages"] == expected
+        elif provider == "gemini-rest":
+            assert seen_requests[1]["contents"] == [
+                {"role": "user", "parts": [{"text": "First question"}]},
+                {"role": "model", "parts": [{"text": "Answer 1"}]},
+                {"role": "user", "parts": [{"text": "Second question"}]},
+            ]
+        else:
+            assert "Reasoning 1" not in seen_requests[1]["messages"][0]["content"]
+            assert "Answer 1" in seen_requests[1]["messages"][0]["content"]
 
         # Envelope for the pre-second-step user turn agrees with the outgoing request messages
         user2_id = next(
@@ -428,7 +457,7 @@ def test_live_http_step_serializes_reasoning_content_and_matches_envelope(
             if e.get("role") == "user" and e.get("content") == "Second question"
         )
         envelope = llm_input_messages(events_path=events_path, head_id=user2_id, envelope=True).messages
-        assert envelope == seen_requests[1]["messages"]
+        assert envelope == expected
     finally:
         server.shutdown()
         server.server_close()

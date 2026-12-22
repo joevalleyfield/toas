@@ -1946,14 +1946,15 @@ def test_gemini_rest_non_streaming_success(monkeypatch):
     assert resp.model == "gemini-1.5-flash"
 
 
-def test_gemini_rest_streaming_success(monkeypatch):
+@pytest.mark.parametrize("thought_part", [{"thought": "Thinking deeply..."}, {"text": "Thinking deeply...", "thought": True}])
+def test_gemini_rest_streaming_success(monkeypatch, thought_part):
     from urllib import request
 
     from toas.llm import GeminiRESTDriver, Settings
     
     stream_chunks = [
         b"data: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"Hello \"}]}}]}\n",
-        b"data: {\"candidates\": [{\"content\": {\"parts\": [{\"thought\": \"Thinking deeply...\"}]}}]}\n",
+        f'data: {json.dumps({"candidates": [{"content": {"parts": [thought_part]}}]})}\n'.encode(),
         b"data: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"stream!\"}]}}]}\n",
         b"data: {\"usageMetadata\": {\"promptTokenCount\": 8, \"candidatesTokenCount\": 12, \"totalTokenCount\": 20}}\n"
     ]

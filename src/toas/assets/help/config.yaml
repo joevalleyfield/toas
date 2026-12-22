@@ -255,7 +255,7 @@ key_descriptions:
   llm.endpoints: "Defines named endpoint tables [llm.endpoints.<id>]. Set dotted endpoint fields directly; keyed JSON updates merge sparsely. Remove an inherited endpoint with /config endpoint remove <id> or __op__ = unset in its table."
   llm.targets: "Defines durable named endpoint/model/generation selections."
   llm.base_url: "Sets the provider-compatible base URL."
-  llm.reasoning_roundtrip: "Controls prior assistant reasoning roundtrip in ordinary model input: off (default, strips inline <think> and omits reasoning_content) or same_route (carries structured reasoning_content from a single completed ordinary answer call matching the resolved endpoint URL, protocol, and requested model)."
+  llm.reasoning_roundtrip: "Controls prior assistant reasoning roundtrip in ordinary model input: off (default, strips inline <think> and omits reasoning_content) or same_route (carries structured reasoning_content from a single completed ordinary answer call matching the resolved endpoint URL, protocol, and requested model, on OpenAI-compatible chat_messages transport only). Gemini REST and single_user_blob omit structured reasoning; retained reasoning is still available via toas reasoning."
   llm.wire: "Nested LLM wire-adaptation policies (effort_mappings and continuation KV-cache affinity)."
   llm.wire.effort_mappings: "Per-endpoint/per-model reasoning effort wire mappings. Edit toas.toml."
   llm.wire.continuation.strategy: "Controls provider-agnostic continuation ID derivation for KV-cache affinity: off (default), session (stable per session/root lineage), branch (stable per branch divergence), or literal:<id> (1-64 safe ASCII chars). Emitted only on endpoints mapped in llm.wire.continuation.carriers."
