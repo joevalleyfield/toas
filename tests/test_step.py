@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from toas.config import (
     EndpointCatalogEntry,
@@ -2784,6 +2785,30 @@ def test_operator_extract_selection_verbose_adopts_yaml_for_compactable_shell_pl
             "provenance": {"source": "adopted"},
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("shape", "plan"),
+    [
+        ("", [{"tool_name": "exec", "args": {"argv": ["pwd"], "cwd": "nested", "env": {"PROBE": "value"}, "timeout_s": 12}}]),
+        ("--shape shell ", [{"tool_name": "shell_script", "args": {"script": "echo second", "cwd": "nested"}}]),
+        ("--shape shell ", [{"tool_name": "exec", "args": {"argv": ["echo", "third"]}, "max_lines": 2, "continue_on_error": True}]),
+        ("--shape shell ", [{"tool_name": "exec", "args": {"argv": ["sh", "-c", 'printf "%s" "$1"', "placeholder", "positional"]}}]),
+    ],
+)
+def test_operator_extract_selection_preserves_parameterized_shell_plan(shape, plan):
+    transcript = (
+        "## TOAS:ASSISTANT\n```yaml\n"
+        f"{yaml.safe_dump(plan, sort_keys=False)}```\n\n## TOAS:USER\n"
+        f"/extract {shape}1\n"
+    )
+    _, out = step(transcript, [])
+    assert out[0]["role"] == "user"
+    content = out[0]["content"]
+    assert content.startswith("```yaml\n")
+    blocks = extract_yaml_blocks(content)
+    assert len(blocks) == 1
+    assert yaml.safe_load(blocks[0]) == plan
 
 
 def test_operator_extract_selection_adopts_multi_shell_tool_list_compactly():

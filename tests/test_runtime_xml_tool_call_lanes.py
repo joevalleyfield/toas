@@ -316,7 +316,8 @@ def test_xml_fence_repair_frontier_candidates_shapes_and_diagnostics():
     assert "tool_name: shell_script" in yaml_cands[0]["adopt"]
 
     shell_cands, _ = extract_frontier_assistant_candidates(content, projection_shape="shell")
-    assert shell_cands[0]["adopt"] == "$ head -50 README.md"
+    assert shell_cands[0]["adopt"] == yaml_cands[0]["adopt"]
+    assert "sections: xtrace" in shell_cands[0]["adopt"]
 
     diag = diagnose_xml_fence_near_miss(content)
     assert diag is not None

@@ -212,14 +212,14 @@ def _render_plan_yaml(plan: list[dict]) -> str:
 
 
 def _compact_shell_projection(call: dict) -> str | None:
-    if not isinstance(call, dict):
+    if not isinstance(call, dict) or call.keys() - {"tool_name", "args"}:
         return None
     tool_name = call.get("tool_name")
     args = call.get("args")
     if not isinstance(args, dict):
         return None
 
-    if tool_name in {"exec", "shell"}:
+    if tool_name in {"exec", "shell"} and args.keys() <= {"argv", "command"}:
         argv = args.get("argv")
         if not (isinstance(argv, list) and argv and all(isinstance(part, str) and part for part in argv)):
             return None
@@ -228,10 +228,10 @@ def _compact_shell_projection(call: dict) -> str | None:
             # already contain spacing/quoting, instead of re-escaping via shlex.
             return project_loose_command_for_user(argv[0].strip())
         if len(argv) >= 3 and argv[0] in {"sh", "bash"} and argv[1] in {"-lc", "-c"} and isinstance(argv[2], str):
-            return project_loose_command_for_user(argv[2])
+            return project_loose_command_for_user(argv[2]) if len(argv) == 3 else None
         return project_loose_command_for_user(shlex.join(argv))
 
-    if tool_name == "shell_script":
+    if tool_name == "shell_script" and args.keys() == {"script"}:
         script = args.get("script")
         if isinstance(script, str) and script.strip():
             normalized = script.strip("\n") if "\n" in script else script.strip()

@@ -128,7 +128,11 @@ Session command surfaces include:
   `/coordination show [procedure]` for explicit, append-only coordinator-state
   assertions and read-only cohort/exception inspection. Each current row
   shows its declared needs, blockers, and evidence references when present.
-- `/extract [--verbose] [index]`
+- `/extract [--verbose] [--shape <auto|yaml|shell>] [index]` previews or
+  materializes assistant candidates. `auto` and `shell` render compact shell
+  shorthand where its fields fit. Candidates with additional arguments or
+  execution/result controls use YAML, preserving `cwd`, `env`, `timeout_s`,
+  spill limits, and per-call continuation flags in the executable proposal.
 - `/stage pN` emits a user `/run pN` reference for later submission. `/run pN`
   executes only that assistant plan, with direct user authority for shell
   calls. `/run pN.oM` selects one operation. Adding `..` selects the rest of

@@ -117,7 +117,7 @@ topics:
       plain:
         summary: "Extraction preserves authored source order and lane boundaries while selecting intent candidates; it does not execute them."
       config:
-        summary: "Adjust candidate fallback, lane participation, staging, and projection behavior."
+        summary: "Adjust candidate fallback, lane participation, staging, and projection behavior. Auto and shell projection shapes use YAML for calls with additional arguments or execution/result controls."
         related_keys: [extraction.yaml_position, extraction.loose_command_fallback, extraction.user_shell, extraction.operator_command, extraction.shell_staging, extraction.projection_shape, extraction.native_call_view]
         next_actions: [/config show extraction]
   - id: history
