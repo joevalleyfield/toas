@@ -7,22 +7,24 @@
 
 ### Current focus — 2026-12-22
 
-- **Limit discovery shipped.** The [help and configuration discovery task](closed/261222-crosslink-help-and-config-discovery-around-limits-bounds-and-spill.md)
-  is closed in `3d2eb982`. `/help limits` and `/config show bounds` connect
-  generation budgets, assistant timeouts, and spill thresholds. The operator
-  can follow a focused `--sources` view to inspect effective settings.
-  Fresh CLI inspection confirmed inert output and append-only command history.
-- **Next focus (decided cycle):** Check the retained model-selection
-  acknowledgment workflow in the [source-reference parent](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch).
-  An earlier transcript edit should leave the operator able to understand and
-  control the active model route. Compare the observed branch behavior against
-  the current config authority contract, and resolve a concrete gap if one exists.
-  Reasoning lifecycle and native staged-view default decisions remain conditional
-  on live-model or operator-usage evidence.
+- **Native schema enums and `find.kind` alias shipped.** The
+  [native schema enum fix](closed/261222-find-kind-dir-directory-and-native-schema-enums.md)
+  is closed in `7ea2679e`: `find` normalizes `kind = "directory"` to `"dir"`,
+  and `_native_tool_schema` advertises shared `"enum"` constraints for
+  `find.kind`, `replace_block.match_mode`, `claim.action`, and `spill_mode` on
+  both OpenAI and Gemini REST. Native-lane dogfood intake (`88cae1d7`) also
+  opened [OpenAI `/v1/responses` and native-lane seams](open/261222-openai-responses-api-and-native-lane-dogfood.md)
+  and folded `replace_block`/`apply_patch` view feedback into
+  [staged-call views](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md).
+- **Next focus:** Check the retained `/model select` acknowledgment workflow in
+  the [source-reference parent](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch)
+  against the current config authority contract, or elaborate the dogfooded
+  `/v1/responses` and `thinking` / per-target native-lane seams alongside
+  multiline Python-view edit ergonomics.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
   records full verification and 7.24% debt reduction. The tripwire is below
-  threshold with one feature and one closure since the tag. Debt is `344.86`
-  against the next target `<= 333.14`.
+  threshold with two `feat`/`fix` commits and two closed tasks since the tag.
+  Debt is `344.83` against the next target `<= 333.14`.
 
 ### Queue reading
 
