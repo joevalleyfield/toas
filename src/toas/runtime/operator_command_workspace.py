@@ -2,16 +2,78 @@
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ..assets.presentation_loader import render_template
+from ..graph import active_workspace_scope
 from ..tools_cluster.rendering import render_fenced_output
+from .operator_command_parse import split_operator_command
 from .operator_command_registry import OperatorCommandDescriptor
 
 if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
+
+
+def workspace_grant_commands(*, workdir: Path, events: list[dict], matched: list[dict]) -> list[str]:
+    """Transfer the selected handoff's scope as editable absolute declarations."""
+    lineage_ids = {node["id"] for node in matched}
+    linked = [event for event in events if event.get("kind") == "workspace_scope" and event.get("related_to") in lineage_ids]
+    if not linked:
+        return []
+    mode, roots = active_workspace_scope(linked, lineage_ids=lineage_ids)
+    base = str(workdir.resolve())
+    if mode == "strict" and roots == [base]:
+        return []
+    if any("\n" in root or "\r" in root for root in roots):
+        raise RuntimeError("workspace root contains a line break and cannot be carried in a transcript declaration")
+    commands = ["/workspace reset"]
+    commands.extend(shlex.join(["/workspace", "add", Path(root).as_posix()]) for root in roots if root != base)
+    if base not in roots:
+        commands.append(shlex.join(["/workspace", "remove", workdir.as_posix()]))
+    if mode != "strict":
+        commands.append(f"/workspace mode {mode}")
+    return commands
+
+
+def reduce_workspace_scope(
+    *,
+    working: list[dict],
+    baseline_mode: str,
+    baseline_roots: list[str],
+    events: list[dict] | None = None,
+) -> tuple[str, list[str], bool]:
+    """Reduce direct `/workspace` declarations before the current frontier."""
+    mode = baseline_mode
+    roots = list(baseline_roots)
+    applied = False
+    for node in working[:-1]:
+        source_id = node.get("id")
+        records = [event for event in events or [] if source_id and event.get("kind") == "workspace_scope" and event.get("related_to") == source_id]
+        if records:
+            mode, roots, applied = records[-1]["payload"]["mode"], list(records[-1]["payload"]["roots"]), True
+            continue
+        if node.get("metadata", {}).get("execution_requires_evidence") is True or node.get("role") not in {"user", "control"}:
+            continue
+        content = node.get("content")
+        if not isinstance(content, str):
+            continue
+        for line in content.splitlines():
+            if not line.startswith("/workspace "):
+                continue
+            try:
+                args = split_operator_command(line[1:])
+                mode, roots = _workspace_update(args[1:], context=SimpleNamespace(
+                    command_cwd=str(Path.cwd().resolve()), previous_command_cwd=None,
+                    workspace_mode=mode, workspace_roots=roots,
+                ))
+            except ValueError:
+                continue
+            applied = True
+    return mode, roots, applied
 
 
 def render_workspace_commands(workspace_mode: str, workspace_roots: Sequence[str]) -> str:
@@ -90,56 +152,35 @@ def handle_cd_command(
     }
 
 
-def _resolve_workspace_arg(path_arg: str, *, context: OperatorCommandContext) -> Path:
+def _resolve_workspace_arg(path_arg: str, *, context: _WorkspaceContext) -> Path:
     base = Path(context.command_cwd).expanduser().resolve()
     candidate = Path(path_arg).expanduser()
     return candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
 
 
-def _handle_workspace_add(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
-    if len(args) != 1:
-        raise ValueError("usage: /workspace add <path>")
-    target = _resolve_workspace_arg(args[0], context=context)
-    if not target.is_dir():
-        raise ValueError(f"not a directory: {args[0]}")
-    roots = list(context.workspace_roots)
-    target_s = str(target)
-    if target_s not in roots:
-        roots.append(target_s)
-    roots.sort()
-    return _render_workspace_paths(*roots), {"workspace_update": {"mode": context.workspace_mode, "roots": roots}}
-
-
-def _handle_workspace_remove(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
-    if len(args) != 1:
-        raise ValueError("usage: /workspace remove <path>")
-    target = _resolve_workspace_arg(args[0], context=context)
-    roots = [root for root in context.workspace_roots if root != str(target)]
-    if not roots:
-        roots = [str(Path.cwd().resolve())]
-    roots.sort()
-    return _render_workspace_paths(*roots), {"workspace_update": {"mode": context.workspace_mode, "roots": roots}}
-
-
-def _handle_workspace_reset(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
-    if args:
-        raise ValueError("usage: /workspace reset")
-    roots = [str(Path.cwd().resolve())]
-    return _render_workspace_paths(*roots), {"workspace_update": {"mode": "strict", "roots": roots}}
-
-
-def _handle_workspace_mode(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> tuple[str, dict]:
-    if len(args) != 1 or args[0] not in {"strict", "unbounded"}:
-        raise ValueError("usage: /workspace mode strict|unbounded")
-    return f"mode={args[0]}", {"workspace_update": {"mode": args[0], "roots": list(context.workspace_roots)}}
-
-
-_WORKSPACE_HANDLERS = {
-    "add": _handle_workspace_add,
-    "remove": _handle_workspace_remove,
-    "reset": _handle_workspace_reset,
-    "mode": _handle_workspace_mode,
-}
+def _workspace_update(args: list[str], *, context: _WorkspaceContext) -> tuple[str, list[str]]:
+    """Apply the same workspace controls during execution and transcript projection."""
+    if not args or args[0] not in {"add", "remove", "reset", "mode"}:
+        raise ValueError("usage: /workspace [add|remove|reset|mode]")
+    action, *values = args
+    if action == "reset":
+        if values:
+            raise ValueError("usage: /workspace reset")
+        return "strict", [str(Path.cwd().resolve())]
+    if action == "mode":
+        if len(values) != 1 or values[0] not in {"strict", "unbounded"}:
+            raise ValueError("usage: /workspace mode strict|unbounded")
+        return values[0], list(context.workspace_roots)
+    if len(values) != 1:
+        raise ValueError(f"usage: /workspace {action} <path>")
+    target = _resolve_workspace_arg(values[0], context=context)
+    if action == "add":
+        if not target.is_dir():
+            raise ValueError(f"not a directory: {values[0]}")
+        roots = list(dict.fromkeys([*context.workspace_roots, str(target)]))
+    else:
+        roots = [root for root in context.workspace_roots if root != str(target)] or [str(Path.cwd().resolve())]
+    return context.workspace_mode, sorted(roots)
 
 
 def handle_workspace_command(
@@ -151,10 +192,9 @@ def handle_workspace_command(
     if not args:
         renderer = getattr(step_mod, "_render_workspace_commands", render_workspace_commands)
         return renderer(context.workspace_mode, context.workspace_roots)
-    handler = _WORKSPACE_HANDLERS.get(args[0])
-    if handler is None:
-        raise ValueError("usage: /workspace [add|remove|reset|mode]")
-    return handler(args[1:], step_mod=step_mod, context=context)
+    mode, roots = _workspace_update(args, context=context)
+    rendered = f"mode={mode}" if args[0] == "mode" else _render_workspace_paths(*roots)
+    return rendered, {"workspace_update": {"mode": mode, "roots": roots}}
 
 
 def _handle_session_show(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> str:

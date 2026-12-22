@@ -293,6 +293,52 @@ def select_best_prefix_head_id(
     return max(best_candidates, key=lambda c: len(c.lineage)).head_id
 
 
+@dataclass(frozen=True)
+class MatchedPredecessor:
+    lineage: list[dict]
+    handoff_scope: list[dict]
+
+
+def match_predecessor_for_handoff(
+    events: list[dict], *, workdir: Path, predecessor: Path, text: str, nodes: list[dict], handoff_index: int,
+) -> MatchedPredecessor:
+    context = build_runtime_context(
+        events=events, normalized_transcript=text, session_path=predecessor,
+        workdir=workdir, ordinary_turns=nodes,
+    )
+    bind_index = context["bind_index"]
+    lineage = context["lineage"]
+    matched_length = _lcp(nodes, lineage[bind_index:])
+    # A retained comparison lineage can extend past the submitted turns.
+    matched = lineage[:bind_index + matched_length] if matched_length else []
+    return MatchedPredecessor(matched, matched[context["workspace_start"]:bind_index + handoff_index + 1])
+
+
+def _workspace_at_boundary(events: list[dict], *, lineage: list[dict], evidence: _PathEvidence) -> dict:
+    """A successor reconstructs workspace policy from its editable turns."""
+    bind_index, boundary = _bind_boundary(lineage, evidence.boundaries)
+    start = bind_index if boundary == 1 else 0
+    lineage_ids = {event["id"] for event in lineage[start:]}
+    scoped_events = [event for event in events if event.get("related_to") in lineage_ids] if start else events
+    mode, roots = active_workspace_scope(scoped_events, lineage_ids=lineage_ids)
+    return {"workspace_mode": mode, "workspace_roots": roots, "workspace_start": start}
+
+
+def workspace_scope_for_transcript(events: list[dict], *, text: str, session_path: Path | None, turns: list[dict]) -> tuple[str, list[str]]:
+    from .operator_command_workspace import reduce_workspace_scope
+
+    runtime = build_runtime_context(events=events, normalized_transcript=text, session_path=session_path, ordinary_turns=turns)
+    durable = runtime["lineage"][runtime["bind_index"]:]
+    matched = _lcp(turns, durable)
+    rewrite = matched < len(runtime["log"]) - runtime["bind_index"]
+    mode, roots, _ = reduce_workspace_scope(
+        working=[*durable[:matched], *turns[matched:]], events=events,
+        baseline_mode="strict" if rewrite else runtime["workspace_mode"],
+        baseline_roots=[str(Path.cwd().resolve())] if rewrite else runtime["workspace_roots"],
+    )
+    return mode, roots
+
+
 def build_runtime_context(
     *,
     events: list[dict],
@@ -330,7 +376,6 @@ def build_runtime_context(
     lineage_ids: set[str] = {str(event["id"]) for event in lineage if event.get("id")}
     head_id = lineage[-1].get("id") if lineage else None
     command_cwd, previous_command_cwd = active_command_context(events, head_id=head_id, lineage_ids=lineage_ids)
-    workspace_mode, workspace_roots = active_workspace_scope(events, head_id=head_id, lineage_ids=lineage_ids)
     append_frontier_debug(
         {
             "phase": "runtime_context",
@@ -350,8 +395,7 @@ def build_runtime_context(
         "lineage": lineage,
         "command_cwd": command_cwd,
         "previous_command_cwd": previous_command_cwd,
-        "workspace_mode": workspace_mode,
-        "workspace_roots": workspace_roots,
+        **_workspace_at_boundary(events, lineage=lineage, evidence=evidence),
         "bind_index": bind_index,
         "bind_parent": bind_parent,
         "storage_tip_parent": None,

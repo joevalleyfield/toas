@@ -1333,14 +1333,14 @@ def test_continue_session_removing_control_grant_does_not_leak_predecessor_grant
 
 
 def test_format_config_set_value_variants():
-    from toas.runtime.session_rotation import _format_config_set_value
+    from toas.runtime.operator_config_endpoint_ops import format_config_set_value
 
-    assert _format_config_set_value("extraction.allow_bare_yaml", True) == "true"
-    assert _format_config_set_value("extraction.allow_bare_yaml", False) == "false"
-    assert _format_config_set_value("runtime.python_runtime", ("uv", "run")) == "uv run"
-    assert _format_config_set_value("runtime.shell_runtime", ("bash", "-lc")) == "bash -lc"
-    assert _format_config_set_value("generation.avoid_terms", ("foo", "bar")) == "foo,bar"
-    assert _format_config_set_value("shell.assistant_timeout_s", 15) == "15"
+    assert format_config_set_value("extraction.allow_bare_yaml", True) == "true"
+    assert format_config_set_value("extraction.allow_bare_yaml", False) == "false"
+    assert format_config_set_value("runtime.python_runtime", ("uv", "run")) == "uv run"
+    assert format_config_set_value("runtime.shell_runtime", ("bash", "-lc")) == "bash -lc"
+    assert format_config_set_value("generation.avoid_terms", ("foo", "bar")) == "foo,bar"
+    assert format_config_set_value("shell.assistant_timeout_s", 15) == "15"
 
 
 def test_continue_session_preserves_leading_h1_title(tmp_path):
@@ -2131,3 +2131,212 @@ def test_policy_overlay_config_set_policy_update_visible_to_following_command(tm
     out = capsys.readouterr().out
     assert "[ERROR]" not in out
     assert "shell.assistant_timeout_s = 27\n" in out
+
+
+@pytest.mark.parametrize("historical", [False, True])
+@pytest.mark.parametrize("edit_overlay", [False, True])
+def test_workspace_scope_carries_selected_handoff_and_remains_editable(
+    tmp_path, monkeypatch, capsys, historical, edit_overlay,
+):
+    from toas import cli
+    from toas.graph import active_compaction_projection, active_workspace_scope
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    granted = tmp_path / "external root"
+    granted.mkdir()
+    removed = tmp_path / "removed"
+    removed.mkdir()
+    subsequent = tmp_path / "later root"
+    subsequent.mkdir()
+    monkeypatch.chdir(workdir)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    predecessor = workdir / ".toas" / "session.md"
+    predecessor.parent.mkdir()
+    journal = predecessor.with_name("events.jsonl")
+    authored = ""
+
+    def do(command):
+        nonlocal authored
+        authored += f"\n## TOAS:USER\n\n{command}\n"
+        predecessor.write_text(authored, encoding="utf-8")
+        cli.run_step(session_path=str(predecessor))
+        emitted = capsys.readouterr().out
+        assert "[ERROR]" not in emitted
+        authored += "\n" + emitted
+        predecessor.write_text(authored, encoding="utf-8")
+
+    for command in (
+        f'/workspace add "{granted}"', f'/workspace add "{removed}"',
+        f'/workspace remove "{removed}"', f'/workspace remove "{workdir}"',
+    ):
+        do(command)
+    handoff = _handoff(files="", commands="")
+    # Use the actual compaction projection writer; no endpoint is needed for this fixture.
+    from toas.graph import write_compaction_projection_record
+    authored += f"\n## TOAS:USER\n\n/compact\n\n## TOAS:ASSISTANT\n\n{handoff}\n"
+    predecessor.write_text(authored, encoding="utf-8")
+    cli.run_step(session_path=str(predecessor))
+    capsys.readouterr()
+    lineage = message_lineage(read_log(str(journal)))
+    handoff_id = lineage[-1]["id"]
+    write_compaction_projection_record(
+        str(journal), projection_message_id=handoff_id, source_message_ids=[lineage[0]["id"]],
+        source_head_id=lineage[0]["id"], prompt_ref="compaction/handoff_v2",
+    )
+    assert active_compaction_projection(read_log(str(journal)), head_id=handoff_id)
+    assert active_workspace_scope(read_log(str(journal)), head_id=handoff_id) == ("strict", [str(granted.resolve())])
+    before = predecessor.read_bytes()
+    if historical:
+        # A later operator grant on the old surface must not widen the selected historical handoff.
+        do(f'/workspace add "{subsequent}"')
+    prefix = journal.read_bytes()
+    outcome = continue_session(
+        workdir=workdir, accepted_name="scope", handoff_id=handoff_id if historical else None,
+    )
+    successor = workdir / outcome["successor_path"]
+    staged = successor.read_text(encoding="utf-8")
+    lines = [line for line in staged.splitlines() if line.startswith("/workspace ")]
+    assert [line.split()[1] for line in lines] == ["reset", "add", "remove"]
+    assert str(granted.resolve().as_posix()) in lines[1]
+    assert str(workdir.resolve().as_posix()) in lines[2]
+    assert str(removed.resolve().as_posix()) not in staged
+    assert str(subsequent.resolve().as_posix()) not in staged
+    if edit_overlay:
+        staged = staged.replace("\n".join(lines) + "\n", "")
+    successor.write_text(staged + f'\n## TOAS:USER\n\n/cd "{granted}"\n', encoding="utf-8")
+    cli.run_step(session_path=str(successor))
+    result = capsys.readouterr().out
+    assert ("cwd outside allowed workspace roots" in result) is edit_overlay
+    assert journal.read_bytes().startswith(prefix)
+    assert predecessor.read_bytes().startswith(before)
+    # A second step with an intervening sibling still follows the submitted successor scope.
+    sibling = workdir / "sibling.md"
+    sibling.write_text(f'## TOAS:USER\n\n/workspace add "{subsequent}"\n', encoding="utf-8")
+    cli.run_step(session_path=str(sibling))
+    capsys.readouterr()
+    with successor.open("a", encoding="utf-8") as stream:
+        stream.write(f'\n## TOAS:USER\n\n/cd "{subsequent}"\n')
+    cli.run_step(session_path=str(successor))
+    assert "cwd outside allowed workspace roots" in capsys.readouterr().out
+    with successor.open("a", encoding="utf-8") as stream:
+        stream.write(f'\n## TOAS:CHANNEL help\n\n### TOAS:USER\n\n/cd "{granted}"\n')
+    cli.run_step(session_path=str(successor))
+    assert ("cwd outside allowed workspace roots" in capsys.readouterr().out) is edit_overlay
+
+
+def test_compaction_captures_effective_unbounded_workspace_and_successor_can_reset_it(
+    tmp_path, monkeypatch, capsys,
+):
+    from toas import cli_session_commands
+    from toas.graph import active_compaction_projection
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    monkeypatch.chdir(workdir)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    predecessor = workdir / ".toas" / "session.md"
+    predecessor.parent.mkdir()
+    journal = predecessor.with_name("events.jsonl")
+    predecessor.write_text(
+        "## TOAS:CONTROL\n\n/workspace mode unbounded\n\n## TOAS:USER\n\n/compact\n",
+        encoding="utf-8",
+    )
+    handoff = _handoff(files="", commands="")
+
+    def compact(path):
+        result = cli_session_commands.run_step(
+            session_path=str(path), generate_override=lambda _messages: {"role": "assistant", "content": handoff},
+        )
+        capsys.readouterr()
+        assert result.rendered_text and handoff in result.rendered_text
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + result.rendered_text)
+        return active_compaction_projection(read_log(str(journal)))["payload"]["projection_message_id"]
+
+    handoff_id = compact(predecessor)
+    outcome = continue_session(workdir=workdir, handoff_id=handoff_id, accepted_name="unbounded", exclude_tail=True)
+    successor = workdir / outcome["successor_path"]
+    staged = successor.read_text(encoding="utf-8")
+    assert "/workspace reset\n/workspace mode unbounded" in staged
+    with successor.open("a", encoding="utf-8") as stream:
+        stream.write(f'\n## TOAS:USER\n\n/cd "{external}"\n')
+    cli_session_commands.run_step(session_path=str(successor))
+    assert "[ERROR]" not in capsys.readouterr().out
+
+    successor.write_text(staged.replace("/workspace mode unbounded", "") + "\n## TOAS:USER\n\n/compact\n", encoding="utf-8")
+    later_handoff = compact(successor)
+    result = continue_session(workdir=workdir, handoff_id=later_handoff, accepted_name="strict")
+    strict_successor = workdir / result["successor_path"]
+    assert "/workspace mode unbounded" not in strict_successor.read_text(encoding="utf-8")
+    with strict_successor.open("a", encoding="utf-8") as stream:
+        stream.write(f'\n## TOAS:USER\n\n/cd "{external}"\n')
+    cli_session_commands.run_step(session_path=str(strict_successor))
+    assert "cwd outside allowed workspace roots" in capsys.readouterr().out
+
+
+def test_continue_session_refuses_workspace_path_that_cannot_be_one_declaration(tmp_path, monkeypatch):
+    from toas.graph import write_workspace_scope_record
+
+    monkeypatch.chdir(tmp_path)
+    predecessor, _ = _compacted_repo(tmp_path)
+    journal = predecessor.with_name("events.jsonl")
+    handoff_id = message_lineage(read_log(str(journal)))[-1]["id"]
+    write_workspace_scope_record(
+        str(journal), mode="strict", roots=[str(tmp_path / "a\n/workspace mode unbounded")], source_message_id=handoff_id,
+    )
+    before = journal.read_bytes()
+    with pytest.raises(RuntimeError, match="workspace root contains a line break"):
+        continue_session(workdir=tmp_path, accepted_name="invalid")
+    assert journal.read_bytes() == before
+    assert not predecessor.with_name("session-invalid.md").exists()
+
+
+def test_current_successor_carries_absolute_resolved_scope_before_retained_tail(tmp_path, monkeypatch, capsys):
+    from toas import cli_session_commands
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    external_child = external / "child"
+    external_child.mkdir()
+    unrelated_child = workdir / "child"
+    unrelated_child.mkdir()
+    later = tmp_path / "later"
+    later.mkdir()
+    monkeypatch.chdir(workdir)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    predecessor = workdir / ".toas" / "session.md"
+    predecessor.parent.mkdir()
+    handoff = _handoff(files="", commands="")
+    for command in (
+        f'/workspace add "{external}"', f'/workspace remove "{workdir}"',
+        f'/cd "{external}"', '/workspace add child', '/compact',
+        f'/workspace add "{later}"', f'/workspace remove "{external_child}"',
+    ):
+        with predecessor.open("a", encoding="utf-8") as stream:
+            stream.write(f"\n## TOAS:USER\n\n{command}\n")
+        result = cli_session_commands.run_step(
+            session_path=str(predecessor), generate_override=lambda _messages: {"role": "assistant", "content": handoff},
+        )
+        capsys.readouterr()
+        assert result.rendered_text and "[ERROR]" not in result.rendered_text
+        with predecessor.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + result.rendered_text)
+    outcome = continue_session(workdir=workdir, accepted_name="scope-tail")
+    successor = workdir / outcome["successor_path"]
+    staged = successor.read_text(encoding="utf-8")
+    overlay = staged.split("<!-- TOAS:POLICY -->", 1)[1].split("<!-- /TOAS:POLICY -->", 1)[0]
+    assert str(external_child.resolve().as_posix()) in overlay
+    assert str(unrelated_child.resolve().as_posix()) not in overlay
+    assert str(later.resolve().as_posix()) not in overlay
+    assert f'/workspace add "{later}"' in staged
+    for target, denied in ((unrelated_child, True), (later, False)):
+        with successor.open("a", encoding="utf-8") as stream:
+            stream.write(f'\n## TOAS:USER\n\n/cd "{target}"\n')
+        result = cli_session_commands.run_step(session_path=str(successor))
+        capsys.readouterr()
+        assert result.rendered_text and ("cwd outside allowed workspace roots" in result.rendered_text) is denied

@@ -93,10 +93,15 @@ By default the successor
 retains a directly preceding concept graph, the compaction command and its
 assistant handoff, and later turns. Restoration entries are staged as
 editable `$ ...` command text in a user turn after the handoff. Review
-that turn before stepping it. Applicable settings and shell grant changes
-appear in an editable policy overlay. Declarations already present in the
-retained turns can supply the setting there. Review both places before
-stepping the successor.
+that turn before stepping it. Applicable settings, shell grant changes, and
+workspace scope at the selected handoff appear in an editable policy overlay.
+Workspace roots are carried as absolute `/workspace` declarations, including
+removing the default root when the selected scope excluded it. Review the
+declarations before stepping. Historical successor authority follows the
+submitted successor transcript. For a successor created before workspace
+scope overlays were supported, regenerate it from the recorded handoff or
+add the intended workspace declarations explicitly. Retained turns after
+the handoff can still change the policy.
 
 Once Vim opens the new transcript, review it and step it when you're ready.
 You can still open the old transcript. To make another short transcript

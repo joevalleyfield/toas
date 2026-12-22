@@ -12,7 +12,6 @@ from ..graph import (
     _VIRTUAL_ROOT_SENTINEL_ID,
     _lineage,
     active_command_context,
-    active_workspace_scope,
     list_heads,
     message_id_for,
     message_lineage,
@@ -33,7 +32,7 @@ from ..transcript import (
     render_transcript,
 )
 from .shell_runtime import active_shell_runtime
-from .step_context_runtime import resolve_runtime_generation_context
+from .step_context_runtime import resolve_runtime_generation_context, workspace_scope_for_transcript
 from .step_generation_runtime import GenerationRunner, StepCliDeps
 from .step_options import PreviewOptions, StreamCallbacks, StreamOptions
 
@@ -78,6 +77,7 @@ class _ChannelRunContext:
     generation_runner: GenerationRunner
     stream_state: dict[str, object]
     config_sources: dict[str, str] | None = None
+    session_path: Path | None = None
 
 
 def build_channel_projection(
@@ -328,7 +328,7 @@ def _try_channel_frontier_intents(
 
     head_id = context.main_lineage[-1].get("id") if context.main_lineage else None
     cmd_ctx = active_command_context(request.events, head_id=head_id)
-    ws_ctx = active_workspace_scope(request.events, head_id=head_id)
+    ws_ctx = workspace_scope_for_transcript(request.events, text=request.normalized_transcript, session_path=context.session_path, turns=request.document.main_turns)
     _, execute_fn = step_runtime._resolve_execution_dependencies(
         step_mod=step_mod, command_cwd=cmd_ctx[0], workspace_mode=ws_ctx[0], workspace_roots=ws_ctx[1],
         config=config, generate=None, execute=None, events=request.events,
@@ -412,18 +412,14 @@ def _channel_telemetry_history(
 
 def run_channel_step(
     request: ChannelStepRequest,
-    *,
-    main_lineage: list[dict],
-    generation_runner: GenerationRunner,
-    stream_state: dict[str, object],
-    config_sources: dict[str, str] | None = None,
+    *, context: _ChannelRunContext,
 ):
     from ..operator_api import StepOutcome
 
     channel = request.document.active_channel
     assert channel is not None
     projection = build_channel_projection(
-        request.document, channel, tool_lane=generation_runner.operator_config.capability_advertisement.lane,
+        request.document, channel, tool_lane=context.generation_runner.operator_config.capability_advertisement.lane,
     )
     append_anchor = resolve_channel_append_parent(
         request.events, channel_id=projection.channel_id, kind=projection.kind,
@@ -433,7 +429,7 @@ def run_channel_step(
     if projection.authored_turns:
         intent_outcome = _try_channel_frontier_intents(
             request, projection=projection,
-            context=_ChannelRunContext(main_lineage, generation_runner, stream_state, config_sources),
+            context=context,
         )
         if intent_outcome is not None:
             return intent_outcome
@@ -442,7 +438,7 @@ def run_channel_step(
             return _preview_no_inference(request)
         persist_channel_turns(request.events_path, projection=projection, generated_node=None)
         rendered = _emit_channel_nodes(
-            request=request, nodes=[{"role": "user", "content": "", "marker": "### TOAS:USER"}], stream_state=stream_state,
+            request=request, nodes=[{"role": "user", "content": "", "marker": "### TOAS:USER"}], stream_state=context.stream_state,
         )
         return StepOutcome(
             completed=False, quiescent=True, turns_executed=0, rendered_text=rendered,
@@ -450,7 +446,7 @@ def run_channel_step(
         )
     packet: dict[str, Any] = {
         "request_messages": projected_messages,
-        "history": main_lineage,
+        "history": context.main_lineage,
         "telemetry_scope": (
             _channel_telemetry_history(request.events, projection=projection, append_anchor=append_anchor),
             projection.channel_id,
@@ -460,24 +456,24 @@ def run_channel_step(
         packet["channel_native_tools"] = projection.native_tools
     if request.preview.active:
         _preview_channel_inference(
-            request, projected_messages=projected_messages, packet=packet, generation_runner=generation_runner,
+            request, projected_messages=projected_messages, packet=packet, generation_runner=context.generation_runner,
         )
         return StepOutcome(completed=False, quiescent=True, turns_executed=0)
     raw_node = (
         request.generate_override(projected_messages)
         if request.generate_override is not None
-        else generation_runner.generate_state_packet(packet)
+        else context.generation_runner.generate_state_packet(packet)
     )
     assistant_node = _normalize_inner_node(raw_node)
     persist_channel_turns(request.events_path, projection=projection, generated_node=assistant_node)
-    rendered = _emit_channel_nodes(request=request, nodes=[assistant_node], stream_state=stream_state)
+    rendered = _emit_channel_nodes(request=request, nodes=[assistant_node], stream_state=context.stream_state)
     return StepOutcome(
         completed=True, quiescent=True, turns_executed=1, rendered_text=rendered,
         transcript=_append_rendered_to_transcript(request.normalized_transcript, rendered),
     )
 
 
-def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | None = None):
+def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | None = None, session_path: Path | None = None):
     if infer_from is not None:
         raise ValueError("--infer-from is only supported in state-oriented transcripts")
     main_lineage = message_lineage(request.events) if request.events else []
@@ -493,6 +489,5 @@ def run_active_channel_step(request: ChannelStepRequest, *, infer_from: str | No
     request.callbacks.apply_to_runner(generation_runner)
     request.stream.apply_to_runner(generation_runner)
     return run_channel_step(
-        request, main_lineage=main_lineage, generation_runner=generation_runner,
-        stream_state=stream_state, config_sources=config_sources,
+        request, context=_ChannelRunContext(main_lineage, generation_runner, stream_state, config_sources, session_path),
     )

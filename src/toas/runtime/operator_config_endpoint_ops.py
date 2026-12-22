@@ -165,6 +165,18 @@ _ENDPOINT_GENERATION_FIELDS = (
 _ENDPOINT_RATE_LIMIT_FIELDS = ("min_interval_s", "requests_per_minute")
 
 
+def format_config_set_value(dotted_key: str, value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (list, tuple)):
+        if dotted_key in {"runtime.python_runtime", "runtime.powershell_runtime"}:
+            return " ".join(str(item) for item in value)
+        if dotted_key == "runtime.shell_runtime":
+            return shlex.join(str(item) for item in value)
+        return ",".join(str(item) for item in value)
+    return str(value)
+
+
 def _format_endpoint_field_value(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"

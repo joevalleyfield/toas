@@ -260,7 +260,7 @@ def run_step(
                 ),
                 generate_override, _preview_request_display,
             ),
-            infer_from=infer_from,
+            infer_from=infer_from, session_path=resolved_session_path,
         )
 
     turns = document.main_turns

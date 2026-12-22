@@ -26,8 +26,13 @@ from ..graph import (
 )
 from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
 from ..prompts import PromptRenderOptions, load_prompt_ref
-from ..transcript import _lcp, extract_transcript_title, parse_transcript, render_transcript
-from .operator_config_endpoint_ops import endpoint_override_commands, model_select_command
+from ..transcript import extract_transcript_title, parse_transcript, render_transcript
+from .operator_command_workspace import workspace_grant_commands
+from .operator_config_endpoint_ops import (
+    endpoint_override_commands,
+    format_config_set_value,
+    model_select_command,
+)
 from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_policy_events
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .scratch_retention import prune_continuation_spills
@@ -36,7 +41,11 @@ from .session_naming import handoff_section
 from .session_naming import suggested_continuation_name as suggested_continuation_name
 from .session_naming import suggested_rotation_name as suggested_rotation_name
 from .session_step_edges import extract_operator_command_tail
-from .step_context_runtime import build_runtime_context, flatten_nested_config
+from .step_context_runtime import (
+    MatchedPredecessor,
+    flatten_nested_config,
+    match_predecessor_for_handoff,
+)
 
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ACTIVE_RUN_STATUSES = {"accepted", "starting", "running", "cancelling"}
@@ -319,20 +328,6 @@ def _historical_handoff_lineage(events: list[dict], handoff_id: str) -> list[dic
     return nodes
 
 
-def _matched_predecessor(
-    events: list[dict], *, workdir: Path, predecessor: Path, text: str, nodes: list[dict],
-) -> list[dict]:
-    context = build_runtime_context(
-        events=events, normalized_transcript=text, session_path=predecessor,
-        workdir=workdir, ordinary_turns=nodes,
-    )
-    bind_index = context["bind_index"]
-    lineage = context["lineage"]
-    matched_length = _lcp(nodes, lineage[bind_index:])
-    # A retained comparison lineage can extend past the submitted turns.
-    return lineage[:bind_index + matched_length] if matched_length else []
-
-
 def _continuation_inputs(
     *,
     workdir: Path,
@@ -358,17 +353,17 @@ def _continuation_inputs(
     nodes = parse_transcript(predecessor_text) if handoff_id is None else _historical_handoff_lineage(events, handoff_id)
     handoff_info = _find_handoff(nodes)
     if handoff_id is None:
-        matched = _matched_predecessor(events, workdir=workdir, predecessor=predecessor, text=predecessor_text, nodes=nodes)
+        matched = match_predecessor_for_handoff(events, workdir=workdir, predecessor=predecessor, text=predecessor_text, nodes=nodes, handoff_index=int(handoff_info["assistant_index"]))
         provenance_lineage = message_lineage(events)
         continuation_parent_id = provenance_lineage[-1].get("id") if provenance_lineage else None
     else:
-        matched = nodes
+        matched = MatchedPredecessor(nodes, nodes)
         continuation_parent_id = handoff_id
     if handoff_id is not None and handoff_info["assistant_index"] != len(nodes) - 1:
         raise RuntimeError(f"historical handoff lacks its compaction command: {handoff_id}")
     handoff = str(handoff_info["handoff"])
-    policy_head_id = matched[-1]["id"] if matched else None
-    lineage_ids = {node["id"] for node in matched}
+    policy_head_id = matched.lineage[-1]["id"] if matched.lineage else None
+    lineage_ids = {node["id"] for node in matched.lineage}
     policy_journal = events if handoff_id is None else [event for event in events if event.get("kind") != "session_successor"]
     config_overrides = active_config_overrides(policy_journal, head_id=policy_head_id, lineage_ids=lineage_ids)
     config = apply_overrides(file_config, config_overrides)
@@ -424,21 +419,10 @@ def _continuation_inputs(
         "title": extract_transcript_title(predecessor_text),
         "commands": commands,
         "grant_commands": grant_commands,
+        "workspace_commands": workspace_grant_commands(workdir=workdir, events=events, matched=matched.handoff_scope),
         "continuation_parent_id": continuation_parent_id,
         "config": config,
     }
-
-
-def _format_config_set_value(dotted_key: str, value: object) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (list, tuple)):
-        if dotted_key in {"runtime.python_runtime", "runtime.powershell_runtime"}:
-            return " ".join(str(item) for item in value)
-        if dotted_key == "runtime.shell_runtime":
-            return shlex.join(str(item) for item in value)
-        return ",".join(str(item) for item in value)
-    return str(value)
 
 
 def _predecessor_grant_commands(
@@ -461,7 +445,7 @@ def _predecessor_grant_commands(
         valid_keys = valid_config_keys()
         for dotted_key, value in sorted(flatten_nested_config(config_overrides).items()):
             if dotted_key not in _SKIP_CONFIG_OVERRIDE_KEYS and dotted_key in valid_keys:
-                commands.append(shlex.join(["/config", "set", dotted_key, _format_config_set_value(dotted_key, value)]))
+                commands.append(shlex.join(["/config", "set", dotted_key, format_config_set_value(dotted_key, value)]))
 
     target = active_target_selection(events, head_id=head_id, lineage_ids=lineage_ids) or _direct_target_selection(predecessor_nodes, config=effective_config)
     if target:
@@ -490,7 +474,7 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
     replay_nodes = [dict(node) for node in inputs["replay_nodes"]]
     handoff_index = int(inputs["handoff_index"])
     grant_commands = inputs.get("grant_commands", [])
-    needed: list[str] = []
+    needed: list[str] = list(inputs.get("workspace_commands", []))
     if grant_commands:
         existing_grant_events = transcript_shell_policy_events(replay_nodes, [])
         existing_state = active_policy_state(existing_grant_events)

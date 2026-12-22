@@ -33,6 +33,7 @@ from .frontier_resolution import (
 from .intent_arbitration_edges import select_user_intent_candidates
 from .operator_command_parse import split_operator_command
 from .operator_command_registry import get_default_operator_command_registry
+from .operator_command_workspace import reduce_workspace_scope
 from .operator_config_endpoint_ops import endpoint_declaration_update
 from .plan_recovery_projection import (
     RecoveryRenderOptions,
@@ -739,52 +740,6 @@ def _branch_command_context_from_direct_declarations(
             cwd = str(target)
             applied = True
     return cwd, previous_cwd, applied
-
-
-def _branch_workspace_scope_from_direct_declarations(
-    *,
-    working: list[dict],
-    baseline_mode: str,
-    baseline_roots: list[str],
-    events: list[dict] | None = None,
-) -> tuple[str, list[str], bool]:
-    """Reduce direct `/workspace` declarations before the current frontier."""
-    mode = baseline_mode
-    roots = list(baseline_roots)
-    applied = False
-    for node in working[:-1]:
-        if _requires_execution_evidence(node):
-            for event in events or []:
-                if event.get("kind") == "workspace_scope" and event.get("related_to") == node.get("id") and node.get("id"):
-                    mode, roots = event["payload"]["mode"], list(event["payload"]["roots"])
-                    applied = True
-            continue
-        content = node.get("content")
-        if not isinstance(content, str):
-            continue
-        for line in content.splitlines():
-            if not line.startswith("/workspace "):
-                continue
-            try:
-                args = split_operator_command(line[1:])
-            except ValueError:
-                continue
-            if len(args) == 3 and args[1] in {"add", "remove"}:
-                target = Path(args[2]).expanduser().resolve()
-                if not target.is_dir():
-                    continue
-                target_s = str(target)
-                if args[1] == "add" and target_s not in roots:
-                    roots.append(target_s)
-                elif args[1] == "remove":
-                    roots = [root for root in roots if root != target_s] or list(baseline_roots)
-                roots.sort()
-                applied = True
-            elif len(args) == 2 and args[1] == "reset":
-                mode, roots, applied = "strict", list(baseline_roots), True
-            elif len(args) == 3 and args[1] == "mode" and args[2] in {"strict", "unbounded"}:
-                mode, applied = args[2], True
-    return mode, roots, applied
 
 
 def _stabilize_lcp_for_assistant_tail_replay(*, nodes: list[dict], bound_log: list[dict], lcp_index: int) -> int:
@@ -1512,7 +1467,7 @@ def run_step(  # noqa: PLR0913
     )
     workspace_baseline_mode = "strict" if is_rewrite else workspace_mode
     workspace_baseline_roots = [str(Path.cwd().resolve())] if is_rewrite else workspace_roots
-    workspace_mode, workspace_roots, _branch_workspace_present = _branch_workspace_scope_from_direct_declarations(
+    workspace_mode, workspace_roots, _branch_workspace_present = reduce_workspace_scope(
         working=handoff.working_for_frontier,
         baseline_mode=workspace_baseline_mode,
         baseline_roots=workspace_baseline_roots,

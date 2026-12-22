@@ -10,6 +10,7 @@ import pytest
 import toas.step as real_step_mod
 from toas.config import OperatorConfig, SessionPolicy, ShellPolicy, apply_overrides
 from toas.runtime import frontier_resolution as frontier_mod
+from toas.runtime.operator_command_workspace import reduce_workspace_scope
 from toas.runtime.step_runtime import (
     FrontierIntents,
     FrontierRunEnv,
@@ -21,7 +22,6 @@ from toas.runtime.step_runtime import (
     _bootstrap_seed_consequences,
     _branch_command_context_from_direct_declarations,
     _branch_config_from_direct_declarations,
-    _branch_workspace_scope_from_direct_declarations,
     _build_assistant_auto_staged_plan,
     _build_bootstrap_node,
     _build_new_transcript_nodes,
@@ -210,11 +210,12 @@ def test_branch_command_context_reducer_applies_ordered_cd_and_dash(tmp_path):
     assert previous == str(second)
 
 
-def test_branch_workspace_scope_reducer_applies_ordered_add_remove_reset_and_mode(tmp_path):
+def test_branch_workspace_scope_reducer_applies_ordered_add_remove_reset_and_mode(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
 
-    mode, roots, applied = _branch_workspace_scope_from_direct_declarations(
+    mode, roots, applied = reduce_workspace_scope(
         working=[
             {"role": "control", "content": None},
             {"role": "control", "content": "/workspace add 'unterminated"},

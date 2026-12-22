@@ -146,7 +146,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
 - **[T261222-openai-responses-api-and-native-lane-dogfood]** OpenAI `/v1/responses` transport and native-lane dogfood seams
-- **[T261222-workspace-scope-survives-handoff]** Preserve workspace scope through transcript handoff
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -211,11 +210,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261222-workspace-scope-survives-handoff]** Preserve workspace scope through transcript handoff
 - **[T261222-offline-replay-paused-results]** Preserve paused execution results when reconstructing offline sessions
 - **[T261222-lossless-shell-candidate-projection]** Preserve shell candidate parameters when materializing
 - **[T261222-find-kind-dir-directory-and-native-schema-enums]** `find.kind`: accept `"directory"` and expose enums in native tool schemas
 - **[T261222-crosslink-help-and-config-discovery-around-limits-bounds-and-spill]** Crosslink help and config discovery around limits, bounds, and spill
-- **[T261222-bound-source-reference-recovery]** Keep retry within the selected assistant plan
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

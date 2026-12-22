@@ -161,7 +161,7 @@ def handle_compact_command(
     if isinstance(outcome, str):
         return outcome
     prompt, handoff, update = outcome
-    meta: dict[str, Any] = {"transcript_render": "assistant_message", "compaction_update": update}
+    meta: dict[str, Any] = {"transcript_render": "assistant_message", "compaction_update": update, "workspace_update": {"mode": context.workspace_mode, "roots": list(context.workspace_roots)}}
     if not verbose:
         return handoff, meta
     return [
