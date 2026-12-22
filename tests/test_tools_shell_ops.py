@@ -1156,4 +1156,32 @@ def test_run_subprocess_prepared_launch_rejects_unresolved_executable(tmp_path):
         run_subprocess(launch, cwd=tmp_path, timeout_s=5)
 
 
+def test_run_subprocess_resolves_relative_executable_through_cwd(monkeypatch, tmp_path):
+    is_win = os.name == "nt"
+    name = "hi.cmd" if is_win else "hi.sh"
+    script = tmp_path / "sub" / name
+    script.parent.mkdir()
+    script.write_text("@echo off\r\necho ok\r\n" if is_win else "#!/bin/sh\necho ok\n", encoding="utf-8")
+    if not is_win:
+        script.chmod(0o755)
+    seen: list[list[str]] = []
+
+    def _fake_run(argv, **_kwargs):
+        seen.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, stdout="ok\n", stderr="")
+
+    monkeypatch.setattr("toas.tools_cluster.shell_ops.subprocess.run", _fake_run)
+    rel_arg = f".{os.sep}{name}"
+    rel = run_subprocess([rel_arg], cwd=script.parent, timeout_s=5, stream_stdout_override=False)
+    pathed = run_subprocess(
+        [name], cwd=script.parent, timeout_s=5, env={"PATH": "."}, stream_stdout_override=False
+    )
+
+    assert rel["ok"] is True
+    assert pathed["ok"] is True
+    assert seen == [[str(script)], [str(script)]]
+    assert rel["argv"] == [rel_arg]
+    assert pathed["argv"] == [name]
+
+
 

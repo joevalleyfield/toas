@@ -150,6 +150,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
 - **[T261222-openai-responses-api-and-native-lane-dogfood]** OpenAI `/v1/responses` transport and native-lane dogfood seams
+- **[T261222-resolve-exec-target-through-cwd-in-run-subprocess]** Resolve exec target through cwd in run_subprocess
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
