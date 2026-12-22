@@ -22,7 +22,7 @@ Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `
 | **1. Generation** | Should the model deliberate, and how hard? | `generation.thinking_mode`, `thinking_budget_tokens`, `effort` | Scalar slice shipped; dialect mapping & effort measurement tracked in `261213-per-endpoint-generation-knob-mapping` and `261213-effort-behavioral-effect-unmeasured`. |
 | **2. Live Display** | Watch thinking arrive live? | `runtime.thinking_stream_mode`, `## TOAS:THINKING` skip region | Works; purely ephemeral (`durable=False`). |
 | **3. Journal Retention & Retrieval** | What durable artifact is stored in `events.jsonl`, and how is it read back? | `storage.reasoning_retention` (`none` \| `presence` \| `full`, default `full`) + `toas reasoning [ref]` | Shipped independently of trace depth. Retrieval labels reasoning-only fallback origin. |
-| **4. Model-Input Roundtrip** | Hand prior reasoning back on later requests? | `llm.reasoning_roundtrip = "off"` (default) \| `"same_route"` | Explicit same-route plaintext roundtrip shipped for eligible ordinary assistant turns on OpenAI-compatible chat-message transport. Inline `<think>` blocks are stripped. Handoff reduction, cross-route transfer, and opaque items are open in the roundtrip child. |
+| **4. Model-Input Roundtrip** | Hand prior reasoning back on later requests? | `llm.reasoning_roundtrip = "off"` (default) \| `"same_route"` | Explicit same-route plaintext roundtrip shipped for eligible ordinary assistant turns on OpenAI-compatible chat-message transport. Inline `<think>` blocks are stripped. Operator-reviewed handoff reduction is verified; cross-route transfer and opaque items are open in the roundtrip child. |
 
 ### Key Invariants
 

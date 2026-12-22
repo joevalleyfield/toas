@@ -7,29 +7,24 @@
 
 ### Current focus — 2026-12-21
 
+- **Reasoning transport fidelity repaired.** On Gemini REST, boolean
+  thought parts now stay in retained reasoning rather than assistant answers.
+  `same_route` previews and actual requests agree: OpenAI-compatible chat
+  messages carry eligible reasoning, while Gemini REST and single-user blob
+  omit it. Five fresh CLI trials with captured wire requests confirmed the
+  behavior and preserved journal prefixes and submitted transcripts. See
+  [261214-model-input-reasoning-roundtrip](open/261214-model-input-reasoning-roundtrip.md).
 - **Mixed-proposal recovery and `/extract` / `/stage` / `/run` parity closed.**
-  Mixed assistant turns (YAML, `json exec`, `python exec toolset=...`, and
-  active language/`write`/`replace`/`# toas:` fences) now halt and stage the
-  remaining plan cleanly on failure while preserving each failed operation's
-  authored source form (including `ref(...)`/`search` context), `/run` keeps
-  `python exec toolset=...` and non-timeout fences without YAML fallback or
-  spurious timeout refusals, and `/extract` matches `/stage`/`/run` source
-  order across all active fence lanes. Closed
-  [261221-mixed-proposal-recovery-and-extract-parity](closed/261221-mixed-proposal-recovery-and-extract-parity.md).
-- **Repeated conversation/state transitions verified.** Two consecutive
-  inference-assisted `/state` episodes retained the first corrected handoff
-  and intervening conversation, isolated the second state packet, and carried
-  both handoffs into the next ordinary request. Closed
-  [261111-state-transition-fluidity](closed/261111-state-transition-fluidity.md)
-  against shipped behavior.
-- **Next release debt gate ready.** Global design debt is down to `345.12`
-  (`564` grandfathered entries, vs. `<= 359.14` target). The release tripwire
-  remains below threshold (`1d` since `0.0.10.0`).
-- **Decided (cycle):** keep native Python call view syntax/default gated on
-  actual operator usage evidence; next cycle should audit remaining open
-  contracts (`261214-reasoning-lifecycle-contract` /
-  `261214-model-input-reasoning-roundtrip`, `261010-rolling-tool-failure-memory`,
-  or `260907-extraction-execution-boundary`) for one bounded actionable slice.
+  Mixed executable lanes preserve authored failed operations and the remaining
+  forward plan. See [261221-mixed-proposal-recovery-and-extract-parity](closed/261221-mixed-proposal-recovery-and-extract-parity.md).
+- **Next release debt gate ready.** Design debt is `345.12` versus the
+  `<= 359.14` target. The release tripwire remains below threshold.
+- **Decided (cycle):** retain explicit operator-reviewed reasoning handoffs;
+  cross-route structured transfer and opaque provider items remain open until
+  there is a receiving-route requirement. Next, examine the extraction and
+  execution boundary for an actionable operator defect exposed by mixed-source
+  recovery, including staging and authorization. Keep native Python view
+  defaults gated on actual operator usage evidence.
 
 ### Queue reading
 
