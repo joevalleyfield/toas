@@ -13,7 +13,7 @@ from toas.runtime.retry_materialization import RetryMaterialization
 from toas.runtime.source_reference_operations import (
     SourceSelection,
     _selected_source_for_index,
-    _tail_selector_for_failure,
+    _tail_selectors_for_failure,
     handle_source_reference_commands,
     resolve_source_selections,
 )
@@ -336,8 +336,8 @@ def test_failed_referenced_fence_surfaces_explicit_materialization_refusal(monke
     assert "Timeout could not be safely materialized: unsupported fence contract." in out[-1]["content"]
 
 
-def test_tail_selector_returns_none_for_unmatched_failure_position():
-    assert _tail_selector_for_failure(selections=[], failed_index=0) is None
+def test_tail_selectors_are_empty_for_unmatched_failure_position():
+    assert _tail_selectors_for_failure(selections=[], failed_index=0) == []
     selection = SourceSelection(
         plan=[{"tool_name": "echo", "args": {}}],
         selector="p1",
@@ -345,7 +345,7 @@ def test_tail_selector_returns_none_for_unmatched_failure_position():
         source_operation_start=1,
         source_operation_end=1,
     )
-    assert _tail_selector_for_failure(selections=[selection], failed_index=0) is None
+    assert _tail_selectors_for_failure(selections=[selection], failed_index=0) == []
 
 
 @pytest.mark.parametrize(
@@ -662,7 +662,7 @@ def test_real_dispatch_keeps_inert_blocks_out_of_coordinates_and_recovers_tail()
     )
     assert out[-1]["role"] == "user"
     assert "timeout_s:" not in out[-1]["content"]
-    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o2.." in out[-1]["content"]
+    assert out[-1]["content"].endswith("Remaining referenced assistant source (bounded):\n\n/run p1.o2")
 
 
 def test_empty_candidate_plan_is_not_selectable():

@@ -102,7 +102,6 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
-    - 261222-bound-source-reference-recovery Keep retry within the selected assistant plan (related `260907-extraction-execution-boundary`, `261221-mixed-user-reference-turn-recovery`)
   - 261220-separate-operator-llm-and-comms-views-for-staged-tool-calls Separate operator, LLM, and comms views for staged tool calls
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
@@ -136,13 +135,11 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
-- **[T260907-extraction-execution-boundary]** Trace one representative mixed-intent recovery/execution path from candidate extraction through the adjacent preview, adoption, authorization, and exe... ⚠️ Stale
 - **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
-- **[T261222-bound-source-reference-recovery]** Keep retry within the selected assistant plan
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -208,10 +205,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261222-offline-replay-paused-results]** Preserve paused execution results when reconstructing offline sessions
+- **[T261222-bound-source-reference-recovery]** Keep retry within the selected assistant plan
 - **[T261221-vim-python-toolset-and-inert-block-parity]** Vim parity for Python toolset and adaptive inert block_id fences
 - **[T261221-tool-plan-normalization-and-graph-debt]** Extract tool-plan normalization and reduce graph.py design debt
 - **[T261221-state-request-reference-fidelity]** State request reference fidelity
-- **[T261221-python-toolset-recovery-fidelity]** Preserve Python toolset retry and remainder semantics
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

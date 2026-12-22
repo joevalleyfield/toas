@@ -129,6 +129,12 @@ Session command surfaces include:
   assertions and read-only cohort/exception inspection. Each current row
   shows its declared needs, blockers, and evidence references when present.
 - `/extract [--verbose] [index]`
+- `/stage pN` emits a user `/run pN` reference for later submission. `/run pN`
+  executes only that assistant plan, with direct user authority for shell
+  calls. `/run pN.oM` selects one operation. Adding `..` selects the rest of
+  the assistant proposal, including later plans. If a selected plan fails,
+  its editable retry uses exact operation references for its remaining
+  operations so other plans stay unselected.
 - `/replay [--dry-run] [--index <n>] [--force]`
 - `/replay --resume|--approve|--skip|--cancel <queue_id>` for queued multi-op continuation
 

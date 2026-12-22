@@ -353,7 +353,7 @@ def _completed_shell_failure(node: dict) -> bool:
     )
 
 
-def _tail_selector_for_failure(*, selections: list[SourceSelection], failed_index: int) -> str | None:
+def _tail_selectors_for_failure(*, selections: list[SourceSelection], failed_index: int) -> list[str]:
     position = 0
     for selection_index, selection in enumerate(selections):
         selection_end = position + len(selection.plan)
@@ -361,13 +361,18 @@ def _tail_selector_for_failure(*, selections: list[SourceSelection], failed_inde
             offset = failed_index - position
             next_operation = selection.source_operation_start + offset + 1
             if next_operation <= selection.source_operation_end:
-                return f"p{selection.source_plan_start}.o{next_operation}.."
+                if not selection.selector.endswith("..") and len(selections) == 1:
+                    return [
+                        f"p{selection.source_plan_start}.o{operation}"
+                        for operation in range(next_operation, selection.source_operation_end + 1)
+                    ]
+                return [f"p{selection.source_plan_start}.o{next_operation}.."]
             next_selection = selections[selection_index + 1 :]
             if next_selection:
-                return f"p{next_selection[0].source_plan_start}.."
-            return None
+                return [f"p{next_selection[0].source_plan_start}.."]
+            return []
         position = selection_end
-    return None
+    return []
 
 
 def _failed_index(nodes: list[dict]) -> int | None:
@@ -404,8 +409,8 @@ def _tail_reference(*, selections: list[SourceSelection], results: list[dict]) -
     failed_index = _failed_index(results)
     if failed_index is None or _completed_shell_failure(results[failed_index]):
         return None
-    selector = _tail_selector_for_failure(selections=selections, failed_index=failed_index)
-    return f"/run {selector}" if selector is not None else None
+    selectors = _tail_selectors_for_failure(selections=selections, failed_index=failed_index)
+    return "\n".join(f"/run {selector}" for selector in selectors) or None
 
 
 def handle_source_reference_commands(

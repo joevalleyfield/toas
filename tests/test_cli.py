@@ -5047,7 +5047,7 @@ def test_mixed_user_and_control_run_recovery_resumes_end_to_end(monkeypatch, tmp
     assert len(staged) == 1
     assert staged[0]["payload"]["role"] == "user"
     rebuilt = project_transcript(events)
-    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o3.." in rebuilt
+    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o3\n" in rebuilt
     assert "/shell remove ruby" in rebuilt
     assert "text: user-tail" in rebuilt
     assert "$ echo shell-after" in rebuilt
@@ -5110,6 +5110,71 @@ def test_mixed_user_and_control_run_recovery_resumes_end_to_end(monkeypatch, tmp
     assert "[OK] echo: ref-tail" in ctrl_resumed
     assert "spill.threshold_lines: 80 -> 91" in ctrl_resumed
 
+
+
+def test_selected_run_retry_never_widens_to_later_plan(monkeypatch, tmp_path, capsys, fake_shell_subprocess):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    session.write_text(
+        "## TOAS:USER\n\nPropose alternatives.\n\n## TOAS:ASSISTANT\n\n"
+        "```yaml\n"
+        "- tool_name: echo\n  args: {text: prefix-once}\n"
+        "- tool_name: read_file\n  args: {path: missing-one.txt}\n"
+        "- tool_name: read_file\n  args: {path: missing-two.txt}\n"
+        "- tool_name: echo\n  args: {text: selected-tail}\n"
+        "```\n\nOptional later action:\n\n"
+        "```bash exec\necho unselected-shell\n```\n\n"
+        "## TOAS:USER\n\n/extract\n",
+        encoding="utf-8",
+    )
+
+    def adopt(output):
+        with session.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + output)
+
+    cli.run_step()
+    preview = capsys.readouterr().out
+    assert "1. tool_plan [#d1]" in preview and "2. tool_plan [#d2]" in preview
+    adopt(preview + "\n## TOAS:USER\n\n/stage p1\n")
+    cli.run_step()
+    staged = capsys.readouterr().out
+    assert "/run p1\n" in staged
+    adopt(staged)
+    cli.run_step()
+    failed = capsys.readouterr().out
+    assert "[OK] echo: prefix-once" in failed
+    assert "[ERROR] read_file:" in failed
+    assert "/run p1.o3\n/run p1.o4" in failed
+    assert "/run p1.o3.." not in failed
+    prior = journal.read_bytes()
+    (tmp_path / "found-one.txt").write_text("FIRST", encoding="utf-8")
+    adopt(failed.replace("missing-one.txt", "found-one.txt"))
+    cli.run_step()
+    second = capsys.readouterr().out
+    assert "FIRST" in second and "[ERROR] read_file:" in second
+    assert "prefix-once" not in second and "[OK] echo: selected-tail" not in second
+    assert "/run p1.o4" in second
+    assert journal.read_bytes().startswith(prior)
+    prior = journal.read_bytes()
+    (tmp_path / "found-two.txt").write_text("SECOND", encoding="utf-8")
+    adopt(second.replace("missing-two.txt", "found-two.txt"))
+    cli.run_step()
+    resumed = capsys.readouterr().out
+    assert "SECOND" in resumed and "[OK] echo: selected-tail" in resumed
+    assert "prefix-once" not in resumed and "FIRST" not in resumed
+    assert "unselected-shell" not in resumed and "[OK] exec:" not in resumed
+    assert journal.read_bytes().startswith(prior)
+    events = _events_without_message_timestamps(journal)
+    requests = [event for event in events if event.get("kind") == "tool_request"]
+    assert [call["tool_name"] for event in requests for call in event["payload"]] == ["read_file", "read_file"]
+    run_requests = [
+        event["payload"]["args"] for event in events
+        if event.get("kind") == "command_request" and event["payload"].get("command") == "run"
+    ]
+    assert run_requests == [["p1"], ["p1.o3"], ["p1.o4"]]
+    results = [event["payload"]["content"] for event in events if event.get("kind") == "command_result"]
+    assert results.count("[OK] echo: prefix-once") == results.count("[OK] echo: selected-tail") == 1
 
 
 def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
