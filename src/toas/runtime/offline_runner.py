@@ -18,13 +18,13 @@ from ..graph import (
     append_nodes,
     journal_write_lock,
     message_lineage,
-    project_transcript,
     read_log,
     read_logical_history,
     write_run_record,
 )
 from ..operator_api import StepError, StepOutcome, step_bounded
 from ..transcript import parse_transcript, render_transcript
+from .offline_replay_edges import reconstruct_paused_transcript
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .request_ops import resolve_events_path, resolve_session_path
 from .session_file_edges import read_text_preserve_newlines
@@ -408,7 +408,7 @@ def _load_or_replay_session(
             raise ValueError(f"paused transcript {session} was edited since block {packet.block_id}; pass --force to resume anyway")
         return before, edited
     session.parent.mkdir(parents=True, exist_ok=True)
-    session.write_text(project_transcript(events, head_id=packet.head_id), encoding="utf-8", newline="\n")
+    session.write_text(reconstruct_paused_transcript(events, packet), encoding="utf-8", newline="\n")
     return read_text_preserve_newlines(session), False
 
 

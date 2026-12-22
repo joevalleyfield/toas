@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import http.server
 import io
 import json
+import os
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -234,8 +238,10 @@ def test_permission_block_deny_resume_and_replay_from_history(offline_env, plan_
     # Delete working transcript to verify replay reconstruction from events.jsonl.
     transcript.unlink()
     assert not transcript.exists()
+    seen_messages: list[list[dict]] = []
 
     def generate(messages: list[dict]) -> dict:
+        seen_messages.append(messages)
         assert "deny" in str(messages[-1]["content"]).lower()
         return {"role": "assistant", "content": "Understood; stopping without mkdir."}
 
@@ -246,8 +252,17 @@ def test_permission_block_deny_resume_and_replay_from_history(offline_env, plan_
     )
     assert resumed.status == "quiescent"
     assert transcript.exists()
+    rebuilt = transcript.read_text(encoding="utf-8")
+    assert "[OK] exec: exit=0" in rebuilt
+    assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in rebuilt
+    assert "Understood; stopping without mkdir." in rebuilt
+    assert len(seen_messages) == 1
+    model_text = "\n".join(str(m.get("content", "")) for m in seen_messages[0])
+    assert "prefix-marker" in model_text and "suffix-marker" in model_text
+    assert "[OK] exec: exit=0" in model_text
+    assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in model_text
+    assert "deny" in model_text.lower()
     assert not Path("denied-marker").exists()
-    assert "Understood; stopping without mkdir." in transcript.read_text(encoding="utf-8")
     assert not Path("suffix-marker").exists()
     assert Path("prefix-marker").stat().st_mtime_ns == prefix_time
     assert events.read_bytes().startswith(journal_prefix)
@@ -895,3 +910,304 @@ def test_run_offline_continued_plan_feeds_all_results_and_preserves_layer3_block
     )
     assert blocked.status == "blocked"
     assert blocked.block is not None and blocked.block.block_kind == "authorization"
+
+
+@pytest.mark.parametrize("plan_index", [None, 0, 1])
+def test_replay_allow_after_unlink_preserves_paused_results(offline_env, plan_index):
+    _run_cli, _workspace, transcript, events = offline_env
+    _split_plan(transcript, plan_index)
+
+    blocked = run_offline(
+        session_path=transcript, events_path=events, options=OfflineRunOptions(max_turns=1, emit_stdout=False),
+    )
+    assert blocked.status == "blocked" and blocked.block is not None
+    journal_prefix = events.read_bytes()
+    prefix_time = Path("prefix-marker").stat().st_mtime_ns
+    transcript.unlink()
+
+    seen_messages: list[list[dict]] = []
+    resumed = resume_offline(
+        events_path=events,
+        block_id=blocked.block.block_id,
+        reply="allow",
+        options=OfflineRunOptions(
+            max_turns=4,
+            emit_stdout=False,
+            generate=lambda msgs: (
+                seen_messages.append(msgs),
+                {"role": "assistant", "content": "Approved directory created; suffix untouched."},
+            )[1],
+        ),
+    )
+    assert resumed.status == "quiescent"
+    assert Path("prefix-marker").stat().st_mtime_ns == prefix_time
+    assert Path("denied-marker").is_dir()
+    assert not Path("suffix-marker").exists()
+    assert events.read_bytes().startswith(journal_prefix)
+    rebuilt = transcript.read_text(encoding="utf-8")
+    assert rebuilt.count("[OK] exec: exit=0") == 2
+    assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in rebuilt
+    assert len(seen_messages) == 1
+    user_text = "\n".join(str(m.get("content", "")) for m in seen_messages[0] if m.get("role") == "user")
+    assert user_text.count("[OK] exec: exit=0") == 2
+    assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in user_text
+    assert "/decision allow" in user_text
+    assert "suffix-marker" in str(seen_messages[0][0]["content"])
+
+
+def test_replay_free_text_multiturn_and_missing_results_fallbacks(offline_env, monkeypatch, tmp_path):
+    _run_cli, workspace, transcript, events = offline_env
+
+    # 1. Free-text bash exec grant denial reconstructs [BLOCKED] shell_script observation.
+    bash_dir = tmp_path / "bash_case"
+    (bash_dir / ".toas").mkdir(parents=True)
+    (bash_dir / ".toas" / "policy.py").write_text((workspace / "policy.py").read_text(encoding="utf-8"), encoding="utf-8")
+    (bash_dir / ".toas" / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["echo", "mkdir"]\n',
+        encoding="utf-8",
+    )
+    bash_session = bash_dir / ".toas" / "session.md"
+    bash_events = bash_dir / ".toas" / "events.jsonl"
+    bash_session.write_text("## TOAS:ASSISTANT\n\n```bash exec\necho hi\nmkdir denied-dir\n```\n", encoding="utf-8")
+    monkeypatch.chdir(bash_dir)
+    bash_blocked = run_offline(session_path=bash_session, events_path=bash_events, options=OfflineRunOptions(emit_stdout=False))
+    assert bash_blocked.block is not None and bash_blocked.block.response_shape == "free_text"
+    bash_session.unlink()
+    seen_bash: list[list[dict]] = []
+    bash_resumed = resume_offline(
+        events_path=bash_events,
+        reply="Skip mkdir.",
+        options=OfflineRunOptions(
+            emit_stdout=False,
+            generate=lambda msgs: (seen_bash.append(msgs), {"role": "assistant", "content": "Bash skipped."})[1],
+        ),
+    )
+    assert bash_resumed.status == "quiescent"
+    bash_model_text = "\n".join(str(m.get("content", "")) for m in seen_bash[0])
+    assert "[BLOCKED] shell_script:" in bash_model_text
+    assert "Skip mkdir." in bash_model_text
+
+    # 2. Authorization block places [OK] + [ERROR] results before adopted Retry turn.
+    auth_dir = tmp_path / "auth_case"
+    (auth_dir / ".toas").mkdir(parents=True)
+    (auth_dir / ".toas" / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["touch"]\n',
+        encoding="utf-8",
+    )
+    auth_session = auth_dir / ".toas" / "session.md"
+    auth_events = auth_dir / ".toas" / "events.jsonl"
+    auth_session.write_text(
+        "## TOAS:ASSISTANT\n\n```yaml\n"
+        "- tool_name: shell\n  args: {argv: [touch, prefix-marker]}\n"
+        "- tool_name: shell\n  args: {argv: [mkdir, auth-blocked]}\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(auth_dir)
+    auth_blocked = run_offline(session_path=auth_session, events_path=auth_events, options=OfflineRunOptions(emit_stdout=False))
+    assert auth_blocked.block is not None and auth_blocked.block.block_kind == "authorization"
+    auth_session.unlink()
+    seen_auth: list[list[dict]] = []
+    auth_resumed = resume_offline(
+        events_path=auth_events,
+        reply="Do not retry mkdir.",
+        options=OfflineRunOptions(
+            emit_stdout=False,
+            generate=lambda msgs: (seen_auth.append(msgs), {"role": "assistant", "content": "Auth handled."})[1],
+        ),
+    )
+    assert auth_resumed.status == "quiescent"
+    auth_text = auth_session.read_text(encoding="utf-8")
+    assert auth_text.index("[OK] exec: exit=0") < auth_text.index("[ERROR] exec: tool exec disallows command: mkdir")
+    assert auth_text.index("[ERROR] exec: tool exec disallows command: mkdir") < auth_text.index("Retry failed operation")
+    auth_model_text = "\n".join(str(m.get("content", "")) for m in seen_auth[0])
+    assert "[OK] exec: exit=0" in auth_model_text
+    assert "[ERROR] exec: tool exec disallows command: mkdir" in auth_model_text
+
+    # 3. Multi-turn lineage does not duplicate earlier adopted RESULTs; unsupported_exec fallback also renders.
+    mt_dir = tmp_path / "mt_case"
+    (mt_dir / ".toas").mkdir(parents=True)
+    (mt_dir / ".toas" / "policy.py").write_text(
+        "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+        "policy = ExecutableGrantPolicy(default=False, prefix_matchers={'touch': (lambda _argv: True,)})\n",
+        encoding="utf-8",
+    )
+    (mt_dir / ".toas" / "config.toml").write_text(
+        '[runtime]\nstreaming_mode = "disabled"\n[shell]\nallowed_commands = ["touch", "mkdir"]\n',
+        encoding="utf-8",
+    )
+    mt_session = mt_dir / ".toas" / "session.md"
+    mt_events = mt_dir / ".toas" / "events.jsonl"
+    monkeypatch.chdir(mt_dir)
+    mt_session.write_text("## TOAS:USER\n\nStep 1 then step 2.\n", encoding="utf-8")
+    turn = [0]
+
+    def mt_gen(_msgs):
+        turn[0] += 1
+        if turn[0] == 1:
+            return {"role": "assistant", "content": "```yaml\n- tool_name: shell\n  args: {argv: [touch, t1]}\n```"}
+        return {
+            "role": "assistant",
+            "content": (
+                "```ruby exec\nputs 'unsupported'\n```\n\n"
+                "```yaml\n- tool_name: shell\n  args: {argv: [touch, t2]}\n"
+                "- tool_name: shell\n  args: {argv: [mkdir, mt-denied]}\n```\n"
+            ),
+        }
+
+    mt_blocked = run_offline(session_path=mt_session, events_path=mt_events, options=OfflineRunOptions(max_turns=6, emit_stdout=False, generate=mt_gen))
+    assert mt_blocked.status == "blocked" and mt_blocked.block is not None
+    mt_session.unlink()
+    seen_mt: list[list[dict]] = []
+    mt_resumed = resume_offline(
+        events_path=mt_events,
+        reply="deny",
+        options=OfflineRunOptions(
+            max_turns=4,
+            emit_stdout=False,
+            generate=lambda msgs: (seen_mt.append(msgs), {"role": "assistant", "content": "Multi-turn done."})[1],
+        ),
+    )
+    assert mt_resumed.status == "quiescent"
+    mt_rebuilt = mt_session.read_text(encoding="utf-8")
+    assert mt_rebuilt.count("### RESULT") == 4
+    assert "[ERROR] executable fence `ruby exec`" in mt_rebuilt
+    mt_model_text = "\n".join(str(m.get("content", "")) for m in seen_mt[0])
+    assert "[BLOCKED] exec: tool exec disallows runtime: mkdir mt-denied" in mt_model_text
+
+    # 4. Synthetic blocks without tool_result records or without lineage fall back cleanly.
+    no_msg_session = workspace / "no-msg.md"
+    no_msg_events = workspace / "no-msg-events.jsonl"
+    append_nodes(str(no_msg_events), [{
+        "kind": "block",
+        "payload": {
+            "block_id": "blk_nomsg", "run_id": "offline_nomsg", "head_id": None,
+            "block_kind": "authorization", "response_shape": "free_text", "summary": "No msg",
+            "decision": {"error": "denied"}, "context": [], "session_path": str(no_msg_session),
+        },
+    }])
+    assert resume_offline(
+        events_path=no_msg_events,
+        reply="Proceed.",
+        options=OfflineRunOptions(emit_stdout=False, generate=lambda _m: {"role": "assistant", "content": "OK."}),
+    ).status == "quiescent"
+
+    no_res_session = workspace / "no-res.md"
+    no_res_events = workspace / "no-res-events.jsonl"
+    append_nodes(str(no_res_events), [
+        {"id": "m_root", "parent": None, "role": "user", "content": "Hello", "metadata": {}},
+        {
+            "kind": "block",
+            "payload": {
+                "block_id": "blk_nores", "run_id": "offline_nores", "head_id": "m_root",
+                "block_kind": "permission", "response_shape": "allow_deny", "summary": "Missing results",
+                "decision": {"command_decision_id": "blk_nores"}, "context": [], "session_path": str(no_res_session),
+            },
+        },
+    ])
+    assert resume_offline(
+        events_path=no_res_events,
+        reply="deny",
+        options=OfflineRunOptions(emit_stdout=False, generate=lambda _m: {"role": "assistant", "content": "No results OK."}),
+    ).status == "quiescent"
+
+    no_res_ft_session = workspace / "no-res-ft.md"
+    no_res_ft_events = workspace / "no-res-ft-events.jsonl"
+    append_nodes(str(no_res_ft_events), [
+        {"id": "m_root2", "parent": None, "role": "user", "content": "Hello", "metadata": {}},
+        {
+            "kind": "block",
+            "payload": {
+                "block_id": "blk_nores_ft", "run_id": "offline_nores_ft", "head_id": "m_root2",
+                "block_kind": "authorization", "response_shape": "free_text", "summary": "Missing results",
+                "decision": {"error": "denied"}, "context": [], "session_path": str(no_res_ft_session),
+            },
+        },
+    ])
+    assert resume_offline(
+        events_path=no_res_ft_events,
+        reply="Continue.",
+        options=OfflineRunOptions(emit_stdout=False, generate=lambda _m: {"role": "assistant", "content": "No results ft OK."}),
+    ).status == "quiescent"
+
+
+@pytest.mark.parametrize(("plan_index", "reply"), [(None, "deny"), (None, "allow"), (1, "deny"), (1, "allow")])
+def test_cli_offline_fresh_process_missing_session_replay(tmp_path, plan_index, reply):
+    captured: list[dict] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            captured.append(json.loads(self.rfile.read(length).decode("utf-8")))
+            raw = json.dumps({
+                "id": "chatcmpl-test",
+                "object": "chat.completion",
+                "model": "test-model",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "Fresh CLI quiescent."}, "finish_reason": "stop"}],
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, format, *args):  # noqa: A002
+            return None
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_address[1]
+        work = tmp_path / "work"
+        fake_home = tmp_path / "home"
+        ws = work / ".toas"
+        ws.mkdir(parents=True)
+        fake_home.mkdir()
+        transcript = ws / "session.md"
+        events = ws / "events.jsonl"
+        transcript.write_text(_MIXED_PLAN, encoding="utf-8", newline="\n")
+        _split_plan(transcript, plan_index)
+        (ws / "policy.py").write_text(
+            "from toas.runtime.executable_grants import ExecutableGrantPolicy\n"
+            "policy = ExecutableGrantPolicy(default=False, prefix_matchers="
+            "{'touch': (lambda argv: argv == ['touch', 'prefix-marker'],)})\n",
+            encoding="utf-8",
+        )
+        (ws / "config.toml").write_text(
+            '[runtime]\nstreaming_mode = "disabled"\n'
+            f'[llm]\nprovider = "openai"\nmodel = "test-model"\nbase_url = "http://127.0.0.1:{port}/v1"\n'
+            '[shell]\nallowed_commands = ["touch", "mkdir"]\n',
+            encoding="utf-8",
+        )
+        env = {
+            **os.environ,
+            "HOME": str(fake_home),
+            "USERPROFILE": str(fake_home),
+            "XDG_CONFIG_HOME": str(fake_home / ".config"),
+            "TOAS_LLM_API_KEY": "sk-test",
+        }
+        p1 = subprocess.run([sys.executable, "-m", "toas", "offline", "run", "--max-turns", "1"], cwd=work, env=env, capture_output=True, text=True)
+        assert p1.returncode == 2, (p1.returncode, p1.stdout, p1.stderr)
+        block_id = json.loads(p1.stdout)["block_id"]
+        journal_prefix = events.read_bytes()
+        prefix_time = (work / "prefix-marker").stat().st_mtime_ns
+        transcript.unlink()
+
+        p2 = subprocess.run(
+            [sys.executable, "-m", "toas", "offline", "resume", block_id, "--reply", reply, "--max-turns", "4"],
+            cwd=work, env=env, capture_output=True, text=True,
+        )
+        assert p2.returncode == 0, (p2.returncode, p2.stdout, p2.stderr)
+        assert "quiescent" in p2.stdout
+        assert (work / "prefix-marker").stat().st_mtime_ns == prefix_time
+        assert (work / "denied-marker").is_dir() is (reply == "allow")
+        assert not (work / "suffix-marker").exists()
+        assert events.read_bytes().startswith(journal_prefix)
+        assert len(captured) == 1
+        user_payload = "\n".join(m["content"] for m in captured[0]["messages"] if m["role"] == "user")
+        assert "[OK] exec: exit=0" in user_payload
+        assert "[BLOCKED] exec: tool exec disallows runtime: mkdir denied-marker" in user_payload
+        assert reply in user_payload
+    finally:
+        server.shutdown()
+        server.server_close()
