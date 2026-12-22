@@ -7,24 +7,28 @@
 
 ### Current focus — 2026-12-22
 
-- **Native schema enums and `find.kind` alias shipped.** The
-  [native schema enum fix](closed/261222-find-kind-dir-directory-and-native-schema-enums.md)
-  is closed in `7ea2679e`: `find` normalizes `kind = "directory"` to `"dir"`,
-  and `_native_tool_schema` advertises shared `"enum"` constraints for
-  `find.kind`, `replace_block.match_mode`, `claim.action`, and `spill_mode` on
-  both OpenAI and Gemini REST. Native-lane dogfood intake (`88cae1d7`) also
-  opened [OpenAI `/v1/responses` and native-lane seams](open/261222-openai-responses-api-and-native-lane-dogfood.md)
-  and folded `replace_block`/`apply_patch` view feedback into
-  [staged-call views](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md).
-- **Next focus:** Check the retained `/model select` acknowledgment workflow in
-  the [source-reference parent](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch)
-  against the current config authority contract, or elaborate the dogfooded
-  `/v1/responses` and `thinking` / per-target native-lane seams alongside
-  multiline Python-view edit ergonomics.
+- **Workspace scope survives handoff.** The
+  [workspace scope task](closed/261222-workspace-scope-survives-handoff.md)
+  is closed in `934dc843`. Ordinary and historical successors stage the
+  selected scope as editable absolute-root and mode declarations. Fresh CLI
+  steps read from an authorized external directory; removing the declarations
+  denied the same access in main and help channels. The predecessor and prior
+  journal bytes remained intact. Existing pre-overlay successors can be
+  regenerated or given explicit workspace declarations.
+- **Next focus (decided cycle):** The
+  [native-lane dogfood report](open/261222-openai-responses-api-and-native-lane-dogfood.md)
+  identifies an actual provider refusal when reasoning and native function
+  tools are used together. Establish the receiving API's request/result and
+  reasoning continuity contract, choose a bounded implementation path, and
+  exercise the next tool-result request. Keep the per-target native-lane
+  configuration and `thinking` translation seams independently actionable.
+  The retained `/model select` acknowledgment in the
+  [source-reference parent](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch)
+  remains queued.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
-  records full verification and 7.24% debt reduction. The tripwire is below
-  threshold with two `feat`/`fix` commits and two closed tasks since the tag.
-  Debt is `344.83` against the next target `<= 333.14`.
+  records full verification and 7.24% debt reduction. The tripwire remains
+  below threshold with three `feat`/`fix` commits and three closed tasks since
+  the tag. Debt is `344.08` against the next target `<= 333.14`.
 
 ### Queue reading
 
