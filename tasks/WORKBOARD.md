@@ -7,24 +7,22 @@
 
 ### Current focus — 2026-12-22
 
-- **Release `0.0.11.0` cut locally.** The [release notes](../docs/releases/0.0.11.0.md)
-  distill 21 closed tasks and 20 `feat`/`fix` commits since `0.0.10.0`:
-  opt-in Python human-shaped native call view and Vim parity, mixed-proposal
-  and bounded `/run` recovery, lossless shell candidate materialization,
-  multi-plan offline decision handoffs and missing-session reconstruction,
-  native-lane defaults, Gemini REST diagnostics, state reference fidelity,
-  and shell/fence fixes. The [review record](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
-  records the 7.24% debt reduction (`344.86` vs `<= 359.14`) and full local
-  verification on the tagged commit.
-- **Next focus:** Revisit the open reasoning-lifecycle slices
-  ([lifecycle contract](open/261214-reasoning-lifecycle-contract.md),
-  [round-trip](open/261214-model-input-reasoning-roundtrip.md)) and the
-  [native staged-call view](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
-  default decision once live-model and operator-usage evidence is available, or
-  triage remaining open work in the queue below.
-- **Release tripwire reset.** Next debt target vs `0.0.11.0` is `<= 333.13`
-  (current `344.86`, 563 grandfathered entries). Continue operator work and
-  use bounded consolidation slices when a meaningful seam is available.
+- **Limit discovery shipped.** The [help and configuration discovery task](closed/261222-crosslink-help-and-config-discovery-around-limits-bounds-and-spill.md)
+  is closed in `3d2eb982`. `/help limits` and `/config show bounds` connect
+  generation budgets, assistant timeouts, and spill thresholds. The operator
+  can follow a focused `--sources` view to inspect effective settings.
+  Fresh CLI inspection confirmed inert output and append-only command history.
+- **Next focus (decided cycle):** Check the retained model-selection
+  acknowledgment workflow in the [source-reference parent](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch).
+  An earlier transcript edit should leave the operator able to understand and
+  control the active model route. Compare the observed branch behavior against
+  the current config authority contract, and resolve a concrete gap if one exists.
+  Reasoning lifecycle and native staged-view default decisions remain conditional
+  on live-model or operator-usage evidence.
+- **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
+  records full verification and 7.24% debt reduction. The tripwire is below
+  threshold with one feature and one closure since the tag. Debt is `344.86`
+  against the next target `<= 333.14`.
 
 ### Queue reading
 

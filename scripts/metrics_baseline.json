@@ -247,7 +247,7 @@
     "src/toas/runtime/model_observations.py:observe_endpoint_models:R1260": 16,
     "src/toas/runtime/native_tool_results.py:_correlate_batch:R0911": 7,
     "src/toas/runtime/native_tool_results.py:project_native_tool_results:R0914": 16,
-    "src/toas/runtime/operator_command_config_help.py:<module>:C0302": 1205,
+    "src/toas/runtime/operator_command_config_help.py:<module>:C0302": 1202,
     "src/toas/runtime/operator_command_config_help.py:_config_endpoint_bootstrap_result:R0912": 25,
     "src/toas/runtime/operator_command_config_help.py:_config_endpoint_bootstrap_result:R0914": 29,
     "src/toas/runtime/operator_command_config_help.py:_config_endpoint_bootstrap_result:R0915": 82,
