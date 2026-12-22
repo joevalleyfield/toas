@@ -16,6 +16,7 @@ class ToolSpec:
     optional_args: tuple[str, ...] = ()
     default_args: tuple[str, ...] = ()
     arg_types: dict[str, str] = field(default_factory=dict)
+    arg_enums: dict[str, tuple[str, ...]] = field(default_factory=dict)
     spill_controls: bool = False
 
 
@@ -37,6 +38,7 @@ SPILL_CONTROL_TYPES: dict[str, str] = {
     "head_lines": "int",
     "tail_lines": "int",
 }
+SPILL_CONTROL_ENUMS: dict[str, tuple[str, ...]] = {"spill_mode": SPILL_MODES}
 _NON_NEGATIVE_CONTROLS = frozenset({"head_lines", "tail_lines"})
 _BOUNDING_CONTROLS = {"max_lines", "max_bytes"}
 

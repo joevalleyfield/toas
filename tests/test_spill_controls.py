@@ -41,6 +41,7 @@ def test_registry_keeps_tool_args_pure_and_declares_spill_controls_flag():
     for tool in REGISTRY.values():
         assert set(tool.optional_args).isdisjoint(SPILL_CONTROLS)
         assert set(tool.arg_types).isdisjoint(SPILL_CONTROLS)
+        assert set(tool.arg_enums) <= set(tool.arg_types)
 
 
 def test_non_spill_tool_rejects_spill_controls_on_envelope_and_in_args():
@@ -90,11 +91,14 @@ def test_normalize_tool_plan_lifts_spill_controls_onto_call_envelope():
 
 
 def test_native_tool_schema_and_ingress_bridge_spill_controls():
-    from toas.tools_cluster.registry import SPILL_CONTROL_TYPES
+    from toas.tools_cluster.registry import SPILL_CONTROL_ENUMS, SPILL_CONTROL_TYPES
 
     read_schema = _native_tool_schema("read_file")["parameters"]["properties"]
     for key, kind in SPILL_CONTROL_TYPES.items():
-        assert read_schema[key] == {"type": "integer" if kind == "int" else "string"}
+        expected = {"type": "integer" if kind == "int" else "string"}
+        if key in SPILL_CONTROL_ENUMS:
+            expected["enum"] = list(SPILL_CONTROL_ENUMS[key])
+        assert read_schema[key] == expected
 
     echo_schema = _native_tool_schema("echo")["parameters"]["properties"]
     assert set(echo_schema).isdisjoint(SPILL_CONTROLS)

@@ -5,6 +5,7 @@ from typing import Any
 
 from .file_match_ops import (
     INFERRED_INDENT_GROUP,
+    REPLACE_BLOCK_MATCH_MODES,
     RepairSuggestionError,
     _full_block_indent_shift,
     replace_block_mismatch_diagnostics,
@@ -156,7 +157,7 @@ def run_replace_block(args: dict) -> dict:
     match_mode = args.get("match_mode", "default")
     if not isinstance(match_mode, str):
         raise RuntimeError(
-            "invalid arguments for tool replace_block: match_mode must be one of strict, default, lax"
+            f"invalid arguments for tool replace_block: match_mode must be one of {', '.join(REPLACE_BLOCK_MATCH_MODES)}"
         )
     search_indent_explicit = args.get("search_indent") is not None
     replacement_indent_explicit = args.get("replacement_indent") is not None

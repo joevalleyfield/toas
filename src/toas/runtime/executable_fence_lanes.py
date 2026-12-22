@@ -10,6 +10,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from ..tools_cluster.file_match_ops import REPLACE_BLOCK_MATCH_MODES
 from ..tools_cluster.registry import SPILL_CONTROLS, SPILL_MODES
 from .fence_activation import (
     BOUND_ATTRIBUTES,
@@ -148,7 +149,7 @@ _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
     "cwd": partial(_parse_nonempty, "cwd"),
     "path": partial(_parse_nonempty, "path"),
     "mode": _parse_mode,
-    "match_mode": partial(_parse_choice, "match_mode", ("strict", "default", "lax")),
+    "match_mode": partial(_parse_choice, "match_mode", REPLACE_BLOCK_MATCH_MODES),
     "expected_count": partial(_parse_int, "expected_count"),
     "search_indent": partial(_parse_int, "search_indent", positive=False),
     "replacement_indent": partial(_parse_int, "replacement_indent", positive=False),
@@ -169,9 +170,7 @@ def _parse_bound_token(key: str, value: str, bounds: dict[str, int | str], warni
         if normalized_mode in SPILL_MODES:
             bounds[key] = normalized_mode
         else:
-            warnings.append(
-                f"ignored invalid fence bound {key}={value!r} (expected one of {', '.join(SPILL_MODES)}); using default"
-            )
+            warnings.append(f"ignored invalid fence bound {key}={value!r} (expected one of {', '.join(SPILL_MODES)}); using default")
         return
     if key in {"head_lines", "tail_lines"}:
         if value.isascii() and value.isdigit():

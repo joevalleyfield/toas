@@ -1,10 +1,17 @@
 import pytest
 
-from toas.config import EndpointCatalogEntry, LLMPolicy, OperatorConfig, TargetCatalogEntry
+from toas.config import (
+    CapabilityAdvertisementPolicy,
+    EndpointCatalogEntry,
+    LLMPolicy,
+    OperatorConfig,
+    TargetCatalogEntry,
+)
 from toas.llm import Settings
 from toas.runtime.model_invocation_contracts import (
     ModelInvocationPort,
     ResolvedModelInvocation,
+    build_native_tool_advertisement,
     default_model_invocation_port,
     resolve_model_invocation,
 )
@@ -242,4 +249,47 @@ def test_resolve_model_invocation_with_request_messages_and_discovered_select(tm
     )
     assert inv3.endpoint_id == "ep1"
     assert inv3.selected_settings.llm_model == "model-1"
+
+
+@pytest.mark.parametrize("provider", ["openai", "gemini-rest"])
+def test_build_native_tool_advertisement_exposes_argument_enums(provider):
+    config = OperatorConfig(
+        capability_advertisement=CapabilityAdvertisementPolicy(
+            profile="full",
+            lane="native",
+            native_tools=("find", "replace_block", "claim", "write_file"),
+        ),
+    )
+    settings = Settings(
+        llm_base_url="http://model",
+        llm_model="test-model",
+        llm_provider=provider,
+        llm_transport_mode="chat_messages",
+    )
+    adv, advertised = build_native_tool_advertisement(
+        selected_settings=settings,
+        operator_config=config,
+        settings_sources={"capability_advertisement.lane": "operator_config"},
+    )
+    assert adv is not None
+    assert advertised == ["find", "replace_block", "claim", "write_file"]
+    if provider == "gemini-rest":
+        schemas = {
+            decl["name"]: decl["parametersJsonSchema"]["properties"]
+            for decl in adv["request_fields"]["tools"][0]["functionDeclarations"]
+        }
+    else:
+        schemas = {
+            tool["function"]["name"]: tool["function"]["parameters"]["properties"]
+            for tool in adv["request_fields"]["tools"]
+        }
+
+    assert schemas["find"]["kind"] == {"type": "string", "enum": ["file", "dir", "any"]}
+    assert schemas["replace_block"]["match_mode"] == {"type": "string", "enum": ["strict", "default", "lax"]}
+    assert schemas["claim"]["action"] == {"type": "string", "enum": ["set", "retire"]}
+    expected_spill_enum = ["head", "tail", "head_tail", "error_focus", "head_shuf_tail"]
+    assert schemas["find"]["spill_mode"] == {"type": "string", "enum": expected_spill_enum}
+    assert schemas["replace_block"]["spill_mode"] == {"type": "string", "enum": expected_spill_enum}
+    assert "spill_mode" not in schemas["claim"]
+    assert "spill_mode" not in schemas["write_file"]
 

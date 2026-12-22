@@ -44,6 +44,7 @@ def test_native_tool_advertisement_on_step_wire(
 
     from toas import cli, llm
     from toas.graph import read_log
+    from toas.tools_cluster.registry import SPILL_MODES
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
@@ -127,7 +128,7 @@ def test_native_tool_advertisement_on_step_wire(
                     "show_line_numbers": {"type": "boolean"},
                     "max_bytes": {"type": "integer"},
                     "max_line_length": {"type": "integer"},
-                    "spill_mode": {"type": "string"},
+                    "spill_mode": {"type": "string", "enum": list(SPILL_MODES)},
                     "head_lines": {"type": "integer"},
                     "tail_lines": {"type": "integer"},
                 },

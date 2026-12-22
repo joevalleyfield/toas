@@ -20,12 +20,13 @@ from .runtime.executable_grants import (
     ExecutionSessionContext,
 )
 from .runtime.operator_command_registry import get_default_operator_command_registry
-from .runtime.settled_claims import run_claim_tool
+from .runtime.settled_claims import CLAIM_TOOL_ACTIONS, run_claim_tool
 from .shell_grants import (
     normalize_shell_grants,
     segment_shell_script,
 )
 from .tools_cluster.apply_patch_ops import run_apply_patch as run_cluster_apply_patch
+from .tools_cluster.basic_ops import FIND_KINDS
 from .tools_cluster.basic_ops import run_echo_block as run_cluster_echo_block
 from .tools_cluster.basic_ops import run_find as run_cluster_find
 from .tools_cluster.basic_ops import run_get_structure as run_cluster_get_structure
@@ -36,6 +37,7 @@ from .tools_cluster.capability_help_ops import CapabilityHelpDeps, OperatorComma
 from .tools_cluster.capability_help_ops import run_capability_help as run_cluster_capability_help
 from .tools_cluster.capability_help_ops import tool_definitions as cluster_tool_definitions
 from .tools_cluster.execution import execute_plan_calls
+from .tools_cluster.file_match_ops import REPLACE_BLOCK_MATCH_MODES
 from .tools_cluster.interpreter_ops import run_interpreter_script as run_interpreter_script_cluster
 from .tools_cluster.powershell_ops import run_powershell_script as run_powershell_script_cluster
 from .tools_cluster.python_ops import run_python_script as run_python_script_cluster
@@ -56,21 +58,11 @@ from .tools_cluster.shell_ops import (
     prepare_launch,
 )
 from .tools_cluster.shell_ops import apply_shell_spill_options as apply_shell_spill_options_cluster
-from .tools_cluster.shell_ops import (
-    execute_shell_call as execute_shell_call_cluster,
-)
-from .tools_cluster.shell_ops import (
-    run_subprocess as run_subprocess_cluster,
-)
-from .tools_cluster.shell_ops import (
-    run_user_shell as run_user_shell_cluster,
-)
-from .tools_cluster.shell_ops import (
-    shell_file_launcher_argv as shell_file_launcher_argv_cluster,
-)
-from .tools_cluster.shell_ops import (
-    shell_launcher_argv as shell_launcher_argv_cluster,
-)
+from .tools_cluster.shell_ops import execute_shell_call as execute_shell_call_cluster
+from .tools_cluster.shell_ops import run_subprocess as run_subprocess_cluster
+from .tools_cluster.shell_ops import run_user_shell as run_user_shell_cluster
+from .tools_cluster.shell_ops import shell_file_launcher_argv as shell_file_launcher_argv_cluster
+from .tools_cluster.shell_ops import shell_launcher_argv as shell_launcher_argv_cluster
 from .tools_cluster.shell_ops import (
     validate_shell_script_args as validate_shell_script_args_cluster,
 )
@@ -85,6 +77,7 @@ class Tool:
     optional_args: tuple[str, ...] = ()
     default_args: tuple[str, ...] = ()
     arg_types: dict[str, str] = field(default_factory=dict)
+    arg_enums: dict[str, tuple[str, ...]] = field(default_factory=dict)
     spill_controls: bool = False
 
 
@@ -781,6 +774,7 @@ REGISTRY = {
             "limit": "int",
             "timeout_s": "int",
         },
+        arg_enums={"kind": FIND_KINDS},
     ),
     "write_file": Tool(
         name="write_file",
@@ -865,6 +859,7 @@ REGISTRY = {
             "replacement_indent": "str",
             "ensure_trailing_newline": "bool",
         },
+        arg_enums={"match_mode": REPLACE_BLOCK_MATCH_MODES},
     ),
     "apply_patch": Tool(
         name="apply_patch",
@@ -890,7 +885,7 @@ REGISTRY = {
             "capture_id": "str",
         },
     ),
-    "claim": Tool("claim", ("action", "claim_id"), run_claim_tool, optional_args=("text",), arg_types={"action": "str", "claim_id": "str", "text": "str"}),
+    "claim": Tool("claim", ("action", "claim_id"), run_claim_tool, optional_args=("text",), arg_types={"action": "str", "claim_id": "str", "text": "str"}, arg_enums={"action": CLAIM_TOOL_ACTIONS}),
     "skill": Tool(
         name="skill",
         required_args=("name",),

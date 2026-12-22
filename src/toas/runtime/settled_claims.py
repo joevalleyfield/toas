@@ -84,6 +84,7 @@ def fold_settled_claims(
 
 
 _CLAIM_ACTIONS = {"set", "retire", "promote"}
+CLAIM_TOOL_ACTIONS: tuple[str, ...] = ("set", "retire")
 
 
 def _valid_claim_command(action: str, claim_id: str, text: str, words: list[str]) -> bool:
@@ -126,8 +127,10 @@ def _validate_claim_tool_args(args: dict) -> tuple[str, str, str | None]:
     if "authority" in args:
         raise RuntimeError("invalid arguments for tool claim: authority is fixed to model and cannot be set")
     action = args.get("action")
-    if not isinstance(action, str) or action.strip().lower() not in {"set", "retire"}:
-        raise RuntimeError("invalid arguments for tool claim: action must be 'set' or 'retire'")
+    if not isinstance(action, str) or action.strip().lower() not in CLAIM_TOOL_ACTIONS:
+        raise RuntimeError(
+            f"invalid arguments for tool claim: action must be {' or '.join(repr(item) for item in CLAIM_TOOL_ACTIONS)}"
+        )
     normalized_action = action.strip().lower()
     raw_id = args.get("claim_id")
     claim_id = raw_id.strip() if isinstance(raw_id, str) else ""

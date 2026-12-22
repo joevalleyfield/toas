@@ -706,6 +706,10 @@ def test_run_find_validates_and_filters(tmp_path):
 
     out_dirs = run_find({"path": str(tmp_path), "kind": "dir"}, workspace_path_fn=lambda p: Path(p))
     assert len(out_dirs["paths"]) == 2
+    assert out_dirs["kind"] == "dir"
+
+    out_directory = run_find({"path": str(tmp_path), "kind": "directory"}, workspace_path_fn=lambda p: Path(p))
+    assert out_directory == out_dirs
 
     out_any_depth = run_find(
         {"path": str(tmp_path), "kind": "any", "max_depth": 1, "limit": None},
@@ -719,6 +723,8 @@ def test_run_find_validates_and_filters(tmp_path):
         run_find({"pattern": ""}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="kind must be 'file', 'dir', or 'any'"):
         run_find({"kind": "symlink"}, workspace_path_fn=lambda p: Path(p))
+    with pytest.raises(RuntimeError, match="kind must be 'file', 'dir', or 'any'"):
+        run_find({"kind": ["dir"]}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="limit must be a positive int"):
         run_find({"limit": 0}, workspace_path_fn=lambda p: Path(p))
     with pytest.raises(RuntimeError, match="max_depth must be a positive int"):

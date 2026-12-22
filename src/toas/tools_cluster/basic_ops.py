@@ -270,13 +270,7 @@ def run_search(args: dict, *, workspace_path_fn) -> dict:
         command.append("-F")
     command.extend([query, *(str(p) for p in paths)])
     try:
-        completed = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            check=False,
-        )
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout_s, check=False)
     except subprocess.TimeoutExpired as exc:
         output = _captured_text(getattr(exc, "stdout", None)).strip()
         stderr = _captured_text(getattr(exc, "stderr", None)).strip()
@@ -435,6 +429,10 @@ def run_get_structure(args: dict, *, workspace_path_fn) -> dict:
     }
 
 
+FIND_KINDS: tuple[str, ...] = ("file", "dir", "any")
+_FIND_KIND_ALIASES: dict[str, str] = {"directory": "dir"}
+
+
 def _validate_find_pos_int(value: object, *, name: str) -> int | None:
     if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value <= 0):
         raise RuntimeError(f"invalid arguments for tool find: {name} must be a positive int")
@@ -467,8 +465,11 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
         raise RuntimeError("invalid arguments for tool find: pattern must be a non-empty string")
 
     kind = args.get("kind", "file")
-    if kind not in {"file", "dir", "any"}:
-        raise RuntimeError("invalid arguments for tool find: kind must be 'file', 'dir', or 'any'")
+    kind = _FIND_KIND_ALIASES.get(kind, kind) if isinstance(kind, str) else None
+    if kind not in FIND_KINDS:
+        raise RuntimeError(
+            f"invalid arguments for tool find: kind must be {', '.join(repr(k) for k in FIND_KINDS[:-1])}, or {FIND_KINDS[-1]!r}"
+        )
 
     max_depth = _validate_find_pos_int(args.get("max_depth"), name="max_depth")
     explicit_limit = args.get("limit") is not None
@@ -487,13 +488,7 @@ def run_find(args: dict, *, workspace_path_fn) -> dict:
         command.extend(["--max-depth", str(max_depth)])
     command.append(str(path))
     try:
-        completed = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            check=False,
-        )
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout_s, check=False)
     except subprocess.TimeoutExpired as exc:
         raw_lines = [line for line in _captured_text(getattr(exc, "stdout", None)).splitlines() if line]
         paths = raw_lines[:limit] if limit is not None else raw_lines

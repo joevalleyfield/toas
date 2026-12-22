@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Callable
 from difflib import SequenceMatcher, unified_diff
 from typing import Any
 
@@ -79,16 +80,21 @@ def uniform_indent_block_pattern(block: str) -> re.Pattern[str] | None:
     return re.compile("".join(parts), re.DOTALL | re.MULTILINE)
 
 
+_MATCH_MODE_BUILDERS: dict[str, Callable[[str], re.Pattern[str]]] = {
+    "strict": lambda block: re.compile(re.escape(block), re.DOTALL),
+    "default": blankline_tolerant_pattern,
+    "lax": whitespace_lax_block_pattern,
+}
+REPLACE_BLOCK_MATCH_MODES: tuple[str, ...] = tuple(_MATCH_MODE_BUILDERS)
+
+
 def replace_block_pattern(search_block: str, match_mode: str) -> re.Pattern[str]:
-    if match_mode == "strict":
-        return re.compile(re.escape(search_block), re.DOTALL)
-    if match_mode == "default":
-        return blankline_tolerant_pattern(search_block)
-    if match_mode == "lax":
-        return whitespace_lax_block_pattern(search_block)
-    raise RuntimeError(
-        "invalid arguments for tool replace_block: match_mode must be one of strict, default, lax"
-    )
+    builder = _MATCH_MODE_BUILDERS.get(match_mode)
+    if builder is None:
+        raise RuntimeError(
+            f"invalid arguments for tool replace_block: match_mode must be one of {', '.join(REPLACE_BLOCK_MATCH_MODES)}"
+        )
+    return builder(search_block)
 
 
 def _line_based_candidate_starts(content: str, search_block: str, target_len: int) -> list[int]:

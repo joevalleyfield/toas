@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from ..backend_policy import (
     BackendGenerationPolicy,
@@ -26,7 +27,7 @@ from ..llm import (
 from ..secrets import resolve_secret
 from ..step import resolve_selected_endpoint, resolve_selected_model
 from ..tools import REGISTRY
-from ..tools_cluster.registry import SPILL_CONTROL_TYPES
+from ..tools_cluster.registry import SPILL_CONTROL_ENUMS, SPILL_CONTROL_TYPES
 from .context_assembly import build_context_packet, shape_messages_for_packet
 from .continuation_affinity import apply_continuation_affinity
 from .model_targets import (
@@ -146,7 +147,7 @@ def default_model_invocation_port() -> ModelInvocationPort:
     )
 
 
-_NATIVE_ARGUMENT_SCHEMAS = {
+_NATIVE_ARGUMENT_SCHEMAS: dict[str, dict[str, Any]] = {
     "str": {"type": "string"},
     "int": {"type": "integer"},
     "float": {"type": "number"},
@@ -160,18 +161,16 @@ _NATIVE_ARGUMENT_SCHEMAS = {
 
 def _native_tool_schema(name: str) -> dict:
     tool = REGISTRY[name]
-    properties = {arg: _NATIVE_ARGUMENT_SCHEMAS[kind] for arg, kind in tool.arg_types.items()}
-    if tool.spill_controls:
-        properties.update({name: _NATIVE_ARGUMENT_SCHEMAS[kind] for name, kind in SPILL_CONTROL_TYPES.items()})
+    arg_types = {**tool.arg_types, **(SPILL_CONTROL_TYPES if tool.spill_controls else {})}
+    arg_enums = {**tool.arg_enums, **(SPILL_CONTROL_ENUMS if tool.spill_controls else {})}
+    properties = {
+        arg: {**_NATIVE_ARGUMENT_SCHEMAS[kind], **({"enum": list(arg_enums[arg])} if arg in arg_enums else {})}
+        for arg, kind in arg_types.items()
+    }
     return {
         "name": tool.name,
         "description": tool_summary(name),
-        "parameters": {
-            "type": "object",
-            "properties": properties,
-            "required": list(tool.required_args),
-            "additionalProperties": False,
-        },
+        "parameters": {"type": "object", "properties": properties, "required": list(tool.required_args), "additionalProperties": False},
     }
 
 
