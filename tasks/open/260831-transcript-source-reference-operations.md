@@ -460,3 +460,8 @@ the original source/projection/authority distinctions above.
   `/run` recovery, and `/extract` source-order parity with `/stage` and `/run`.
 - `261221-mixed-user-reference-turn-recovery` preserves unattempted trailing
   user/control turn operations when `/run` fails in a mixed turn.
+- `261222-bound-source-reference-recovery` keeps repeated recovery within the
+  original explicit plan selection. `261222-lossless-shell-candidate-projection`
+  preserves typed execution controls during extraction and automatic staging.
+  Both are closed; the [extraction/execution boundary map](../closed/260907-extraction-execution-boundary.md)
+  records the configuration dispositions and actual operator path.

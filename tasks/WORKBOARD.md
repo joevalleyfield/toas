@@ -7,19 +7,23 @@
 
 ### Current focus — 2026-12-22
 
-- **Missing-session offline resume now reconstructs paused results.** Deleting
-  a paused transcript before `toas offline resume` reconstructs completed and
-  blocked `### RESULT` observations from `events.jsonl` alongside the original
-  plan for both `allow`/`deny` and single/compound plans, preserving prefix side
-  effects and immutable journal history. Closed
-  [261222-offline-replay-paused-results](closed/261222-offline-replay-paused-results.md).
-- **Release gate ready; review below tripwire.** Design debt `344.86` versus
-  target `<= 359.14`; below the 7-day / 20-closed-task tripwire since `0.0.10.0`.
-- **Next candidates:** [260907-extraction-execution-boundary](open/260907-extraction-execution-boundary.md)
-  (bounded extraction-to-execution path map) and
-  [261220-separate-operator-llm-and-comms-views-for-staged-tool-calls](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
-  (native Python view default decision gated on actual operator usage evidence),
-  alongside open reasoning-lifecycle / failure-memory slices.
+- **Extraction and recovery preserve selected intent.** Retrying a failed
+  `/run p1` now retains only its selected remaining operations, including
+  after successive failures. An explicit `..` selection still spans later
+  plans. `/extract` and automatic shell staging fall back to executable YAML
+  when compact shorthand would discard call controls or shell arguments.
+  Closed the [boundary map](closed/260907-extraction-execution-boundary.md),
+  [bounded recovery](closed/261222-bound-source-reference-recovery.md), and
+  [lossless shell projection](closed/261222-lossless-shell-candidate-projection.md).
+  Fresh CLI replays verified selection, nested cwd, environment, positional
+  parameters, adopted results, and immutable journal prefixes.
+- **Release review due; debt gate ready.** Twenty tasks have closed since
+  `0.0.10.0`. Debt `344.86` is below the `359.14` ceiling. Review and cut
+  the next release before selecting further feature work.
+- **After release:** Revisit the open reasoning-lifecycle and failure-memory
+  slices when concrete model evidence is available. The
+  [native staged-call view](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
+  default decision awaits actual operator usage evidence.
 
 ### Queue reading
 
