@@ -26,7 +26,6 @@ from ..transcript import _lcp, _normalize_anchor_index, _normalize_bind_index
 from .action_plan import ActionPlan
 from .delegated_skill_worker import delegation_runtime_context
 from .environment_policy import active_provenance_env
-from .executable_fence_lanes import parse_script_exec_fence
 from .executable_grants import ExecutionSessionContext
 from .frontier_resolution import (
     extract_plan_source,
@@ -40,6 +39,7 @@ from .markdown_fence import scan_markdown_fences
 from .operator_command_parse import split_operator_command
 from .operator_command_registry import get_default_operator_command_registry
 from .operator_config_endpoint_ops import endpoint_declaration_update
+from .plan_recovery_projection import RecoveryRenderOptions, resolve_recovery_plan_parts
 from .policy import session_shell_grant_edit
 from .policy_loader import resolve_executable_grant_policy
 from .reconciliation_handoff import ReconciliationDiagnostics, ReconciliationHandoff
@@ -53,7 +53,6 @@ from .step_result_runtime import (
     should_stop_following_candidates,
 )
 from .tool_plan_normalization import normalize_tool_plan
-from .toolset_fence_lanes import has_python_toolset_fence, render_python_toolset_calls
 from .xml_tool_call_lanes import diagnose_xml_fence_near_miss
 
 logger = logging.getLogger(__name__)
@@ -124,6 +123,7 @@ class PlanCallContext:
     action_plan: ActionPlan | None = None
     plan_index: int = 0
     following_candidates: list[dict] | None = None
+    candidate: dict | None = None
 
 
 def _append_frontier_debug(record: dict) -> None:
@@ -992,8 +992,8 @@ def _route_frontier_consequence_path(
                     plan=candidate["value"],
                     action_plan=_action_plan_from_candidate(candidate=candidate, frontier=frontier),
                     plan_index=plan_index,
-                    following_candidates=plan_candidates[plan_index + 1 :]
-                    if (candidate.get("toolset", "toas") is None or feeds_back_tool_errors()) else None,
+                    following_candidates=plan_candidates[plan_index + 1 :],
+                    candidate=candidate,
                 ),
             ):
                 break
@@ -1062,27 +1062,11 @@ def _handle_plan_frontier(
             return True
     failed_index, authorization_denied = classify_plan_frontier_failures(results)
     frontier_content = frontier["content"]
-    bash_denial = False
-    retry_content = None
-    if (
+    bash_denial = bool(
         authorization_denied and action_plan is not None and action_plan.language_fence
         # A compound write-and-run fence cannot retry one operation by replaying the fence.
         and len(plan) == 1 and plan[0]["tool_name"] == "shell_script"
-    ):
-        bash_denial = True
-        retry_content = _authored_bash_retry(frontier_content, action_plan.source, authored_plan)
-    if plan_call.following_candidates and authorization_denied:
-        # Later candidates belong to the same authored turn. Give recovery
-        # their requests without executing them or replaying a completed fence.
-        _append_plan_recovery_consequence(
-            step_mod=env.step_mod,
-            consequences=consequences,
-            plan=[*plan, *(call for cand in plan_call.following_candidates for call in cand["value"])],
-            results=results,
-            frontier_content=frontier_content,
-            retry_content=retry_content,
-        )
-        return True
+    )
     assistant_shell_authorization = (
         frontier["role"] == "assistant"
         and len(plan) == 1
@@ -1090,15 +1074,19 @@ def _handle_plan_frontier(
         and env.step_mod._assistant_results_include_shell_block(results)
     )
     recovery_staged = False
-    if not assistant_shell_authorization or (bash_denial and env.config.extraction.shell_staging == "auto"):
+    if (
+        (bool(plan_call.following_candidates) and authorization_denied)
+        or not assistant_shell_authorization
+        or (bash_denial and env.config.extraction.shell_staging == "auto")
+    ):
         recovery_staged = _append_plan_recovery_consequence(
             step_mod=env.step_mod,
             consequences=consequences,
             plan=plan,
             results=results,
             frontier_content=frontier_content,
-            retry_content=retry_content,
             allow_failure_recovery=frontier["role"] != "user",
+            plan_call=plan_call,
         )
     if not recovery_staged and not (feeds_back_tool_errors() and failed_index is not None and not authorization_denied):
         repair_frontier = _build_plan_repair_frontier(results=results, plan_size=len(plan))
@@ -1129,31 +1117,18 @@ def _failed_result_index(results: list[dict]) -> int | None:
     return None
 
 
-def _authored_bash_retry(content: str, source_offset: str | None, plan: list[dict]) -> str | None:
-    for fence in scan_markdown_fences(content):
-        if str(fence.opening_offset) == source_offset and fence.body.strip():
-            source = content[fence.opening_offset : fence.closing_line_end]
-            # Inline stdin can depend on an adjacent block. Keep the normalized
-            # recovery in that case so the retry still has its captured input.
-            if parse_script_exec_fence(fence, source, lane="bash") == plan:
-                return source
-    return None
-
-
 def _append_plan_recovery_consequence(
     *,
-    step_mod,
+    step_mod,  # noqa: ARG001 - retained for caller compatibility
     consequences: list[dict],
     plan: list[dict],
     results: list[dict],
     frontier_content: str,
-    retry_source: str | None = None,
-    retry_content: str | None = None,
-    retry_note: str | None = None,
-    remainder_reference: str | None = None,
-    recovery_provenance: dict | None = None,
     allow_failure_recovery: bool = True,
+    plan_call: PlanCallContext | None = None,
+    recovery: RecoveryRenderOptions | None = None,
 ) -> bool:
+    opts = recovery or RecoveryRenderOptions()
     staged_remainder = extract_staged_plan(frontier_content)
     if _failed_result_index(results) is not None:
         if not allow_failure_recovery:
@@ -1161,67 +1136,35 @@ def _append_plan_recovery_consequence(
         failed_index = mark_or_select_plan_failure(results)
         if failed_index is None:
             return False
-        remainder_start = (
-            len(results) if (len(results) > failed_index + 1 and plan[failed_index].get("continue_on_error")) else failed_index + 1
+        parts = resolve_recovery_plan_parts(
+            frontier_content=frontier_content,
+            own_plan=plan,
+            failed_index=failed_index,
+            results=results,
+            staged_remainder=staged_remainder,
+            plan_call=plan_call,
         )
-        source = extract_plan_source(frontier_content, plan=plan, isolate_flow=True)
-        if source is not None:
-            failed_source = source.operation_sources[failed_index]
-            remainder_source = "".join(source.operation_sources[remainder_start:])
-        else:
-            failed_source = None
-            remainder_source = None
-        remainder = staged_remainder if len(plan) == 1 and staged_remainder else plan[remainder_start:]
-        if len(plan) == 1 and staged_remainder:
-            staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True, isolate_flow=True)
-            remainder_source = (
-                "".join(staged_source.operation_sources) if staged_source is not None else remainder_source
-            )
-        failed_entry = results[failed_index]
-        failed_payload = (
-            failed_entry.get("payload") if isinstance(failed_entry.get("payload"), dict) else failed_entry
-        )
-        retry_call = plan[failed_index]
-        if (
-            isinstance(failed_payload, dict)
-            and failed_payload.get("tool_name") == "apply_patch"
-            and failed_payload.get("applied_hunks")
-            and isinstance(failed_payload.get("unapplied_patch"), str)
-            and failed_payload["unapplied_patch"]
-        ):
-            retry_call = dict(plan[failed_index])
-            retry_args = dict(retry_call.get("args") or {})
-            retry_args["patch"] = failed_payload["unapplied_patch"]
-            retry_call["args"] = retry_args
-            failed_source = None
-        if retry_content is None and has_python_toolset_fence(frontier_content):
-            retry_content = render_python_toolset_calls([retry_call], staged=False)
-            remainder_source = render_python_toolset_calls(remainder, staged=True) if remainder else remainder_source
-        consequences.append(
-            {
-                "role": "user",
-                "content": render_plan_recovery(
-                    retry_call,
-                    remainder,
-                    retry_source=retry_source if retry_source is not None else failed_source,
-                    retry_content=retry_content,
-                    retry_note=retry_note,
-                    remainder_source=remainder_source,
-                    remainder_reference=remainder_reference,
-                ),
-                "provenance": {"source": "adopted", **(recovery_provenance or {})},
-                "recovery_transition": "frontier",
-            }
-        )
+        consequences.append({
+            "role": "user",
+            "content": render_plan_recovery(
+                parts.retry_call,
+                parts.remainder,
+                retry_source=opts.retry_source if opts.retry_source is not None else parts.failed_source,
+                retry_content=opts.retry_content if opts.retry_content is not None else parts.retry_content,
+                retry_note=opts.retry_note,
+                remainder_source=None if opts.remainder_reference is not None else parts.remainder_source,
+                remainder_reference=opts.remainder_reference,
+            ),
+            "provenance": {"source": "adopted", **(opts.recovery_provenance or {})},
+            "recovery_transition": "frontier",
+        })
         return True
     if staged_remainder:
-        consequences.append(
-            {
-                "role": "user",
-                "content": render_promoted_staged_plan(frontier_content, staged_remainder),
-                "provenance": {"source": "adopted"},
-            }
-        )
+        consequences.append({
+            "role": "user",
+            "content": render_promoted_staged_plan(frontier_content, staged_remainder),
+            "provenance": {"source": "adopted"},
+        })
         return True
     return False
 

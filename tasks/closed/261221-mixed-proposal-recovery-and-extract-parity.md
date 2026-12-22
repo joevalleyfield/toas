@@ -98,3 +98,19 @@ active executable fence lanes.
    - Full `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh`
      passes with 100.00% coverage, Ruff, mypy, workboard invariants, and
      design-metric ratchet.
+
+## Release Note
+
+Mixed assistant proposals (combining YAML, `json exec`, `python exec toolset=...`, and active language/`write`/`replace`/`# toas:` fences) now recover source-preservingly on failure without dropping or overrunning remaining plans, while `/run` and `/extract` share consistent source-ordered fence discovery, `ref(...)`/search context preservation, and registry-aware timeout materialization.
+
+## Completion Evidence
+
+- Mixed proposal recovery (`src/toas/runtime/step_runtime.py`, `src/toas/runtime/step_result_runtime.py`, `src/toas/runtime/plan_recovery_projection.py`, `src/toas/runtime/toolset_fence_lanes.py`, `src/toas/runtime/frontier_resolution.py`):
+  - `_route_frontier_consequence_path` passes `following_candidates` regardless of `toolset`; `should_stop_following_candidates` halts subsequent candidates whenever `recovery_staged` or `authorization_denied` holds while keeping completed-shell non-zero stop-without-retry intact.
+  - `resolve_recovery_plan_parts` and `resolve_remainder_source` preserve each failed candidate's authored source form (including `ref(...)` inert blocks and `search` context) and preserve authored YAML spans, `python staged toolset=...`, or `yaml staged` across remaining operations.
+- `/run` and `/stage` recovery (`src/toas/runtime/source_reference_operations.py`):
+  - `_candidate_operation_sources` and `_materialize_retry_projection` recognize single- and multi-operation `python exec toolset=...`, `json exec toolset=...`, `yaml exec`, `write`, and `replace` fences, inject `timeout_s` only when declared in `REGISTRY` and unset, preserve `ref(...)`/search blocks, and skip timeout materialization for tools without `timeout_s`.
+- `/extract` parity (`src/toas/runtime/frontier_resolution.py`, `src/toas/runtime/yaml_healing.py`):
+  - `extract_frontier_assistant_candidates` discovers all active fence lanes, XML, and YAML/loose commands in true source order matching `p1, p2, ...`, preserves `ref(...)`/search context under `projection_shape="auto"`, reports invalid active fences in `skipped`, and leaves plain inert/`yaml staged` blocks unextracted.
+- Verified with focused tests in `tests/test_runtime_step_runtime.py`, `tests/test_runtime_source_reference_operations.py`, `tests/test_step_frontier.py`, and `tests/test_cli_session_commands.py`, real `toas step` CLI artifact inspection, `scripts/check_metrics.py`, and full `./scripts/check.sh`.
+

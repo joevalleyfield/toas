@@ -317,7 +317,7 @@ def should_stop_following_candidates(
     recovery_staged: bool,
 ) -> bool:
     """Return True when a turn must stop before executing subsequent candidate blocks."""
-    if authorization_denied:
+    if authorization_denied or (has_following_scope and recovery_staged):
         return True
     if not has_following_scope:
         return False
@@ -327,7 +327,6 @@ def should_stop_following_candidates(
         and (
             feeds_back_tool_errors()
             or (is_completed_shell_result(results[idx]) and results[idx]["payload"]["exit_code"] != 0)
-            or recovery_staged
         )
         for idx in failed
     )

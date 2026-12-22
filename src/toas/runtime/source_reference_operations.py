@@ -11,7 +11,13 @@ from .frontier_resolution import extract_plan_source
 from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences
 from .operator_command_context import OperatorCommandContext
+from .plan_recovery_projection import RecoveryRenderOptions, authored_fence_with_context
 from .retry_materialization import materialize_executable_fence_timeout, materialize_yaml_timeout
+from .toolset_fence_lanes import (
+    is_toolset_fence,
+    materialize_python_toolset_timeout,
+    render_python_toolset_slice,
+)
 from .xml_tool_call_lanes import extract_malformed_xml_fence_repairs
 
 _SELECTOR_RE = re.compile(r"^p(?P<plan>-?[1-9][0-9]*)(?:\.o(?P<operation>-?[1-9][0-9]*))?(?P<tail>\.\.)?$")
@@ -96,12 +102,17 @@ def _candidate_operation_sources(*, content: str, candidate: dict, plan: list[di
     fence = next((item for item in scan_markdown_fences(content) if item.opening_offset == position), None)
     if fence is not None:
         activation = classify_fence_activation(fence)
-        if activation.status == "active" and (
-            activation.language == "json" or (len(plan) == 1 and activation.language != "yaml")
-        ):
-            # JSON retries preview the complete fence even for an operation selection.
-            source = content[fence.opening_offset : fence.closing_line_end]
-            return (source,) * len(plan), ("fence",) * len(plan)
+        if activation.status == "active":
+            if is_toolset_fence(activation) and activation.language == "python":
+                sources = tuple(
+                    render_python_toolset_slice(fence, content=content, start=idx, end=idx + 1)
+                    for idx in range(len(plan))
+                )
+                return sources, tuple("python_toolset" for _ in plan)
+            if activation.language in {"json", "yaml"} or len(plan) == 1:
+                # JSON/YAML fences preview the complete fence even for an operation selection.
+                source = authored_fence_with_context(fence, activation, content=content)
+                return (source,) * len(plan), ("fence",) * len(plan)
     return tuple("" for _ in plan), tuple("unknown" for _ in plan)
 
 
@@ -222,6 +233,51 @@ def _stage(selections: list[SourceSelection], provenance: dict) -> list[dict]:
     ]
 
 
+def _materialize_retry_projection(
+    *,
+    selections: list[SourceSelection],
+    plan: list[dict],
+    nodes: list[dict],
+    assistant_timeout_s: int,
+) -> tuple[str | None, str | None, str | None]:
+    failed_index = _failed_index(nodes)
+    retry_source = _selected_source_for_index(selections=selections, index=failed_index) if failed_index is not None else None
+    if failed_index is None or retry_source is None:
+        return None, None, None
+    retry_form = _selected_form_for_index(selections=selections, index=failed_index)
+    call = plan[failed_index]
+    tool = REGISTRY.get(cast(str, call.get("tool_name")))
+    needs_timeout = tool is not None and "timeout_s" in tool.optional_args
+    retry_yaml: str | None = None
+    retry_content: str | None = None
+    reason: str | None = None
+    if retry_form == "python_toolset":
+        if (
+            needs_timeout
+            and "timeout_s" not in call.get("args", {})
+            and isinstance(assistant_timeout_s, int)
+            and assistant_timeout_s > 0
+        ):
+            retry_content = materialize_python_toolset_timeout(content=retry_source, timeout_s=assistant_timeout_s)
+        else:
+            retry_content = retry_source
+    elif retry_form == "fence":
+        if needs_timeout:
+            materialization = materialize_executable_fence_timeout(
+                content=retry_source, opening_offset=0, timeout_s=assistant_timeout_s
+            )
+            retry_content, reason = (materialization.content or retry_source), materialization.reason
+        else:
+            retry_content = retry_source
+    elif retry_form == "yaml":
+        if needs_timeout:
+            materialization = materialize_yaml_timeout(content=retry_source, call=call, timeout_s=assistant_timeout_s)
+            retry_yaml, reason = (materialization.content or retry_source), materialization.reason
+        else:
+            retry_yaml = retry_source
+    return retry_yaml, retry_content, reason
+
+
 def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, context: OperatorCommandContext) -> list[dict]:
     plan = [call for selection in selections for call in selection.plan]
     batch_continue_on_error = any(selection.continue_on_error for selection in selections)
@@ -259,32 +315,12 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
             node["source_reference"] = provenance
     from .step_runtime import _append_plan_recovery_consequence
 
-    failed_index = _failed_index(nodes)
-    retry_source = (
-        _selected_source_for_index(selections=selections, index=failed_index)
-        if failed_index is not None
-        else None
+    retry_yaml, retry_content, reason = _materialize_retry_projection(
+        selections=selections,
+        plan=plan,
+        nodes=nodes,
+        assistant_timeout_s=context.config.shell.assistant_timeout_s,
     )
-    retry_form = _selected_form_for_index(selections=selections, index=failed_index) if failed_index is not None else None
-    retry_yaml = None
-    retry_content = None
-    reason = None
-    if retry_source is not None and retry_form == "fence":
-        materialization = materialize_executable_fence_timeout(
-            content=retry_source, opening_offset=0, timeout_s=context.config.shell.assistant_timeout_s
-        )
-        retry_content = materialization.content or retry_source
-        reason = materialization.reason
-    if retry_source is not None and retry_form == "yaml" and failed_index is not None:
-        call = plan[failed_index]
-        tool = REGISTRY.get(cast(str, call.get("tool_name")))
-        retry_yaml = retry_source
-        if tool is not None and "timeout_s" in tool.optional_args:
-            materialization = materialize_yaml_timeout(
-                content=retry_source, call=call, timeout_s=context.config.shell.assistant_timeout_s
-            )
-            retry_yaml = materialization.content or retry_source
-            reason = materialization.reason
     retry_note = (
         f"Timeout could not be safely materialized: {reason}. "
         "Copy only the failed operation into an executable block and set its timeout explicitly before stepping."
@@ -296,12 +332,14 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
         plan=plan,
         results=nodes,
         frontier_content="",
-        retry_source=retry_yaml,
-        retry_content=retry_content,
-        retry_note=retry_note,
-        remainder_reference=_tail_reference(selections=selections, results=nodes),
-        recovery_provenance={"source_reference": provenance},
         allow_failure_recovery=not batch_continue_on_error,
+        recovery=RecoveryRenderOptions(
+            retry_source=retry_yaml,
+            retry_content=retry_content,
+            retry_note=retry_note,
+            remainder_reference=_tail_reference(selections=selections, results=nodes),
+            recovery_provenance={"source_reference": provenance},
+        ),
     )
     return nodes
 

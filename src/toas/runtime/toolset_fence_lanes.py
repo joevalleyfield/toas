@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -244,13 +245,19 @@ def _render_call_kwargs(
     call: dict[str, Any],
     *,
     blocks: list[str] | None,
+    used_block_ids: set[str] | None = None,
 ) -> list[str]:
     kwargs = {**(call.get("args") or {}), **{key: call[key] for key in _CALL_CONTROLS if key in call}}
     body_args, lang_hint = _TOOL_BODY_SPECS.get(call["tool_name"], ((), "text")) if blocks is not None else ((), "text")
     parts: list[str] = []
     for key, value in kwargs.items():
         if blocks is not None and key in body_args and isinstance(value, str) and "\n" in value and value.endswith("\n"):
-            block_id = f"b{len(blocks) + 1}"
+            counter = len(blocks) + 1
+            while used_block_ids is not None and f"b{counter}" in used_block_ids:
+                counter += 1
+            block_id = f"b{counter}"
+            if used_block_ids is not None:
+                used_block_ids.add(block_id)
             path = kwargs.get("path")
             lang = infer_fence_language(path) if lang_hint == "path" and isinstance(path, str) else lang_hint
             fence = sized_backtick_fence(value)
@@ -269,27 +276,146 @@ def render_python_toolset_calls(
     *,
     staged: bool = False,
     extract_blocks: bool = False,
+    existing_block_ids: Iterable[str] = (),
 ) -> str:
     """Render normalized tool calls as a ``python exec toolset=...`` (or staged inert) fence."""
     toolsets: list[str] = []
     lines: list[str] = []
     blocks: list[str] | None = [] if extract_blocks else None
+    used_block_ids = set(existing_block_ids)
     for call in calls:
         ns = str(call.get("toolset") or "toas")
         if ns not in toolsets:
             toolsets.append(ns)
-        parts = _render_call_kwargs(call, blocks=blocks)
-        lines.append(f"{ns}.{call['tool_name']}({', '.join(parts)})")
-    header_toolset = ",".join(toolsets or ["toas"])
-    verb = "staged" if staged else "exec"
+        lines.append(f"{ns}.{call['tool_name']}({', '.join(_render_call_kwargs(call, blocks=blocks, used_block_ids=used_block_ids))})")
     body = "\n".join(lines)
     fence = sized_backtick_fence(body)
-    active = f"{fence}python {verb} toolset={header_toolset}\n{body}\n{fence}"
+    active = f"{fence}python {'staged' if staged else 'exec'} toolset={','.join(toolsets or ['toas'])}\n{body}\n{fence}"
     return "\n\n".join([*blocks, active]) if blocks else active
 
 
-def extract_staged_python_toolset_plan(content: str) -> list[dict[str, Any]]:
-    """Extract a single ``python staged toolset=...`` inert remainder fence, if present."""
+def _ref_block_id(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "ref":
+        arg = node.args[0] if len(node.args) == 1 else None
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return arg.value
+    return None
+
+
+def _python_ref_ids_in_ast(node: ast.AST) -> list[str]:
+    ids: list[str] = []
+    for child in ast.walk(node):
+        block_id = _ref_block_id(child)
+        if block_id is not None and block_id not in ids:
+            ids.append(block_id)
+    return ids
+
+
+def referenced_block_fences(
+    content: str,
+    block_ids: Iterable[str],
+    *,
+    exclude_offset: int = -1,
+    skip_ids: Iterable[str] = (),
+) -> list[str]:
+    """Return authored ``block_id=`` fences in *content* referenced by *block_ids*."""
+    wanted = set(block_ids) - set(skip_ids)
+    if not wanted:
+        return []
+    blocks: list[str] = []
+    seen_offsets: set[int] = set()
+    for candidate in scan_block_reference_fences(content):
+        if candidate.opening_offset == exclude_offset or candidate.is_spill_preview or candidate.opening_offset in seen_offsets:
+            continue
+        if any(
+            token.partition("=")[1] and token.partition("=")[0] == "block_id" and token.partition("=")[2] in wanted
+            for token in candidate.info_tokens[1:]
+        ):
+            seen_offsets.add(candidate.opening_offset)
+            blocks.append(content[candidate.opening_offset : candidate.closing_line_end].rstrip("\r\n"))
+    return blocks
+
+
+def python_toolset_self_contained_fence(fence: MarkdownFence, content: str) -> str:
+    """Return *fence* with any referenced ``block_id=`` inert blocks from *content* prepended."""
+    authored = content[fence.opening_offset : fence.closing_line_end].rstrip("\r\n")
+    tree = ast.parse(resolve_fence_body_text(fence))
+    ref_blocks = referenced_block_fences(content, _python_ref_ids_in_ast(tree), exclude_offset=fence.opening_offset)
+    return "\n\n".join([*ref_blocks, authored]) if ref_blocks else authored
+
+
+def _inject_timeout_into_call(call_src: str, timeout_s: int) -> str:
+    call_node = ast.parse(call_src).body[0].value  # type: ignore[attr-defined]
+    if not call_node.keywords:
+        close_idx = call_src.rfind(")")
+        return f"{call_src[:close_idx]}timeout_s={timeout_s}{call_src[close_idx:]}"
+    last_kw = call_node.keywords[-1]
+    lines = call_src.splitlines(keepends=True)
+    line_char_col = len(lines[last_kw.end_lineno - 1].encode("utf-8")[: last_kw.end_col_offset].decode("utf-8"))
+    insert_at = sum(len(lines[i]) for i in range(last_kw.end_lineno - 1)) + line_char_col
+    return f"{call_src[:insert_at]}, timeout_s={timeout_s}{call_src[insert_at:]}"
+
+
+def _slice_python_calls(body: str, start: int, end: int | None) -> tuple[str, list[str], list[str]]:
+    sources: list[str] = []
+    toolsets: list[str] = []
+    ref_ids: list[str] = []
+    for stmt in ast.parse(body).body[start:end]:
+        seg = ast.get_source_segment(body, stmt)
+        assert seg is not None
+        ns = stmt.value.func.value.id  # type: ignore[attr-defined]
+        if ns not in toolsets:
+            toolsets.append(ns)
+        ref_ids.extend(_python_ref_ids_in_ast(stmt))
+        sources.append(seg)
+    return "\n".join(sources), toolsets, ref_ids
+
+
+def render_python_toolset_slice(
+    fence: MarkdownFence,
+    *,
+    content: str,
+    start: int,
+    end: int | None = None,
+    staged: bool = False,
+    skip_block_ids: Iterable[str] = (),
+) -> str:
+    """Slice calls ``[start:end]`` from a Python toolset fence with any referenced inert blocks."""
+    sliced_body, toolsets, ref_ids = _slice_python_calls(resolve_fence_body_text(fence), start, end)
+    ticks = sized_backtick_fence(sliced_body)
+    active = f"{ticks}python {'staged' if staged else 'exec'} toolset={','.join(toolsets)}\n{sliced_body}\n{ticks}"
+    ref_blocks = referenced_block_fences(
+        content, ref_ids, exclude_offset=fence.opening_offset, skip_ids=skip_block_ids
+    )
+    return "\n\n".join([*ref_blocks, active]) if ref_blocks else active
+
+
+def materialize_python_toolset_timeout(*, content: str, timeout_s: int) -> str:
+    """Inject ``timeout_s=...`` into a single-call ``python exec toolset=...`` retry block."""
+    from .fence_activation import classify_fence_activation
+
+    fences = scan_markdown_fences(content)
+    active = None
+    activation = None
+    for fence in fences:
+        cand_act = classify_fence_activation(fence)
+        if is_toolset_fence(cand_act):
+            active = fence
+            activation = cand_act
+            break
+    assert active is not None and activation is not None
+    body = resolve_fence_body_text(active)
+    stmt = ast.parse(body).body[0]
+    seg = ast.get_source_segment(body, stmt)
+    assert seg is not None
+    patched_body = _inject_timeout_into_call(seg, timeout_s)
+    ticks = sized_backtick_fence(patched_body)
+    header = " ".join(active.info_tokens) if len(active.info_tokens) > 1 else f"python exec toolset={activation.toolset}"
+    replacement = f"{ticks}{header}\n{patched_body}\n{ticks}"
+    return (content[: active.opening_offset] + replacement + content[active.closing_line_end :].rstrip("\r\n")).rstrip("\r\n")
+
+
+def _find_staged_python_toolset_fence(content: str) -> tuple[MarkdownFence, tuple[str, ...]] | None:
     matches: list[tuple[MarkdownFence, tuple[str, ...]]] = []
     for fence in scan_markdown_fences(content):
         tokens = fence.info_tokens
@@ -301,11 +427,35 @@ def extract_staged_python_toolset_plan(content: str) -> list[dict[str, Any]]:
         toolsets = tuple(part.strip() for part in ts_attr.split(",") if part.strip())
         if toolsets:
             matches.append((fence, toolsets))
-    if len(matches) != 1:
+    return matches[0] if len(matches) == 1 else None
+
+
+def extract_staged_python_toolset_plan(content: str) -> list[dict[str, Any]]:
+    """Extract a single ``python staged toolset=...`` inert remainder fence, if present."""
+    match = _find_staged_python_toolset_fence(content)
+    if match is None:
         return []
-    fence, toolsets = matches[0]
+    fence, toolsets = match
     plan, error = parse_python_toolset_body(fence.body, toolsets=toolsets, fence=fence, content=content)
     return plan if error is None and plan is not None else []
+
+
+def promote_staged_python_toolset(content: str) -> str | None:
+    """Promote a single ``python staged toolset=...`` block to ``exec``, carrying referenced inert blocks."""
+    match = _find_staged_python_toolset_fence(content)
+    if match is None:
+        return None
+    fence, toolsets = match
+    plan, error = parse_python_toolset_body(fence.body, toolsets=toolsets, fence=fence, content=content)
+    if error is not None or not plan:
+        return None
+    tokens = ["exec" if index == 1 else tok for index, tok in enumerate(fence.info_tokens)]
+    ticks = "`" * fence.fence_length
+    promoted = f"{ticks}{' '.join(tokens)}\n{fence.body}{ticks}"
+    ref_blocks = referenced_block_fences(
+        content, _python_ref_ids_in_ast(ast.parse(fence.body)), exclude_offset=fence.opening_offset
+    )
+    return "\n\n".join([*ref_blocks, promoted]) if ref_blocks else promoted
 
 
 def has_python_toolset_fence(content: str) -> bool:

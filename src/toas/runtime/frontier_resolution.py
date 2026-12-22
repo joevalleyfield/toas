@@ -6,27 +6,25 @@ import yaml
 
 from ..shell_intent import (
     _retained_lines_with_offsets,
-    extract_yaml_blocks,
+    extract_yaml_blocks,  # noqa: F401 - public re-export for frontier/step tests
     project_loose_command_for_user,
     shell_argv_from_command,
     strip_inert_regions,
 )
 from ..tools import validate_call
-from .executable_fence_lanes import parse_json_exec_fence
-from .markdown_fence import scan_markdown_fences
+from .executable_fence_lanes import diagnose_executable_fence, parse_fence_plan
+from .fence_activation import classify_fence_activation
+from .markdown_fence import MarkdownFence, scan_markdown_fences
 from .operator_command_parse import split_operator_command
+from .plan_recovery_projection import authored_fence_with_context
 from .tool_plan_normalization import normalize_tool_plan
-from .toolset_fence_lanes import (
-    extract_staged_python_toolset_plan,
-    has_python_toolset_fence,
-    render_python_toolset_calls,
-)
+from .toolset_fence_lanes import extract_staged_python_toolset_plan, promote_staged_python_toolset
 from .xml_tool_call_lanes import (
     extract_malformed_xml_fence_repairs,
     extract_xml_tool_call_plans,
     resolve_xml_fence_repair_plan,
 )
-from .yaml_healing import heal_candidate_yaml
+from .yaml_healing import extract_yaml_candidate_block
 
 _YAML_PLAN_RE = re.compile(r"```yaml(?: staged)?\s*\n(.*?)\n```", re.DOTALL)
 
@@ -178,8 +176,9 @@ def render_plan_recovery(
 
 def render_promoted_staged_plan(frontier_content: str, staged_remainder: list[dict]) -> str:
     """Render a promoted staged remainder in the frontier's fence syntax."""
-    if has_python_toolset_fence(frontier_content):
-        return render_python_toolset_calls(staged_remainder, staged=False)
+    promoted_python = promote_staged_python_toolset(frontier_content)
+    if promoted_python is not None:
+        return promoted_python
     staged_source = extract_plan_source(frontier_content, plan=staged_remainder, staged=True, isolate_flow=True)
     return (
         f"```yaml\n{''.join(staged_source.operation_sources).strip()}\n```"
@@ -365,133 +364,89 @@ def _build_xml_fence_repair_candidate(repair, *, projection_shape: str) -> tuple
     return candidate, None
 
 
-def _append_explicit_assistant_candidates(
-    content: str, *, candidates: list[dict], skipped: list[str], projection_shape: str
+def _collect_fence_candidates(
+    content: str,
+    *,
+    fences: list[MarkdownFence],
+    indexed: list[tuple[int, int, dict]],
+    skipped: list[str],
+    projection_shape: str,
 ) -> None:
-    indexed: list[tuple[int, dict]] = []
-    plans: list[tuple[list[dict], int, str, str | None]] = [(plan, offset, "xml", None) for plan, offset in extract_xml_tool_call_plans(content)]
-    plans.extend(
-        (plan, fence.opening_offset, "json", content[fence.opening_offset:fence.closing_line_end].rstrip())
-        for fence in scan_markdown_fences(content) if (plan := parse_json_exec_fence(fence)) is not None
-    )
-    for tool_plan, offset, language, authored in plans:
-        candidate, invalid = _build_tool_plan_candidate(tool_plan, projection_shape=projection_shape)
+    for fence in fences:
+        activation = classify_fence_activation(fence)
+        if activation.status == "inert":
+            continue
+        if activation.status == "unsupported":
+            skipped.append(f"{activation.language or 'fence'}. {activation.reason}")
+            continue
+        if diag := diagnose_executable_fence(fence, activation, content=content):
+            skipped.append(f"{activation.language or 'fence'}. {diag}")
+            continue
+        plan = parse_fence_plan(fence, content=content, activation=activation)
+        if plan is None:
+            continue
+        candidate, invalid = _build_tool_plan_candidate(plan, projection_shape=projection_shape)
         if invalid is not None or candidate is None:
-            skipped.append(f"{language}. invalid tool plan item: {invalid}")
+            skipped.append(f"{activation.language or 'fence'}. invalid tool plan item: {invalid}")
+            continue
+        if projection_shape == "auto":
+            authored = authored_fence_with_context(fence, activation, content=content, fences=fences)
+            candidate.update(preview=authored, adopt=authored, preview_verbose=authored, adopt_verbose=authored)
+        indexed.append((fence.opening_offset, len(indexed), candidate))
+
+
+def _collect_xml_candidates(
+    content: str,
+    *,
+    indexed: list[tuple[int, int, dict]],
+    skipped: list[str],
+    projection_shape: str,
+) -> None:
+    for plan, offset in extract_xml_tool_call_plans(content):
+        candidate, invalid = _build_tool_plan_candidate(plan, projection_shape=projection_shape)
+        if invalid is not None or candidate is None:
+            skipped.append(f"xml. invalid tool plan item: {invalid}")
         else:
-            if authored is not None and projection_shape == "auto":
-                candidate.update(preview=authored, adopt=authored, preview_verbose=authored, adopt_verbose=authored)
-            indexed.append((offset, candidate))
+            indexed.append((offset, len(indexed), candidate))
     for repair in extract_malformed_xml_fence_repairs(content):
         candidate, error = _build_xml_fence_repair_candidate(repair, projection_shape=projection_shape)
         if error is not None or candidate is None:
             assert error is not None
             skipped.append(error)
         else:
-            indexed.append((repair.start, candidate))
-    indexed.sort(key=lambda item: item[0])
-    candidates.extend(candidate for _, candidate in indexed)
+            indexed.append((repair.start, len(indexed), candidate))
 
 
 def extract_frontier_assistant_candidates(content: str, *, projection_shape: str = "auto") -> tuple[list[dict], list[str]]:
-    candidates: list[dict] = []
+    fences = scan_markdown_fences(content)
+    indexed: list[tuple[int, int, dict]] = []
     skipped: list[str] = []
-    for i, block in enumerate(extract_yaml_blocks(content), start=1):
-        looks_callable = any(
-            token in block
-            for token in ("tool_name:", "operation:", "name:", "tool:", "command:", "cmd:")
+    yaml_index = 0
+    for match, offset in yaml_sources_with_offsets(content, _YAML_PLAN_RE):
+        if match[0].startswith("```yaml staged"):
+            continue
+        opening_offset = content.rfind("\n", 0, offset) + 1
+        matching_fence = next((fence for fence in fences if fence.opening_offset == opening_offset), None)
+        if matching_fence is not None and (act := classify_fence_activation(matching_fence)).language == "yaml" and act.status != "inert":
+            continue
+        yaml_index += 1
+        candidate, skip = extract_yaml_candidate_block(
+            match.group(1),
+            yaml_index,
+            normalize_fn=normalize_tool_plan,
+            validate_fn=validate_call,
+            build_candidate_fn=lambda tp: _build_tool_plan_candidate(tp, projection_shape=projection_shape),
+            loose_candidate_fn=lambda cmd: {
+                "kind": "assistant_loose_command",
+                "preview": render_loose_command_preview(cmd),
+                "adopt": project_loose_command_for_user(cmd),
+            },
         )
-        parsed = None
-        parse_exc = None
-        try:
-            parsed = yaml.safe_load(block)
-        except yaml.YAMLError as exc:
-            parse_exc = exc
-
-        has_valid_plan = False
-        if parsed is not None:
-            if isinstance(parsed, dict) and any(parsed.get(k) for k in ("command", "cmd")):
-                has_valid_plan = True
-            else:
-                tool_plan_check, tool_plan_err = normalize_tool_plan(parsed)
-                if tool_plan_check is not None and tool_plan_err is None:
-                    try:
-                        for item in tool_plan_check:
-                            validate_call(item)
-                        has_valid_plan = True
-                    except RuntimeError:
-                        has_valid_plan = False
-
-        if not has_valid_plan and looks_callable:
-            healed = heal_candidate_yaml(block)
-            if healed is not None:
-                healed_parsed = yaml.safe_load(healed)
-                healed_plan, healed_err = normalize_tool_plan(healed_parsed)
-                if healed_plan is not None and healed_err is None:
-                    try:
-                        for item in healed_plan:
-                            validate_call(item)
-                        parsed = healed_parsed
-                        parse_exc = None
-                    except RuntimeError:
-                        pass
-
-        if parsed is None and parse_exc is not None:
-            if looks_callable:
-                problem = "yaml parse error"
-                mark = getattr(parse_exc, "problem_mark", None)
-                if mark is not None:
-                    problem += f" at line {mark.line + 1}, column {mark.column + 1}"
-                lines = [line.strip() for line in block.splitlines() if line.strip()]
-                if lines:
-                    snippet = lines[0]
-                    if len(snippet) > 60:
-                        snippet = snippet[:57] + "..."
-                    problem += f" near `{snippet}`"
-                # Help users recover from near-miss callable YAML without silently accepting bad syntax.
-                if "argv:" in block:
-                    problem += (
-                        ' (hint: under `arguments`, use `argv: ["pwd"]` or indent a YAML list below `argv:`)'
-                    )
-                skipped.append(f"{i}. {problem}")
-            continue
-        if isinstance(parsed, dict):
-            command = parsed.get("command")
-            if not isinstance(command, str):
-                command = parsed.get("cmd")
-            if isinstance(command, str) and command.strip():
-                cleaned = command.strip("\n") if "\n" in command else command.strip()
-                if cleaned:
-                    candidates.append(
-                        {
-                            "kind": "assistant_loose_command",
-                            "preview": render_loose_command_preview(cleaned),
-                            "adopt": project_loose_command_for_user(cleaned),
-                        }
-                    )
-                continue
-        tool_plan, tool_plan_error = normalize_tool_plan(parsed)
-        if tool_plan is not None:
-            candidate, invalid = _build_tool_plan_candidate(tool_plan, projection_shape=projection_shape)
-            if invalid is not None or candidate is None:
-                skipped.append(f"{i}. invalid tool plan item: {invalid}")
-                continue
-            candidates.append(candidate)
-            continue
-        if looks_callable and tool_plan_error in {
-            "conflicting callable keys: tool_name and operation",
-            "conflicting callable keys: tool_name, operation, name, tool",
-            "conflicting argument keys: args, arguments, params",
-            "conflicting argument keys: args, arguments, params, parameters",
-            "arguments must be a mapping",
-            "conflicting intent keys: intent and intention",
-            "intent must be a string",
-            "conflicting shell payload keys: argv with command/cmd",
-            "invalid shell command: command/cmd must be a non-empty string",
-        }:
-            skipped.append(f"{i}. invalid callable block: {tool_plan_error}")
-            continue
-        if looks_callable:
-            skipped.append(f"{i}. callable-looking YAML block did not match supported shapes")
-    _append_explicit_assistant_candidates(content, candidates=candidates, skipped=skipped, projection_shape=projection_shape)
-    return candidates, skipped
+        if skip is not None:
+            skipped.append(skip)
+        elif candidate is not None:
+            indexed.append((offset, len(indexed), candidate))
+    _collect_fence_candidates(content, fences=fences, indexed=indexed, skipped=skipped, projection_shape=projection_shape)
+    _collect_xml_candidates(content, indexed=indexed, skipped=skipped, projection_shape=projection_shape)
+    indexed.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in indexed], skipped

@@ -716,3 +716,114 @@ def test_run_on_unexecuted_malformed_xml_fence_points_to_extract():
             step_mod=step_mod,
             context=_ctx([{"role": "assistant", "content": malformed}, {"role": "user", "content": "/run"}]),
         )
+
+
+@pytest.mark.parametrize(
+    ("body", "expect_timeout", "expected_snippet"),
+    [
+        ('toas.python_script(script="import sys; sys.exit(1)")', True, "timeout_s=5"),
+        ('toas.python_script(script="α = 1; raise SystemExit(1)")', True, "timeout_s=5"),
+        ('toas.python_script(script="raise SystemExit(1)", timeout_s=10)', True, "timeout_s=10"),
+        ("toas.python_script(script=ref('b1'))", True, "script=ref('b1'), timeout_s=5"),
+        ("toas.find()", True, "toas.find(timeout_s=5)"),
+        ('toas.read_file(path="missing.py")', False, "toas.read_file(path=\"missing.py\")"),
+    ],
+)
+def test_run_python_toolset_preserves_fence_injects_timeout_and_carries_ref_blocks(tmp_path, monkeypatch, body, expect_timeout, expected_snippet):
+    from toas.runtime.step_runtime import run_step
+
+    monkeypatch.chdir(tmp_path)
+    assistant = (
+        "```python inert block_id=b1\n"
+        "raise SystemExit(1)\n"
+        "```\n\n"
+        "```python exec toolset=toas\n"
+        f"{body}\n"
+        'toas.echo(text="after-python-toolset")\n'
+        "```\n"
+    )
+
+    class _RunFailStep:
+        resolve_effective_env_modifiers = staticmethod(_Step.resolve_effective_env_modifiers)
+        resolve_effective_shell_allowed = staticmethod(_Step.resolve_effective_shell_allowed)
+        resolve_effective_shell_stream_stdout = staticmethod(_Step.resolve_effective_shell_stream_stdout)
+        _execute_plan = staticmethod(
+            lambda calls, **_kw: [{"role": "result", "content": "failed", "payload": {"tool_name": calls[0]["tool_name"], "ok": False}}]
+        )
+
+    out = handle_source_reference_commands(
+        "run",
+        [],
+        step_mod=_RunFailStep,
+        context=_ctx([{"role": "assistant", "content": assistant}, {"role": "user", "content": "/run"}]),
+    )
+    recovery = out[-1]["content"]
+    assert "```python exec toolset=toas" in recovery
+    assert expected_snippet in recovery
+    assert "```yaml" not in recovery
+    assert "Timeout could not be safely materialized" not in recovery
+    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o2.." in recovery
+    if "ref('b1')" in body:
+        assert "```python inert block_id=b1\nraise SystemExit(1)\n```" in recovery
+        # Retry turn is directly steppable without ref target errors.
+        fixed_retry = recovery.split("Remaining referenced assistant source")[0].replace("raise SystemExit(1)", "print('fixed')")
+        _, retry_out = run_step(
+            transcript=f"## TOAS:ASSISTANT\n\n{assistant}\n\n## TOAS:USER\n\n{fixed_retry}\n",
+            log=[{"role": "assistant", "content": assistant, "id": "a1"}],
+        )
+        assert "fixed" in "\n".join(node["content"] for node in retry_out)
+    if not expect_timeout:
+        assert "timeout_s" not in recovery
+
+
+def test_run_write_and_replace_fences_preserve_authored_fence_without_timeout_refusal(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "existing.txt").write_text("keep\n", encoding="utf-8")
+    (tmp_path / "target.py").write_text("a = 1\n", encoding="utf-8")
+    for assistant in (
+        "```text write path=existing.txt\nnew text\n```\n",
+        "```python search\nmissing = 1\n```\n\n```python replace path=target.py\na = 2\n```\n",
+        "```python inert block_id=s1\nmissing = 1\n```\n\n```python replace path=target.py search=s1\na = 2\n```\n",
+    ):
+        out = execute_operator_command(
+            "run",
+            ["p1"],
+            execute=lambda _w, _p: [],
+            events=[],
+            working=[{"role": "assistant", "content": assistant}, {"role": "user", "content": "/run p1"}],
+            transcript="",
+            command_cwd=".",
+            previous_command_cwd=None,
+            workspace_mode="strict",
+            workspace_roots=[str(tmp_path)],
+            config=OperatorConfig(),
+        )
+        recovery = out[-1]["content"]
+        assert "Timeout could not be safely materialized" not in recovery
+        assert "potency=inert" not in recovery
+        assert assistant.strip() in recovery
+        assert "```yaml" not in recovery
+
+
+def test_run_yaml_exec_and_json_toolset_recognition(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    yaml_exec_no_timeout = "```yaml exec toolset=toas\n- tool_name: read_file\n  args: {path: absent.txt}\n```"
+    out_no_timeout = execute_operator_command(
+        "run", ["p1"], execute=lambda _w, _p: [], events=[],
+        working=[{"role": "assistant", "content": yaml_exec_no_timeout}, {"role": "user", "content": "/run p1"}],
+        transcript="", command_cwd=".", previous_command_cwd=None, workspace_mode="strict",
+        workspace_roots=[str(tmp_path)], config=OperatorConfig(),
+    )
+    assert "Timeout could not be safely materialized" not in out_no_timeout[-1]["content"]
+    assert yaml_exec_no_timeout in out_no_timeout[-1]["content"]
+
+    json_toolset_timeout = '```json exec toolset=toas\n{"tool_name": "python_script", "args": {"script": "print(1)", "runtime": ["missing-python"]}}\n```'
+    out_timeout = execute_operator_command(
+        "run", ["p1"], execute=lambda _w, _p: [], events=[],
+        working=[{"role": "assistant", "content": json_toolset_timeout}, {"role": "user", "content": "/run p1"}],
+        transcript="", command_cwd=".", previous_command_cwd=None, workspace_mode="strict",
+        workspace_roots=[str(tmp_path)], config=OperatorConfig(),
+    )
+    assert "Timeout could not be safely materialized: source fence has no header timeout contract." in out_timeout[-1]["content"]
+    assert json_toolset_timeout in out_timeout[-1]["content"]
+

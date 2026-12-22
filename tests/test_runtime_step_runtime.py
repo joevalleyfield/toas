@@ -3611,5 +3611,240 @@ def test_step_runtime_xml_fence_near_miss_emits_diagnostic_instead_of_blank_user
     assert "```bash exec sections=xtrace" in consequences[0]["content"]
 
 
+def test_mixed_assistant_python_toolset_with_ref_failure_stops_and_recovers_yaml_remainder(tmp_path, monkeypatch):
+    from toas.runtime.frontier_resolution import extract_staged_plan, render_promoted_staged_plan
+    from toas.runtime.step_runtime import run_step
+
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "target.py"
+    target.write_text("old = 1\n", encoding="utf-8")
+    assistant = (
+        "```python inert block_id=b1\n"
+        "missing_line = 1\n"
+        "```\n\n"
+        "```python exec toolset=toas\n"
+        "toas.replace_block(path='target.py', search_block=ref('b1'), replacement_block='new = 2\\n')\n"
+        "```\n\n"
+        "```yaml\n"
+        "- tool_name: echo # keep-yaml-comment\n"
+        "  args:\n"
+        "    text: after-python\n"
+        "```\n"
+    )
+    transcript = f"## TOAS:USER\n\nApply both.\n\n## TOAS:ASSISTANT\n\n{assistant}\n"
+    log = [{"role": "user", "content": "Apply both.", "id": "n0"}, {"role": "assistant", "content": assistant, "id": "n1"}]
+
+    _, out = run_step(transcript=transcript, log=log)
+    rendered = "\n".join(node["content"] for node in out)
+    assert "[OK] echo: after-python" not in rendered
+    retry_turn = out[-1]["content"]
+    assert "```python inert block_id=b1\nmissing_line = 1\n```" in retry_turn
+    assert "toas.replace_block(path='target.py', search_block=ref('b1')" in retry_turn
+    assert "```yaml staged\n- tool_name: echo # keep-yaml-comment" in retry_turn
+    assert extract_staged_plan(retry_turn) == [{"tool_name": "echo", "args": {"text": "after-python"}}]
+
+    # Re-stepping unfixed retry as assistant recovery preserves both python toolset + ref block and authored yaml staged comments.
+    again_conseq: list[dict] = []
+    from toas.runtime.step_runtime import (
+        PlanCallContext,
+        _append_plan_recovery_consequence,
+        _select_assistant_plan_candidates,
+    )
+    retry_cands = _select_assistant_plan_candidates(content=retry_turn, plan=None, yaml_position="any")
+    _append_plan_recovery_consequence(
+        step_mod=real_step_mod,
+        consequences=again_conseq,
+        plan=retry_cands[0]["value"],
+        results=[_result("failed", payload={"tool_name": "replace_block", "ok": False})],
+        frontier_content=retry_turn,
+        plan_call=PlanCallContext(plan=retry_cands[0]["value"], candidate=retry_cands[0]),
+    )
+    again_turn = again_conseq[-1]["content"]
+    assert "```python inert block_id=b1\nmissing_line = 1\n```" in again_turn
+    assert "```yaml staged\n- tool_name: echo # keep-yaml-comment" in again_turn
+
+    # Fixing the referenced block and stepping executes the retry and promotes the YAML remainder cleanly.
+    fixed_retry = retry_turn.replace("missing_line = 1", "old = 1")
+    _, fixed_out = run_step(transcript=f"{transcript}\n## TOAS:USER\n\n{fixed_retry}\n", log=log)
+    assert target.read_text(encoding="utf-8") == "new = 2\n"
+    promoted = fixed_out[-1]["content"]
+    assert promoted.startswith("```yaml\n- tool_name: echo # keep-yaml-comment")
+    assert "```python" not in promoted
+
+    # Invalid python staged block falls back to yaml staged promotion cleanly.
+    bad_py_staged = "```python staged toolset=toas\ntoas.read_file(\n```\n"
+    assert "```yaml\n" in render_promoted_staged_plan(bad_py_staged, [{"tool_name": "echo", "args": {"text": "ok"}}])
+
+
+def test_mixed_assistant_fence_failure_preserves_fence_and_stages_multiple_yaml_or_python_remainders(tmp_path, monkeypatch):
+    from toas.runtime.frontier_resolution import extract_staged_plan
+    from toas.runtime.step_runtime import run_step
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "existing.txt").write_text("keep\n", encoding="utf-8")
+    assistant_multi_yaml = (
+        "```text write path=existing.txt\nnew body\n```\n\n"
+        "```yaml\n- tool_name: echo # first-tail\n  args:\n    text: one\n```\n\n"
+        "```yaml\n- tool_name: echo # second-tail\n  args:\n    text: two\n```\n"
+    )
+    t1 = f"## TOAS:USER\n\nWrite and echo.\n\n## TOAS:ASSISTANT\n\n{assistant_multi_yaml}\n"
+    log1 = [{"role": "user", "content": "Write and echo.", "id": "n0"}, {"role": "assistant", "content": assistant_multi_yaml, "id": "n1"}]
+    _, out1 = run_step(transcript=t1, log=log1)
+    assert "[OK] echo:" not in "\n".join(node["content"] for node in out1)
+    retry1 = out1[-1]["content"]
+    assert "```text write path=existing.txt\nnew body\n```" in retry1
+    assert "# first-tail" in retry1
+    assert "# second-tail" in retry1
+    assert extract_staged_plan(retry1) == [
+        {"tool_name": "echo", "args": {"text": "one"}},
+        {"tool_name": "echo", "args": {"text": "two"}},
+    ]
+
+    # Leading replace failure preserves search context and stages following python toolset remainder cleanly.
+    (tmp_path / "code.py").write_text("x = 1\n", encoding="utf-8")
+    assistant_replace_then_py = (
+        "```python search\nmissing_anchor = 9\n```\n"
+        "```python replace path=code.py\nx = 2\n```\n\n"
+        "```python inert block_id=b_py\nhello\n```\n\n"
+        "```python exec toolset=toas\n"
+        "toas.echo(text=ref('b_py'))\n"
+        "```\n"
+    )
+    t2 = f"## TOAS:USER\n\nReplace then echo.\n\n## TOAS:ASSISTANT\n\n{assistant_replace_then_py}\n"
+    log2 = [{"role": "user", "content": "Replace then echo.", "id": "n0"}, {"role": "assistant", "content": assistant_replace_then_py, "id": "n1"}]
+    _, out2 = run_step(transcript=t2, log=log2)
+    retry2 = out2[-1]["content"]
+    assert "```python search\nmissing_anchor = 9\n```\n\n```python replace path=code.py\nx = 2\n```" in retry2
+    assert "```python staged toolset=toas\ntoas.echo(text=ref('b_py'))\n```" in retry2
+    assert "```python inert block_id=b_py\nhello\n```" in retry2
+
+    fixed2 = retry2.replace("missing_anchor = 9", "x = 1")
+    _, promoted2 = run_step(transcript=f"{t2}\n## TOAS:USER\n\n{fixed2}\n", log=log2)
+    assert (tmp_path / "code.py").read_text(encoding="utf-8") == "x = 2\n"
+    promoted_turn = promoted2[-1]["content"]
+    assert "```python inert block_id=b_py\nhello\n```" in promoted_turn
+    assert "```python exec toolset=toas\ntoas.echo(text=ref('b_py'))\n```" in promoted_turn
+
+
+def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, monkeypatch):
+    from toas.runtime.step_runtime import (
+        FrontierIntents,
+        FrontierRunEnv,
+        PlanCallContext,
+        _append_plan_recovery_consequence,
+        _handle_plan_frontier,
+        run_step,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    # 1. Leading python exec toolset=toas authorization denial stops later candidate and stages it.
+    assistant_auth = (
+        "```python exec toolset=toas\n"
+        "toas.shell(argv=['rm', '-rf', 'tmp'])\n"
+        "```\n\n"
+        "```json exec\n"
+        '{"tool_name": "echo", "args": {"text": "must-stay-staged"}}\n'
+        "```\n"
+    )
+    t_auth = f"## TOAS:USER\n\nRun.\n\n## TOAS:ASSISTANT\n\n{assistant_auth}\n"
+    log_auth = [{"role": "user", "content": "Run.", "id": "n0"}, {"role": "assistant", "content": assistant_auth, "id": "n1"}]
+    _, out_auth = run_step(transcript=t_auth, log=log_auth)
+    rendered_auth = "\n".join(node["content"] for node in out_auth)
+    assert "[OK] echo: must-stay-staged" not in rendered_auth
+    assert "```python exec toolset=toas\ntoas.shell(argv=['rm', '-rf', 'tmp'])\n```" in out_auth[-1]["content"]
+    assert "must-stay-staged" in out_auth[-1]["content"]
+
+    # 2. Multi-op json exec failure preserves json exec retry and stages remainder.
+    assistant_json = (
+        "```json exec\n"
+        '[{"tool_name": "read_file", "args": {"path": "absent.txt"}}, {"tool_name": "echo", "args": {"text": "json-tail"}}]\n'
+        "```\n"
+    )
+    t_json = f"## TOAS:USER\n\nJson.\n\n## TOAS:ASSISTANT\n\n{assistant_json}\n"
+    log_json = [{"role": "user", "content": "Json.", "id": "n0"}, {"role": "assistant", "content": assistant_json, "id": "n1"}]
+    _, out_json = run_step(transcript=t_json, log=log_json)
+    assert "```json exec\n" in out_json[-1]["content"]
+    assert '"path": "absent.txt"' in out_json[-1]["content"]
+    assert "json-tail" in out_json[-1]["content"]
+
+    # 3. Partial apply_patch in multi-python-toolset candidate uses non-colliding staged remainder.
+    py_content = (
+        "```python exec toolset=toas\n"
+        "toas.apply_patch(path='a.py', patch='full patch')\n"
+        "```\n\n"
+        "```python exec toolset=toas\n"
+        "toas.write_file(path='b.py', content='line1\\nline2\\n')\n"
+        "```\n\n"
+        "```python exec toolset=toas\n"
+        "toas.echo(text='third')\n"
+        "```\n"
+    )
+    from toas.runtime.step_runtime import _select_assistant_plan_candidates
+    cands = _select_assistant_plan_candidates(content=py_content, plan=None, yaml_position="any")
+    consequences: list[dict] = []
+    partial_result = {
+        "role": "result",
+        "content": "[ERROR] apply_patch",
+        "payload": {"tool_name": "apply_patch", "ok": False, "applied_hunks": 1, "unapplied_patch": "rest-patch"},
+    }
+    _append_plan_recovery_consequence(
+        step_mod=real_step_mod,
+        consequences=consequences,
+        plan=cands[0]["value"],
+        results=[partial_result],
+        frontier_content=py_content,
+        plan_call=PlanCallContext(plan=cands[0]["value"], candidate=cands[0], following_candidates=cands[1:]),
+    )
+    assert "patch='rest-patch'" in consequences[-1]["content"]
+    assert "```python staged toolset=toas" in consequences[-1]["content"]
+    assert "block_id=b1" in consequences[-1]["content"]
+
+    # 3b. Existing block_id=b1 in retry_content bumps extracted remainder block_id to b2, and
+    #     incompatible pending_tools + top-level YAML remainder falls back cleanly to normalized yaml staged.
+    from toas.runtime.plan_recovery_projection import RemainderSegment, resolve_remainder_source
+    bumped = resolve_remainder_source(
+        py_content,
+        segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"], False), RemainderSegment(cands[2]["value"], 0, cands[2]["position"], False)],
+        retry_text="```text inert block_id=b1\nkeep\n```",
+    )
+    assert bumped is not None and "block_id=b2" in bumped
+    assert resolve_remainder_source(
+        py_content,
+        segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"], False)],
+        retry_text=None,
+    ) is not None
+    mixed_yaml = (
+        "```yaml\npending_tools:\n  - tool_name: echo\n    args: {text: one}\n```\n\n"
+        "```yaml\n- tool_name: echo\n  args: {text: two}\n```\n"
+    )
+    ycands = _select_assistant_plan_candidates(content=mixed_yaml, plan=None, yaml_position="any")
+    assert resolve_remainder_source(
+        mixed_yaml,
+        segments=[RemainderSegment(ycands[0]["value"], 0, ycands[0]["position"], False), RemainderSegment(ycands[1]["value"], 0, ycands[1]["position"], False)],
+    ) is None
+
+    # 4. Leading python exec toolset=toas with continue_on_error=True stops after interactive non-shell failure.
+    stopped = _handle_plan_frontier(
+        FrontierRunEnv(
+            step_mod=SimpleNamespace(
+                _execute_plan_for_frontier=lambda *_a, **_k: [{"role": "result", "content": "err", "payload": {"tool_name": "read_file", "ok": False}}],
+                _plan_contains_shell=lambda _p: False,
+                _assistant_results_include_shell_block=lambda _r: False,
+            ),
+            config=OperatorConfig(),
+            working=[{"role": "assistant", "content": "x"}],
+        ),
+        frontier={"role": "assistant", "content": "```python exec toolset=toas\ntoas.read_file(path='x', continue_on_error=True)\n```"},
+        consequences=[],
+        intents=FrontierIntents(),
+        plan_call=PlanCallContext(
+            plan=[{"tool_name": "read_file", "args": {"path": "x"}, "continue_on_error": True}],
+            following_candidates=[{"kind": "plan", "value": [{"tool_name": "echo", "args": {"text": "skip"}}], "position": 100}],
+        ),
+    )
+    assert stopped is True
+
+
+
 
 

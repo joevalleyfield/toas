@@ -2007,3 +2007,46 @@ def test_offline_step_recovers_from_unknown_tool_in_text_callable_lane(tmp_path,
     assert tool_results[0]["failure_kind"] == "validation"
     assert tool_results[1]["ok"] is True
 
+
+def test_cli_extract_parity_with_stage_and_self_contained_ref_adoption(tmp_path, monkeypatch, capsys):
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    session = state / "session.md"
+    assistant = (
+        "## TOAS:USER\n!inert\nStage options.\n\n"
+        "## TOAS:ASSISTANT\n\n"
+        "```text inert block_id=b1\n"
+        "adopted-ref-payload\n"
+        "```\n\n"
+        "```python exec toolset=toas\n"
+        "toas.echo(text=ref('b1'))\n"
+        "```\n\n"
+        "```yaml\n"
+        "- tool_name: echo\n"
+        "  args: {text: second-yaml}\n"
+        "```\n"
+    )
+    session.write_text(f"{assistant}\n## TOAS:USER\n\n/extract\n", encoding="utf-8")
+    cli.run_step()
+    listed = capsys.readouterr().out
+    assert "1. tool_plan [#d1]" in listed
+    assert "2. tool_plan [#d2]" in listed
+    assert listed.index("toas.echo(text=ref('b1'))") < listed.index("second-yaml")
+
+    # /extract 1 adopts python exec toolset=toas with block_id=b1 and runs cleanly on next step.
+    session.write_text(f"{assistant}\n## TOAS:USER\n\n/extract 1\n", encoding="utf-8")
+    cli.run_step()
+    adopted = capsys.readouterr().out
+    assert "```text inert block_id=b1" in adopted
+    assert "```python exec toolset=toas" in adopted
+
+    session.write_text(f"{assistant}\n{adopted}\n", encoding="utf-8")
+    cli.run_step()
+    executed = capsys.readouterr().out
+    assert "[OK] echo: adopted-ref-payload" in executed
+
+

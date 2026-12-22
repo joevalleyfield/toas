@@ -319,3 +319,73 @@ def test_extract_frontier_assistant_candidates_near_miss_argv_hint(argv):
     assert candidates == []
     assert len(skipped) == 1
     assert 'under `arguments`, use `argv: ["pwd"]` or indent a YAML list below `argv:`' in skipped[0]
+
+
+def test_extract_frontier_assistant_candidates_reconciles_all_active_lanes_in_source_order():
+    from toas.runtime.intent_arbitration_edges import select_user_intent_candidates
+
+    content = (
+        "```text inert block_id=b1\nhello from ref\n```\n\n"
+        "```python inert\n# plain inert fence\nx = 1\n```\n\n"
+        "```python exec toolset=toas\n"
+        "toas.echo(text=ref('b1'))\n"
+        "```\n\n"
+        "```bash exec\necho two\n```\n\n"
+        "```yaml\n- tool_name: echo\n  args: {text: three}\n```\n\n"
+        "```text write path=note.txt\nfour\n```\n\n"
+        "```python search\nold = 1\n```\n"
+        "```python replace path=app.py\nold = 2\n```\n\n"
+        "```python\n# toas: exec\nprint('six')\n```\n\n"
+        '```json exec\n{"tool_name": "echo", "args": {"text": "seven"}}\n```\n\n'
+        '<tool_call>\n<function=echo>\n<parameter=text>eight</parameter>\n</function>\n</tool_call>\n\n'
+        "```yaml staged\n- tool_name: echo\n  args: {text: staged-ignored}\n```\n\n"
+        '```json exec\n{"just": "a mapping"}\n```\n'
+    )
+    candidates, skipped = step_frontier.extract_frontier_assistant_candidates(content)
+    assert skipped == []
+    assert len(candidates) == 8
+
+    # Exact parity with /stage & /run plan coordinate ordering (p1..p8).
+    plan_candidates = [
+        c for c in select_user_intent_candidates(
+            content=content, plan=None, operator_command=None, shell_command=None, shell_argv=None,
+            yaml_position="any", include_plan_candidates=True, include_shell_candidates=False,
+        )
+        if c["kind"] == "plan"
+    ]
+    assert len(plan_candidates) == 8
+
+    # Candidate 1 (python exec toolset=toas) carries referenced block_id=b1 so it executes self-contained.
+    assert "```text inert block_id=b1\nhello from ref\n```" in candidates[0]["adopt"]
+    assert "```python exec toolset=toas\ntoas.echo(text=ref('b1'))\n```" in candidates[0]["adopt"]
+    assert candidates[1]["adopt"] == "```bash exec\necho two\n```"
+    assert candidates[2]["adopt"].startswith("```yaml\n")
+    assert candidates[3]["adopt"] == "```text write path=note.txt\nfour\n```"
+    assert candidates[4]["adopt"] == "```python search\nold = 1\n```\n\n```python replace path=app.py\nold = 2\n```"
+    assert candidates[5]["adopt"] == "```python\n# toas: exec\nprint('six')\n```"
+    assert candidates[6]["adopt"] == '```json exec\n{"tool_name": "echo", "args": {"text": "seven"}}\n```'
+    assert "eight" in candidates[7]["adopt"]
+    assert all("plain inert" not in c["adopt"] and "staged-ignored" not in c["adopt"] for c in candidates)
+
+    yaml_cands, _ = step_frontier.extract_frontier_assistant_candidates(content, projection_shape="yaml")
+    assert all(c["adopt"].startswith("```yaml\n") for c in yaml_cands)
+
+    shell_cands, _ = step_frontier.extract_frontier_assistant_candidates(content, projection_shape="shell")
+    assert shell_cands[1]["adopt"] == "$ echo two"
+
+
+def test_extract_frontier_assistant_candidates_reports_invalid_active_fences_in_skipped(monkeypatch):
+    content = (
+        "```bash exec bogus=1\necho bad\n```\n\n"
+        "```python exec toolset=toas\ntoas.read_file(\n```\n\n"
+        "```python replace path=app.py\nx = 2\n```\n\n"
+        "```yaml\n# toas: exec\n- tool_name: unknown_tool\n  args: {}\n```\n"
+    )
+    candidates, skipped = step_frontier.extract_frontier_assistant_candidates(content)
+    assert candidates == []
+    assert len(skipped) == 4
+    assert "unknown attributes" in skipped[0]
+    assert "syntax error" in skipped[1]
+    assert "immediately preceding search fence" in skipped[2]
+    assert "invalid tool plan item" in skipped[3]
+

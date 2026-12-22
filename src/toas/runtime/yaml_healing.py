@@ -319,3 +319,95 @@ def format_yaml_error(
     return f"invalid {label}: {detail} ({location})"
 
 
+_CALLABLE_SHAPE_ERRORS = frozenset({
+    "conflicting callable keys: tool_name and operation",
+    "conflicting callable keys: tool_name, operation, name, tool",
+    "conflicting argument keys: args, arguments, params",
+    "conflicting argument keys: args, arguments, params, parameters",
+    "arguments must be a mapping",
+    "conflicting intent keys: intent and intention",
+    "intent must be a string",
+    "conflicting shell payload keys: argv with command/cmd",
+    "invalid shell command: command/cmd must be a non-empty string",
+})
+
+
+def _format_yaml_parse_skip(index: int, block: str, parse_exc: yaml.YAMLError) -> str:
+    problem = "yaml parse error"
+    mark = getattr(parse_exc, "problem_mark", None)
+    if mark is not None:
+        problem += f" at line {mark.line + 1}, column {mark.column + 1}"
+    lines = [line.strip() for line in block.splitlines() if line.strip()]
+    if lines:
+        snippet = lines[0][:57] + "..." if len(lines[0]) > 60 else lines[0]
+        problem += f" near `{snippet}`"
+    if "argv:" in block:
+        problem += ' (hint: under `arguments`, use `argv: ["pwd"]` or indent a YAML list below `argv:`)'
+    return f"{index}. {problem}"
+
+
+def _yaml_block_is_valid_plan(parsed: object, *, normalize_fn, validate_fn) -> bool:
+    if isinstance(parsed, dict) and any(parsed.get(k) for k in ("command", "cmd")):
+        return True
+    tool_plan, err = normalize_fn(parsed)
+    if tool_plan is None or err is not None:
+        return False
+    try:
+        for item in tool_plan:
+            validate_fn(item)
+    except RuntimeError:
+        return False
+    return True
+
+
+def _try_heal_yaml_block(block: str, *, normalize_fn, validate_fn) -> object | None:
+    healed = heal_candidate_yaml(block)
+    if healed is None:
+        return None
+    healed_parsed = yaml.safe_load(healed)
+    return healed_parsed if _yaml_block_is_valid_plan(healed_parsed, normalize_fn=normalize_fn, validate_fn=validate_fn) else None
+
+
+def _parse_and_heal_yaml(block: str, *, looks_callable: bool, normalize_fn, validate_fn) -> tuple[object | None, yaml.YAMLError | None]:
+    parsed, parse_exc = None, None
+    try:
+        parsed = yaml.safe_load(block)
+    except yaml.YAMLError as exc:
+        parse_exc = exc
+    if (parsed is None or not _yaml_block_is_valid_plan(parsed, normalize_fn=normalize_fn, validate_fn=validate_fn)) and looks_callable:
+        healed_parsed = _try_heal_yaml_block(block, normalize_fn=normalize_fn, validate_fn=validate_fn)
+        if healed_parsed is not None:
+            parsed, parse_exc = healed_parsed, None
+    return parsed, parse_exc
+
+
+def extract_yaml_candidate_block(
+    block: str,
+    index: int,
+    *,
+    normalize_fn,
+    validate_fn,
+    build_candidate_fn,
+    loose_candidate_fn,
+) -> tuple[dict | None, str | None]:
+    """Parse, heal, and validate one callable YAML fence body for ``/extract``."""
+    looks_callable = any(token in block for token in ("tool_name:", "operation:", "name:", "tool:", "command:", "cmd:"))
+    parsed, parse_exc = _parse_and_heal_yaml(
+        block, looks_callable=looks_callable, normalize_fn=normalize_fn, validate_fn=validate_fn
+    )
+    if parsed is None and parse_exc is not None:
+        return None, (_format_yaml_parse_skip(index, block, parse_exc) if looks_callable else None)
+    if isinstance(parsed, dict):
+        raw_cmd = parsed.get("command") if isinstance(parsed.get("command"), str) else parsed.get("cmd")
+        if isinstance(raw_cmd, str) and (cleaned := raw_cmd.strip("\n") if "\n" in raw_cmd else raw_cmd.strip()):
+            return loose_candidate_fn(cleaned), None
+    tool_plan, tool_plan_error = normalize_fn(parsed)
+    if tool_plan is not None:
+        candidate, invalid = build_candidate_fn(tool_plan)
+        return (None, f"{index}. invalid tool plan item: {invalid}") if (invalid is not None or candidate is None) else (candidate, None)
+    if looks_callable and tool_plan_error in _CALLABLE_SHAPE_ERRORS:
+        return None, f"{index}. invalid callable block: {tool_plan_error}"
+    return None, (f"{index}. callable-looking YAML block did not match supported shapes" if looks_callable else None)
+
+
+
