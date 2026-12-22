@@ -7,23 +7,29 @@
 
 ### Current focus — 2026-12-21
 
+- **Mixed-proposal recovery and `/extract` / `/stage` / `/run` parity closed.**
+  Mixed assistant turns (YAML, `json exec`, `python exec toolset=...`, and
+  active language/`write`/`replace`/`# toas:` fences) now halt and stage the
+  remaining plan cleanly on failure while preserving each failed operation's
+  authored source form (including `ref(...)`/`search` context), `/run` keeps
+  `python exec toolset=...` and non-timeout fences without YAML fallback or
+  spurious timeout refusals, and `/extract` matches `/stage`/`/run` source
+  order across all active fence lanes. Closed
+  [261221-mixed-proposal-recovery-and-extract-parity](closed/261221-mixed-proposal-recovery-and-extract-parity.md).
 - **Repeated conversation/state transitions verified.** Two consecutive
   inference-assisted `/state` episodes retained the first corrected handoff
   and intervening conversation, isolated the second state packet, and carried
   both handoffs into the next ordinary request. Closed
   [261111-state-transition-fluidity](closed/261111-state-transition-fluidity.md)
-  against shipped behavior. The deterministic endpoint establishes request
-  fidelity; actual model quality remains a separate question.
-- **Next release debt gate ready.** The
-  [tool-plan normalization extraction](closed/261221-tool-plan-normalization-and-graph-debt.md)
-  corrected channel aliases and reduced global debt to `351.01` (target
-  `<= 359.14`). The release tripwire remains below threshold.
-- **Decided (cycle):** prioritize source-preserving recovery for a concrete
-  mixed assistant proposal with a failed operation and remaining plan. Reconcile
-  the outstanding [source-reference contract](open/260831-transcript-source-reference-operations.md)
-  with shipped `/extract`, `/stage`, and `/run` behavior; fix reachable gaps in
-  the operator's recovery path. Keep actual native Python view usage as the
-  evidence threshold for changing its syntax or default.
+  against shipped behavior.
+- **Next release debt gate ready.** Global design debt is down to `345.12`
+  (`564` grandfathered entries, vs. `<= 359.14` target). The release tripwire
+  remains below threshold (`1d` since `0.0.10.0`).
+- **Decided (cycle):** keep native Python call view syntax/default gated on
+  actual operator usage evidence; next cycle should audit remaining open
+  contracts (`261214-reasoning-lifecycle-contract` /
+  `261214-model-input-reasoning-roundtrip`, `261010-rolling-tool-failure-memory`,
+  or `260907-extraction-execution-boundary`) for one bounded actionable slice.
 
 ### Queue reading
 
