@@ -458,3 +458,5 @@ the original source/projection/authority distinctions above.
 - `261221-mixed-proposal-recovery-and-extract-parity` reconciles mixed
   assistant-proposal recovery, `python exec toolset=...` / non-timeout fence
   `/run` recovery, and `/extract` source-order parity with `/stage` and `/run`.
+- `261221-mixed-user-reference-turn-recovery` preserves unattempted trailing
+  user/control turn operations when `/run` fails in a mixed turn.
