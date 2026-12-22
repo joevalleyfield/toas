@@ -455,3 +455,6 @@ the original source/projection/authority distinctions above.
   it separates unbounded direct-user execution and terminal user failures from
   bounded assistant-source `/run` recovery, while requiring recovery to retain
   the closest available source notation.
+- `261221-mixed-proposal-recovery-and-extract-parity` reconciles mixed
+  assistant-proposal recovery, `python exec toolset=...` / non-timeout fence
+  `/run` recovery, and `/extract` source-order parity with `/stage` and `/run`.
