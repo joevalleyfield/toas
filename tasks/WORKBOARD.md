@@ -20,8 +20,8 @@
 - **Release review due; debt gate ready.** Twenty tasks have closed since
   `0.0.10.0`. Debt `344.86` is below the `359.14` ceiling. Review and cut
   the next release before selecting further feature work.
-- **After release:** Revisit the open reasoning-lifecycle and failure-memory
-  slices when concrete model evidence is available. The
+- **After release:** Revisit the open reasoning-lifecycle slices when
+  concrete model evidence is available. The
   [native staged-call view](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
   default decision awaits actual operator usage evidence.
 
@@ -139,7 +139,6 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
-- **[T261010-rolling-tool-failure-memory]** Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract

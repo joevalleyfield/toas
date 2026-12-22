@@ -10,7 +10,7 @@ keywords: runtime, observation, state-step, error-recovery, in-context-learning,
 Parent: `260926-state-step-requirements`
 Related: `261009-batch-tool-non-fatal-execution-mode`
 
-Status: OPEN; maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
+Status: CLOSED 2026-12-22 (unreproduced / superseded). Maintain a compact rolling log of recent tool attempts and failures in observation to prevent repeating dead ends
 
 ## Context and Motivation
 
@@ -135,3 +135,17 @@ CLI runs and locked in with parametrized regression tests in
 `tests/test_cli_session_commands_state_step.py::test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_packet`
 for `[failed, completed, completed]`, `[completed, failed, completed]`, and
 `[failed, failed, completed]`.
+
+## Closure (2026-12-22)
+
+Closed at operator request as unreproduced and likely superseded. The Nov 30
+live Qwen probe did not reproduce post-eviction repetition (the single retry
+occurred while the failed outcome was still present in observation). The sibling
+Oct 10 rebranching issue (`261010-state-result-history-sideslip`) was fixed
+2026-12-11, and the adjacent mixed-batch observation alignment mismatch was
+fixed 2026-12-17 (`76a7418c4a64`). Reopen or link back here if a concrete
+post-eviction repeat trace surfaces in later operator use.
+
+## Release Note
+
+none
