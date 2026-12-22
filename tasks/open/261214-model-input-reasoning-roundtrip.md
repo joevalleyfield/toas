@@ -170,8 +170,7 @@ Keep opaque-item support grounded in a concrete endpoint requirement.
 
 ## Remaining work
 
-Cross-route transfer remains open. Opaque items await an endpoint that requires
-them.
+Cross-route transfer remains open. Opaque items now have a concrete forcing function in `261222-openai-responses-api-and-native-lane-dogfood` (OpenAI `/v1/responses` transport for function tools + non-`none` `reasoning_effort`).
 
 ## Acceptance
 

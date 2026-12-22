@@ -90,6 +90,8 @@ Implemented the opt-in Option A human-shaped staged-call view behind `extraction
 
 Vim syntax and frontier parity shipped in [261221-vim-python-toolset-and-inert-block-parity](../closed/261221-vim-python-toolset-and-inert-block-parity.md).
 
-Remaining follow-on iteration (deferred until usage surfaces friction):
-- Multiline readability for non-`\n`-terminated strings (if inline escapes prove noisy in practice).
-- Optional per-tool verb-fence view (Option B) only if `python exec toolset=toas` + `block_id=` inert blocks falls short in real editing sessions.
+Remaining follow-on iteration (operator dogfooding evidence 2026-12-22):
+- Overall, `capability_advertisement.lane = "native"` + `extraction.native_call_view = "python"` works end-to-end.
+- **Avoid escaped/flat Python strings for `replace_block` and `apply_patch`:** when a body lacks a trailing `\n` and falls back to inline Python string literals, or otherwise hides block/patch structure visually, it is the least operator-ergonomic choice. Improve multiline readability for non-`\n`-terminated strings.
+- **Revisit mixed/per-tool verb fences (Option B):** despite the earlier `GetPut`/`PutGet-by-meaning` spike gaps (trailing newline handling, multi-fence `tool_request` batching correlation), mixed fences are in many ways the most ergonomic operator view and should be supported once those `GetPut`/`PutGet` gaps are closed.
+- **Review-oriented unified `diff` fences:** syntax-highlighted `diff` fences are the ideal shape for *reviewing* proposed edits (`replace_block` and `apply_patch`), even if better for reading than direct editing, and could act as an untouched round-trip proxy (`GetPut`) with an explicit convert-to-`replace_block` step only when modifying the replacement.
