@@ -5,32 +5,22 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-21
+### Current focus — 2026-12-22
 
-- **Mixed user/reference turn failure recovery fixed.** Mixed `## TOAS:USER`
-  and `## TOAS:CONTROL` turns containing `/run` now preserve unattempted
-  trailing turn operations, enclosing `<!-- TOAS:POLICY -->` framing, and
-  `mixed_turn_retry` semantics on failure while keeping standalone `/run` turns
-  unchanged. Closed
-  [261221-mixed-user-reference-turn-recovery](closed/261221-mixed-user-reference-turn-recovery.md).
-- **Multi-plan command-decision handoff opened.** Probing the mixed-source
-  authorization boundary confirmed that `stitch_frontier_records` leaves
-  `command_decision_id = None` when a multi-plan assistant turn hits an
-  executable grant denial under `pause_on_grant_denial=True`. Tracked in
-  [261221-multi-plan-command-decision-handoff](open/261221-multi-plan-command-decision-handoff.md).
-- **Reasoning transport fidelity repaired.** On Gemini REST, boolean thought
-  parts stay in retained reasoning, and `same_route` previews match outbound
-  requests across OpenAI chat messages, Gemini REST, and single-user blob. See
-  [261214-model-input-reasoning-roundtrip](open/261214-model-input-reasoning-roundtrip.md).
-- **Next release debt gate ready.** Design debt is `345.11` versus the
-  `<= 359.14` target. The release tripwire remains below threshold (`1d` since
-  `0.0.10.0`).
+- **Multi-plan offline permission handoff repaired.** Denials in either plan
+  now publish a durable allow/deny decision. Fresh CLI resumes approved only
+  the blocked command or stopped on deny, with completed side effects and
+  prior journal bytes preserved. Closed
+  [261221-multi-plan-command-decision-handoff](closed/261221-multi-plan-command-decision-handoff.md).
 - **Decided (cycle):** prioritize
-  [261221-multi-plan-command-decision-handoff](open/261221-multi-plan-command-decision-handoff.md)
-  or the remaining boundary-mapping disposition in
-  [260907-extraction-execution-boundary](open/260907-extraction-execution-boundary.md)
-  next; keep native Python view defaults gated on actual operator usage
-  evidence.
+  [261222-offline-replay-paused-results](open/261222-offline-replay-paused-results.md).
+  A missing paused session is reconstructed without completed/blocked result
+  observations, verified in the actual next model request. Restore those facts
+  from the journal so the model can distinguish completed from unattempted work.
+- **Release gate ready; review below tripwire.** Design debt `344.86` versus
+  target `<= 359.14`; 17 feat/fix commits and 16 closures since `0.0.10.0`.
+- Keep the residual extraction boundary mapping and native Python view default
+  decision on the queue, the latter gated on actual operator usage evidence.
 
 ### Queue reading
 

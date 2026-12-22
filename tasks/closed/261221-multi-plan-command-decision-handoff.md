@@ -78,3 +78,10 @@ session's actual model request contained the completed and blocked RESULT
 blocks. The deleted-session path instead omitted both blocks due to the
 existing message-only reconstruction path. Tracked separately in
 [261222-offline-replay-paused-results](../open/261222-offline-replay-paused-results.md).
+
+## Release Note
+
+Offline permission pauses in multi-plan assistant turns now offer a durable
+allow/deny decision for the exact blocked executable, including when the
+blocked operation belongs to a later plan. Resuming applies the one-shot
+approval without repeating completed operations.
