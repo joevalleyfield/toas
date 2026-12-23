@@ -142,6 +142,7 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
+- **[T261223-yaml-staged-transcript-supremacy]** Promote staged YAML consistently in USER turns
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
