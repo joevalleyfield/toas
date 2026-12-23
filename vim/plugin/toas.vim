@@ -800,6 +800,26 @@ function! s:toas_run_marker_end(run_id) abort
   return '## /TOAS:RUN ' . a:run_id
 endfunction
 
+function! s:toas_line_matches_damaged_start(line, run_id, lnum, cached_start) abort
+  if a:line ==# s:toas_run_marker_start(a:run_id)
+    return 1
+  endif
+  if a:run_id !=# '' && stridx(a:line, a:run_id) >= 0 && a:line !~# '/TOAS:RUN'
+    return 1
+  endif
+  return a:cached_start > 0 && a:lnum == a:cached_start && a:line =~# '^#\{0,3}\s*TOAS:RUN\>'
+endfunction
+
+function! s:toas_line_matches_damaged_end(line, run_id, lnum, cached_end) abort
+  if a:line ==# s:toas_run_marker_end(a:run_id)
+    return 1
+  endif
+  if a:run_id !=# '' && stridx(a:line, a:run_id) >= 0
+    return 1
+  endif
+  return a:cached_end > 0 && a:lnum == a:cached_end && a:line =~# '^#\{0,3}\s*/\?TOAS:RUN\>'
+endfunction
+
 function! s:toas_find_run_region(bufnr, run_id) abort
   let l:start_marker = s:toas_run_marker_start(a:run_id)
   let l:end_marker = s:toas_run_marker_end(a:run_id)
@@ -808,6 +828,8 @@ function! s:toas_find_run_region(bufnr, run_id) abort
   if l:line_count == 0
     return []
   endif
+  let l:cached_start = -1
+  let l:cached_end = -1
   " Fast path: bounded search around the previous hit for this run.
   if has_key(s:toas_run_region_cache, a:run_id)
     let l:cached = s:toas_run_region_cache[a:run_id]
@@ -838,15 +860,41 @@ function! s:toas_find_run_region(bufnr, run_id) abort
   let l:start = -1
   let l:end = -1
   let l:i = 0
-  while l:i < len(l:lines)
+  while l:i < l:line_count
     if l:lines[l:i] ==# l:start_marker
       let l:start = l:i + 1
       let l:j = l:i + 1
-      while l:j < len(l:lines)
+      while l:j < l:line_count
         if l:lines[l:j] ==# l:end_marker
           let l:end = l:j + 1
           let s:toas_run_region_cache[a:run_id] = {'start': l:start, 'end': l:end}
           return [l:start, l:end]
+        endif
+        let l:j += 1
+      endwhile
+      break
+    endif
+    let l:i += 1
+  endwhile
+  " Tolerant fallback: locate damaged start/end markers and repair when not in Insert/Replace mode.
+  let l:i = 0
+  while l:i < l:line_count
+    if s:toas_line_matches_damaged_start(l:lines[l:i], a:run_id, l:i + 1, l:cached_start)
+      let l:j = l:i + 1
+      while l:j < l:line_count
+        if s:toas_line_matches_damaged_end(l:lines[l:j], a:run_id, l:j + 1, l:cached_end)
+          let l:start_hit = l:i + 1
+          let l:end_hit = l:j + 1
+          if mode() !~# '^[iR]'
+            if l:lines[l:i] !=# l:start_marker
+              call setbufline(a:bufnr, l:start_hit, l:start_marker)
+            endif
+            if l:lines[l:j] !=# l:end_marker
+              call setbufline(a:bufnr, l:end_hit, l:end_marker)
+            endif
+          endif
+          let s:toas_run_region_cache[a:run_id] = {'start': l:start_hit, 'end': l:end_hit}
+          return [l:start_hit, l:end_hit]
         endif
         let l:j += 1
       endwhile
@@ -2285,6 +2333,7 @@ function! s:toas_relabel_run_region(old_run_id, new_run_id, status) abort
   let l:progress = get(s:toas_run_progress, a:old_run_id, '')
   let l:lines = s:toas_render_run_lines(a:new_run_id, a:status, l:text, l:progress)
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:lines, 1, 'last_line')
+  let s:toas_run_region_cache[a:new_run_id] = {'start': l:start, 'end': l:start + len(l:lines) - 1}
   return 1
 endfunction
 
@@ -2969,9 +3018,9 @@ function! s:toas_watch_tick(run_id, timer_id) abort
   let l:region = s:toas_find_run_region(l:bufnr, a:run_id)
   let l:t_region_lookup_ms = s:toas_ms_since(l:region_lookup_start)
   if empty(l:region)
-    call s:toas_stop_run_watcher(a:run_id)
+    call s:toas_pause_run_watcher(a:run_id)
     let g:toas_last_error = 'run region deleted for ' . a:run_id
-    call s:toas_notice('toas watcher stopped: run region missing (' . a:run_id . ')')
+    call s:toas_notice('toas watcher paused: run region missing (' . a:run_id . '); run :ToasRecover to reattach')
     return
   endif
 
@@ -5185,6 +5234,7 @@ endfunction
 command! ToasSyntax call <SID>toas_apply_syntax()
 command! ToasChannelFolds call <SID>toas_channel_folds()
 command! -nargs=? ToasOutline call ToasOutline(<f-args>)
+command! -nargs=? ToasRecover call ToasRecover(<f-args>)
 
 command! -count=0 -nargs=? ToasStepHere call ToasStepHere(<q-args> !=# '' ? str2nr(<q-args>) : <count>)
 nnoremap <silent> <leader>S :<C-U>call ToasStepHere(v:count)<CR>
@@ -5233,9 +5283,95 @@ augroup toas_owner_lifecycle
   autocmd!
   autocmd VimLeavePre * call <SID>toas_host_stop_on_exit()
   autocmd SourcePost *synload.vim call <SID>toas_register_syntax_autocmds()
+  autocmd InsertEnter * call <SID>toas_guard_run_marker_insert()
 augroup END
 
 call s:toas_register_syntax_autocmds()
+
+function! s:toas_guard_run_marker_insert() abort
+  let l:bufnr = bufnr('%')
+  let l:lnum = line('.')
+  let l:cur = getline(l:lnum)
+  for l:run_id in keys(s:toas_run_buffers)
+    if get(s:toas_run_buffers, l:run_id, -1) != l:bufnr
+      continue
+    endif
+    let l:cached = get(s:toas_run_region_cache, l:run_id, {})
+    let l:expected = ''
+    let l:cached_start = get(l:cached, 'start', -1)
+    let l:cached_end = get(l:cached, 'end', -1)
+    if l:lnum == l:cached_start || s:toas_line_matches_damaged_start(l:cur, l:run_id, l:lnum, l:cached_start)
+      let l:expected = s:toas_run_marker_start(l:run_id)
+    elseif l:lnum == l:cached_end || s:toas_line_matches_damaged_end(l:cur, l:run_id, l:lnum, l:cached_end)
+      let l:expected = s:toas_run_marker_end(l:run_id)
+    endif
+    if l:expected !=# '' && l:cur !=# l:expected
+      call setline(l:lnum, l:expected)
+      call feedkeys("\<Esc>", 'ni')
+      call s:toas_notice('toas: restored RUN marker (returned to Normal mode)')
+      return
+    endif
+  endfor
+endfunction
+
+function! s:toas_detect_run_id_in_buffer(bufnr) abort
+  let l:lines = getbufline(a:bufnr, 1, '$')
+  for l:line in reverse(copy(l:lines))
+    let l:m = matchlist(l:line, '^##\s\+TOAS:RUN\s\+\(\S\+\)\s*$')
+    if !empty(l:m)
+      return l:m[1]
+    endif
+  endfor
+  return ''
+endfunction
+
+function! ToasRecover(...) abort
+  let l:bufnr = bufnr('%')
+  let l:run_id = a:0 >= 1 && a:1 !=# '' ? a:1 : get(g:, 'toas_active_run_id', '')
+  if l:run_id ==# ''
+    let l:run_id = s:toas_detect_run_id_in_buffer(l:bufnr)
+  endif
+  if l:run_id ==# ''
+    echoerr 'ToasRecover: no active or paused run found'
+    return
+  endif
+  let s:toas_run_buffers[l:run_id] = l:bufnr
+  let g:toas_active_run_id = l:run_id
+  let l:region = s:toas_find_run_region(l:bufnr, l:run_id)
+  if empty(l:region)
+    let l:lines = getbufline(l:bufnr, 1, '$')
+    let l:cached_start = get(get(s:toas_run_region_cache, l:run_id, {}), 'start', -1)
+    let l:start_hit = -1
+    for l:i in range(0, len(l:lines) - 1)
+      if s:toas_line_matches_damaged_start(l:lines[l:i], l:run_id, l:i + 1, l:cached_start)
+        let l:start_hit = l:i + 1
+        break
+      endif
+    endfor
+    if l:start_hit > 0
+      if l:lines[l:start_hit - 1] !=# s:toas_run_marker_start(l:run_id)
+        call setbufline(l:bufnr, l:start_hit, s:toas_run_marker_start(l:run_id))
+      endif
+      call appendbufline(l:bufnr, '$', s:toas_run_marker_end(l:run_id))
+      let l:end_hit = len(getbufline(l:bufnr, 1, '$'))
+      let s:toas_run_region_cache[l:run_id] = {'start': l:start_hit, 'end': l:end_hit}
+    else
+      call s:toas_insert_run_region(l:run_id, get(g:, 'toas_last_run_status', 'running'), line('$'))
+      let l:new_region = s:toas_find_run_region(l:bufnr, l:run_id)
+      if !empty(l:new_region)
+        let s:toas_run_region_cache[l:run_id] = {'start': l:new_region[0], 'end': l:new_region[1]}
+      endif
+    endif
+  endif
+  if has_key(s:toas_watch_pump, l:run_id) && type(s:toas_watch_pump[l:run_id]) == type({})
+    let s:toas_watch_pump[l:run_id].phase = 'subscribe_send'
+    let s:toas_watch_pump[l:run_id].request_id = ''
+  endif
+  if exists('*timer_start')
+    call s:toas_resume_run_watcher(l:run_id)
+  endif
+  call s:toas_notice('toas: recovered run ' . l:run_id)
+endfunction
 
 function! s:ToasProbe() abort
   let l:ok = s:toas_channel_open()

@@ -216,10 +216,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261222-workspace-scope-survives-handoff]** Preserve workspace scope through transcript handoff
+- **[T261222-protect-and-recover-vim-run-streaming-markers]** Protect and recover Vim RUN streaming markers
 - **[T261222-offline-replay-paused-results]** Preserve paused execution results when reconstructing offline sessions
 - **[T261222-lossless-shell-candidate-projection]** Preserve shell candidate parameters when materializing
 - **[T261222-intention-tail-outline-projection-and-vim-vsplit]** Intention-tail outline projection and Vim vsplit
-- **[T261222-find-kind-dir-directory-and-native-schema-enums]** `find.kind`: accept `"directory"` and expose enums in native tool schemas
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
