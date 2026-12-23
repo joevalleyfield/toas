@@ -800,6 +800,26 @@ function! s:toas_run_marker_end(run_id) abort
   return '## /TOAS:RUN ' . a:run_id
 endfunction
 
+function! s:toas_line_matches_damaged_start(line, run_id, lnum, cached_start) abort
+  if a:line ==# s:toas_run_marker_start(a:run_id)
+    return 1
+  endif
+  if a:run_id !=# '' && stridx(a:line, a:run_id) >= 0 && a:line !~# '/TOAS:RUN'
+    return 1
+  endif
+  return a:cached_start > 0 && a:lnum == a:cached_start && a:line =~# '^#\{0,3}\s*TOAS:RUN\>'
+endfunction
+
+function! s:toas_line_matches_damaged_end(line, run_id, lnum, cached_end) abort
+  if a:line ==# s:toas_run_marker_end(a:run_id)
+    return 1
+  endif
+  if a:run_id !=# '' && stridx(a:line, a:run_id) >= 0
+    return 1
+  endif
+  return a:cached_end > 0 && a:lnum == a:cached_end && a:line =~# '^#\{0,3}\s*/\?TOAS:RUN\>'
+endfunction
+
 function! s:toas_find_run_region(bufnr, run_id) abort
   let l:start_marker = s:toas_run_marker_start(a:run_id)
   let l:end_marker = s:toas_run_marker_end(a:run_id)
@@ -808,6 +828,8 @@ function! s:toas_find_run_region(bufnr, run_id) abort
   if l:line_count == 0
     return []
   endif
+  let l:cached_start = -1
+  let l:cached_end = -1
   " Fast path: bounded search around the previous hit for this run.
   if has_key(s:toas_run_region_cache, a:run_id)
     let l:cached = s:toas_run_region_cache[a:run_id]
@@ -838,15 +860,41 @@ function! s:toas_find_run_region(bufnr, run_id) abort
   let l:start = -1
   let l:end = -1
   let l:i = 0
-  while l:i < len(l:lines)
+  while l:i < l:line_count
     if l:lines[l:i] ==# l:start_marker
       let l:start = l:i + 1
       let l:j = l:i + 1
-      while l:j < len(l:lines)
+      while l:j < l:line_count
         if l:lines[l:j] ==# l:end_marker
           let l:end = l:j + 1
           let s:toas_run_region_cache[a:run_id] = {'start': l:start, 'end': l:end}
           return [l:start, l:end]
+        endif
+        let l:j += 1
+      endwhile
+      break
+    endif
+    let l:i += 1
+  endwhile
+  " Tolerant fallback: locate damaged start/end markers and repair when not in Insert/Replace mode.
+  let l:i = 0
+  while l:i < l:line_count
+    if s:toas_line_matches_damaged_start(l:lines[l:i], a:run_id, l:i + 1, l:cached_start)
+      let l:j = l:i + 1
+      while l:j < l:line_count
+        if s:toas_line_matches_damaged_end(l:lines[l:j], a:run_id, l:j + 1, l:cached_end)
+          let l:start_hit = l:i + 1
+          let l:end_hit = l:j + 1
+          if mode() !~# '^[iR]'
+            if l:lines[l:i] !=# l:start_marker
+              call setbufline(a:bufnr, l:start_hit, l:start_marker)
+            endif
+            if l:lines[l:j] !=# l:end_marker
+              call setbufline(a:bufnr, l:end_hit, l:end_marker)
+            endif
+          endif
+          let s:toas_run_region_cache[a:run_id] = {'start': l:start_hit, 'end': l:end_hit}
+          return [l:start_hit, l:end_hit]
         endif
         let l:j += 1
       endwhile
@@ -2012,6 +2060,9 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   let l:join_undo = a:0 >= 1 ? a:1 : 1
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:new_lines, l:join_undo, 'last_line')
   let s:toas_run_last_rendered_text[a:run_id] = a:text
+  if !a:keep_markers
+    call s:toas_outline_schedule_refresh(l:bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
+  endif
   return 1
 endfunction
 
@@ -2041,6 +2092,7 @@ function! s:toas_replace_run_region_with_canonical(run_id, status, raw_text, can
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:new_end, l:canonical_lines, 0, 'last_line')
 
   let s:toas_run_last_rendered_text[a:run_id] = a:canonical_text
+  call s:toas_outline_schedule_refresh(l:bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
   return 1
 endfunction
 
@@ -2291,6 +2343,7 @@ function! s:toas_relabel_run_region(old_run_id, new_run_id, status) abort
   let l:progress = get(s:toas_run_progress, a:old_run_id, '')
   let l:lines = s:toas_render_run_lines(a:new_run_id, a:status, l:text, l:progress)
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:lines, 1, 'last_line')
+  let s:toas_run_region_cache[a:new_run_id] = {'start': l:start, 'end': l:start + len(l:lines) - 1}
   return 1
 endfunction
 
@@ -2975,9 +3028,9 @@ function! s:toas_watch_tick(run_id, timer_id) abort
   let l:region = s:toas_find_run_region(l:bufnr, a:run_id)
   let l:t_region_lookup_ms = s:toas_ms_since(l:region_lookup_start)
   if empty(l:region)
-    call s:toas_stop_run_watcher(a:run_id)
+    call s:toas_pause_run_watcher(a:run_id)
     let g:toas_last_error = 'run region deleted for ' . a:run_id
-    call s:toas_notice('toas watcher stopped: run region missing (' . a:run_id . ')')
+    call s:toas_notice('toas watcher paused: run region missing (' . a:run_id . '); run :ToasRecover to reattach')
     return
   endif
 
@@ -4765,6 +4818,18 @@ function! s:toas_system_in_workdir(cmd) abort
   return {'stdout': l:out, 'exit_code': l:code}
 endfunction
 
+function! s:toas_system_with_input(cmd, stdin_text) abort
+  let l:cwd_save = getcwd()
+  try
+    silent! execute 'lcd! ' . fnameescape(s:toas_workdir())
+    let l:out = system(a:cmd, a:stdin_text)
+    let l:code = v:shell_error
+  finally
+    silent! execute 'lcd! ' . fnameescape(l:cwd_save)
+  endtry
+  return {'stdout': l:out, 'exit_code': l:code}
+endfunction
+
 function! s:toas_owner_id() abort
   if exists('g:toas_owner_id') && type(g:toas_owner_id) == type('') && g:toas_owner_id !=# ''
     return g:toas_owner_id
@@ -5006,6 +5071,9 @@ function! s:toas_reload_finish(ctx) abort
       if getbufvar(l:buf, 'current_syntax', '') ==# 'toas_transcript'
         call win_execute(l:win.winid, 'call ' . expand('<SID>') . 'toas_apply_syntax()')
         let l:syntax_reloaded += 1
+      elseif getbufvar(l:buf, '&filetype', '') ==# 'toas_outline'
+        call win_execute(l:win.winid, 'unlet! b:current_syntax | setlocal syntax=toas_outline')
+        let l:syntax_reloaded += 1
       endif
     endfor
   elseif get(b:, 'current_syntax', '') ==# 'toas_transcript'
@@ -5178,6 +5246,8 @@ endfunction
 
 command! ToasSyntax call <SID>toas_apply_syntax()
 command! ToasChannelFolds call <SID>toas_channel_folds()
+command! -nargs=? ToasOutline call ToasOutline(<f-args>)
+command! -nargs=? ToasRecover call ToasRecover(<f-args>)
 
 command! -count=0 -nargs=? ToasStepHere call ToasStepHere(<q-args> !=# '' ? str2nr(<q-args>) : <count>)
 nnoremap <silent> <leader>S :<C-U>call ToasStepHere(v:count)<CR>
@@ -5226,11 +5296,476 @@ augroup toas_owner_lifecycle
   autocmd!
   autocmd VimLeavePre * call <SID>toas_host_stop_on_exit()
   autocmd SourcePost *synload.vim call <SID>toas_register_syntax_autocmds()
+  autocmd InsertEnter * call <SID>toas_guard_run_marker_insert()
+  autocmd CursorMoved * call <SID>toas_outline_schedule_cursor_sync(bufnr('%'))
+  autocmd BufWritePost * call <SID>toas_outline_schedule_refresh(bufnr('%'), 0)
+  autocmd InsertLeave,TextChanged * call <SID>toas_outline_schedule_refresh(bufnr('%'), get(g:, 'toas_outline_debounce_ms', 300))
 augroup END
 
 call s:toas_register_syntax_autocmds()
 
+function! s:toas_guard_run_marker_insert() abort
+  let l:bufnr = bufnr('%')
+  let l:lnum = line('.')
+  let l:cur = getline(l:lnum)
+  for l:run_id in keys(s:toas_run_buffers)
+    if get(s:toas_run_buffers, l:run_id, -1) != l:bufnr
+      continue
+    endif
+    let l:cached = get(s:toas_run_region_cache, l:run_id, {})
+    let l:expected = ''
+    let l:cached_start = get(l:cached, 'start', -1)
+    let l:cached_end = get(l:cached, 'end', -1)
+    if l:lnum == l:cached_start || s:toas_line_matches_damaged_start(l:cur, l:run_id, l:lnum, l:cached_start)
+      let l:expected = s:toas_run_marker_start(l:run_id)
+    elseif l:lnum == l:cached_end || s:toas_line_matches_damaged_end(l:cur, l:run_id, l:lnum, l:cached_end)
+      let l:expected = s:toas_run_marker_end(l:run_id)
+    endif
+    if l:expected !=# '' && l:cur !=# l:expected
+      call setline(l:lnum, l:expected)
+      call feedkeys("\<Esc>", 'ni')
+      call s:toas_notice('toas: restored RUN marker (returned to Normal mode)')
+      return
+    endif
+  endfor
+endfunction
+
+function! s:toas_detect_run_id_in_buffer(bufnr) abort
+  let l:lines = getbufline(a:bufnr, 1, '$')
+  for l:line in reverse(copy(l:lines))
+    let l:m = matchlist(l:line, '^##\s\+TOAS:RUN\s\+\(\S\+\)\s*$')
+    if !empty(l:m)
+      return l:m[1]
+    endif
+  endfor
+  return ''
+endfunction
+
+function! ToasRecover(...) abort
+  let l:bufnr = bufnr('%')
+  let l:run_id = a:0 >= 1 && a:1 !=# '' ? a:1 : get(g:, 'toas_active_run_id', '')
+  if l:run_id ==# ''
+    let l:run_id = s:toas_detect_run_id_in_buffer(l:bufnr)
+  endif
+  if l:run_id ==# ''
+    echoerr 'ToasRecover: no active or paused run found'
+    return
+  endif
+  let s:toas_run_buffers[l:run_id] = l:bufnr
+  let g:toas_active_run_id = l:run_id
+  let l:region = s:toas_find_run_region(l:bufnr, l:run_id)
+  if empty(l:region)
+    let l:lines = getbufline(l:bufnr, 1, '$')
+    let l:cached_start = get(get(s:toas_run_region_cache, l:run_id, {}), 'start', -1)
+    let l:start_hit = -1
+    for l:i in range(0, len(l:lines) - 1)
+      if s:toas_line_matches_damaged_start(l:lines[l:i], l:run_id, l:i + 1, l:cached_start)
+        let l:start_hit = l:i + 1
+        break
+      endif
+    endfor
+    if l:start_hit > 0
+      if l:lines[l:start_hit - 1] !=# s:toas_run_marker_start(l:run_id)
+        call setbufline(l:bufnr, l:start_hit, s:toas_run_marker_start(l:run_id))
+      endif
+      call appendbufline(l:bufnr, '$', s:toas_run_marker_end(l:run_id))
+      let l:end_hit = len(getbufline(l:bufnr, 1, '$'))
+      let s:toas_run_region_cache[l:run_id] = {'start': l:start_hit, 'end': l:end_hit}
+    else
+      call s:toas_insert_run_region(l:run_id, get(g:, 'toas_last_run_status', 'running'), line('$'))
+      let l:new_region = s:toas_find_run_region(l:bufnr, l:run_id)
+      if !empty(l:new_region)
+        let s:toas_run_region_cache[l:run_id] = {'start': l:new_region[0], 'end': l:new_region[1]}
+      endif
+    endif
+  endif
+  if has_key(s:toas_watch_pump, l:run_id) && type(s:toas_watch_pump[l:run_id]) == type({})
+    let s:toas_watch_pump[l:run_id].phase = 'subscribe_send'
+    let s:toas_watch_pump[l:run_id].request_id = ''
+  endif
+  if exists('*timer_start')
+    call s:toas_resume_run_watcher(l:run_id)
+  endif
+  call s:toas_notice('toas: recovered run ' . l:run_id)
+endfunction
+
 function! s:ToasProbe() abort
   let l:ok = s:toas_channel_open()
   echo 'ok=' . l:ok . ' addr=' . get(g:, 'toas_last_addr', '') . ' status=' . get(g:, 'toas_last_open_status', '')
+endfunction
+
+function! s:toas_outline_find_win(src_buf) abort
+  for l:w in range(1, winnr('$'))
+    if getbufvar(winbufnr(l:w), 'toas_outline_src_buf', -1) == a:src_buf
+      return l:w
+    endif
+  endfor
+  return 0
+endfunction
+
+function! s:toas_outline_depth_str(val) abort
+  return type(a:val) == type('') ? a:val : string(a:val)
+endfunction
+
+if !exists('s:toas_outline_jobs')
+  let s:toas_outline_jobs = {}
+endif
+
+function! s:toas_outline_apply_stdout(outline_buf, stdout, depth, quiet) abort
+  if !bufexists(a:outline_buf)
+    return
+  endif
+  try
+    let l:payload = json_decode(a:stdout)
+  catch
+    if !a:quiet
+      let g:toas_last_error = 'invalid outline JSON: ' . v:exception
+      echoerr 'ToasOutline failed: ' . g:toas_last_error
+    endif
+    return
+  endtry
+  let l:items = get(l:payload, 'items', [])
+  let l:lines = empty(l:items) ? ['(no outline entries)'] : map(copy(l:items), 'v:val.display_line')
+  let l:mode = get(l:payload, 'mode', 'focus')
+  if getbufline(a:outline_buf, 1, '$') !=# l:lines
+    call setbufvar(a:outline_buf, '&modifiable', 1)
+    silent! call deletebufline(a:outline_buf, 1, '$')
+    silent! call setbufline(a:outline_buf, 1, l:lines)
+    call setbufvar(a:outline_buf, '&modifiable', 0)
+  endif
+  call setbufvar(a:outline_buf, 'toas_outline_items', l:items)
+  let l:outline_win = bufwinid(a:outline_buf)
+  if l:outline_win != -1
+    call setwinvar(l:outline_win, '&statusline', 'ToasOutline [' . l:mode . ' d=' . a:depth . ']')
+  endif
+  let l:src_buf = getbufvar(a:outline_buf, 'toas_outline_src_buf', -1)
+  if bufexists(l:src_buf) && mode() ==# 'n'
+    call s:toas_outline_sync_cursor(l:src_buf)
+  endif
+endfunction
+
+function! s:toas_outline_refresh(outline_buf, ...) abort
+  let l:async = a:0 >= 1 ? a:1 : 0
+  if !bufexists(a:outline_buf)
+    return
+  endif
+  let l:src_buf = getbufvar(a:outline_buf, 'toas_outline_src_buf', -1)
+  if !bufexists(l:src_buf)
+    return
+  endif
+  let l:depth = s:toas_outline_depth_str(getbufvar(a:outline_buf, 'toas_outline_depth', get(g:, 'toas_outline_depth', 2)))
+  let l:turns = getbufvar(a:outline_buf, 'toas_outline_turns', 0)
+  let l:args = ['outline', '--stdin', '--json', '--depth', l:depth]
+  if l:turns
+    call add(l:args, '--turns')
+  endif
+  let l:text = join(getbufline(l:src_buf, 1, '$'), "\n") . "\n"
+  if l:async && exists('*job_start') && exists('*ch_sendraw')
+    if has_key(s:toas_outline_jobs, a:outline_buf)
+      try
+        if job_status(s:toas_outline_jobs[a:outline_buf]) ==# 'run'
+          call job_stop(s:toas_outline_jobs[a:outline_buf])
+        endif
+      catch
+      endtry
+    endif
+    let l:state = {'chunks': [], 'buf': a:outline_buf, 'depth': l:depth}
+    let l:job = job_start(s:toas_cmd() + l:args, {
+          \ 'cwd': s:toas_workdir(),
+          \ 'in_mode': 'raw',
+          \ 'out_mode': 'raw',
+          \ 'out_cb': {ch, msg -> add(l:state.chunks, msg)},
+          \ 'close_cb': {ch -> s:toas_outline_job_done(l:state, ch)},
+          \ })
+    let s:toas_outline_jobs[a:outline_buf] = l:job
+    try
+      call ch_sendraw(l:job, l:text)
+      call ch_close_in(l:job)
+    catch
+    endtry
+    return
+  endif
+  let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:text)
+  if l:res.exit_code != 0
+    let g:toas_last_error = trim(l:res.stdout)
+    echoerr 'ToasOutline failed: ' . g:toas_last_error
+    return
+  endif
+  call s:toas_outline_apply_stdout(a:outline_buf, l:res.stdout, l:depth, 0)
+endfunction
+
+function! s:toas_outline_job_done(state, channel) abort
+  let l:buf = a:state.buf
+  if has_key(s:toas_outline_jobs, l:buf)
+    call remove(s:toas_outline_jobs, l:buf)
+  endif
+  if !bufexists(l:buf)
+    return
+  endif
+  let l:stdout = join(a:state.chunks, '')
+  if l:stdout !=# ''
+    call s:toas_outline_apply_stdout(l:buf, l:stdout, a:state.depth, 1)
+  endif
+endfunction
+
+if !exists('s:toas_outline_refresh_timers')
+  let s:toas_outline_refresh_timers = {}
+endif
+if !exists('s:toas_outline_cursor_timers')
+  let s:toas_outline_cursor_timers = {}
+endif
+
+function! s:toas_buf_has_active_run(bufnr) abort
+  for l:run_id in keys(s:toas_run_timers)
+    if get(s:toas_run_buffers, l:run_id, -1) == a:bufnr
+      return 1
+    endif
+  endfor
+  return 0
+endfunction
+
+function! s:toas_outline_sync_cursor(src_buf) abort
+  if !exists('*win_execute') || mode() !=# 'n' || s:toas_buf_has_active_run(a:src_buf)
+    return
+  endif
+  let l:outline_win = s:toas_outline_find_win(a:src_buf)
+  if l:outline_win == 0
+    return
+  endif
+  let l:outline_buf = winbufnr(l:outline_win)
+  if bufnr('%') == l:outline_buf
+    return
+  endif
+  let l:items = getbufvar(l:outline_buf, 'toas_outline_items', [])
+  if empty(l:items)
+    return
+  endif
+  let l:src_win = bufwinid(a:src_buf)
+  if l:src_win == -1
+    return
+  endif
+  let l:cur_line = line('.', l:src_win)
+  let l:target_row = 1
+  for l:i in range(0, len(l:items) - 1)
+    if get(l:items[l:i], 'start_line', 1) <= l:cur_line
+      let l:target_row = l:i + 1
+    endif
+  endfor
+  let l:outline_winid = win_getid(l:outline_win)
+  silent! call win_execute(l:outline_winid,
+        \ 'call cursor(' . l:target_row . ', 1)'
+        \ . ' | silent! call matchdelete(get(w:, "toas_outline_hl_id", -1))'
+        \ . ' | let w:toas_outline_hl_id = matchaddpos("CursorLine", [' . l:target_row . '])')
+endfunction
+
+function! s:toas_outline_cursor_timer_cb(src_buf, timer_id) abort
+  if has_key(s:toas_outline_cursor_timers, a:src_buf)
+    call remove(s:toas_outline_cursor_timers, a:src_buf)
+  endif
+  if mode() ==# 'n'
+    call s:toas_outline_sync_cursor(a:src_buf)
+  endif
+endfunction
+
+function! s:toas_outline_schedule_cursor_sync(src_buf) abort
+  if mode() !=# 'n' || s:toas_buf_has_active_run(a:src_buf) || s:toas_outline_find_win(a:src_buf) == 0
+    return
+  endif
+  if has_key(s:toas_outline_cursor_timers, a:src_buf)
+    try
+      call timer_stop(s:toas_outline_cursor_timers[a:src_buf])
+    catch
+    endtry
+    call remove(s:toas_outline_cursor_timers, a:src_buf)
+  endif
+  let l:delay = get(g:, 'toas_outline_cursor_debounce_ms', 150)
+  if l:delay <= 0 || !exists('*timer_start')
+    call s:toas_outline_sync_cursor(a:src_buf)
+  else
+    let s:toas_outline_cursor_timers[a:src_buf] = timer_start(l:delay, function('s:toas_outline_cursor_timer_cb', [a:src_buf]))
+  endif
+endfunction
+
+function! s:toas_outline_refresh_timer_cb(src_buf, timer_id) abort
+  if has_key(s:toas_outline_refresh_timers, a:src_buf)
+    call remove(s:toas_outline_refresh_timers, a:src_buf)
+  endif
+  if mode() !=# 'n' || s:toas_buf_has_active_run(a:src_buf)
+    return
+  endif
+  let l:outline_win = s:toas_outline_find_win(a:src_buf)
+  if l:outline_win > 0
+    call s:toas_outline_refresh(winbufnr(l:outline_win), 1)
+  endif
+endfunction
+
+function! s:toas_outline_schedule_refresh(src_buf, delay_ms, ...) abort
+  let l:allow_during_finalization = a:0 >= 1 ? a:1 : 0
+  let l:outline_win = s:toas_outline_find_win(a:src_buf)
+  if l:outline_win == 0
+    return
+  endif
+  if !l:allow_during_finalization && s:toas_buf_has_active_run(a:src_buf)
+    return
+  endif
+  if has_key(s:toas_outline_refresh_timers, a:src_buf)
+    try
+      call timer_stop(s:toas_outline_refresh_timers[a:src_buf])
+    catch
+    endtry
+    call remove(s:toas_outline_refresh_timers, a:src_buf)
+  endif
+  if (a:delay_ms <= 0 || !exists('*timer_start')) && mode() ==# 'n'
+    call s:toas_outline_refresh(winbufnr(l:outline_win), 1)
+  elseif exists('*timer_start')
+    let l:delay = a:delay_ms > 0 ? a:delay_ms : get(g:, 'toas_outline_debounce_ms', 300)
+    let s:toas_outline_refresh_timers[a:src_buf] = timer_start(l:delay, function('s:toas_outline_refresh_timer_cb', [a:src_buf]))
+  endif
+endfunction
+
+function! s:toas_outline_jump() abort
+  let l:items = get(b:, 'toas_outline_items', [])
+  let l:idx = line('.') - 1
+  if l:idx < 0 || l:idx >= len(l:items)
+    return
+  endif
+  let l:target_line = get(l:items[l:idx], 'start_line', 1)
+  let l:src_win = bufwinid(get(b:, 'toas_outline_src_buf', -1))
+  if l:src_win != -1
+    call win_gotoid(l:src_win)
+    call cursor(l:target_line, 1)
+    normal! zz
+  endif
+endfunction
+
+function! s:toas_outline_open_file() abort
+  let l:line = getline('.')
+  let l:col = col('.') - 1
+  let l:raw = ''
+  let l:pos = 0
+  while 1
+    let l:s = match(l:line, '`[^`]\+`', l:pos)
+    if l:s < 0
+      break
+    endif
+    let l:e = matchend(l:line, '`[^`]\+`', l:s)
+    if l:col >= l:s && l:col < l:e
+      let l:raw = strpart(l:line, l:s + 1, l:e - l:s - 2)
+      break
+    endif
+    let l:pos = l:e
+  endwhile
+  if l:raw ==# ''
+    let l:raw = expand('<cfile>')
+  endif
+  if l:raw ==# ''
+    return
+  endif
+  let l:path = l:raw
+  let l:lnum = 0
+  let l:m = matchlist(l:raw, '^\(.\{-}\):\(\d\+\)\%(:\d\+\)\?$')
+  if !empty(l:m)
+    let l:path = l:m[1]
+    let l:lnum = str2nr(l:m[2])
+  endif
+  let l:resolved = ''
+  if filereadable(l:path)
+    let l:resolved = l:path
+  else
+    let l:candidate = s:toas_workdir() . '/' . l:path
+    if filereadable(l:candidate)
+      let l:resolved = l:candidate
+    endif
+  endif
+  if l:resolved ==# ''
+    call s:toas_notice('toas outline: file not found: ' . l:raw)
+    return
+  endif
+  let l:src_win = bufwinid(get(b:, 'toas_outline_src_buf', -1))
+  if l:src_win != -1
+    call win_gotoid(l:src_win)
+  endif
+  execute 'split ' . fnameescape(l:resolved)
+  if l:lnum > 0
+    call cursor(l:lnum, 1)
+    normal! zz
+  endif
+endfunction
+
+function! s:toas_outline_step_depth(delta) abort
+  let l:levels = ['1', '2', '3', 'all']
+  let l:cur = s:toas_outline_depth_str(get(b:, 'toas_outline_depth', '2'))
+  let l:idx = index(l:levels, l:cur)
+  if l:idx < 0
+    let l:idx = 1
+  endif
+  let l:next = l:idx + a:delta
+  if l:next < 0
+    let l:next = 0
+  elseif l:next >= len(l:levels)
+    let l:next = len(l:levels) - 1
+  endif
+  let b:toas_outline_depth = l:levels[l:next]
+  call s:toas_outline_refresh(bufnr('%'))
+endfunction
+
+function! s:toas_outline_toggle_turns() abort
+  let b:toas_outline_turns = !get(b:, 'toas_outline_turns', 0)
+  call s:toas_outline_refresh(bufnr('%'))
+endfunction
+
+function! ToasOutline(...) abort
+  let l:has_arg = a:0 > 0 && a:1 !=# ''
+  if exists('b:toas_outline_src_buf')
+    if !l:has_arg
+      close
+      return
+    endif
+    let b:toas_outline_depth = a:1
+    call s:toas_outline_refresh(bufnr('%'))
+    return
+  endif
+
+  let l:src_buf = bufnr('%')
+  let l:existing = s:toas_outline_find_win(l:src_buf)
+  if l:existing > 0
+    if !l:has_arg
+      execute l:existing . 'wincmd c'
+      return
+    endif
+    let l:outline_buf = winbufnr(l:existing)
+    call setbufvar(l:outline_buf, 'toas_outline_depth', a:1)
+    call s:toas_outline_refresh(l:outline_buf)
+    return
+  endif
+
+  let l:depth = l:has_arg ? a:1 : s:toas_outline_depth_str(get(g:, 'toas_outline_depth', 2))
+  let l:width = get(g:, 'toas_outline_width', 44)
+  execute 'topleft ' . l:width . 'vnew'
+  setlocal buftype=nofile bufhidden=wipe noswapfile wrap linebreak nonumber norelativenumber cursorline
+  if exists('+breakindent')
+    setlocal breakindent
+    let &l:formatlistpat = '^\s*[-*+]\s\+'
+    setlocal breakindentopt=list:-1
+  endif
+  if exists('+signcolumn')
+    setlocal signcolumn=no
+  endif
+  setlocal filetype=toas_outline
+  let b:toas_outline_src_buf = l:src_buf
+  let b:toas_outline_depth = l:depth
+  let b:toas_outline_turns = 0
+  let b:toas_outline_items = []
+  nnoremap <buffer> <silent> <CR> :call <SID>toas_outline_jump()<CR>
+  nnoremap <buffer> <silent> o :call <SID>toas_outline_jump()<CR>
+  nnoremap <buffer> <silent> gf :call <SID>toas_outline_open_file()<CR>
+  nnoremap <buffer> <silent> <C-]> :call <SID>toas_outline_open_file()<CR>
+  nnoremap <buffer> <silent> + :call <SID>toas_outline_step_depth(1)<CR>
+  nnoremap <buffer> <silent> = :call <SID>toas_outline_step_depth(1)<CR>
+  nnoremap <buffer> <silent> - :call <SID>toas_outline_step_depth(-1)<CR>
+  nnoremap <buffer> <silent> t :call <SID>toas_outline_toggle_turns()<CR>
+  nnoremap <buffer> <silent> r :call <SID>toas_outline_refresh(bufnr('%'))<CR>
+  nnoremap <buffer> <silent> q :close<CR>
+  autocmd WinEnter <buffer> silent! call matchdelete(get(w:, 'toas_outline_hl_id', -1)) | unlet! w:toas_outline_hl_id
+  call s:toas_outline_refresh(bufnr('%'))
 endfunction

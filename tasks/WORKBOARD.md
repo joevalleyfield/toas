@@ -27,11 +27,9 @@
   remains queued for an explicit receiving-route contract.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
   records full verification and 7.24% debt reduction. Main remains below the
-  release tripwire (nine `feat`/`fix` commits and five closed tasks since
-  the tag). Debt is `342.36` against the next target `<= 333.14`.
-- **Separate Vim development line.** Default workspace remains on the sibling
-  cwd and outline/recovery commits through `9a549932` at cycle end. Its
-  integration remains independent of this cycle.
+  release tripwire (fifteen `feat`/`fix` commits and ten closed tasks since the
+  tag after merging the Vim outline/recovery and shell `cwd` line through
+  `9a549932`). Debt is checked against the next target `<= 333.14`.
 
 ### Queue reading
 
@@ -129,28 +127,29 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:NOW:START -->
 - **[T260428-cross-repo-intent-routing]** Define scope/routing semantics for intents that span multiple repositories/workspaces without violating local history invariants.
-- **[T260509-alternative-operator-frontends]** Evaluate and stage a medium-horizon path for operator frontends beyond Vim, including VS Code, Antigravity, and/or Web surfaces.
-- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con...
-- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise.
-- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy.
-- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's...
+- **[T260509-alternative-operator-frontends]** Evaluate and stage a medium-horizon path for operator frontends beyond Vim, including VS Code, Antigravity, and/or Web surfaces. ⚠️ Stale
+- **[T260509-multi-operator-orchestration]** Evaluate how TOAS can support an operator/driver relationship in which a human or Codex holds the larger intent and trajectory, while TOAS and its con... ⚠️ Stale
+- **[T260524-attention-focused-workboard-layout]** Design and implement an "Attention-Focused" layout for the Workboard that highlights high-impact tasks and suppresses noise. ⚠️ Stale
+- **[T260524-auto-inferred-task-dependencies]** Develop a mechanism to automatically infer task dependencies from code changes and commit history, reducing manual overhead and improving accuracy. ⚠️ Stale
+- **[T260524-exploratory-work-representation-model]** Define a flexible task schema that supports both "Verified Implementation" tasks and "Exploratory/Research" tasks without forcing one into the other's... ⚠️ Stale
 - **[T260524-workboard-as-control-surface]** Transform `WORKBOARD.md` from a passive report into an active control surface that allows the operator to influence system behavior.
-- **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more...
-- **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination
-- **[T260614-legacy-and-fidelity-adapter-precedence]** Legacy And Fidelity-Adapter Precedence
+- **[T260602-transport-equivalence-certification]** Only if and when it becomes worthwhile, push beyond task `669`'s contract-bounding bar toward stronger transport-equivalence proof and possibly a more... ⚠️ Stale
+- **[T260614-architecture-follow-through-coordination]** Architecture Follow-Through Coordination ⚠️ Stale
+- **[T260614-legacy-and-fidelity-adapter-precedence]** Legacy And Fidelity-Adapter Precedence ⚠️ Stale
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
-- **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging
+- **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
 - **[T260803-tool-intent-ingress-separation]** Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ...
-- **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ...
+- **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... ⚠️ Stale
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading...
-- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive...
-- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence.
+- **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
+- **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
+- **[T261222-resolve-exec-target-through-cwd-in-run-subprocess]** Resolve exec target through cwd in run_subprocess
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -217,9 +216,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261223-acknowledged-model-selection-replay]** Preserve acknowledged model selection across transcript edits
 - **[T261222-workspace-scope-survives-handoff]** Preserve workspace scope through transcript handoff
+- **[T261222-syntax-highlighting-for-vim-toasoutline]** Syntax highlighting and file jumps for Vim ToasOutline
+- **[T261222-protect-and-recover-vim-run-streaming-markers]** Protect and recover Vim RUN streaming markers
 - **[T261222-openai-responses-api-and-native-lane-dogfood]** OpenAI `/v1/responses` transport and native-lane dogfood seams
-- **[T261222-offline-replay-paused-results]** Preserve paused execution results when reconstructing offline sessions
-- **[T261222-lossless-shell-candidate-projection]** Preserve shell candidate parameters when materializing
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

@@ -212,6 +212,12 @@ OFFLINE_USAGE = (
     "use --force on resume when a pending block has expired or its paused transcript was edited"
 )
 
+OUTLINE_USAGE = (
+    "usage: toas outline [path] [--stdin] [--depth <N|all>] [--json] [--turns]\n"
+    "render a folded intention-tail outline with phonetic turn-handle spans and line numbers\n"
+    "falls back to flat turn summaries when a transcript has no intention tails"
+)
+
 _SUBCOMMAND_HELP: dict[str, str] = {
     "step": STEP_HELP,
     "heads": HEADS_USAGE,
@@ -244,6 +250,7 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "new": NEW_USAGE,
     "edit": EDIT_USAGE,
     "offline": OFFLINE_USAGE,
+    "outline": OUTLINE_USAGE,
 }
 
 

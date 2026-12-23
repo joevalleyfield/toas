@@ -290,7 +290,7 @@ def run_subprocess(
             executable = launch.requested_argv[0]
             raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), executable)
     else:
-        launch = prepare_launch(argv, cwd=cwd, env=env, resolve_from_cwd=False)
+        launch = prepare_launch(argv, cwd=cwd, env=env)
     stream_stdout = bool(current_stream_stdout())
     if stream_stdout_override is not None:
         stream_stdout = bool(stream_stdout_override)
