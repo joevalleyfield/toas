@@ -83,7 +83,10 @@ TOAS separates the single durable **referent** (`events.jsonl`) from the three v
 ### Staged native tool calls
 
 The operator view exposes the normalized ordered operations and typed arguments
-as an editable `json exec` fence. Its delimiter exceeds every backtick run in
+as an editable `json exec` fence (or, with opt-in `extraction.native_call_view = "python"`,
+as `python exec toolset=toas` with sized `<lang> inert block_id=` fences—carrying
+`trailing_newline=false` when a multiline body omits a trailing newline—and an
+auxiliary read-only `diff inert preview=replace_block` review fence). Its delimiter exceeds every backtick run in
 the encoded body. A plain `json` fence is inert. Older native projections under
 `yaml`, as well as authored text-callable YAML, remain valid execution inputs.
 

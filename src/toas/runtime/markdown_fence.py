@@ -16,6 +16,23 @@ def sized_backtick_fence(content: str) -> str:
     return "`" * max(3, longest + 1)
 
 
+def resolve_block_fence_body(candidate: MarkdownFence, block_id: str) -> tuple[str | None, str | None]:
+    """Return the exact payload of a ``block_id=`` fence, honoring ``trailing_newline=``."""
+    trailing_newline = True
+    for token in candidate.info_tokens[1:]:
+        key, sep, value = token.partition("=")
+        if not sep or key != "trailing_newline":
+            continue
+        folded = value.casefold()
+        if folded not in {"true", "false"}:
+            return None, f"invalid trailing_newline value {value!r} on block {block_id!r}"
+        trailing_newline = folded == "true"
+    body = candidate.body
+    if not trailing_newline:
+        body = re.sub(r"(?:\r\n|\n)\Z", "", body)
+    return body, None
+
+
 @dataclass(frozen=True)
 class FenceAttribute:
     """One parsed ``name=value`` fence-header attribute with raw source spans."""

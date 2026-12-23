@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -819,6 +822,7 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     search_py = "def foo():\n    return 1\n"
     replacement_no_nl = "def foo():\n    return 2"
     script_sh = "echo one\necho two\n"
+    patch_no_nl = "*** Begin Patch\n*** Update File: notes.txt\n@@\n line 1\n-old\n+new\n*** End Patch"
     response["tool_calls"] = [
         {"id": "c1", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": "docs/notes.md", "content": md_content})}},
         {
@@ -837,8 +841,9 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
             },
         },
         {"id": "c3", "type": "function", "function": {"name": "shell_script", "arguments": json.dumps({"script": script_sh})}},
+        {"id": "c4", "type": "function", "function": {"name": "apply_patch", "arguments": json.dumps({"patch": patch_no_nl})}},
         {
-            "id": "c4",
+            "id": "c5",
             "type": "function",
             "function": {
                 "name": "capture_task_thread",
@@ -849,12 +854,16 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     node = runner.generate([{"role": "user", "content": "update"}])
     content = node["content"]
     assert "`````markdown inert block_id=b1\n" in content
+    assert "```diff inert preview=replace_block\n--- a/src/app.py\n+++ b/src/app.py\n" in content
     assert "```python inert block_id=b2\n" in content
-    assert "```bash inert block_id=b3\n" in content
+    assert "```python inert block_id=b3 trailing_newline=false\n" in content
+    assert "```bash inert block_id=b4\n" in content
+    assert "```diff inert block_id=b5 trailing_newline=false\n" in content
     assert "```python exec toolset=toas\n" in content
     assert "toas.write_file(path='docs/notes.md', content=ref('b1'))" in content
-    assert "toas.replace_block(path='src/app.py', search_block=ref('b2'), replacement_block='def foo():\\n    return 2', expected_count=1, match_mode='strict', ensure_trailing_newline=True)" in content
-    assert "toas.shell_script(script=ref('b3'))" in content
+    assert "toas.replace_block(path='src/app.py', search_block=ref('b2'), replacement_block=ref('b3'), expected_count=1, match_mode='strict', ensure_trailing_newline=True)" in content
+    assert "toas.shell_script(script=ref('b4'))" in content
+    assert "toas.apply_patch(patch=ref('b5'))" in content
     assert "toas.capture_task_thread(title='Check', kind='note', blocks_progress=True, active_task_id=None)" in content
 
     [(plan, _, toolset)] = extract_all_fence_plans(content)
@@ -884,9 +893,143 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
         {"id": "n2", "role": "assistant", "content": content, "metadata": {"native_tool_round_trip": True}},
         *[{"role": "user", "content": "ok"} for _ in plan],
     ]
-    projected = project_native_tool_results(working, events=events, advertised_names={"write_file", "replace_block", "shell_script", "capture_task_thread"}, project_text=lambda msgs: msgs)
+    projected = project_native_tool_results(working, events=events, advertised_names={"write_file", "replace_block", "shell_script", "apply_patch", "capture_task_thread"}, project_text=lambda msgs: msgs)
     assert projected[1]["tool_calls"] == response["tool_calls"]
-    assert [m["tool_call_id"] for m in projected[2:]] == ["c1", "c2", "c3", "c4"]
+    assert [m["tool_call_id"] for m in projected[2:]] == ["c1", "c2", "c3", "c4", "c5"]
+
+
+def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp_path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    captured_requests: list[dict] = []
+    search_py = 'def render():\n    return "```text\\nold\\n```"\n'
+    replacement_no_nl = 'def render():\n    return "```text\\nnew\\n```"'
+    patch_no_nl = "*** Begin Patch\n*** Update File: notes.txt\n@@\n line 1\n-line 2\n+line 2 updated\n*** End Patch"
+    turn = 0
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            nonlocal turn
+            turn += 1
+            length = int(self.headers.get("Content-Length", "0"))
+            captured_requests.append(json.loads(self.rfile.read(length).decode("utf-8")))
+            if turn == 1:
+                message = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_rb",
+                            "type": "function",
+                            "function": {
+                                "name": "replace_block",
+                                "arguments": json.dumps({
+                                    "path": "app.py",
+                                    "search_block": search_py,
+                                    "replacement_block": replacement_no_nl,
+                                    "ensure_trailing_newline": True,
+                                }),
+                            },
+                        },
+                        {
+                            "id": "call_ap",
+                            "type": "function",
+                            "function": {"name": "apply_patch", "arguments": json.dumps({"patch": patch_no_nl})},
+                        },
+                    ],
+                }
+            else:
+                message = {"role": "assistant", "content": "Done."}
+            payload = json.dumps({"id": f"resp_{turn}", "choices": [{"index": 0, "message": message, "finish_reason": "stop"}]}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_address[1]
+        (tmp_path / "app.py").write_text(search_py, encoding="utf-8")
+        (tmp_path / "notes.txt").write_text("line 1\nline 2\n", encoding="utf-8")
+        state = tmp_path / ".toas"
+        state.mkdir()
+        (state / "config.toml").write_text(
+            f'[llm]\nprovider = "openai"\ntarget = "native"\n'
+            f'[llm.endpoints.local]\nbase_url = "http://127.0.0.1:{port}/v1"\nmodels = ["gpt-test"]\n'
+            '[llm.targets.native]\nendpoint = "local"\nmodel = "gpt-test"\n'
+            '[llm.wire.native_lanes.endpoints.local]\nlane = "native"\nnative_tools = ["replace_block", "apply_patch"]\ningress = "native"\n'
+            '[llm.wire.native_lanes.targets.native]\nnative_call_view = "python"\n'
+            '[capability_advertisement]\nlane = "native"\n'
+            '[extraction]\nnative_call_view = "python"\n'
+            '[runtime]\nstreaming_mode = "disabled"\n',
+            encoding="utf-8",
+        )
+        session = state / "session.md"
+        env = {
+            **os.environ,
+            "HOME": str(tmp_path),
+            "USERPROFILE": str(tmp_path),
+            "XDG_CONFIG_HOME": str(tmp_path / ".config"),
+            "TOAS_RPC_MODE": "off",
+            "TOAS_LLM_API_KEY": "k",
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+        }
+
+        def cli(*args: str) -> str:
+            proc = subprocess.run([sys.executable, "-m", "toas", *args], cwd=tmp_path, env=env, capture_output=True, text=True, check=True)
+            return proc.stdout
+
+        t0 = "## TOAS:USER\n\nApply both edits.\n"
+        session.write_text(t0, encoding="utf-8")
+        staged = cli("step")
+        assert "````diff inert preview=replace_block\n" in staged
+        assert "````python inert block_id=b1\n" in staged
+        assert "````python inert block_id=b2 trailing_newline=false\n" in staged
+        assert "```diff inert block_id=b3 trailing_newline=false\n" in staged
+        assert "toas.replace_block(path='app.py', search_block=ref('b1'), replacement_block=ref('b2'), ensure_trailing_newline=True)" in staged
+        assert "toas.apply_patch(patch=ref('b3'))" in staged
+
+        # Untouched adoption preserves GetPut and native_tool_results correlation.
+        t1 = t0 + "\n" + staged
+        session.write_text(t1, encoding="utf-8")
+        exec_out = cli("step")
+        assert "[OK] replace_block:" in exec_out
+        assert "[OK] apply_patch:" in exec_out
+        assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nnew\\n```"\n'
+        assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "line 1\nline 2 updated\n"
+
+        t2 = t1 + "\n" + exec_out
+        session.write_text(t2, encoding="utf-8")
+        assert "Done." in cli("step")
+        envelope = cli("llm-input", "--envelope")
+        assert "```json native-calls" in envelope
+        assert "## TOAS:TOOL (call_id=call_rb)" in envelope
+        assert "## TOAS:TOOL (call_id=call_ap)" in envelope
+        assert [m["role"] for m in captured_requests[1]["messages"]] == ["user", "assistant", "tool", "tool"]
+        assert [m["tool_call_id"] for m in captured_requests[1]["messages"][2:]] == ["call_rb", "call_ap"]
+
+        # Editing only b2 (leaving diff preview stale) uses edited content and falls back to text projection.
+        (tmp_path / "app.py").write_text(search_py, encoding="utf-8")
+        (tmp_path / "notes.txt").write_text("line 1\nline 2\n", encoding="utf-8")
+        marker = "````python inert block_id=b2 trailing_newline=false\n"
+        head, tail = t1.split(marker, 1)
+        edited_t1 = head + marker + tail.replace('return "```text\\nnew\\n```"', 'return "```text\\nedited\\n```"', 1)
+        session.write_text(edited_t1, encoding="utf-8")
+        edited_out = cli("step")
+        assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nedited\\n```"\n'
+        session.write_text(edited_t1 + "\n" + edited_out, encoding="utf-8")
+        assert "Done." in cli("step")
+        assert [m["role"] for m in captured_requests[2]["messages"]] == ["user", "assistant", "user"]
+        assert "tool_calls" not in captured_requests[2]["messages"][1]
+    finally:
+        server.shutdown()
 
 
 def test_merge_nested_dicts_recurses():

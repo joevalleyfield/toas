@@ -489,3 +489,59 @@ Execute (yaml, toml, and inert fences match adaptive backtick delimiter lengths 
   Assert SyntaxAt(26, 2) ==# 'toasChannelInertFence'
   Assert SyntaxAt(27, 2) ==# 'toasFenceDelimiter'
   Assert SyntaxAt(28, 4) ==# 'toasChannelEnd'
+
+Execute (diff inert preview and diff inert block_id fences delegate syntax/diff.vim outside and inside channels):
+  call setline(1, [
+        \ '## TOAS:ASSISTANT',
+        \ '````diff inert preview=replace_block',
+        \ '--- a/app.py',
+        \ '+++ b/app.py',
+        \ '@@ -1,2 +1,2 @@',
+        \ '-old',
+        \ '+new',
+        \ '```',
+        \ '````',
+        \ '```diff inert block_id=b1 trailing_newline=false',
+        \ '*** Begin Patch',
+        \ '*** Update File: notes.txt',
+        \ '@@',
+        \ '-line 2',
+        \ '+line 2 updated',
+        \ '*** End Patch',
+        \ '```',
+        \ '```python inert block_id=b2 trailing_newline=false',
+        \ 'def f():',
+        \ '    return 2',
+        \ '```',
+        \ '## TOAS:CHANNEL helper',
+        \ '```diff inert preview=replace_block',
+        \ '-ch old',
+        \ '+ch new',
+        \ '```',
+        \ '```diff inert block_id=b3 trailing_newline=false',
+        \ '-b old',
+        \ '+b new',
+        \ '```',
+        \ '## /TOAS:CHANNEL'])
+  set syntax=markdown
+  syntax on
+  unlet! b:current_syntax
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(2, 5) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(3, 1) ==# 'diffOldFile'
+  Assert SyntaxAt(4, 1) ==# 'diffNewFile'
+  Assert SyntaxAt(5, 1) ==# 'diffLine'
+  Assert SyntaxAt(6, 1) ==# 'diffRemoved'
+  Assert SyntaxAt(7, 1) ==# 'diffAdded'
+  Assert SyntaxAt(8, 2) ==# 'toasDiffFence'
+  Assert SyntaxAt(9, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(14, 1) ==# 'diffRemoved'
+  Assert SyntaxAt(15, 1) ==# 'diffAdded'
+  Assert SyntaxAt(19, 1) =~# 'pythonStatement'
+  Assert SyntaxAt(24, 1) ==# 'diffRemoved'
+  Assert SyntaxAt(25, 1) ==# 'diffAdded'
+  Assert SyntaxAt(28, 1) ==# 'diffRemoved'
+  Assert SyntaxAt(29, 1) ==# 'diffAdded'
+  Assert SyntaxAt(31, 4) ==# 'toasChannelEnd'

@@ -194,8 +194,11 @@ call-only response does not require assistant prose, and reasoning stays separat
 Generation stages the requests as an editable `json exec` fence with a delimiter
 longer than any backtick run in its body (set `extraction.native_call_view = "python"`
 to opt into a tool-dependent `python exec toolset=toas` view that extracts
-newline-terminated multiline bodies into sized `inert` `<lang> block_id=` fences
-referenced with `ref(...)`). A later ordinary step executes the
+multiline bodies—using `trailing_newline=false` on the inert block header when a
+body does not end with `\n` and `diff` syntax for `apply_patch`—into sized
+`inert` `<lang> block_id=` fences referenced with `ref(...)`, alongside an
+auxiliary read-only `diff inert preview=replace_block` fence for multiline
+`replace_block` edits). A later ordinary step executes the
 adopted requests under assistant capability policy. Plain `json` fences remain
 inert, and historical staged YAML and authored callable YAML still work. Native calls own operation intent in a mixed
 response, whose accompanying text remains visible in an inert block. Malformed

@@ -21,7 +21,12 @@ from .fence_activation import (
     resolve_fence_activation_tokens,
     resolve_fence_body_text,
 )
-from .markdown_fence import MarkdownFence, scan_block_reference_fences, scan_markdown_fences
+from .markdown_fence import (
+    MarkdownFence,
+    resolve_block_fence_body,
+    scan_block_reference_fences,
+    scan_markdown_fences,
+)
 from .toolset_fence_lanes import is_toolset_fence, parse_toolset_fence_plan
 
 _ACTIVATION_ATTRIBUTES = frozenset({"ref", "search", "stdin", "out", "err", "append_out", "append_err", "toolset", "toolsets"})
@@ -275,15 +280,14 @@ def _looks_like_numbered_read_file(text: str) -> bool:
 
 
 def _resolve_explicit_replace_search(
-    search_id: str,
-    *,
-    fence: MarkdownFence,
-    fences: list[MarkdownFence],
-    workspace_root: Path | None,
+    search_id: str, *, fence: MarkdownFence, fences: list[MarkdownFence], workspace_root: Path | None,
 ) -> tuple[str | None, str | None]:
     matched = _find_block_id_fence(search_id, fences=fences, exclude_offset=fence.opening_offset)
     if matched is not None and not matched.is_spill_preview:
-        return (matched.body, None) if matched.body.strip() else (None, f"replace search target {search_id!r} is empty")
+        body, body_err = resolve_block_fence_body(matched, search_id)
+        if body_err is not None or body is None:
+            return None, body_err
+        return (body, None) if body.strip() else (None, f"replace search target {search_id!r} is empty")
     existed, text = _read_text_if_file(_scratch_file_path(search_id, workspace_root))
     if not existed:
         return None, f"replace search target {search_id!r} was not found"
@@ -299,17 +303,11 @@ def _resolve_explicit_replace_search(
 
 
 def _resolve_replace_search(
-    fence: MarkdownFence,
-    activation: FenceActivation,
-    *,
-    content: str | None = None,
-    workspace_root: Path | None = None,
+    fence: MarkdownFence, activation: FenceActivation, *, content: str | None = None, workspace_root: Path | None = None,
 ) -> tuple[str | None, str | None]:
     fences = scan_markdown_fences(content) if content is not None else []
     if activation.search:
-        return _resolve_explicit_replace_search(
-            activation.search, fence=fence, fences=fences, workspace_root=workspace_root
-        )
+        return _resolve_explicit_replace_search(activation.search, fence=fence, fences=fences, workspace_root=workspace_root)
 
     missing_msg = "replace fence without search= requires an immediately preceding search fence with no text between them"
     if content is None:
@@ -339,14 +337,9 @@ _ExtraArgsResolver = Callable[
 
 
 def _resolve_replace_extra_args(
-    fence: MarkdownFence,
-    activation: FenceActivation,
-    content: str | None,
-    workspace_root: Path | None,
+    fence: MarkdownFence, activation: FenceActivation, content: str | None, workspace_root: Path | None,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    search_block, error = _resolve_replace_search(
-        fence, activation, content=content, workspace_root=workspace_root
-    )
+    search_block, error = _resolve_replace_search(fence, activation, content=content, workspace_root=workspace_root)
     if error is not None or search_block is None:
         return None, error
     return {"search_block": search_block}, None

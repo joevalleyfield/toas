@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 from collections.abc import Iterable
+from difflib import unified_diff
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from ..tools_cluster.rendering import infer_fence_language
 from .fence_activation import FenceActivation, resolve_fence_body_text
 from .markdown_fence import (
     MarkdownFence,
+    resolve_block_fence_body,
     scan_block_reference_fences,
     scan_markdown_fences,
     sized_backtick_fence,
@@ -27,6 +29,7 @@ _TOOL_BODY_SPECS: dict[str, tuple[tuple[str, ...], str]] = {
     "write_file": (("content",), "path"),
     "replace_block": (("search_block", "replacement_block"), "path"),
     "replace_range": (("replacement_block",), "path"),
+    "apply_patch": (("patch",), "diff"),
     "shell_script": (("script",), "bash"),
     "python_script": (("script",), "python"),
     "powershell_script": (("script",), "powershell"),
@@ -58,32 +61,15 @@ def _attach_call_toolsets(
     return [{**call, "toolset": ts} for call, ts in zip(plan, toolsets, strict=True)]
 
 
-def _parse_json_toolset_body(
-    fence: MarkdownFence,
-    toolsets: tuple[str, ...],
+def _parse_structured_toolset_body(
+    fence: MarkdownFence, toolsets: tuple[str, ...], loader: Any,
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
     try:
-        parsed = json.loads(resolve_fence_body_text(fence), object_pairs_hook=_reject_duplicate_json_keys)
-    except (TypeError, ValueError):
+        parsed = loader(resolve_fence_body_text(fence))
+    except (TypeError, ValueError, yaml.YAMLError):
         return None, None
     plan, _ = normalize_tool_plan(parsed)
-    if plan is None:
-        return None, None
-    return _attach_call_toolsets(plan, [toolsets[0]] * len(plan)), None
-
-
-def _parse_yaml_toolset_body(
-    fence: MarkdownFence,
-    toolsets: tuple[str, ...],
-) -> tuple[list[dict[str, Any]] | None, str | None]:
-    try:
-        parsed = yaml.safe_load(resolve_fence_body_text(fence))
-    except yaml.YAMLError:
-        return None, None
-    plan, _ = normalize_tool_plan(parsed)
-    if plan is None:
-        return None, None
-    return _attach_call_toolsets(plan, [toolsets[0]] * len(plan)), None
+    return (_attach_call_toolsets(plan, [toolsets[0]] * len(plan)), None) if plan is not None else (None, None)
 
 
 def _resolve_ref_target(
@@ -101,7 +87,7 @@ def _resolve_ref_target(
             for token in candidate.info_tokens[1:]:
                 key, sep, value = token.partition("=")
                 if sep and key == "block_id" and value == block_id:
-                    return candidate.body, None
+                    return resolve_block_fence_body(candidate, block_id)
     base = (workspace_root / ".toas" / "scratch") if workspace_root is not None else Path(".toas/scratch")
     scratch_path = base / f"{block_id}.txt"
     if scratch_path.is_file():
@@ -235,34 +221,73 @@ def parse_toolset_fence_plan(
             workspace_root=workspace_root,
         )
     if activation.language == "json":
-        return _parse_json_toolset_body(fence, activation.toolsets)
+        return _parse_structured_toolset_body(
+            fence, activation.toolsets, lambda text: json.loads(text, object_pairs_hook=_reject_duplicate_json_keys)
+        )
     if activation.language == "yaml":
-        return _parse_yaml_toolset_body(fence, activation.toolsets)
+        return _parse_structured_toolset_body(fence, activation.toolsets, yaml.safe_load)
     return None, None
 
 
+def _preview_indent_str(value: Any, *, default: str = "") -> str:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return " " * value
+    return value if isinstance(value, str) else default
+
+
+def _apply_preview_indent(text: str, indent: str) -> str:
+    if not text or not indent:
+        return text
+    return "".join(indent + line if line.strip() else line for line in text.splitlines(keepends=True))
+
+
+def _replace_block_diff_preview(kwargs: dict[str, Any]) -> str | None:
+    path, search, replacement = kwargs.get("path"), kwargs.get("search_block"), kwargs.get("replacement_block")
+    if not isinstance(path, str) or not isinstance(search, str) or not isinstance(replacement, str):
+        return None
+    if ("\n" not in search and "\n" not in replacement) or "\r" in search or "\r" in replacement:
+        return None
+    search_indent = _preview_indent_str(kwargs.get("search_indent"))
+    replacement_indent = _preview_indent_str(kwargs.get("replacement_indent"), default=search_indent)
+    old_lines = _apply_preview_indent(search, search_indent).splitlines()
+    new_lines = _apply_preview_indent(replacement, replacement_indent).splitlines()
+    diff_lines = list(unified_diff(old_lines, new_lines, fromfile=f"a/{path}", tofile=f"b/{path}", lineterm=""))
+    if not diff_lines:
+        return None
+    diff_body = "\n".join(diff_lines) + "\n"
+    fence = sized_backtick_fence(diff_body)
+    return f"{fence}diff inert preview=replace_block\n{diff_body}{fence}"
+
+
+def _extract_inert_block(
+    key: str, value: str, *, lang: str, blocks: list[str], used_block_ids: set[str],
+) -> str:
+    counter = 1
+    while f"b{counter}" in used_block_ids:
+        counter += 1
+    block_id = f"b{counter}"
+    used_block_ids.add(block_id)
+    has_trailing_nl = value.endswith("\n")
+    body_text = value if has_trailing_nl else f"{value}\n"
+    extra = "" if has_trailing_nl else " trailing_newline=false"
+    fence = sized_backtick_fence(body_text)
+    blocks.append(f"{fence}{lang} inert block_id={block_id}{extra}\n{body_text}{fence}")
+    return f"{key}=ref({block_id!r})"
+
+
 def _render_call_kwargs(
-    call: dict[str, Any],
-    *,
-    blocks: list[str] | None,
-    used_block_ids: set[str] | None = None,
+    call: dict[str, Any], *, blocks: list[str] | None, used_block_ids: set[str],
 ) -> list[str]:
     kwargs = {**(call.get("args") or {}), **{key: call[key] for key in _CALL_CONTROLS if key in call}}
     body_args, lang_hint = _TOOL_BODY_SPECS.get(call["tool_name"], ((), "text")) if blocks is not None else ((), "text")
+    if blocks is not None and call["tool_name"] == "replace_block" and (preview := _replace_block_diff_preview(kwargs)):
+        blocks.append(preview)
     parts: list[str] = []
     for key, value in kwargs.items():
-        if blocks is not None and key in body_args and isinstance(value, str) and "\n" in value and value.endswith("\n"):
-            counter = len(blocks) + 1
-            while used_block_ids is not None and f"b{counter}" in used_block_ids:
-                counter += 1
-            block_id = f"b{counter}"
-            if used_block_ids is not None:
-                used_block_ids.add(block_id)
+        if blocks is not None and key in body_args and isinstance(value, str) and "\n" in value and "\r" not in value:
             path = kwargs.get("path")
             lang = infer_fence_language(path) if lang_hint == "path" and isinstance(path, str) else lang_hint
-            fence = sized_backtick_fence(value)
-            blocks.append(f"{fence}{lang} inert block_id={block_id}\n{value}{fence}")
-            parts.append(f"{key}=ref({block_id!r})")
+            parts.append(_extract_inert_block(key, value, lang=lang, blocks=blocks, used_block_ids=used_block_ids))
         else:
             parts.append(f"{key}={value!r}")
     intention = call.get("intention")

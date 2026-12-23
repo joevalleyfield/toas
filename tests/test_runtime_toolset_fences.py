@@ -22,6 +22,7 @@ from toas.runtime.toolset_fence_lanes import (
     has_python_toolset_fence,
     parse_toolset_fence_plan,
     render_python_toolset_calls,
+    render_python_toolset_slice,
 )
 from toas.step import step
 
@@ -356,3 +357,88 @@ def test_body_marker_toolset_fences_and_yaml_write_non_execution():
             "args": {"path": "plan.yaml", "content": "tool_name: echo\nargs:\n  text: must-only-write\n"},
         }
     ]
+
+
+def test_python_toolset_non_nl_blocks_apply_patch_diff_preview_and_slice_recovery(tmp_path, monkeypatch):
+    from toas.runtime.plan_recovery_projection import resolve_recovery_plan_parts
+
+    monkeypatch.chdir(tmp_path)
+    patch_no_nl = "*** Begin Patch\n*** Update File: notes.txt\n@@\n line 1\n-old\n+new\n*** End Patch"
+    plan = [
+        {
+            "tool_name": "replace_block",
+            "args": {
+                "path": "src/a.py",
+                "search_block": "def f():\n    return 1\n",
+                "replacement_block": "def f():\n    return 2",
+                "search_indent": 4,
+            },
+        },
+        {
+            "tool_name": "replace_block",
+            "args": {
+                "path": "src/same.py",
+                "search_block": "x = 1\ny = 2\n",
+                "replacement_block": "x = 1\ny = 2",
+            },
+        },
+        {
+            "tool_name": "replace_block",
+            "args": {"path": "src/inline.py", "search_block": "x = 1", "replacement_block": "x = 2"},
+        },
+        {"tool_name": "apply_patch", "args": {"patch": patch_no_nl}},
+    ]
+    rendered = render_python_toolset_calls(plan, extract_blocks=True, existing_block_ids=("b1",))
+    # Existing block_id b1 is skipped; diff preview runs with 4-space search/replacement indent.
+    assert "```diff inert preview=replace_block\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,2 @@\n     def f():\n-        return 1\n+        return 2\n```" in rendered
+    assert "```python inert block_id=b2\n" in rendered
+    assert "```python inert block_id=b3 trailing_newline=false\n" in rendered
+    # Identical text differing only in trailing newline emits no empty diff preview.
+    assert "--- a/src/same.py" not in rendered
+    # Single-line replace_block stays inline without blocks or diff preview.
+    assert "toas.replace_block(path='src/inline.py', search_block='x = 1', replacement_block='x = 2')" in rendered
+    assert "```diff inert block_id=b6 trailing_newline=false\n" in rendered
+    assert parse_fence_plan(scan_markdown_fences(rendered)[-1], content=rendered) == plan
+    # Partial/non-str replace_block args safely skip diff preview.
+    partial_rendered = render_python_toolset_calls([{"tool_name": "replace_block", "args": {"path": "src/x.py"}}], extract_blocks=True)
+    assert "diff inert" not in partial_rendered
+
+    # Explicit trailing_newline=true and invalid trailing_newline=bad diagnostics.
+    valid_true = rendered.replace("trailing_newline=false", "trailing_newline=true", 1)
+    assert parse_fence_plan(scan_markdown_fences(valid_true)[-1], content=valid_true)[0]["args"]["replacement_block"] == "def f():\n    return 2\n"
+    bad_attr = rendered.replace("trailing_newline=false", "trailing_newline=maybe", 1)
+    _, bad_err = parse_toolset_fence_plan(scan_markdown_fences(bad_attr)[-1], classify_fence_activation(scan_markdown_fences(bad_attr)[-1]), content=bad_attr)
+    assert bad_err == "invalid trailing_newline value 'maybe' on block 'b3'"
+
+    # Slicing carries referenced block_id= blocks (preserving trailing_newline=false) and omits auxiliary previews.
+    sliced = render_python_toolset_slice(scan_markdown_fences(rendered)[-1], content=rendered, start=0, end=1)
+    assert "preview=replace_block" not in sliced
+    assert "block_id=b2" in sliced and "block_id=b3 trailing_newline=false" in sliced
+    assert parse_fence_plan(scan_markdown_fences(sliced)[-1], content=sliced) == [plan[0]]
+
+    # Partial apply_patch recovery renders unapplied_patch as a diff inert block.
+    parts = resolve_recovery_plan_parts(
+        frontier_content=rendered,
+        own_plan=plan,
+        failed_index=3,
+        results=[{"ok": True}, {"ok": True}, {"ok": True}, {"tool_name": "apply_patch", "applied_hunks": [{"kind": "update"}], "unapplied_patch": patch_no_nl}],
+        staged_remainder=[],
+        plan_call=type("PlanCall", (), {"candidate": {"position": scan_markdown_fences(rendered)[-1].opening_offset}, "following_candidates": []})(),
+    )
+    assert parts.retry_content is not None
+    assert "```diff inert block_id=b1 trailing_newline=false\n" in parts.retry_content
+
+    # Verb replace search=<block_id> honors trailing_newline=false and reports invalid values.
+    target = tmp_path / "verb.py"
+    target.write_text("alpha\nbeta", encoding="utf-8")
+    verb_ok = (
+        "## TOAS:USER\n"
+        "```python inert block_id=b9 trailing_newline=false\nalpha\nbeta\n```\n\n"
+        "```python replace path=verb.py search=b9 ensure_trailing_newline=false\nalpha\ngamma\n```\n"
+    )
+    _, verb_out = step(verb_ok, [])
+    assert "[OK] replace_block" in verb_out[-1]["content"]
+    assert target.read_text(encoding="utf-8") == "alpha\ngamma\n"
+    bad_verb_text = verb_ok.replace("b9 trailing_newline=false", "b9 trailing_newline=bad")
+    bad_verb_fence = scan_markdown_fences(bad_verb_text)[-1]
+    assert diagnose_executable_fence(bad_verb_fence, classify_fence_activation(bad_verb_fence), content=bad_verb_text) == "invalid trailing_newline value 'bad' on block 'b9'"

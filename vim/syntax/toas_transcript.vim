@@ -33,6 +33,8 @@ syn include @toasToml syntax/toml.vim
 unlet! b:current_syntax
 syn include @toasPython syntax/python.vim
 unlet! b:current_syntax
+syn include @toasDiff syntax/diff.vim
+unlet! b:current_syntax
 
 " Generic fences and projected thinking keep marker lookalikes literal.
 " Language-specific fences below take precedence at the same opening line.
@@ -86,12 +88,14 @@ for [s:header, s:group, s:contents] in [
       \ ['yaml\%([ \t]\+exec\%([ \t]\+toolsets\?=[^`]*\)\?\)\?[ \t]*$', 'Yaml', '@toasYaml'],
       \ ['toml[ \t]*$', 'Toml', '@toasToml'],
       \ ['json\%([ \t]\+exec\%([ \t]\+toolsets\?=[^`]*\)\?\)\?[ \t]*$', 'Json', '@toasJson'],
+      \ ['diff\%([ \t]\+inert\%([ \t][^`]*\)\?\)\?[ \t]*$', 'Diff', '@toasDiff'],
       \ ['inert[ \t]*$', 'Inert', 'NONE'],
       \ ['[^`[:space:]]\+' . s:inert_block_tail, 'InertBlock', 'NONE'],
       \ ['python' . s:inert_block_tail, 'InertBlockPython', '@toasPython'],
       \ ['yaml' . s:inert_block_tail, 'InertBlockYaml', '@toasYaml'],
       \ ['toml' . s:inert_block_tail, 'InertBlockToml', '@toasToml'],
       \ ['json' . s:inert_block_tail, 'InertBlockJson', '@toasJson'],
+      \ ['diff' . s:inert_block_tail, 'InertBlockDiff', '@toasDiff'],
       \ [s:python_toolset_header, 'PythonToolset', '@toasPython'],
       \ ]
   let s:opening = '^ \{0,3}\z(`\{3,}\)' . s:header
