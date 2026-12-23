@@ -2055,7 +2055,7 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:new_lines, l:join_undo, 'last_line')
   let s:toas_run_last_rendered_text[a:run_id] = a:text
   if !a:keep_markers
-    call s:toas_outline_schedule_refresh(l:bufnr, 0)
+    call s:toas_outline_schedule_refresh(l:bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
   endif
   return 1
 endfunction
@@ -2086,7 +2086,7 @@ function! s:toas_replace_run_region_with_canonical(run_id, status, raw_text, can
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:new_end, l:canonical_lines, 0, 'last_line')
 
   let s:toas_run_last_rendered_text[a:run_id] = a:canonical_text
-  call s:toas_outline_schedule_refresh(l:bufnr, 0)
+  call s:toas_outline_schedule_refresh(l:bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
   return 1
 endfunction
 
@@ -4815,11 +4815,11 @@ endfunction
 function! s:toas_system_with_input(cmd, stdin_text) abort
   let l:cwd_save = getcwd()
   try
-    execute 'lcd! ' . fnameescape(s:toas_workdir())
+    silent! execute 'lcd! ' . fnameescape(s:toas_workdir())
     let l:out = system(a:cmd, a:stdin_text)
     let l:code = v:shell_error
   finally
-    execute 'lcd! ' . fnameescape(l:cwd_save)
+    silent! execute 'lcd! ' . fnameescape(l:cwd_save)
   endtry
   return {'stdout': l:out, 'exit_code': l:code}
 endfunction
@@ -5288,9 +5288,9 @@ augroup toas_owner_lifecycle
   autocmd VimLeavePre * call <SID>toas_host_stop_on_exit()
   autocmd SourcePost *synload.vim call <SID>toas_register_syntax_autocmds()
   autocmd InsertEnter * call <SID>toas_guard_run_marker_insert()
-  autocmd CursorMoved,CursorMovedI * call <SID>toas_outline_sync_cursor(bufnr('%'))
-  autocmd BufWritePost,InsertLeave * call <SID>toas_outline_schedule_refresh(bufnr('%'), 0)
-  autocmd TextChanged * call <SID>toas_outline_schedule_refresh(bufnr('%'), get(g:, 'toas_outline_debounce_ms', 200))
+  autocmd CursorMoved * call <SID>toas_outline_schedule_cursor_sync(bufnr('%'))
+  autocmd BufWritePost * call <SID>toas_outline_schedule_refresh(bufnr('%'), 0)
+  autocmd InsertLeave,TextChanged * call <SID>toas_outline_schedule_refresh(bufnr('%'), get(g:, 'toas_outline_debounce_ms', 300))
 augroup END
 
 call s:toas_register_syntax_autocmds()
@@ -5398,7 +5398,45 @@ function! s:toas_outline_depth_str(val) abort
   return type(a:val) == type('') ? a:val : string(a:val)
 endfunction
 
-function! s:toas_outline_refresh(outline_buf) abort
+if !exists('s:toas_outline_jobs')
+  let s:toas_outline_jobs = {}
+endif
+
+function! s:toas_outline_apply_stdout(outline_buf, stdout, depth, quiet) abort
+  if !bufexists(a:outline_buf)
+    return
+  endif
+  try
+    let l:payload = json_decode(a:stdout)
+  catch
+    if !a:quiet
+      let g:toas_last_error = 'invalid outline JSON: ' . v:exception
+      echoerr 'ToasOutline failed: ' . g:toas_last_error
+    endif
+    return
+  endtry
+  let l:items = get(l:payload, 'items', [])
+  let l:lines = empty(l:items) ? ['(no outline entries)'] : map(copy(l:items), 'v:val.display_line')
+  let l:mode = get(l:payload, 'mode', 'focus')
+  if getbufline(a:outline_buf, 1, '$') !=# l:lines
+    call setbufvar(a:outline_buf, '&modifiable', 1)
+    silent! call deletebufline(a:outline_buf, 1, '$')
+    silent! call setbufline(a:outline_buf, 1, l:lines)
+    call setbufvar(a:outline_buf, '&modifiable', 0)
+  endif
+  call setbufvar(a:outline_buf, 'toas_outline_items', l:items)
+  let l:outline_win = bufwinid(a:outline_buf)
+  if l:outline_win != -1
+    call setwinvar(l:outline_win, '&statusline', 'ToasOutline [' . l:mode . ' d=' . a:depth . ']')
+  endif
+  let l:src_buf = getbufvar(a:outline_buf, 'toas_outline_src_buf', -1)
+  if bufexists(l:src_buf) && mode() ==# 'n'
+    call s:toas_outline_sync_cursor(l:src_buf)
+  endif
+endfunction
+
+function! s:toas_outline_refresh(outline_buf, ...) abort
+  let l:async = a:0 >= 1 ? a:1 : 0
   if !bufexists(a:outline_buf)
     return
   endif
@@ -5413,40 +5451,72 @@ function! s:toas_outline_refresh(outline_buf) abort
     call add(l:args, '--turns')
   endif
   let l:text = join(getbufline(l:src_buf, 1, '$'), "\n") . "\n"
+  if l:async && exists('*job_start') && exists('*ch_sendraw')
+    if has_key(s:toas_outline_jobs, a:outline_buf)
+      try
+        if job_status(s:toas_outline_jobs[a:outline_buf]) ==# 'run'
+          call job_stop(s:toas_outline_jobs[a:outline_buf])
+        endif
+      catch
+      endtry
+    endif
+    let l:state = {'chunks': [], 'buf': a:outline_buf, 'depth': l:depth}
+    let l:job = job_start(s:toas_cmd() + l:args, {
+          \ 'cwd': s:toas_workdir(),
+          \ 'in_mode': 'raw',
+          \ 'out_mode': 'raw',
+          \ 'out_cb': {ch, msg -> add(l:state.chunks, msg)},
+          \ 'close_cb': {ch -> s:toas_outline_job_done(l:state, ch)},
+          \ })
+    let s:toas_outline_jobs[a:outline_buf] = l:job
+    try
+      call ch_sendraw(l:job, l:text)
+      call ch_close_in(l:job)
+    catch
+    endtry
+    return
+  endif
   let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:text)
   if l:res.exit_code != 0
     let g:toas_last_error = trim(l:res.stdout)
     echoerr 'ToasOutline failed: ' . g:toas_last_error
     return
   endif
-  try
-    let l:payload = json_decode(l:res.stdout)
-  catch
-    let g:toas_last_error = 'invalid outline JSON: ' . v:exception
-    echoerr 'ToasOutline failed: ' . g:toas_last_error
-    return
-  endtry
-  let l:items = get(l:payload, 'items', [])
-  let l:lines = empty(l:items) ? ['(no outline entries)'] : map(copy(l:items), 'v:val.display_line')
-  let l:mode = get(l:payload, 'mode', 'focus')
-  call setbufvar(a:outline_buf, '&modifiable', 1)
-  call deletebufline(a:outline_buf, 1, '$')
-  call setbufline(a:outline_buf, 1, l:lines)
-  call setbufvar(a:outline_buf, '&modifiable', 0)
-  call setbufvar(a:outline_buf, 'toas_outline_items', l:items)
-  let l:outline_win = bufwinid(a:outline_buf)
-  if l:outline_win != -1
-    call setwinvar(l:outline_win, '&statusline', 'ToasOutline [' . l:mode . ' d=' . l:depth . ']')
+  call s:toas_outline_apply_stdout(a:outline_buf, l:res.stdout, l:depth, 0)
+endfunction
+
+function! s:toas_outline_job_done(state, channel) abort
+  let l:buf = a:state.buf
+  if has_key(s:toas_outline_jobs, l:buf)
+    call remove(s:toas_outline_jobs, l:buf)
   endif
-  call s:toas_outline_sync_cursor(l:src_buf)
+  if !bufexists(l:buf)
+    return
+  endif
+  let l:stdout = join(a:state.chunks, '')
+  if l:stdout !=# ''
+    call s:toas_outline_apply_stdout(l:buf, l:stdout, a:state.depth, 1)
+  endif
 endfunction
 
 if !exists('s:toas_outline_refresh_timers')
   let s:toas_outline_refresh_timers = {}
 endif
+if !exists('s:toas_outline_cursor_timers')
+  let s:toas_outline_cursor_timers = {}
+endif
+
+function! s:toas_buf_has_active_run(bufnr) abort
+  for l:run_id in keys(s:toas_run_timers)
+    if get(s:toas_run_buffers, l:run_id, -1) == a:bufnr
+      return 1
+    endif
+  endfor
+  return 0
+endfunction
 
 function! s:toas_outline_sync_cursor(src_buf) abort
-  if !exists('*win_execute')
+  if !exists('*win_execute') || mode() !=# 'n' || s:toas_buf_has_active_run(a:src_buf)
     return
   endif
   let l:outline_win = s:toas_outline_find_win(a:src_buf)
@@ -5473,26 +5543,60 @@ function! s:toas_outline_sync_cursor(src_buf) abort
     endif
   endfor
   let l:outline_winid = win_getid(l:outline_win)
-  call win_execute(l:outline_winid,
+  silent! call win_execute(l:outline_winid,
         \ 'call cursor(' . l:target_row . ', 1)'
         \ . ' | silent! call matchdelete(get(w:, "toas_outline_hl_id", -1))'
         \ . ' | let w:toas_outline_hl_id = matchaddpos("CursorLine", [' . l:target_row . '])')
-  redraw
+endfunction
+
+function! s:toas_outline_cursor_timer_cb(src_buf, timer_id) abort
+  if has_key(s:toas_outline_cursor_timers, a:src_buf)
+    call remove(s:toas_outline_cursor_timers, a:src_buf)
+  endif
+  if mode() ==# 'n'
+    call s:toas_outline_sync_cursor(a:src_buf)
+  endif
+endfunction
+
+function! s:toas_outline_schedule_cursor_sync(src_buf) abort
+  if mode() !=# 'n' || s:toas_buf_has_active_run(a:src_buf) || s:toas_outline_find_win(a:src_buf) == 0
+    return
+  endif
+  if has_key(s:toas_outline_cursor_timers, a:src_buf)
+    try
+      call timer_stop(s:toas_outline_cursor_timers[a:src_buf])
+    catch
+    endtry
+    call remove(s:toas_outline_cursor_timers, a:src_buf)
+  endif
+  let l:delay = get(g:, 'toas_outline_cursor_debounce_ms', 150)
+  if l:delay <= 0 || !exists('*timer_start')
+    call s:toas_outline_sync_cursor(a:src_buf)
+  else
+    let s:toas_outline_cursor_timers[a:src_buf] = timer_start(l:delay, function('s:toas_outline_cursor_timer_cb', [a:src_buf]))
+  endif
 endfunction
 
 function! s:toas_outline_refresh_timer_cb(src_buf, timer_id) abort
   if has_key(s:toas_outline_refresh_timers, a:src_buf)
     call remove(s:toas_outline_refresh_timers, a:src_buf)
   endif
+  if mode() !=# 'n' || s:toas_buf_has_active_run(a:src_buf)
+    return
+  endif
   let l:outline_win = s:toas_outline_find_win(a:src_buf)
   if l:outline_win > 0
-    call s:toas_outline_refresh(winbufnr(l:outline_win))
+    call s:toas_outline_refresh(winbufnr(l:outline_win), 1)
   endif
 endfunction
 
-function! s:toas_outline_schedule_refresh(src_buf, delay_ms) abort
+function! s:toas_outline_schedule_refresh(src_buf, delay_ms, ...) abort
+  let l:allow_during_finalization = a:0 >= 1 ? a:1 : 0
   let l:outline_win = s:toas_outline_find_win(a:src_buf)
   if l:outline_win == 0
+    return
+  endif
+  if !l:allow_during_finalization && s:toas_buf_has_active_run(a:src_buf)
     return
   endif
   if has_key(s:toas_outline_refresh_timers, a:src_buf)
@@ -5502,10 +5606,11 @@ function! s:toas_outline_schedule_refresh(src_buf, delay_ms) abort
     endtry
     call remove(s:toas_outline_refresh_timers, a:src_buf)
   endif
-  if a:delay_ms <= 0 || !exists('*timer_start')
-    call s:toas_outline_refresh(winbufnr(l:outline_win))
-  else
-    let s:toas_outline_refresh_timers[a:src_buf] = timer_start(a:delay_ms, function('s:toas_outline_refresh_timer_cb', [a:src_buf]))
+  if (a:delay_ms <= 0 || !exists('*timer_start')) && mode() ==# 'n'
+    call s:toas_outline_refresh(winbufnr(l:outline_win), 1)
+  elseif exists('*timer_start')
+    let l:delay = a:delay_ms > 0 ? a:delay_ms : get(g:, 'toas_outline_debounce_ms', 300)
+    let s:toas_outline_refresh_timers[a:src_buf] = timer_start(l:delay, function('s:toas_outline_refresh_timer_cb', [a:src_buf]))
   endif
 endfunction
 

@@ -3,6 +3,8 @@ let s:repo = $TOAS_TEST_REPO
 let s:python = $TOAS_TEST_PYTHON
 let g:toas_cmd = [s:python, '-m', 'toas']
 let g:toas_workdir = getcwd()
+let g:toas_outline_cursor_debounce_ms = 20
+let g:toas_outline_debounce_ms = 20
 execute 'set runtimepath^=' . fnameescape(s:repo . '/vim')
 runtime plugin/toas.vim
 
@@ -69,24 +71,27 @@ normal t
 normal +
 let s:outline_win = win_getid()
 
-" Cursor tracking: moving cursor in transcript syncs selected row in outline
+" Cursor tracking: moving cursor in transcript syncs selected row in outline after Normal-mode debounce
 call win_gotoid(s:src_win)
 call cursor(4, 1)
 doautocmd CursorMoved
+sleep 50m
 call s:check(line('.', s:outline_win) == 2, 'expected outline row 2 for bravo line 4, got ' . line('.', s:outline_win))
 
 call cursor(11, 1)
 doautocmd CursorMoved
+sleep 50m
 call s:check(line('.', s:outline_win) == 3, 'expected outline row 3 for charlie line 11, got ' . line('.', s:outline_win))
 
 " Real Ctrl-U scrolling up moves the outline highlight up from charlie to bravo
 call feedkeys("\<C-u>", 'tx')
 doautocmd CursorMoved
+sleep 50m
 call s:check(line('.') < 11, 'expected Ctrl-U to move source cursor up from 11, got ' . line('.'))
 call s:check(line('.', s:outline_win) <= 2, 'expected Ctrl-U to move outline highlight up to row <= 2, got ' . line('.', s:outline_win))
 call s:check(getwinvar(s:outline_win, 'toas_outline_hl_id', -1) > 0, 'expected matchaddpos highlight id in outline window')
 
-" Live textual refresh: adding a new turn + InsertLeave updates outline automatically
+" Live textual refresh: adding a new turn + InsertLeave updates outline after debounce
 call append(line('$'), [
       \ '',
       \ '## TOAS:ASSISTANT [delta Qwen 10:00:15 5.0s 1.6k m_d*444444]',
@@ -98,6 +103,10 @@ call append(line('$'), [
 call cursor(17, 1)
 doautocmd InsertLeave
 let s:outline_buf = winbufnr(s:outline_win)
+let s:started = reltime()
+while len(getbufline(s:outline_buf, 1, '$')) < 4 && reltimefloat(reltime(s:started)) < 2
+  sleep 20m
+endwhile
 let s:outline_lines = getbufline(s:outline_buf, 1, '$')
 call s:check(len(s:outline_lines) == 4, 'expected 4 outline lines after live refresh, got ' . len(s:outline_lines))
 call s:check(s:outline_lines[3] ==# '  - Third sub-goal [delta]', 'expected live-refreshed line 4, got: ' . get(s:outline_lines, 3, ''))
