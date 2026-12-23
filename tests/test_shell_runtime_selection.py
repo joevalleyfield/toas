@@ -38,7 +38,9 @@ def test_user_pipeline_uses_config_from_execution_directory(tmp_path, monkeypatc
     monkeypatch.setattr("toas.tools_cluster.shell_ops.run_streaming_subprocess", run)
     result = run_user_shell(["echo", "ok"], cwd=str(tmp_path), command="echo ok | cat")
     assert result["ok"] is True
-    assert seen[0][0] == ["/opt/own-sh/bin/sh", "-c", "echo ok | cat"]
+    executable, *args = seen[0][0]
+    assert Path(executable).resolve() == Path("/opt/own-sh/bin/sh").resolve()
+    assert args == ["-c", "echo ok | cat"]
     assert Path(seen[0][1]["cwd"]) == tmp_path
 
 

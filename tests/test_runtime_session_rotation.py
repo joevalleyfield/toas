@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from datetime import date, datetime
@@ -199,10 +200,17 @@ def test_continuation_leaves_symlinked_scratch_directory_alone(tmp_path):
     candidate = outside / "ib_old.txt"
     candidate.write_text("old")
     os.utime(candidate, (1, 1))
+    scratch = predecessor.parent / "scratch"
     try:
-        (predecessor.parent / "scratch").symlink_to(outside, target_is_directory=True)
-    except OSError:
-        pytest.skip("symlink creation unavailable")
+        scratch.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if os.name != "nt" or exc.winerror != 1314:
+            raise
+        # A junction exercises the same resolved-directory boundary on Windows.
+        subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(scratch), str(outside)],
+            check=True, capture_output=True, timeout=5,
+        )
 
     assert continue_session(workdir=tmp_path, accepted_name="next")["status"] == "continued"
     assert candidate.read_text() == "old"
