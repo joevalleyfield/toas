@@ -112,7 +112,6 @@ Neither dated vote is a literal current queue.
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
   - 261220-separate-operator-llm-and-comms-views-for-staged-tool-calls Separate operator, LLM, and comms views for staged tool calls
-  - 261222-openai-responses-api-and-native-lane-dogfood OpenAI `/v1/responses` transport and native-lane dogfood seams (related `261214-model-input-reasoning-roundtrip`, `261220-separate-operator-llm-and-comms-views-for-staged-tool-calls`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -149,7 +148,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
-- **[T261222-openai-responses-api-and-native-lane-dogfood]** OpenAI `/v1/responses` transport and native-lane dogfood seams
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -215,10 +213,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261222-workspace-scope-survives-handoff]** Preserve workspace scope through transcript handoff
+- **[T261222-openai-responses-api-and-native-lane-dogfood]** OpenAI `/v1/responses` transport and native-lane dogfood seams
 - **[T261222-offline-replay-paused-results]** Preserve paused execution results when reconstructing offline sessions
 - **[T261222-lossless-shell-candidate-projection]** Preserve shell candidate parameters when materializing
 - **[T261222-find-kind-dir-directory-and-native-schema-enums]** `find.kind`: accept `"directory"` and expose enums in native tool schemas
-- **[T261222-crosslink-help-and-config-discovery-around-limits-bounds-and-spill]** Crosslink help and config discovery around limits, bounds, and spill
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

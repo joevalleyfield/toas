@@ -1115,6 +1115,15 @@ def _prepare_request_messages(messages: list[dict], settings: Settings) -> list[
     return messages
 
 
+def _sanitize_openai_chat_extra_body(extra_body: dict | None) -> dict | None:
+    if not extra_body or not isinstance((thinking := extra_body.get("thinking")), dict) or "budget_tokens" not in thinking:
+        return extra_body
+    cleaned = {k: v for k, v in extra_body.items() if k != "thinking"}
+    if remaining_thinking := {k: v for k, v in thinking.items() if k != "budget_tokens"}:
+        cleaned["thinking"] = remaining_thinking
+    return cleaned or None
+
+
 class OpenAIDriver:
     def call(
         self,
@@ -1131,27 +1140,18 @@ class OpenAIDriver:
     ) -> BackendResponse:
         client = client or get_client(settings)
         request_messages_payload = cast(list[dict[str, Any]], _prepare_request_messages(messages, settings))
+        extra_body = _sanitize_openai_chat_extra_body(extra_body)
         started = time.monotonic()
         if settings.llm_stream_mode == "enabled":
             return _stream_backend_response(
-                client=client,
-                settings=settings,
-                request_messages_payload=request_messages_payload,
-                extra_body=extra_body,
-                max_tokens=max_tokens,
-                on_delta=on_delta,
-                on_reasoning_delta=on_reasoning_delta,
-                on_prompt_progress=on_prompt_progress,
-                on_stream_open=on_stream_open,
-                started=started,
+                client=client, settings=settings, request_messages_payload=request_messages_payload,
+                extra_body=extra_body, max_tokens=max_tokens, on_delta=on_delta,
+                on_reasoning_delta=on_reasoning_delta, on_prompt_progress=on_prompt_progress,
+                on_stream_open=on_stream_open, started=started,
             )
 
         try:
-            request_kwargs: dict[str, Any] = {
-                "model": settings.llm_model,
-                "messages": cast(Any, request_messages_payload),
-                "extra_body": extra_body,
-            }
+            request_kwargs: dict[str, Any] = {"model": settings.llm_model, "messages": cast(Any, request_messages_payload), "extra_body": extra_body}
             _apply_optional_openai_kwargs(request_kwargs, max_tokens=max_tokens, settings=settings)
             response = client.chat.completions.create(**_apply_debug_request_shape_probe(request_kwargs))
         except Exception as exc:

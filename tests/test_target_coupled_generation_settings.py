@@ -1082,3 +1082,162 @@ def test_sparse_native_lane_profiles_survive_layered_config_and_capture(tmp_path
     path = tmp_path / "toas.toml"
     path.write_text(serialize_operator_config_toml(effective), encoding="utf-8")
     assert config_from_file(path).llm.wire.native_lanes == profile
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("stream", [False, True])
+def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(tmp_path, stream: bool) -> None:
+    import json
+    import os
+    import subprocess
+    import sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    captured_requests: list[dict] = []
+
+    class _Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            captured_requests.append({"path": self.path, "body": body})
+            content_type = "application/json"
+            if self.path == "/v1/chat/completions":
+                if "thinking" in body and "budget_tokens" in (body["thinking"] if isinstance(body["thinking"], dict) else {}):
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"error": {"message": "unrecognizedProperty: thinking"}}).encode("utf-8"))
+                    return
+                if body.get("stream"):
+                    content_type = "text/event-stream"
+                    chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": body["model"], "choices": [{"index": 0, "delta": {"content": f"chat-ok:{body['model']}"}, "finish_reason": "stop"}]}
+                    raw = f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n".encode()
+                else:
+                    payload = {"id": "c1", "object": "chat.completion", "created": 1, "model": body["model"], "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": f"chat-ok:{body['model']}"}}]}
+                    raw = json.dumps(payload).encode("utf-8")
+            elif self.path == "/v1/responses":
+                if body.get("stream"):
+                    content_type = "text/event-stream"
+                    events = [
+                        {"type": "response.output_text.delta", "sequence_number": 0, "item_id": "m1", "output_index": 0, "content_index": 0, "delta": "responses-ok", "logprobs": []},
+                        {"type": "response.completed", "sequence_number": 1, "response": {"id": "r1", "object": "response", "created_at": 1, "model": body["model"], "status": "completed", "output": [], "parallel_tool_calls": True, "temperature": 1.0, "tool_choice": "auto", "tools": [], "top_p": 1.0}},
+                    ]
+                    raw = "".join(f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n" for ev in events).encode("utf-8")
+                else:
+                    payload = {"id": "r1", "object": "response", "created_at": 1, "model": body["model"], "status": "completed", "output": [{"id": "m1", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "responses-ok"}]}]}
+                    raw = json.dumps(payload).encode("utf-8")
+            elif self.path.startswith("/v1beta/models/"):
+                payload = {"modelVersion": "gemini-test", "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "gemini-ok"}]}}]}
+                if "alt=sse" in self.path:
+                    content_type = "text/event-stream"
+                    raw = f"data: {json.dumps(payload)}\n\n".encode()
+                else:
+                    raw = json.dumps(payload).encode("utf-8")
+            else:  # pragma: no cover
+                raise AssertionError(f"unexpected path: {self.path}")
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base_url = f"http://127.0.0.1:{server.server_port}/v1"
+        (tmp_path / ".toas").mkdir(parents=True, exist_ok=True)
+        toml_path = tmp_path / "toas.toml"
+        toml_template = (
+            "[runtime]\n"
+            f'streaming_mode = "{"enabled" if stream else "disabled"}"\n'
+            "[generation]\n"
+            'thinking_mode = "enabled"\n'
+            "thinking_budget_tokens = 1024\n"
+            'effort = "unset"\n'
+            "[llm]\n"
+            'target = "__TARGET__"\n'
+            "[llm.endpoints.oai_chat]\n"
+            f'base_url = "{base_url}"\n'
+            'provider = "openai"\n'
+            "[llm.endpoints.oai_resp]\n"
+            f'base_url = "{base_url}"\n'
+            'provider = "openai-responses"\n'
+            "[llm.endpoints.gem]\n"
+            f'base_url = "http://127.0.0.1:{server.server_port}"\n'
+            'provider = "gemini-rest"\n'
+            "[llm.targets.chat_plain]\n"
+            'endpoint = "oai_chat"\n'
+            'model = "m-plain"\n'
+            "[llm.targets.chat_mapped]\n"
+            'endpoint = "oai_chat"\n'
+            'model = "m-mapped"\n'
+            'generation = { effort = "high" }\n'
+            "[llm.targets.chat_disabled]\n"
+            'endpoint = "oai_chat"\n'
+            'model = "m-disabled"\n'
+            'generation = { thinking_mode = "disabled" }\n'
+            "[llm.targets.resp]\n"
+            'endpoint = "oai_resp"\n'
+            'model = "gpt-5"\n'
+            'generation = { effort = "medium" }\n'
+            "[llm.targets.gem_budget]\n"
+            'endpoint = "gem"\n'
+            'model = "gemini-2.5"\n'
+            '[llm.effort_mappings.oai_chat."m-mapped"]\n'
+            'path = "thinking.effort"\n'
+            "values = { high = 3 }\n"
+        )
+        toml_path.write_text(toml_template.replace("__TARGET__", "chat_plain"), encoding="utf-8")
+        session = tmp_path / ".toas" / "session.md"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TOAS_LLM_")}
+        env["TOAS_RPC_MODE"] = "off"
+        env["NO_PROXY"] = "127.0.0.1,localhost"
+        env["no_proxy"] = "127.0.0.1,localhost"
+
+        def run_step() -> str:
+            proc = subprocess.run(
+                [sys.executable, "-m", "toas", "step"],
+                cwd=tmp_path, env=env, capture_output=True, text=True, check=False,
+            )
+            assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+            return proc.stdout
+
+        transcript = "## TOAS:USER\n\nTurn 1.\n"
+        session.write_text(transcript, encoding="utf-8")
+        prev_out = run_step()
+        assert "chat-ok:m-plain" in prev_out
+
+        for target, prompt, expected_out in [
+            ("chat_mapped", "Turn 2.", "chat-ok:m-mapped"),
+            ("chat_disabled", "Turn 3.", "chat-ok:m-disabled"),
+            ("resp", "Turn 4.", "responses-ok"),
+            ("gem_budget", "Turn 5.", "gemini-ok"),
+        ]:
+            toml_path.write_text(toml_template.replace("__TARGET__", target), encoding="utf-8")
+            transcript += f"\n{prev_out}\n## TOAS:USER\n\n{prompt}\n"
+            session.write_text(transcript, encoding="utf-8")
+            prev_out = run_step()
+            assert expected_out in prev_out
+
+        assert len(captured_requests) == 5
+        assert captured_requests[0]["path"] == "/v1/chat/completions"
+        assert "thinking" not in captured_requests[0]["body"]
+        assert captured_requests[1]["path"] == "/v1/chat/completions"
+        assert captured_requests[1]["body"]["thinking"] == {"effort": 3}
+        assert captured_requests[2]["path"] == "/v1/chat/completions"
+        assert captured_requests[2]["body"]["chat_template_kwargs"] == {"enable_thinking": False}
+        assert "thinking" not in captured_requests[2]["body"]
+        assert captured_requests[3]["path"] == "/v1/responses"
+        assert "thinking" not in captured_requests[3]["body"]
+        assert captured_requests[3]["body"]["reasoning"] == {"effort": "medium"}
+        gem_suffix = "streamGenerateContent?alt=sse" if stream else "generateContent"
+        assert captured_requests[4]["path"] == f"/v1beta/models/gemini-2.5:{gem_suffix}"
+        assert "thinking" not in captured_requests[4]["body"]
+        assert captured_requests[4]["body"]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 1024}
+    finally:
+        server.shutdown()
+        server.server_close()

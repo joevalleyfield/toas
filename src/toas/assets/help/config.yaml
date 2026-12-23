@@ -275,7 +275,7 @@ key_descriptions:
   llm.wire.continuation.strategy: "Controls provider-agnostic continuation ID derivation for KV-cache affinity: off (default), session (stable per session/root lineage), branch (stable per branch divergence), or literal:<id> (1-64 safe ASCII chars). Emitted only on endpoints mapped in llm.wire.continuation.carriers."
   llm.wire.continuation.carriers: "Per-endpoint table mapping endpoint ID (or 'default') to carrier specs ('header:<name>' and/or 'body:<field>'). Edit toas.toml; Gemini REST accepts header:<name> only."
   generation.thinking_mode: "Enables or disables backend thinking behavior."
-  generation.thinking_budget_tokens: "Limits the token budget available for thinking."
+  generation.thinking_budget_tokens: "Limits the token budget available for thinking when generation.thinking_mode is enabled (sent as generationConfig.thinkingConfig.thinkingBudget on gemini-rest; omitted on openai and openai-responses)."
   generation.max_tokens: "Limits generated output tokens."
   generation.max_retries: "Controls retry attempts after a generation failure."
   generation.retry_delay_s: "Controls the delay between generation retries."

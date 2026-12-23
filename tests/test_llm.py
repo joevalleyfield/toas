@@ -2896,3 +2896,49 @@ def test_gemini_rest_extra_body_filtering(monkeypatch):
     # Verify thinking budget 0 mapping
     driver.call([{"role": "user", "content": "hi"}], settings=settings, extra_body={"chat_template_kwargs": {"enable_thinking": False}})
     assert seen_payloads[-1]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("extra_body", "expected_extra_body"),
+    [
+        ({"thinking": {"budget_tokens": 1024}}, None),
+        (
+            {"thinking": {"budget_tokens": 1024}, "reasoning_effort": "medium", "id_slot": 2},
+            {"reasoning_effort": "medium", "id_slot": 2},
+        ),
+        ({"thinking": {"effort": 3}}, {"thinking": {"effort": 3}}),
+        ({"thinking": {"budget_tokens": 1024, "effort": 3}}, {"thinking": {"effort": 3}}),
+        (NO_THINKING, NO_THINKING),
+    ],
+)
+def test_openai_chat_completions_omits_budget_tokens_while_preserving_other_fields(
+    stream: bool, extra_body: dict, expected_extra_body: dict | None,
+) -> None:
+    from openai.types.chat import ChatCompletion, ChatCompletionChunk
+
+    snapshot = json.loads(json.dumps(extra_body))
+    seen: dict = {}
+    if stream:
+        reply = [
+            ChatCompletionChunk(
+                id="c1", created=0, model="m", object="chat.completion.chunk",
+                choices=[{"index": 0, "delta": {"content": "ok"}, "finish_reason": "stop"}],
+            )
+        ]
+    else:
+        reply = ChatCompletion(
+            id="c1", created=0, model="m", object="chat.completion",
+            choices=[{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
+        )
+
+    result = complete_chat_response(
+        [{"role": "user", "content": "hi"}],
+        settings=Settings(llm_provider="openai", llm_stream_mode="enabled" if stream else "disabled"),
+        extra_body=extra_body,
+        client=_FakeClient(reply, seen=seen),
+    )
+
+    assert result["content"] == "ok"
+    assert extra_body == snapshot
+    assert seen["kwargs"]["extra_body"] == expected_extra_body
