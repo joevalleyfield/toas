@@ -143,6 +143,7 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
+- **[T261223-windows-paths-in-shell-and-workspace-add]** Windows paths in shell and workspace add
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
