@@ -136,6 +136,14 @@ def _endpoint_toml_lines(config: OperatorConfig) -> list[str]:
     return lines
 
 
+def _native_lane_toml_lines(config: OperatorConfig) -> list[str]:
+    lines: list[str] = []
+    for group, routes in config.llm.wire.native_lanes.items():
+        for route_id, profile in routes.items():
+            lines.extend([f"[llm.wire.native_lanes.{group}.{_toml_table_key(route_id)}]", *(f"{key} = {_toml_literal(value)}" for key, value in profile.items()), ""])
+    return lines
+
+
 def serialize_operator_config_toml(config: OperatorConfig) -> str:
     nested = asdict(config)
     lines: list[str] = []
@@ -152,6 +160,7 @@ def serialize_operator_config_toml(config: OperatorConfig) -> str:
         if section == "llm":
             lines.extend(_endpoint_toml_lines(config))
             lines.extend(_target_toml_lines(values.get("targets")))
+            lines.extend(_native_lane_toml_lines(config))
             for endpoint, models in config.llm.effort_mappings.items():
                 for model, mapping in models.items():
                     key_path = ".".join(_toml_table_key(key) for key in (endpoint, model))

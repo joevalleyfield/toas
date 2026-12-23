@@ -16,7 +16,10 @@ from toas.config import (
     OperatorConfig,
     TargetCatalogEntry,
     TargetGenerationOverrides,
+    apply_overrides,
     config_from_file,
+    flatten_config,
+    parse_config_value,
 )
 from toas.llm import NO_THINKING, Settings
 from toas.runtime import step_generation_runtime as sgr
@@ -1059,3 +1062,23 @@ values = { high = "high" }
         cli.run_step()
     generate.assert_not_called()
     assert session.read_text() == source
+
+
+@pytest.mark.parametrize("bad", [[], {"bad": {}}, {"targets": []}, {"targets": {"": {}}}, {"targets": {"x": {"unknown": "value"}}}, {"targets": {"x": {"lane": "invalid"}}}, {"targets": {"x": {"native_tools": "echo"}}}])
+def test_native_lane_profiles_reject_invalid_configuration(bad):
+    with pytest.raises(ValueError, match="llm.wire.native_lanes"):
+        apply_overrides(OperatorConfig(), {"llm": {"wire": {"native_lanes": bad}}})
+
+
+def test_sparse_native_lane_profiles_survive_layered_config_and_capture(tmp_path):
+    config = apply_overrides(OperatorConfig(), {"llm": {"wire": {"native_lanes": {"endpoints": {"ep.with.dot": {"lane": "native", "native_tools": ["echo"], "ingress": "native"}}, "targets": {"plain": {"lane": "text-callable"}}}}}})
+    effective = apply_overrides(config, {"llm": {"wire": {"native_lanes": {"targets": {"plain": {"native_tools": [], "native_call_view": "python"}}}}}})
+    profile = effective.llm.wire.native_lanes
+    assert profile["endpoints"]["ep.with.dot"]["native_tools"] == ("echo",)
+    assert profile["targets"]["plain"] == {"native_tools": (), "native_call_view": "python", "lane": "text-callable"}
+    assert flatten_config(effective)["llm.wire.native_lanes"] == profile
+    with pytest.raises(ValueError, match="edit toas.toml"):
+        parse_config_value("llm.wire.native_lanes", "value")
+    path = tmp_path / "toas.toml"
+    path.write_text(serialize_operator_config_toml(effective), encoding="utf-8")
+    assert config_from_file(path).llm.wire.native_lanes == profile

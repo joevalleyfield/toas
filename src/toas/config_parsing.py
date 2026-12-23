@@ -55,6 +55,9 @@ class ConfigValidationError(ValueError):
 
 
 def validate_llm_values(values: dict, policy_type) -> dict:
+    roundtrip = values.get("reasoning_roundtrip", "off")
+    if roundtrip not in REASONING_ROUNDTRIP_MODES:
+        raise ValueError(f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}")
     normalized = {key: value for key, value in values.items() if key not in {"models", "effort_mappings", "continuation"}}
     unknown = sorted(normalized.keys() - {field.name for field in fields(policy_type)})
     if unknown:
@@ -438,7 +441,7 @@ def parse_config_value(
         "llm.wire",
         "llm.wire.effort_mappings",
         "llm.wire.continuation.carriers",
-        "llm.wire.user_agents",
+        "llm.wire.user_agents", "llm.wire.native_lanes",
         "backend.managed_local",
         "spill.profiles",
     }:

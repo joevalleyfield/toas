@@ -676,7 +676,7 @@ def prompt_text(*, events_path: Path, ref: str, mode: str = "direct", constraint
             mode=prompt_mode,
             constraints=prompt_constraints,
             options=PromptRenderOptions.from_config(
-                operator_config,
+                operator_config, working=working, events=events,
                 policy=policy,
                 shell_allowed_commands=shell_allowed_commands,
             ),

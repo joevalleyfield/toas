@@ -87,6 +87,7 @@ class LLMWirePolicy:
     endpoint_profiles: dict[str, str] = field(default_factory=dict)
     user_agent: str = ""
     user_agents: dict[str, str] = field(default_factory=dict)
+    native_lanes: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -117,3 +118,33 @@ class LLMPolicy:
         if self.wire.user_agent:
             return self.wire.user_agent
         return fallback
+
+
+def validate_native_lanes(raw: object) -> dict:
+    """Validate sparse route settings using the ordinary lane and view vocabularies."""
+    from .config_parsing import (
+        _CHOICE_MAP,
+        ADVERTISEMENT_LANES,
+        _choice_validator,
+        _validate_str_tuple,
+    )
+
+    if not isinstance(raw, dict) or set(raw) - {"endpoints", "targets"}:
+        raise ValueError("llm.wire.native_lanes: expected endpoints and/or targets tables")
+    choices = {"lane": ADVERTISEMENT_LANES, "ingress": _CHOICE_MAP["prompt.ingress"],
+               "native_call_view": _CHOICE_MAP["extraction.native_call_view"]}
+    result: dict = {}
+    for group, routes in raw.items():
+        if not isinstance(routes, dict):
+            raise ValueError(f"llm.wire.native_lanes.{group}: expected route ID tables")
+        result[group] = {}
+        for route_id, route_fields in routes.items():
+            scope = f"llm.wire.native_lanes.{group}.{route_id}"
+            if not route_id or not isinstance(route_fields, dict) or set(route_fields) - {*choices, "native_tools"}:
+                raise ValueError(f"{scope}: expected lane, native_tools, ingress or native_call_view")
+            result[group][route_id] = {
+                key: (_validate_str_tuple(f"{scope}.{key}", value) if key == "native_tools"
+                      else _choice_validator(choices[key])(f"{scope}.{key}", value))
+                for key, value in route_fields.items()
+            }
+    return result

@@ -32,8 +32,10 @@ from .model_invocation_contracts import (
     ResolvedModelInvocation,
     TerminalGenerationFailure,
     build_native_tool_advertisement,
+    plan_provenance_fields,
     resolve_model_invocation,
 )
+from .model_targets import resolve_route_native_lane
 from .native_tool_ingress import project_native_tool_calls
 from .xml_tool_call_lanes import normalize_xml_fence_tool_calls
 from .yaml_healing import heal_assistant_completion
@@ -47,19 +49,6 @@ class StructuredGenerationFailure(TerminalGenerationFailure):
 
 def _env_flag_enabled(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, object]:
-    settings, generation = plan.selected_settings, getattr(plan, "generation", None)
-    fields: dict[str, object] = {
-        "effort": getattr(generation, "effort", None), "target": getattr(plan, "target_id", None),
-        "endpoint_id": getattr(plan, "endpoint_id", None),
-        "endpoint_base_url": getattr(settings, "llm_base_url", None) or None,
-        "api_protocol": getattr(settings, "llm_provider", None) or None,
-    }
-    if (continuation := getattr(generation, "continuation", None)) is not None:
-        fields["continuation"] = continuation.audit_dict()
-    return fields
 
 
 def _settings_with_stream_mode(settings: Settings, stream_mode: str) -> Settings:
@@ -211,9 +200,10 @@ class GenerationRunner:
             secret_resolver=self.deps.resolve_secret, llm_stream_mode=self.llm_stream_mode,
         )
         if channel_tools := packet.get("channel_native_tools"):
+            config, sources = resolve_route_native_lane(self.operator_config, endpoint_id=plan.endpoint_id, target_id=plan.target_id, settings_sources=self.settings_sources)
             advertisement, _ = build_native_tool_advertisement(
-                selected_settings=plan.selected_settings, operator_config=self.operator_config,
-                settings_sources=self.settings_sources, override_tools=channel_tools,
+                selected_settings=plan.selected_settings, operator_config=config,
+                settings_sources=sources, override_tools=channel_tools,
             )
             return replace(plan, native_tool_advertisement=advertisement)
         return plan
@@ -289,7 +279,7 @@ class GenerationRunner:
                         error=f"{classified} ({last_error_context})", error_class=last_error_class,
                         attempt=attempt, max_attempts=plan.attempts, trace_mode=plan.selected_settings.llm_trace,
                         transport_mode=(plan.selected_settings.llm_transport_mode if plan.selected_settings.llm_transport_mode != "chat_messages" else None),
-                        **_plan_provenance_fields(plan),
+                        **plan_provenance_fields(plan),
                     )
                 if isinstance(classified, self.invocation_port.permanent_error) or attempt >= plan.attempts:
                     break
@@ -382,7 +372,7 @@ class GenerationRunner:
         healed_content = normalize_xml_fence_tool_calls(heal_assistant_completion(raw_content)) if isinstance(raw_content, str) else raw_content
         native_calls = response.get("tool_calls")
         if native_calls:
-            healed_content = project_native_tool_calls(raw_content, native_calls, view=self.operator_config.extraction.native_call_view)
+            healed_content = project_native_tool_calls(raw_content, native_calls, view=resolve_route_native_lane(self.operator_config, endpoint_id=getattr(plan, "endpoint_id", None), target_id=getattr(plan, "target_id", None))[0].extraction.native_call_view)
         elif isinstance(raw_content, str) and healed_content != raw_content:
             node["projection_replaces_answer"] = True
         node["content"] = healed_content
@@ -400,7 +390,7 @@ class GenerationRunner:
             "trace_mode": plan.selected_settings.llm_trace,
             "reasoning_retention": self.operator_config.storage.reasoning_retention,
             "transport_mode": plan.selected_settings.llm_transport_mode if plan.selected_settings.llm_transport_mode != "chat_messages" else None,
-            **_plan_provenance_fields(plan),
+            **plan_provenance_fields(plan),
         }
         if (adv := getattr(plan, "native_tool_advertisement", None)) is not None:
             model_call["native_tool_advertisement"] = adv
@@ -423,7 +413,7 @@ class GenerationRunner:
             response = raw_response if isinstance((raw_response := result.node.get("response")), dict) else {}
             content = result.node.get("content")
             if (native_calls := response.get("tool_calls")) and not (isinstance(content, str) and content.strip()):
-                content = project_native_tool_calls(content if isinstance(content, str) else "", native_calls, view=self.operator_config.extraction.native_call_view)
+                content = project_native_tool_calls(content if isinstance(content, str) else "", native_calls, view=resolve_route_native_lane(self.operator_config, endpoint_id=getattr(plan, "endpoint_id", None), target_id=getattr(plan, "target_id", None))[0].extraction.native_call_view)
             reasoning_content = response.get("reasoning_content")
             content_origin = response.get("content_origin", "answer")
             self.on_llm_completion(

@@ -380,7 +380,7 @@ def _continuation_inputs(
         mode=config.prompt.mode,
         constraints=list(config.prompt.constraints),
         options=PromptRenderOptions.from_config(
-            config,
+            config, working=nodes, events=policy_journal,
             policy=generation_policy_from_config(config),
             shell_allowed_commands=resolved_grants.effective,
         ),

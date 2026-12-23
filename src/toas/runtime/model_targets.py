@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from ..backend_policy import BackendGenerationPolicy, generation_policy_from_config
 from ..config import EndpointCatalogEntry, GenerationPolicy, OperatorConfig, TargetCatalogEntry
+from ..graph import active_policy_state
 from ..llm import Settings
 from ..secrets import resolve_secret
 
@@ -153,3 +155,71 @@ def resolve_target_invocation(
         model_source=model_source,
         api_key_source=api_key_source,
     )
+
+
+def resolve_route_native_lane(config: OperatorConfig, *, endpoint_id: str | None, target_id: str | None, settings_sources: dict[str, str] | None = None) -> tuple[OperatorConfig, dict[str, str]]:
+    """Overlay only route-scoped lane fields; authorization remains in the operator config."""
+    fields = {"lane": "capability_advertisement", "native_tools": "capability_advertisement",
+              "ingress": "prompt", "native_call_view": "extraction"}
+    sources = dict(settings_sources or {})
+    for group, route_id in (("endpoints", endpoint_id), ("targets", target_id)):
+        if route_id is None:
+            continue
+        for key, value in config.llm.wire.native_lanes.get(group, {}).get(route_id, {}).items():
+            section = fields[key]
+            config = replace(config, **{section: replace(getattr(config, section), **{key: value})})
+            sources[f"{section}.{key}"] = f"llm.wire.native_lanes.{group}.{route_id}.{key}"
+    return config, sources
+
+
+def _direct_target_selection(working: list[dict], *, config: OperatorConfig | None = None) -> str | None:
+    """Return the last direct `/model select TARGET` declaration in a branch."""
+    selected: str | None = None
+    for message in working:
+        content = message.get("content")
+        if not isinstance(content, str):
+            continue
+        for line in content.splitlines():
+            if not line.startswith("/model "):
+                continue
+            try:
+                args = shlex.split(line[1:])
+            except ValueError:
+                continue
+            if len(args) == 3 and args[0] == "model" and args[1] == "select" and args[2].strip():
+                selected = args[2].strip()
+            elif len(args) == 4 and args[:2] == ["model", "select"] and config is not None:
+                from .model_setup import discovered_model_selection
+
+                try:
+                    disc = discovered_model_selection(config, args[2], args[3])
+                    if "config_update" not in disc:
+                        selected = disc["policy_update"]["value"]
+                except ValueError:
+                    continue
+    return selected
+
+
+def _branch_visible_target_selection(*, working: list[dict], events: list[dict], config: OperatorConfig | None = None) -> str | None:
+    message_positions = {
+        message["id"]: position for position, message in enumerate(working) if isinstance(message.get("id"), str)
+    }
+    state = active_policy_state(events, lineage_ids=set(message_positions))
+    source_id = state["sources"].get("llm.target", {}).get("source_id")
+    direct = _direct_target_selection(working[message_positions.get(source_id, -1) + 1:], config=config)
+    if direct is not None:
+        return direct
+    if state["target"]:
+        return state["target"]
+    if config is not None and config.llm.target:
+        return config.llm.target
+    return None
+
+def resolve_branch_native_lane(config: OperatorConfig, *, working: list[dict], events: list[dict]) -> OperatorConfig:
+    """Render prompts against the same branch-visible selection as model requests."""
+    from ..step import resolve_selected_endpoint
+
+    target_id = _branch_visible_target_selection(working=working, events=events, config=config)
+    target = resolve_model_target(config, target_id) if target_id else None
+    endpoint_id = target.endpoint if target is not None else resolve_selected_endpoint(working)
+    return resolve_route_native_lane(config, endpoint_id=endpoint_id, target_id=target_id)[0]

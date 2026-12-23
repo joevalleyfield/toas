@@ -1,10 +1,9 @@
 from dataclasses import asdict
 
 from .config_assets import apply_provider_profiles_to_llm
-from .config_llm import merge_user_agents, validate_user_agent
+from .config_llm import merge_user_agents, validate_native_lanes, validate_user_agent
 from .config_parsing import (
     ADVERTISEMENT_LANES,
-    REASONING_ROUNDTRIP_MODES,
     config_key_parts,
     endpoint_config_address,
     validate_generation_values,
@@ -170,10 +169,8 @@ def _build_llm_policy(config, llm_values: dict, nested_llm_input: object, *, cla
         endpoint_profiles=endpoint_profiles,
         user_agent=validate_user_agent(user_agent_raw, scope="llm.wire.user_agent"),
         user_agents=merge_user_agents(base_user_agents, wire_in.get("user_agents")),
+        native_lanes=validate_native_lanes(_as_dict(llm_values.get("wire")).get("native_lanes", {})),
     )
-    roundtrip = llm_values.get("reasoning_roundtrip", "off")
-    if roundtrip not in REASONING_ROUNDTRIP_MODES:
-        raise ValueError(f"llm.reasoning_roundtrip: expected {'|'.join(REASONING_ROUNDTRIP_MODES)}, got {roundtrip!r}")
     return classes["LLMPolicy"](**validate_llm_values(llm_values, classes["LLMPolicy"]))
 
 

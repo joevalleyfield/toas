@@ -268,6 +268,7 @@ key_descriptions:
   llm.targets: "Defines durable named endpoint/model/generation selections."
   llm.base_url: "Sets the provider-compatible base URL."
   llm.provider: "Selects the wire protocol driver: openai (default, OpenAI Chat Completions), openai-responses (OpenAI /v1/responses with opaque reasoning continuity and native function_call/function_call_output items), or gemini-rest (Google Gemini REST)."
+  llm.wire.native_lanes: "Sparse route overrides in [llm.wire.native_lanes.endpoints.ID] and [llm.wire.native_lanes.targets.ID]; fields lane, native_tools, ingress, native_call_view inherit operator defaults, then endpoint, then target."
   llm.reasoning_roundtrip: "Controls prior assistant reasoning roundtrip in ordinary model input: off (default, strips inline <think> and omits reasoning_content) or same_route (carries structured reasoning_content from a single completed ordinary answer call matching the resolved endpoint URL, protocol, and requested model, on OpenAI Chat Completions chat_messages transport only). openai-responses carries correlated opaque reasoning items on adopted native tool-call batches when storage.reasoning_retention = full; Gemini REST and single_user_blob omit structured reasoning. Retained reasoning is still available via toas reasoning."
   llm.wire: "Nested LLM wire-adaptation policies (effort_mappings and continuation KV-cache affinity)."
   llm.wire.effort_mappings: "Per-endpoint/per-model reasoning effort wire mappings. Edit toas.toml."

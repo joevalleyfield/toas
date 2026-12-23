@@ -398,6 +398,24 @@ Transport/runtime surfaces:
 - Vim persistent channel integration (`vim/plugin/toas.vim`: `:ToasStep`, `:ToasStepAsync`, `:ToasWatch`, `:ToasCancel`, `:ToasContinue`, `:ToasChannelFolds`) as transport optimization
 - bounded offline stepping (`toas step N --offline`) with `runtime.command_error_recovery` (`"offline"` default, `"enabled"`, `"disabled"`), permission-pause handoff via local decision inbox/waiter, and Layer-3 block-and-resume (`toas offline [run|resume|status]`) with durable block/resolution/notification records, `--notify-cmd` hooks, `--expire-after` expiry, and `--force` override for expired blocks or edited paused transcripts
 - Skill delegation (`delegate_skill`) starts a separate inference conversation using the active model route and curated context. It defaults to read-only tools. Set `write_enabled: true` and list `allowed_tools` explicitly for bounded edits or `exec`, subject to parent workspace grants, shell grants and skill policy. Workers run under independent `max_turns`, `max_tokens` (output-token budget narrowed against skill frontmatter and parent `generation.max_tokens` without escalation), and in-flight `timeout_s` budgets, and propagate parent async-run cancellation to active requests and subprocesses (`completed`, `blocked`, `failed`, `cancelled`, `timed_out`) without silent retries or parent transcript corruption. By default work happens in the current workspace. To isolate edits, provision a separate worktree (for example `jj workspace add <path>`), authorize its directory through the parent workspace policy, and specify `workspace: <path>` in the call. The worker returns the execution workspace, touched file-tool paths, worker-declared outputs (including shell artifact paths), and optional `.toas/delegations/<run_id>.jsonl` trace. Review the handoff in that workspace before integrating. Worker subprocesses retain the parent executable policy and cannot invoke the TOAS CLI through ordinary inherited execution. Initial inference messages omit parent turns; filesystem readable scope is independent.
+- route-specific native tool and prompt configuration in `toas.toml`, using sparse endpoint and target tables. For example:
+
+  ```toml
+  [llm.wire.native_lanes.endpoints.openai]
+  lane = "native"
+  native_tools = ["read_file", "echo"]
+  ingress = "native"
+
+  [llm.wire.native_lanes.targets.openai-reasoning]
+  native_call_view = "python"
+
+  [llm.wire.native_lanes.targets.openai-text]
+  lane = "text-callable"
+  native_tools = []
+  ingress = "text-callable"
+  ```
+
+  The route IDs refer to the endpoint and target catalog. Unspecified values inherit the operator configuration, then the selected endpoint, then the selected target. The effective `lane` takes precedence over `ingress` when rendering a new prompt; the provider function tool selection remains constrained by the operator's visible-tool policy. Set `native_call_view` to `json` or `python` for newly staged native calls. Existing transcript content remains authored; use `/prompt` or `toas prompt` to render a new seed for the selected lane if needed. Inspect the configured tables with `/config show llm.wire.native_lanes --flat`.
 - configurable outbound HTTP `User-Agent` (`llm.wire.user_agent`, `llm.wire.user_agents`, `TOAS_LLM_USER_AGENT`, and opt-in provider profiles such as `opencode-go`)
 
 Async primary-surface ownership and cutover controls:

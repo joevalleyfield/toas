@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shlex
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -31,58 +30,19 @@ from ..tools_cluster.registry import SPILL_CONTROL_ENUMS, SPILL_CONTROL_TYPES
 from .context_assembly import build_context_packet, shape_messages_for_packet
 from .continuation_affinity import apply_continuation_affinity
 from .model_targets import (
+    _branch_visible_target_selection,
     infer_endpoint_default_model,
     resolve_endpoint_generation,
     resolve_model_target,
+    resolve_route_native_lane,
     resolve_target_invocation,
+)
+from .model_targets import (
+    _direct_target_selection as _direct_target_selection,
 )
 from .native_tool_results import project_native_tool_results
 from .reasoning_roundtrip import resolve_same_route_reasoning_by_message_id
 from .settled_claims import project_settled_claims
-
-
-def _direct_target_selection(working: list[dict], *, config: OperatorConfig | None = None) -> str | None:
-    """Return the last direct `/model select TARGET` declaration in a branch."""
-    selected: str | None = None
-    for message in working:
-        content = message.get("content")
-        if not isinstance(content, str):
-            continue
-        for line in content.splitlines():
-            if not line.startswith("/model "):
-                continue
-            try:
-                args = shlex.split(line[1:])
-            except ValueError:
-                continue
-            if len(args) == 3 and args[0] == "model" and args[1] == "select" and args[2].strip():
-                selected = args[2].strip()
-            elif len(args) == 4 and args[:2] == ["model", "select"] and config is not None:
-                from .model_setup import discovered_model_selection
-
-                try:
-                    disc = discovered_model_selection(config, args[2], args[3])
-                    if "config_update" not in disc:
-                        selected = disc["policy_update"]["value"]
-                except ValueError:
-                    continue
-    return selected
-
-
-def _branch_visible_target_selection(*, working: list[dict], events: list[dict], config: OperatorConfig | None = None) -> str | None:
-    message_positions = {
-        message["id"]: position for position, message in enumerate(working) if isinstance(message.get("id"), str)
-    }
-    state = active_policy_state(events, lineage_ids=set(message_positions))
-    source_id = state["sources"].get("llm.target", {}).get("source_id")
-    direct = _direct_target_selection(working[message_positions.get(source_id, -1) + 1:], config=config)
-    if direct is not None:
-        return direct
-    if state["target"]:
-        return state["target"]
-    if config is not None and config.llm.target:
-        return config.llm.target
-    return None
 
 
 @dataclass(frozen=True)
@@ -101,6 +61,19 @@ class ResolvedModelInvocation:
     endpoint_id: str | None = None
     rate_limit: EndpointRateLimitPolicy = field(default_factory=EndpointRateLimitPolicy)
     native_tool_advertisement: dict | None = None
+
+
+def plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, object]:
+    settings, generation = plan.selected_settings, getattr(plan, "generation", None)
+    fields: dict[str, object] = {
+        "effort": getattr(generation, "effort", None), "target": getattr(plan, "target_id", None),
+        "endpoint_id": getattr(plan, "endpoint_id", None),
+        "endpoint_base_url": getattr(settings, "llm_base_url", None) or None,
+        "api_protocol": getattr(settings, "llm_provider", None) or None,
+    }
+    if (continuation := getattr(generation, "continuation", None)) is not None:
+        fields["continuation"] = continuation.audit_dict()
+    return fields
 
 
 class TerminalGenerationFailure(SystemExit):
@@ -396,6 +369,7 @@ def project_model_input_envelope(
         base_settings=base_settings, settings_sources=settings_sources,
         resolvers=_RouteResolvers(policy=generation_policy_from_config(operator_config), secret_resolver=lambda **_kw: ""),
     )
+    operator_config, settings_sources = resolve_route_native_lane(operator_config, endpoint_id=route.resolved_endpoint_id, target_id=route.active_target_id, settings_sources=settings_sources)
     _, advertised_names = build_native_tool_advertisement(
         selected_settings=route.selected_settings, operator_config=operator_config, settings_sources=settings_sources,
     )
@@ -429,6 +403,7 @@ def resolve_model_invocation(
             secret_resolver=secret_resolver, llm_stream_mode=llm_stream_mode,
         ),
     )
+    operator_config, settings_sources = resolve_route_native_lane(operator_config, endpoint_id=route.resolved_endpoint_id, target_id=route.active_target_id, settings_sources=settings_sources)
     native_tool_advertisement, advertised_names = (
         build_native_tool_advertisement(
             selected_settings=route.selected_settings, operator_config=operator_config, settings_sources=settings_sources,

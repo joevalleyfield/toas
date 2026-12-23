@@ -639,10 +639,16 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(tmp_path:
         state = tmp_path / ".toas"
         state.mkdir()
         (state / "config.toml").write_text(
-            f'[llm]\nprovider = "openai-responses"\nbase_url = "http://127.0.0.1:{port}/v1"\nmodel = "gpt-5"\n'
+            f'[llm]\nprovider = "openai-responses"\ntarget = "native"\n'
+            f'[llm.endpoints.local]\nbase_url = "http://127.0.0.1:{port}/v1"\nmodels = ["gpt-5"]\n'
+            '[llm.targets.native]\nendpoint = "local"\nmodel = "gpt-5"\n'
+            '[llm.targets.plain]\nendpoint = "local"\nmodel = "gpt-5"\n'
+            '[llm.wire.native_lanes.endpoints.local]\nlane = "native"\nnative_tools = ["echo"]\ningress = "native"\n'
+            '[llm.wire.native_lanes.targets.native]\nnative_call_view = "python"\n'
+            '[llm.wire.native_lanes.targets.plain]\nlane = "text-callable"\nnative_tools = []\ningress = "text-callable"\n'
             f'[generation]\neffort = "medium"\nmax_tokens = 256\n'
             f'[runtime]\nstreaming_mode = "{"enabled" if stream else "disabled"}"\n'
-            f'[capability_advertisement]\nprofile = "full"\nlane = "native"\nnative_tools = ["echo"]\n',
+            f'[capability_advertisement]\nprofile = "full"\nlane = "text-callable"\n',
             encoding="utf-8",
         )
         session = state / "session.md"
@@ -656,12 +662,16 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(tmp_path:
             )
             return proc.stdout
 
+        native_prompt = run_cli("prompt", "default")
+        assert "TOAS NATIVE ACTION LANE" in native_prompt
+
         # Step 1: initial prompt -> /v1/responses harvests function_call + opaque reasoning item
         initial = "## TOAS:USER\n\nPlease echo e2e-token.\n"
         session.write_text(initial, encoding="utf-8")
         staged = run_cli("step")
         assert session.read_text(encoding="utf-8") == initial
         assert "[READY] native tool calls: 1" in staged
+        assert "```python" in staged
         assert len(captured_requests) == 1
         req1 = captured_requests[0]
         assert req1["path"] == "/v1/responses"
@@ -748,6 +758,29 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(tmp_path:
         assert "call_e2e_1" not in wire_dump
         assert "gAAAA_e2e_opaque" not in wire_dump
         assert "edited-token" in wire_dump
+
+        switched = edited_transcript + "\n" + ack4 + "\n## TOAS:USER\n\n/model select plain\n"
+        session.write_text(switched, encoding="utf-8")
+        selection = run_cli("step")
+        assert len(captured_requests) == 3
+        plain_prompt = run_cli("prompt", "default")
+        assert "issue TOAS-local YAML action blocks exclusively" in plain_prompt
+        session.write_text(switched + "\n" + selection + "\n## TOAS:USER\n\nAnswer without tools.\n", encoding="utf-8")
+        plain_answer = run_cli("step")
+        assert "Ack turn 4." in plain_answer
+        assert not captured_requests[3]["body"].get("tools")
+        assert "function_call_output" not in json.dumps(captured_requests[3]["body"]["input"])
+        assert events_path.read_text(encoding="utf-8").startswith(after_step4_journal)
+        after_plain_journal = events_path.read_text(encoding="utf-8")
+        switch_back = session.read_text(encoding="utf-8") + "\n" + plain_answer + "\n## TOAS:USER\n\n/model select native\n"
+        session.write_text(switch_back, encoding="utf-8")
+        native_selection = run_cli("step")
+        assert len(captured_requests) == 4
+        assert "TOAS NATIVE ACTION LANE" in run_cli("prompt", "default")
+        session.write_text(switch_back + "\n" + native_selection + "\n## TOAS:USER\n\nEcho again.\n", encoding="utf-8")
+        assert "Ack turn 5." in run_cli("step")
+        assert [tool["name"] for tool in captured_requests[4]["body"]["tools"]] == ["echo"]
+        assert events_path.read_text(encoding="utf-8").startswith(after_plain_journal)
     finally:
         server.shutdown()
         server.server_close()

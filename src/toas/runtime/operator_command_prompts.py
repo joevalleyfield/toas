@@ -56,7 +56,7 @@ def handle_prompt_command(
             mode=mode,
             constraints=constraints or None,
             options=PromptRenderOptions.from_config(
-                context.config,
+                context.config, working=context.working, events=context.events,
                 policy=step_mod.generation_policy_from_config(context.config),
                 shell_allowed_commands=step_mod.resolve_effective_shell_allowed(
                     context.working,
