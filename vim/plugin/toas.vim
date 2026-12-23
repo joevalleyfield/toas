@@ -2054,6 +2054,9 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   let l:join_undo = a:0 >= 1 ? a:1 : 1
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:new_lines, l:join_undo, 'last_line')
   let s:toas_run_last_rendered_text[a:run_id] = a:text
+  if !a:keep_markers
+    call s:toas_outline_schedule_refresh(l:bufnr, 0)
+  endif
   return 1
 endfunction
 
@@ -2083,6 +2086,7 @@ function! s:toas_replace_run_region_with_canonical(run_id, status, raw_text, can
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:new_end, l:canonical_lines, 0, 'last_line')
 
   let s:toas_run_last_rendered_text[a:run_id] = a:canonical_text
+  call s:toas_outline_schedule_refresh(l:bufnr, 0)
   return 1
 endfunction
 
@@ -5284,6 +5288,9 @@ augroup toas_owner_lifecycle
   autocmd VimLeavePre * call <SID>toas_host_stop_on_exit()
   autocmd SourcePost *synload.vim call <SID>toas_register_syntax_autocmds()
   autocmd InsertEnter * call <SID>toas_guard_run_marker_insert()
+  autocmd CursorMoved,CursorMovedI * call <SID>toas_outline_sync_cursor(bufnr('%'))
+  autocmd BufWritePost,InsertLeave * call <SID>toas_outline_schedule_refresh(bufnr('%'), 0)
+  autocmd TextChanged * call <SID>toas_outline_schedule_refresh(bufnr('%'), get(g:, 'toas_outline_debounce_ms', 200))
 augroup END
 
 call s:toas_register_syntax_autocmds()
@@ -5431,6 +5438,75 @@ function! s:toas_outline_refresh(outline_buf) abort
   if l:outline_win != -1
     call setwinvar(l:outline_win, '&statusline', 'ToasOutline [' . l:mode . ' d=' . l:depth . ']')
   endif
+  call s:toas_outline_sync_cursor(l:src_buf)
+endfunction
+
+if !exists('s:toas_outline_refresh_timers')
+  let s:toas_outline_refresh_timers = {}
+endif
+
+function! s:toas_outline_sync_cursor(src_buf) abort
+  if !exists('*win_execute')
+    return
+  endif
+  let l:outline_win = s:toas_outline_find_win(a:src_buf)
+  if l:outline_win == 0
+    return
+  endif
+  let l:outline_buf = winbufnr(l:outline_win)
+  if bufnr('%') == l:outline_buf
+    return
+  endif
+  let l:items = getbufvar(l:outline_buf, 'toas_outline_items', [])
+  if empty(l:items)
+    return
+  endif
+  let l:src_win = bufwinid(a:src_buf)
+  if l:src_win == -1
+    return
+  endif
+  let l:cur_line = line('.', l:src_win)
+  let l:target_row = 1
+  for l:i in range(0, len(l:items) - 1)
+    if get(l:items[l:i], 'start_line', 1) <= l:cur_line
+      let l:target_row = l:i + 1
+    endif
+  endfor
+  let l:outline_winid = win_getid(l:outline_win)
+  call win_execute(l:outline_winid,
+        \ 'call cursor(' . l:target_row . ', 1)'
+        \ . ' | silent! call matchdelete(get(w:, "toas_outline_hl_id", -1))'
+        \ . ' | let w:toas_outline_hl_id = matchaddpos("CursorLine", [' . l:target_row . '])')
+  redraw
+endfunction
+
+function! s:toas_outline_refresh_timer_cb(src_buf, timer_id) abort
+  if has_key(s:toas_outline_refresh_timers, a:src_buf)
+    call remove(s:toas_outline_refresh_timers, a:src_buf)
+  endif
+  let l:outline_win = s:toas_outline_find_win(a:src_buf)
+  if l:outline_win > 0
+    call s:toas_outline_refresh(winbufnr(l:outline_win))
+  endif
+endfunction
+
+function! s:toas_outline_schedule_refresh(src_buf, delay_ms) abort
+  let l:outline_win = s:toas_outline_find_win(a:src_buf)
+  if l:outline_win == 0
+    return
+  endif
+  if has_key(s:toas_outline_refresh_timers, a:src_buf)
+    try
+      call timer_stop(s:toas_outline_refresh_timers[a:src_buf])
+    catch
+    endtry
+    call remove(s:toas_outline_refresh_timers, a:src_buf)
+  endif
+  if a:delay_ms <= 0 || !exists('*timer_start')
+    call s:toas_outline_refresh(winbufnr(l:outline_win))
+  else
+    let s:toas_outline_refresh_timers[a:src_buf] = timer_start(a:delay_ms, function('s:toas_outline_refresh_timer_cb', [a:src_buf]))
+  endif
 endfunction
 
 function! s:toas_outline_jump() abort
@@ -5498,7 +5574,12 @@ function! ToasOutline(...) abort
   let l:depth = l:has_arg ? a:1 : s:toas_outline_depth_str(get(g:, 'toas_outline_depth', 2))
   let l:width = get(g:, 'toas_outline_width', 44)
   execute 'topleft ' . l:width . 'vnew'
-  setlocal buftype=nofile bufhidden=wipe noswapfile nowrap nonumber norelativenumber cursorline
+  setlocal buftype=nofile bufhidden=wipe noswapfile wrap linebreak nonumber norelativenumber cursorline
+  if exists('+breakindent')
+    setlocal breakindent
+    let &l:formatlistpat = '^\s*[-*+]\s\+'
+    setlocal breakindentopt=list:-1
+  endif
   if exists('+signcolumn')
     setlocal signcolumn=no
   endif
@@ -5515,5 +5596,6 @@ function! ToasOutline(...) abort
   nnoremap <buffer> <silent> t :call <SID>toas_outline_toggle_turns()<CR>
   nnoremap <buffer> <silent> r :call <SID>toas_outline_refresh(bufnr('%'))<CR>
   nnoremap <buffer> <silent> q :close<CR>
+  autocmd WinEnter <buffer> silent! call matchdelete(get(w:, 'toas_outline_hl_id', -1)) | unlet! w:toas_outline_hl_id
   call s:toas_outline_refresh(bufnr('%'))
 endfunction

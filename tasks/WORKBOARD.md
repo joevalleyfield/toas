@@ -219,7 +219,7 @@ should return only with a current timing reproduction.
 - **[T261222-protect-and-recover-vim-run-streaming-markers]** Protect and recover Vim RUN streaming markers
 - **[T261222-offline-replay-paused-results]** Preserve paused execution results when reconstructing offline sessions
 - **[T261222-lossless-shell-candidate-projection]** Preserve shell candidate parameters when materializing
-- **[T261222-intention-tail-outline-projection-and-vim-vsplit]** Intention-tail outline projection and Vim vsplit
+- **[T261222-live-refresh-and-cursor-sync-for-vim-toasoutline]** Live refresh and cursor sync for Vim ToasOutline
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

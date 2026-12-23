@@ -37,6 +37,10 @@ let s:src_win = win_getid()
 ToasOutline
 call s:check(get(g:, 'toas_last_error', '') ==# '', 'unexpected error: ' . get(g:, 'toas_last_error', ''))
 call s:check(winnr('$') == 2, 'expected 2 windows after :ToasOutline, got ' . winnr('$'))
+call s:check(&l:wrap && &l:linebreak, 'expected wrap and linebreak enabled in outline vsplit')
+if exists('+breakindent')
+  call s:check(&l:breakindent && &l:breakindentopt ==# 'list:-1', 'expected breakindent hanging-indent options in outline vsplit')
+endif
 call s:check(getline(1) ==# '- Root intention [bravo–charlie]', 'line 1 mismatch: ' . getline(1))
 call s:check(getline(2) ==# '  - First sub-goal [bravo]', 'line 2 mismatch: ' . getline(2))
 call s:check(getline(3) ==# '  - Second sub-goal [charlie]', 'line 3 mismatch: ' . getline(3))
@@ -58,9 +62,46 @@ normal -
 normal -
 call s:check(line('$') == 1, 'expected 1 line at depth 1, got ' . line('$'))
 
-" Toggle turns mode with 't' (3 turns)
+" Toggle turns mode with 't' (3 turns), then toggle back to focus mode (depth 2)
 normal t
 call s:check(line('$') == 3, 'expected 3 lines in turns mode, got ' . line('$'))
+normal t
+normal +
+let s:outline_win = win_getid()
+
+" Cursor tracking: moving cursor in transcript syncs selected row in outline
+call win_gotoid(s:src_win)
+call cursor(4, 1)
+doautocmd CursorMoved
+call s:check(line('.', s:outline_win) == 2, 'expected outline row 2 for bravo line 4, got ' . line('.', s:outline_win))
+
+call cursor(11, 1)
+doautocmd CursorMoved
+call s:check(line('.', s:outline_win) == 3, 'expected outline row 3 for charlie line 11, got ' . line('.', s:outline_win))
+
+" Real Ctrl-U scrolling up moves the outline highlight up from charlie to bravo
+call feedkeys("\<C-u>", 'tx')
+doautocmd CursorMoved
+call s:check(line('.') < 11, 'expected Ctrl-U to move source cursor up from 11, got ' . line('.'))
+call s:check(line('.', s:outline_win) <= 2, 'expected Ctrl-U to move outline highlight up to row <= 2, got ' . line('.', s:outline_win))
+call s:check(getwinvar(s:outline_win, 'toas_outline_hl_id', -1) > 0, 'expected matchaddpos highlight id in outline window')
+
+" Live textual refresh: adding a new turn + InsertLeave updates outline automatically
+call append(line('$'), [
+      \ '',
+      \ '## TOAS:ASSISTANT [delta Qwen 10:00:15 5.0s 1.6k m_d*444444]',
+      \ 'Step three.',
+      \ '',
+      \ '- Root intention',
+      \ '  - Third sub-goal',
+      \ ])
+call cursor(17, 1)
+doautocmd InsertLeave
+let s:outline_buf = winbufnr(s:outline_win)
+let s:outline_lines = getbufline(s:outline_buf, 1, '$')
+call s:check(len(s:outline_lines) == 4, 'expected 4 outline lines after live refresh, got ' . len(s:outline_lines))
+call s:check(s:outline_lines[3] ==# '  - Third sub-goal [delta]', 'expected live-refreshed line 4, got: ' . get(s:outline_lines, 3, ''))
+call s:check(line('.', s:outline_win) == 4, 'expected outline cursor synced to row 4 for delta, got ' . line('.', s:outline_win))
 
 " Toggle close from source window via :ToasOutline
 call win_gotoid(s:src_win)
