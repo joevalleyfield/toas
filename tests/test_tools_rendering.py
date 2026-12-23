@@ -1,4 +1,5 @@
 import json
+import shlex
 from pathlib import Path, PureWindowsPath
 
 import pytest
@@ -517,7 +518,8 @@ def test_shell_stdout_import_block_edge_cases(tmp_path, monkeypatch):
         {"ok": True, "stdout": "x = 1\n", "argv": ["cat", str(sub / "app.py")]}
     )
     assert abs_cat is not None
-    assert f'```python toas-output kind=file source="cat {sub / "app.py"}" potency=inert path=src/app.py block_id=ib_' in abs_cat
+    source = json.dumps(shlex.join(["cat", str(sub / "app.py")]))
+    assert f'```python toas-output kind=file source={source} potency=inert path=src/app.py block_id=ib_' in abs_cat
 
 
 def test_read_file_normalizes_abs_workspace_path_and_preserves_external_path(tmp_path, monkeypatch):

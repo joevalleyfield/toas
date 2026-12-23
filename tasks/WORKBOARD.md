@@ -150,6 +150,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
 - **[T261222-resolve-exec-target-through-cwd-in-run-subprocess]** Resolve exec target through cwd in run_subprocess
+- **[T261223-linux-xtrace-shell-runtime]** Restore Linux xtrace attribution with the default shell runtime
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
