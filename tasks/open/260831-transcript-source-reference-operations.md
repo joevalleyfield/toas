@@ -129,8 +129,9 @@ forward without rerunning the command. Check effective state after sync and
 rebuild, alongside the recovery case where an earlier action fails and the
 unacknowledged policy command stays pending and inert.
 
-The operator settled the session shell-grant rule below. The model-selection
-example remains separate.
+The operator settled the session shell-grant rule below. The separate model
+selection continuity gap is closed by
+[`261223-acknowledged-model-selection-replay`](../closed/261223-acknowledged-model-selection-replay.md).
 
 #### Session grant replay (2026-12-02)
 

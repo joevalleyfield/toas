@@ -452,7 +452,7 @@ def resolve_selected_model(working: list[dict]) -> str | None:
             argv = shlex.split(last[1:])
         except ValueError:
             continue
-        if len(argv) == 2 and argv[0] == "model":
+        if len(argv) == 2 and argv[0] == "model" and argv[1] not in {"select", "targets"}:
             return argv[1]
     return None
 

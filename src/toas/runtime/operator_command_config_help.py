@@ -196,8 +196,8 @@ def _render_target_list_lines(targets: Sequence[Any], config: OperatorConfig) ->
 
 def _config_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
     """Render the operator-facing effective configuration summary."""
-    from ..graph import active_target_selection
     from .model_targets import (
+        resolve_branch_model_selection,
         resolve_model_target,
         resolve_target_generation,
         resolve_target_invocation,
@@ -205,12 +205,11 @@ def _config_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
     from .policy_edges import settings_for_runtime
 
     settings, _sources = settings_for_runtime(context.config, runtime_secrets={})
-    head_id = next((m.get("id") for m in reversed(context.working) if m.get("id")), None) if context.working else None
-    active_id = context.config.llm.target or active_target_selection(context.events, head_id=head_id)
-    active_target = resolve_model_target(context.config, active_id) if active_id else None
+    route_config, active_id = resolve_branch_model_selection(working=context.working, events=context.events, config=context.config)
+    active_target = resolve_model_target(route_config, active_id) if active_id else None
     invocation = (
         resolve_target_invocation(
-            context.config,
+            route_config,
             active_target,
             settings,
             secret_resolver=lambda **_kwargs: "",
@@ -220,7 +219,7 @@ def _config_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
     )
     effective_settings = invocation.settings if invocation is not None else settings
     generation = (
-        resolve_target_generation(context.config, active_target)
+        resolve_target_generation(route_config, active_target)
         if active_target is not None
         else context.config.generation
     )
@@ -287,12 +286,11 @@ def _config_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
 
 def _config_models_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
     """Render model configuration as an operator-readable topology."""
-    from ..graph import active_target_selection
+    from .model_targets import resolve_branch_model_selection
     from .policy_edges import settings_for_runtime
 
     settings, _sources = settings_for_runtime(context.config, runtime_secrets={})
-    head_id = next((m.get("id") for m in reversed(context.working) if m.get("id")), None) if context.working else None
-    active_id = context.config.llm.target or active_target_selection(context.events, head_id=head_id)
+    route_config, active_id = resolve_branch_model_selection(working=context.working, events=context.events, config=context.config)
     if active_id:
         from .model_targets import (
             resolve_model_target,
@@ -300,17 +298,17 @@ def _config_models_overview(*, step_mod: Any, context: OperatorCommandContext) -
             resolve_target_invocation,
         )
 
-        active_target = resolve_model_target(context.config, active_id)
+        active_target = resolve_model_target(route_config, active_id)
         if active_target is not None:
             invocation = resolve_target_invocation(
-                context.config,
+                route_config,
                 active_target,
                 settings,
                 secret_resolver=lambda **_kwargs: "",
             )
             if invocation is not None:
                 settings = invocation.settings
-            generation = resolve_target_generation(context.config, active_target)
+            generation = resolve_target_generation(route_config, active_target)
         else:
             generation = context.config.generation
     else:

@@ -301,7 +301,7 @@ def then_endpoint_target_authoring_contract(acceptance_state: dict) -> None:
     assert "models: qwen3.6, llama/3" in known
 
     selected = _output(outputs, "/model select local-qwen")
-    assert "selected model target: local-qwen" in selected
+    assert "Model selection: target=local-qwen" in selected
 
     target_status = _output(outputs, "/model targets")
     assert "- local-qwen *: endpoint=local, model=qwen3.6, status=ready" in target_status

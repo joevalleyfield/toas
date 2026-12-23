@@ -31,6 +31,7 @@ from .frontier_resolution import (
     render_promoted_staged_plan,
 )
 from .intent_arbitration_edges import select_user_intent_candidates
+from .model_targets import resolve_branch_model_selection
 from .operator_command_parse import split_operator_command
 from .operator_command_registry import get_default_operator_command_registry
 from .operator_command_workspace import reduce_workspace_scope
@@ -1483,8 +1484,7 @@ def run_step(  # noqa: PLR0913
         workspace_roots=workspace_roots,
         events=durable_events,
     )
-    if is_rewrite or branch_config_present:
-        config = branch_config
+    config, _ = resolve_branch_model_selection(working=handoff.working_for_frontier, events=durable_events, config=branch_config if is_rewrite or branch_config_present else config)
     if is_rewrite and branch_source_ids:
         # Keep command inspection and execution on the same reconstructed branch.
         durable_events = [

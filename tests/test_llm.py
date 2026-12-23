@@ -1351,8 +1351,8 @@ def test_get_client_reuses_by_key_and_rebuilds_on_key_change(monkeypatch):
 
     monkeypatch.setattr(llm_module, "OpenAI", _FakeOpenAI)
     monkeypatch.setattr(llm_module, "DefaultHttpxClient", _FakeHttpxClient)
-    llm_module._client = None
-    llm_module._client_key = None
+    monkeypatch.setattr(llm_module, "_client", None)
+    monkeypatch.setattr(llm_module, "_client_key", None)
 
     a1 = get_client(Settings(llm_base_url="u1", llm_api_key="k1"))
     a2 = get_client(Settings(llm_base_url="u1", llm_api_key="k1"))
@@ -1839,8 +1839,11 @@ def test_stream_warning_broken_stderr_is_suppressed(monkeypatch):
 def test_get_client_real_import(monkeypatch):
     import toas.llm as llm_module
 
-    # Temporarily remove OpenAI from globals
+    # Temporarily remove OpenAI and its cached client from globals. The fake
+    # client must not be reused by later real loopback integration tests.
     monkeypatch.setattr(llm_module, "OpenAI", None)
+    monkeypatch.setattr(llm_module, "_client", None)
+    monkeypatch.setattr(llm_module, "_client_key", None)
 
     # Mock 'openai' module in sys.modules to prevent actual package load
     import sys

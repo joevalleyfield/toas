@@ -1185,6 +1185,7 @@ def test_continue_session_rolls_forward_model_selection(tmp_path, monkeypatch):
     session_path.write_text(
         "## TOAS:USER\n\nstart\n\n"
         "## TOAS:CONTROL\n\n/model select qwen-local\n\n"
+        "## TOAS:USER\n\n### RESULT\n\nselected model target: qwen-local\n\n"
         "## TOAS:USER\n\n/compact\n\n"
         f"## TOAS:ASSISTANT\n\n{handoff}\n",
         encoding="utf-8",

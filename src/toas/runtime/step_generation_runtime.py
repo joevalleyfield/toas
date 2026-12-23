@@ -177,7 +177,7 @@ class GenerationRunner:
 
     def prepare_request(self, working: list[dict]) -> ResolvedModelInvocation:
         return resolve_model_invocation(
-            working=working, operator_config=self.operator_config, base_settings=self.base_settings,
+            working=working, operator_config=replace(self.operator_config, llm=replace(self.operator_config.llm, target=self.file_config.llm.target)) if self.file_config is not None else self.operator_config, base_settings=self.base_settings,
             settings_sources=self.settings_sources, policy=self.policy, events_path=self.events_path,
             project_messages=self.deps.project_llm_input_from_messages,
             selected_endpoint=self.deps.resolve_selected_endpoint, selected_model=self.deps.resolve_selected_model,

@@ -3472,7 +3472,8 @@ def test_prepare_state_request_uses_state_lineage_for_model_selection(monkeypatc
         stream_state={},
         state_lineage=[
             {"id": "n1", "parent": "n0", "role": "user", "content": "/model select qwen4"},
-            {"id": "n2", "parent": "n1", "role": "state", "content": "state: {goal: test}"},
+            {"id": "n2", "parent": "n1", "role": "user", "content": "Model selection: target=qwen4"},
+            {"id": "n3", "parent": "n2", "role": "state", "content": "state: {goal: test}"},
         ],
     )
     invocation = runner.prepare_state_request({"state": {"goal": "test"}, "observation": {}})

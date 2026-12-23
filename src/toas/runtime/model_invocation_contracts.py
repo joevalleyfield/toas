@@ -30,15 +30,12 @@ from ..tools_cluster.registry import SPILL_CONTROL_ENUMS, SPILL_CONTROL_TYPES
 from .context_assembly import build_context_packet, shape_messages_for_packet
 from .continuation_affinity import apply_continuation_affinity
 from .model_targets import (
-    _branch_visible_target_selection,
     infer_endpoint_default_model,
+    resolve_branch_model_selection,
     resolve_endpoint_generation,
     resolve_model_target,
     resolve_route_native_lane,
     resolve_target_invocation,
-)
-from .model_targets import (
-    _direct_target_selection as _direct_target_selection,
 )
 from .native_tool_results import project_native_tool_results
 from .reasoning_roundtrip import resolve_same_route_reasoning_by_message_id
@@ -272,7 +269,7 @@ def _resolve_invocation_route(
     settings_sources: dict[str, str],
     resolvers: _RouteResolvers,
 ) -> _ResolvedRoute:
-    active_target_id = _branch_visible_target_selection(working=working, events=events, config=operator_config)
+    operator_config, active_target_id = resolve_branch_model_selection(working=working, events=events, config=operator_config)
     active_target = resolve_model_target(operator_config, active_target_id) if active_target_id else None
     target_inv = (
         resolve_target_invocation(operator_config, active_target, base_settings, secret_resolver=resolvers.secret_resolver)

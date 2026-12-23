@@ -41,7 +41,7 @@ def test_selection_exact_model_name_not_ambiguous_with_prefixed_or_suffixed_vari
     endpoint = EndpointCatalogEntry(id="local", base_url="http://local/v1", models=models)
     config = OperatorConfig(llm=LLMPolicy(endpoints=(endpoint,)))
     res = discovered_model_selection(config, "local", "model-1")
-    assert res["content"].startswith("selected model: model-1\n")
+    assert res["content"] == "Model selection: target=local-model-1 endpoint=local model=model-1"
     assert apply_overrides(config, discovered_model_selection(config, "local", "model-")["config_update"]).llm.targets[0].model == "model-"
 
 
@@ -75,7 +75,7 @@ def test_discovered_selection_drives_the_next_invocation_after_an_older_selectio
     events = tmp_path / "events.jsonl"
     events.write_text("", encoding="utf-8")
     invocation = resolve_model_invocation(
-        working=[{"role": "user", "content": "/model select previous"}, {"role": "user", "content": "/model select local Qwen.gguf"}, {"role": "user", "content": "hello"}],
+        working=[{"role": "user", "content": "Model selection: target=previous"}, {"role": "user", "content": result["content"]}, {"role": "user", "content": "hello"}],
         operator_config=config, base_settings=Settings.from_env(),
         settings_sources={"model": "default", "endpoint": "default", "api_key": "default", "transport": "default"},
         policy=type("Policy", (), {"extra_body": {}})(), events_path=events,
@@ -83,6 +83,3 @@ def test_discovered_selection_drives_the_next_invocation_after_an_older_selectio
     )
     assert invocation.selected_settings.llm_model == model
     assert invocation.selected_settings.llm_base_url == "http://local/v1"
-    from toas.runtime.model_invocation_contracts import _direct_target_selection
-
-    assert _direct_target_selection([{"role": "user", "content": "/model select local missing"}], config=config) is None

@@ -6,8 +6,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from ..assets.presentation_loader import render_template
-from ..graph import active_target_selection
-from .model_setup import discovered_model_selection, selection_commands
+from .model_setup import discovered_model_selection, render_model_selection, selection_commands
 from .operator_command_registry import OperatorCommandDescriptor
 
 if TYPE_CHECKING:
@@ -108,11 +107,10 @@ def handle_model_command(args: list[str], context: OperatorCommandContext, step_
 
 
 def _handle_model_overview(*, step_mod: Any, context: OperatorCommandContext) -> str:
-    from .model_targets import resolve_model_target
+    from .model_targets import resolve_branch_model_selection, resolve_model_target
 
-    head_id = next((m.get("id") for m in reversed(context.working) if m.get("id")), None) if context.working else None
-    active_id = active_target_selection(context.events, head_id=head_id)
-    active = resolve_model_target(context.config, active_id) if active_id else None
+    config, active_id = resolve_branch_model_selection(working=context.working, events=context.events, config=context.config)
+    active = resolve_model_target(config, active_id) if active_id else None
     if active is None:
         return render_template("models", "model_fallback_overview", fallback=context.config.llm.model.strip() or "(none)")
     return render_template("models", "model_overview", active_id=active.id, endpoint=active.endpoint or "(default)", model=active.model or "(inferred)")
@@ -121,15 +119,14 @@ def _handle_model_overview(*, step_mod: Any, context: OperatorCommandContext) ->
 def _handle_model_targets(args: list[str], *, step_mod: Any, context: OperatorCommandContext) -> str:
     if args:
         raise ValueError("usage: /model targets")
-    from .model_targets import resolve_target_invocation
+    from .model_targets import resolve_branch_model_selection, resolve_target_invocation
 
-    if not context.config.llm.targets:
+    config, active = resolve_branch_model_selection(working=context.working, events=context.events, config=context.config)
+    if not config.llm.targets:
         return "no configured model targets"
-    head_id = next((m.get("id") for m in reversed(context.working) if m.get("id")), None) if context.working else None
-    active = active_target_selection(context.events, head_id=head_id)
     lines = []
-    for target in context.config.llm.targets:
-        resolved = resolve_target_invocation(context.config, target, step_mod.Settings.from_env())
+    for target in config.llm.targets:
+        resolved = resolve_target_invocation(config, target, step_mod.Settings.from_env())
         endpoint = target.endpoint or "(default)"
         model = target.model or (resolved.settings.llm_model if resolved is not None else "(unresolved)")
         status = "ready" if resolved is not None else "unresolved endpoint"
@@ -155,7 +152,7 @@ def _handle_model_select(args: list[str], *, step_mod: Any, context: OperatorCom
     if resolve_target_invocation(context.config, target, step_mod.Settings.from_env()) is None:
         raise ValueError(f"model target endpoint is not configured: {target_id}")
     return (
-        f"selected model target: {target.id}",
+        render_model_selection(target.id),
         {"policy_update": {"key": "llm.target", "scope": "session", "action": "set", "value": target.id}},
     )
 

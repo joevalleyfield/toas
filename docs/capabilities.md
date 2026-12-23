@@ -329,6 +329,24 @@ Shell grant policy:
 - Layers apply from built-in defaults, packaged baseline defaults (`asset:defaults.toml`), and opt-in packaged endpoint provider profiles (`asset:provider_profiles.toml:<name>`) through global, user, workspace, session, and
   transient policy.
 
+### Branch-local model selection
+
+Stepping `/model select TARGET` emits a `Model selection: target=TARGET`
+acknowledgment. Selecting `ENDPOINT MODEL` also records `endpoint=...` and the
+full API `model=...` so an automatically created target is recoverable after
+an earlier transcript edit. Adopt the acknowledgment with the selection. A
+complete declaration in a dedicated USER or CONTROL turn (including a copied
+success result) is editable branch-local selection authority. Keep it when
+correcting earlier dialogue to preserve the effective route without rerunning
+the selection. A pending slash command, fenced example, or assistant text
+does not select a route. Remove the declaration when branching away from a
+selection, or step `/config unset llm.target` to relinquish a session choice.
+
+Older success results can be retained alongside their original selection
+commands. TOAS recovers a legacy discovery basename from the recorded exact
+selection when available. If the exact route cannot be determined, repeat
+`/model select ENDPOINT MODEL` using the full API model ID.
+
 ### Endpoint configuration across scopes
 
 Use named TOML tables for endpoints. A higher-precedence file can override just

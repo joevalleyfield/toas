@@ -18,7 +18,6 @@ from ..graph import (
     active_config_overrides,
     active_policy_state,
     active_surface_id,
-    active_target_selection,
     message_lineage,
     read_log,
     surface_bindings,
@@ -435,7 +434,7 @@ def _predecessor_grant_commands(
     config_overrides: dict | None = None,
 ) -> list[str]:
     from ..config import valid_config_keys
-    from .model_invocation_contracts import _direct_target_selection
+    from .model_targets import resolve_branch_model_selection
 
     commands: list[str] = []
     effective_config = apply_overrides(config, config_overrides) if config_overrides else config
@@ -447,7 +446,7 @@ def _predecessor_grant_commands(
             if dotted_key not in _SKIP_CONFIG_OVERRIDE_KEYS and dotted_key in valid_keys:
                 commands.append(shlex.join(["/config", "set", dotted_key, format_config_set_value(dotted_key, value)]))
 
-    target = active_target_selection(events, head_id=head_id, lineage_ids=lineage_ids) or _direct_target_selection(predecessor_nodes, config=effective_config)
+    effective_config, target = resolve_branch_model_selection(working=predecessor_nodes, events=events, config=effective_config)
     if target:
         commands.append(model_select_command(config, effective_config, target))
 

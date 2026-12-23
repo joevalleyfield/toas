@@ -788,7 +788,7 @@ def test_prompt_workspace_model_select_records_session_target():
     config = OperatorConfig(llm=LLMPolicy(targets=(TargetCatalogEntry(id="local", model="qwen"),)))
     out = handle_prompt_workspace_commands("model", ["select", "local"], step_mod=step_mod, context=_ctx(config=config))
     assert out[0]["policy_update"] == {"key": "llm.target", "scope": "session", "action": "set", "value": "local"}
-    assert "selected model target: local" in out[0]["content"]
+    assert "Model selection: target=local" in out[0]["content"]
 
     with pytest.raises(ValueError, match="unknown model target"):
         handle_prompt_workspace_commands("model", ["select", "missing"], step_mod=step_mod, context=_ctx(config=config))

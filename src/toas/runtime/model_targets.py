@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-import shlex
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from ..backend_policy import BackendGenerationPolicy, generation_policy_from_config
-from ..config import EndpointCatalogEntry, GenerationPolicy, OperatorConfig, TargetCatalogEntry
+from ..config import (
+    EndpointCatalogEntry,
+    GenerationPolicy,
+    OperatorConfig,
+    TargetCatalogEntry,
+    apply_overrides,
+)
 from ..graph import active_policy_state
 from ..llm import Settings
 from ..secrets import resolve_secret
@@ -172,54 +177,110 @@ def resolve_route_native_lane(config: OperatorConfig, *, endpoint_id: str | None
     return config, sources
 
 
-def _direct_target_selection(working: list[dict], *, config: OperatorConfig | None = None) -> str | None:
-    """Return the last direct `/model select TARGET` declaration in a branch."""
-    selected: str | None = None
-    for message in working:
-        content = message.get("content")
-        if not isinstance(content, str):
-            continue
-        for line in content.splitlines():
-            if not line.startswith("/model "):
-                continue
-            try:
-                args = shlex.split(line[1:])
-            except ValueError:
-                continue
-            if len(args) == 3 and args[0] == "model" and args[1] == "select" and args[2].strip():
-                selected = args[2].strip()
-            elif len(args) == 4 and args[:2] == ["model", "select"] and config is not None:
-                from .model_setup import discovered_model_selection
+def model_selection_declaration(node: dict, *, config: OperatorConfig, previous: dict | None = None, events: list[dict] | None = None) -> dict | None:
+    """Fold an explicit declaration or a legacy receipt attached to its command."""
+    from .model_setup import parse_model_selection
 
-                try:
-                    disc = discovered_model_selection(config, args[2], args[3])
-                    if "config_update" not in disc:
-                        selected = disc["policy_update"]["value"]
-                except ValueError:
-                    continue
-    return selected
-
-
-def _branch_visible_target_selection(*, working: list[dict], events: list[dict], config: OperatorConfig | None = None) -> str | None:
-    message_positions = {
-        message["id"]: position for position, message in enumerate(working) if isinstance(message.get("id"), str)
-    }
-    state = active_policy_state(events, lineage_ids=set(message_positions))
-    source_id = state["sources"].get("llm.target", {}).get("source_id")
-    direct = _direct_target_selection(working[message_positions.get(source_id, -1) + 1:], config=config)
-    if direct is not None:
-        return direct
-    if state["target"]:
-        return state["target"]
-    if config is not None and config.llm.target:
-        return config.llm.target
+    content = node.get("content")
+    if node.get("role") not in {"user", "control"} or not isinstance(content, str):
+        return None
+    declaration = parse_model_selection(content.removeprefix("### RESULT\n\n"))
+    if declaration is not None:
+        return declaration
+    if content.startswith("### RESULT\n\n") and previous and previous.get("role") in {"user", "control"}:
+        return _legacy_selection_declaration(content.removeprefix("### RESULT\n\n"), config=config, previous=previous, events=events or [])
     return None
+
+
+def _legacy_selection_declaration(content: str, *, config: OperatorConfig, previous: dict, events: list[dict]) -> dict | None:
+    """Legacy receipts are meaningful only beside their actual selection command."""
+    from .model_setup import discovered_model_selection, recover_legacy_model_selection
+
+    commands = extract_selection_commands(str(previous.get("content", "")))
+    lines = content.splitlines()
+    if len(lines) == 1 and content.startswith("selected model target: "):
+        target = content.removeprefix("selected model target: ")
+        return {"llm": {"target": target}} if [target] in commands else None
+    if len(lines) != 3 or not lines[0].startswith("selected model: ") or not lines[1].startswith("endpoint: ") or lines[-1] != "selection takes effect on the next step":
+        return None
+    model, endpoint = lines[0].removeprefix("selected model: "), lines[1].removeprefix("endpoint: ")
+    for command in commands:
+        if len(command) != 2 or command[0] != endpoint or command[1].rsplit("/", 1)[-1] != model:
+            continue
+        captured = recover_legacy_model_selection(events, command, content, previous.get("id"))
+        if captured:
+            return captured
+        # With no captured outcome, only a fully specified model ID is safe.
+        # A configured exact ID needs no basename resolution.
+        exact = next((entry.id for entry in config.llm.targets if entry.endpoint == endpoint and entry.model == command[1]), None)
+        if exact:
+            return {"llm": {"target": exact}}
+        if "/" in command[1]:
+            fields = discovered_model_selection(config, *command)
+            return fields["config_update"]
+        raise ValueError("legacy model selection lacks its exact API model ID; repeat /model select with the full model ID")
+    return None
+
+
+def extract_selection_commands(content: str) -> list[list[str]]:
+    from .frontier_resolution import extract_operator_commands
+
+    return [args[1:] for command, args in extract_operator_commands(content) if command == "model" and args[:1] == ["select"]]
+
+
+def _target_reset_position(events: list[dict], positions: dict[str, int]) -> int:
+    """Unset/restore remove policy sources, but their selected-branch order remains."""
+    latest = -1
+    for event in events:
+        position = positions.get(event.get("related_to", ""), -1)
+        if position <= latest:
+            continue
+        kind, payload = event.get("kind"), event.get("payload", {})
+        if kind in {"policy_override", "config_override"}:
+            action = payload.get("action", payload.get("__op__"))
+            reset = action == "restore" or (action == "unset" and payload.get("key") == "llm.target")
+        else:
+            reset = kind == "target_selection" and payload.get("action") in {"unset", "clear"}
+        if reset:
+            latest = position
+    return latest
+
+
+def _direct_target_reset(node: dict) -> str | None:
+    """Recognize only standalone config declarations, never an unreached suffix."""
+    if node.get("role") in {"user", "control"}:
+        return {"/config unset llm.target": "unset", "/config restore": "restore"}.get(node.get("content", ""))
+    return None
+
+
+def resolve_branch_model_selection(*, working: list[dict], events: list[dict], config: OperatorConfig) -> tuple[OperatorConfig, str | None]:
+    """Resolve route selection consistently for inspection, prompt and requests."""
+    positions = {message["id"]: index for index, message in enumerate(working) if isinstance(message.get("id"), str)}
+    state = active_policy_state(events, lineage_ids=set(positions) if working else None)
+    source_id = state["sources"].get("llm.target", {}).get("source_id")
+    selected = state["target"] or config.llm.target
+    baseline = config
+    start = max(positions.get(source_id, -1), _target_reset_position(events, positions)) + 1
+    previous = next((node for node in reversed(working[:start]) if not str(node.get("content", "")).startswith("### RESULT\n\n")), None)
+    for node in working[start:]:
+        update = model_selection_declaration(node, config=config, previous=previous, events=events)
+        if update:
+            config = apply_overrides(config, update)
+            selected = config.llm.target
+        if reset := _direct_target_reset(node):
+            selected = baseline.llm.target
+            if reset == "restore":
+                config = baseline
+        if not str(node.get("content", "")).startswith("### RESULT\n\n"):
+            previous = node
+    return replace(config, llm=replace(config.llm, target=selected or "")), selected or None
+
 
 def resolve_branch_native_lane(config: OperatorConfig, *, working: list[dict], events: list[dict]) -> OperatorConfig:
     """Render prompts against the same branch-visible selection as model requests."""
     from ..step import resolve_selected_endpoint
 
-    target_id = _branch_visible_target_selection(working=working, events=events, config=config)
+    config, target_id = resolve_branch_model_selection(working=working, events=events, config=config)
     target = resolve_model_target(config, target_id) if target_id else None
     endpoint_id = target.endpoint if target is not None else resolve_selected_endpoint(working)
     return resolve_route_native_lane(config, endpoint_id=endpoint_id, target_id=target_id)[0]
