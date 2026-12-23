@@ -207,10 +207,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261223-reversible-view-flipping-for-staged-tool-calls]** Reversible view flipping for staged tool calls
+- **[T261223-preserve-inline-scalars-and-skip-valid-yaml-in-yaml-healing]** Preserve inline scalars and skip valid YAML in yaml_healing
 - **[T261223-powershell-runtime-fallback-file-launch-and-runtime-help]** PowerShell runtime fallback, -File launch, and runtime help
 - **[T261223-extend-editor-capability-to-neovim-via-extracted-transport-layer]** Extend editor capability to Neovim via extracted transport layer
 - **[T261223-allow-single-backtick-fenced-restoration-entries-in-session-continuation]** Allow single-backtick fenced restoration entries in session continuation
-- **[T261223-allow-shell-test-tokens-and-in-shell-grants-and-default-allowlist]** Allow shell test tokens [ and [[ in shell grants and default allowlist
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

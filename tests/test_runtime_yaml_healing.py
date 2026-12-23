@@ -142,7 +142,7 @@ def test_heal_candidate_yaml_chomper_variants():
         "    hello\n"
         "  replacement_block: |+\n"
         "    world\n"
-        "  content: >\n"
+        "  content: >-\n"
         "    some text\n"
     )
     healed = heal_candidate_yaml(block_strip)
@@ -150,7 +150,59 @@ def test_heal_candidate_yaml_chomper_variants():
     parsed = yaml.safe_load(healed)
     assert parsed["arguments"]["search_block"] == "hello"
     assert parsed["arguments"]["replacement_block"] == "world\n"
-    assert "some text" in parsed["arguments"]["content"]
+    assert parsed["arguments"]["content"] == "some text"
+
+
+def test_heal_candidate_yaml_preserves_inline_scalar_and_write_file_flags():
+    # Even when the block needs healing elsewhere (outdented arguments / sibling
+    # block scalar), an inline content value must be preserved verbatim and
+    # force/append must be recognized as sibling keys rather than swallowed.
+    block = (
+        "- operation: write_file\n"
+        "arguments:\n"
+        "path: ../project/native/VERSION\n"
+        'content: "0.2.0\\n"\n'
+        "force: true\n"
+        "  intent: Rewrite native/VERSION cleanly with exact PEP 440 version string\n"
+        "- operation: write_file\n"
+        "  arguments:\n"
+        "    path: notes.txt\n"
+        "    content: |\n"
+        "    hello\n"
+        "    append: true\n"
+    )
+    healed = heal_candidate_yaml(block)
+    assert healed is not None
+    parsed = yaml.safe_load(healed)
+    assert parsed[0]["arguments"] == {
+        "path": "../project/native/VERSION",
+        "content": "0.2.0\n",
+        "force": True,
+    }
+    assert parsed[1]["arguments"] == {
+        "path": "notes.txt",
+        "content": "hello\n",
+        "append": True,
+    }
+
+
+def test_heal_candidate_yaml_missing_pipe_on_block_scalar():
+    block = (
+        "- operation: write_file\n"
+        "  arguments:\n"
+        "    path: notes.txt\n"
+        "    content:\n"
+        "    hello\n"
+        "    force: true\n"
+    )
+    healed = heal_candidate_yaml(block)
+    assert healed is not None
+    parsed = yaml.safe_load(healed)
+    assert parsed[0]["arguments"] == {
+        "path": "notes.txt",
+        "content": "hello\n",
+        "force": True,
+    }
 
 
 def test_heal_candidate_yaml_empty_scalar_body():
@@ -328,13 +380,27 @@ def test_heal_assistant_completion_preserves_clean_yaml():
         "- operation: replace_block\n"
         "  arguments:\n"
         "    path: foo.py\n"
-        "    search_block: |2\n"
+        "    search_block: |\n"
         "      hello\n"
-        "    replacement_block: |2\n"
+        "    replacement_block: |\n"
         "      world\n"
         "```\n"
     )
     assert heal_assistant_completion(clean) == clean
+
+
+def test_heal_assistant_completion_preserves_valid_inline_write_file():
+    raw = (
+        "```yaml\n"
+        "- operation: write_file\n"
+        "  arguments:\n"
+        "    path: ../project/native/VERSION\n"
+        '    content: "0.2.0\\n"\n'
+        "    force: true\n"
+        "  intent: Rewrite native/VERSION cleanly with exact PEP 440 version string\n"
+        "```\n"
+    )
+    assert heal_assistant_completion(raw) == raw
 
 
 def test_heal_assistant_completion_ignores_non_callable_yaml():

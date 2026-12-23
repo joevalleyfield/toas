@@ -21,16 +21,28 @@ ARGS_RE = re.compile(r"^(\s*)(arguments|args|params|intent|intention):")
 SUBKEY_RE = re.compile(
     r"^(\s*)(path|search_block|replacement_block|start_line|end_line|match_mode|"
     r"expected_count|search_indent|replacement_indent|ensure_trailing_newline|"
-    r"content|patch|argv|cwd|timeout_s|env|script):"
+    r"content|force|append|patch|argv|cwd|timeout_s|env|script):"
 )
 
 SCALAR_KEYS = frozenset({"search_block", "replacement_block", "content", "patch"})
 DELIM_RE = re.compile(
-    r"^\s*(search_block|replacement_block|content|patch|path|start_line|end_line|match_mode|"
+    r"^\s*(search_block|replacement_block|content|force|append|patch|path|start_line|end_line|match_mode|"
     r"expected_count|search_indent|replacement_indent|ensure_trailing_newline|intent|intention|"
     r"operation|tool_name|name|tool|arguments|args|params|parameters|argv|cwd|timeout_s|env|script|"
     r"-\s+(operation|tool_name|name|tool))\s*:"
 )
+_BLOCK_SCALAR_HEADER_RE = re.compile(
+    r"^(?P<style>[|>])(?P<chomp>[+-])?(?:[1-9](?P<chomp_after>[+-])?)?(?:\s*(?:#.*)?)?$"
+)
+
+
+def _parse_block_scalar_header(rest: str) -> tuple[str, str] | None:
+    if not rest:
+        return "|", ""
+    match = _BLOCK_SCALAR_HEADER_RE.match(rest)
+    if not match:
+        return None
+    return match.group("style"), match.group("chomp") or match.group("chomp_after") or ""
 
 # Matches an unquoted intent/intention scalar value containing a mid-value ": "
 # (colon + space) — the lightweight-model phrase-colon misfire that breaks parsing.
@@ -109,18 +121,15 @@ def heal_candidate_yaml(block: str) -> str | None:
         line = normalized_lines[i]
         key_match = re.match(r"^(\s*)([a-zA-Z0-9_]+)\s*:(.*)$", line)
         if key_match and key_match.group(2) in SCALAR_KEYS:
+            header = _parse_block_scalar_header(key_match.group(3).strip())
+            if header is None:
+                healed_lines.append(line)
+                i += 1
+                continue
             key_indent_str = key_match.group(1)
             key_indent = len(key_indent_str)
             key = key_match.group(2)
-            rest = key_match.group(3).strip()
-
-            chomper = "|"
-            if rest.startswith("|-"):
-                chomper = "|-"
-            elif rest.startswith("|+"):
-                chomper = "|+"
-            elif rest.startswith(">"):
-                chomper = ">"
+            style, chomp = header
 
             body_lines: list[str] = []
             i += 1
@@ -144,11 +153,10 @@ def heal_candidate_yaml(block: str) -> str | None:
                         shifted_body.append(" " * new_indent + l.lstrip())
                     else:
                         shifted_body.append("")
-                indicator = "|2" if chomper == "|" else f"{chomper[0]}2{chomper[1:]}"
-                healed_lines.append(f"{key_indent_str}{key}: {indicator}")
+                healed_lines.append(f"{key_indent_str}{key}: {style}2{chomp}")
                 healed_lines.extend(shifted_body)
             else:
-                healed_lines.append(f"{key_indent_str}{key}: {chomper}")
+                healed_lines.append(f"{key_indent_str}{key}: {style}{chomp}")
                 healed_lines.extend(body_lines)
         else:
             healed_lines.append(line)
@@ -206,33 +214,38 @@ def _validate_healed_yaml(healed: str) -> bool:
     return plan is not None and err is None
 
 
+def _is_valid_callable_yaml(text: str) -> bool:
+    try:
+        return _validate_healed_yaml(text)
+    except yaml.YAMLError:
+        return False
+
+
+def _heal_callable_block(body: str) -> str | None:
+    if not _is_callable_block(body) or _is_valid_callable_yaml(body):
+        return None
+    healed = heal_candidate_yaml(body)
+    if healed is None or healed == body or not _validate_healed_yaml(healed):
+        return None
+    return healed
+
+
 def heal_assistant_completion(content: str) -> str:
     """Heal malformed YAML code blocks inside an assistant completion."""
     if not isinstance(content, str) or not content:
         return content
 
     def _replace_match(match: re.Match[str]) -> str:
-        body = match.group("body")
-        if not _is_callable_block(body):
-            return match.group(0)
-        healed = heal_candidate_yaml(body)
-        if healed is None or healed == body:
-            return match.group(0)
-        if not _validate_healed_yaml(healed):
-            return match.group(0)
-        return f"{match.group('open')}{healed}{match.group('close')}"
+        healed = _heal_callable_block(match.group("body"))
+        return match.group(0) if healed is None else f"{match.group('open')}{healed}{match.group('close')}"
 
     healed_content, count = _YAML_FENCE_RE.subn(_replace_match, content)
     if count > 0:
         return healed_content
 
     # If no fences were present, check if the raw content itself is an unfenced tool call block
-    if _is_callable_block(content):
-        healed = heal_candidate_yaml(content)
-        if healed is not None and healed != content and _validate_healed_yaml(healed):
-            return healed
-
-    return content
+    healed = _heal_callable_block(content)
+    return content if healed is None else healed
 
 
 def load_state_seed_yaml(block: str) -> object:
