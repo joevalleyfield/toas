@@ -7,24 +7,21 @@
 
 ### Current focus — 2026-12-23
 
-- **Direct mixed native-call staging (`ba1d6977`).** Opt in globally or by
-  route with `extraction.native_call_view = "mixed"` for directly editable
-  adaptive write/replace fences, with exact JSON fallback for other calls or
-  unrepresentable arguments. The ordered multi-fence request retains native
-  correlation after untouched adoption; an edited replacement branches and
-  continues as text. Independent fresh CLI trials verified the exact native
-  call IDs, typed arguments, read-after-replace, once-per-branch append,
-  untouched submitted transcripts, and append-only journal prefixes. The
-  [staged-call views task](closed/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
-  is now closed: `diff inert preview=replace_block` stays strictly read-only/inert rather than converting back lossily from unified diffs, while `block_id=` operands, `mixed` `<lang> replace`, and `apply_patch` `diff inert block_id=` blocks provide direct faithful editing.
+- **Inert diff preview boundary settled (`9265ef50`).** Closed the
+  [staged-call views task](closed/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md):
+  `diff inert preview=replace_block` stays strictly read-only/inert rather than
+  converting back lossily from unified diffs, while `block_id=` operands,
+  `mixed` `<lang> replace`, and `apply_patch` `diff inert block_id=` blocks
+  provide direct faithful editing. Also closed the already-merged
+  [subprocess cwd task](closed/261222-resolve-exec-target-through-cwd-in-run-subprocess.md).
 - **Next focus (queued):**
   [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
   remains queued for an explicit receiving-route contract.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
   records full verification and 7.24% debt reduction. Main remains below the
-  release tripwire (fifteen `feat`/`fix` commits and ten closed tasks since the
-  tag after merging the Vim outline/recovery and shell `cwd` line through
-  `9a549932`). Debt is checked against the next target `<= 333.14`.
+  release tripwire (fifteen `feat`/`fix` commits and twelve closed tasks since
+  the tag). Debt (`342.36`) is checked against the next target `<= 333.14`
+  (top debt files: `state_step.py`, `cli_session_commands.py`, `step_runtime.py`).
 
 ### Queue reading
 
