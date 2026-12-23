@@ -149,7 +149,6 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
-- **[T261222-resolve-exec-target-through-cwd-in-run-subprocess]** Resolve exec target through cwd in run_subprocess
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -217,8 +216,8 @@ should return only with a current timing reproduction.
 - **[T261223-acknowledged-model-selection-replay]** Preserve acknowledged model selection across transcript edits
 - **[T261222-workspace-scope-survives-handoff]** Preserve workspace scope through transcript handoff
 - **[T261222-syntax-highlighting-for-vim-toasoutline]** Syntax highlighting and file jumps for Vim ToasOutline
+- **[T261222-resolve-exec-target-through-cwd-in-run-subprocess]** Resolve exec target through cwd in run_subprocess
 - **[T261222-protect-and-recover-vim-run-streaming-markers]** Protect and recover Vim RUN streaming markers
-- **[T261222-openai-responses-api-and-native-lane-dogfood]** OpenAI `/v1/responses` transport and native-lane dogfood seams
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

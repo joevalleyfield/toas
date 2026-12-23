@@ -32,3 +32,7 @@ On POSIX, `execvp` resolves against the child's `cwd` after `chdir`, but on nati
 
 1. `run_subprocess` resolves both relative executable paths (`./hi.sh` / `.\hi.cmd`) and bare executables on relative `PATH` entries (`.`) against `cwd`, while keeping `result["argv"]` as the requested argv.
 2. Full `./scripts/check.sh` passes (including 100% coverage, acceptance tests, `ruff`, `mypy`, workboard invariants, and Pylint design metrics).
+
+## Release Note
+
+Fixed `run_subprocess` to resolve raw `argv` executables through `cwd` via `prepare_launch`'s default `resolve_from_cwd=True`, restoring Windows/POSIX parity for relative executables and relative `PATH` entries.
