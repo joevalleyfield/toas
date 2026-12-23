@@ -13,6 +13,7 @@ CAPABILITY_TOPICS: dict[str, tuple[str, ...]] = {
     "core": ("read_file", "search", "find", "replace_block", "apply_patch", "exec", "shell_script", "procedure", "claim"),
     "editing": ("read_file", "search", "find", "replace_block", "apply_patch", "replace_range", "write_file"),
     "shell": ("exec", "shell_script"),
+    "runtimes": ("shell_script", "python_script", "powershell_script", "interpreter_script"),
     "debug": ("capability_help", "echo_block", "get_structure", "code_survey", "replace_range"),
 }
 
@@ -56,6 +57,28 @@ TOOL_EXAMPLES: dict[str, str] = {
         "  arguments:\n"
         "    script: |\n"
         "      find tasks/open -maxdepth 1 -type f | head -20"
+    ),
+    "python_script": (
+        "- operation: python_script\n"
+        "  arguments:\n"
+        '    runtime: ["uv", "run", "python"]\n'
+        "    script: |\n"
+        "      print('hello')"
+    ),
+    "powershell_script": (
+        "- operation: powershell_script\n"
+        "  arguments:\n"
+        '    runtime: ["powershell", "-NoProfile"]\n'
+        "    script: |\n"
+        "      Write-Output 'hello'"
+    ),
+    "interpreter_script": (
+        "- operation: interpreter_script\n"
+        "  arguments:\n"
+        "    language: sql\n"
+        '    runtime: ["sqlite3"]\n'
+        "    script: |\n"
+        "      select 1;"
     ),
     "write_file": (
         "- operation: write_file\n"
@@ -147,7 +170,23 @@ _TOOL_SUMMARIES: dict[str, str] = {
 
 _STATIC_TOOL_DETAILS: dict[str, tuple[str, ...]] = {
     "capability_help": (
-        "  topics: core, editing, shell, debug, all, operator-commands, config, config.<topic>, or any single tool name",
+        "  topics: core, editing, shell, runtimes, debug, all, operator-commands, config, config.<topic>, or any single tool name",
+    ),
+    "shell_script": (
+        "  runtime: fence `bash exec [runtime=\"...\"]`; default auto-selects `sh -lc` (or `bash`/`sh`/`cmd.exe` on Windows) unless `runtime.shell_runtime` is set",
+        "  argv shape: inline `script` runs `[*runtime, <script_text>]` (include any command flag like `-lc` or `-Command`); staged `path` runs `[*runtime, <path>]`",
+    ),
+    "python_script": (
+        "  runtime: fence `python exec [runtime=\"...\"]`; default is the active Python interpreter unless `runtime.python_runtime` is set",
+        "  argv shape: stages to `.py` and runs `[*runtime, <path>]` (e.g. `runtime=\"uv run python\"`)",
+    ),
+    "powershell_script": (
+        "  runtime: fence `powershell exec [runtime=\"...\"]`; default is `pwsh` (falling back to `powershell` on Windows) unless `runtime.powershell_runtime` is set",
+        "  argv shape: stages to `.ps1` and runs `[*runtime, <path>]`; auto-inserts `-File` before `<path>` for `pwsh`/`powershell` when no mode flag (`-File`/`-Command`/`-EncodedCommand`) is given",
+    ),
+    "interpreter_script": (
+        "  runtime: fence `<lang> exec runtime=\"...\"`; explicit `runtime` is required (no default)",
+        "  argv shape: stages to a scratch file and runs `[*runtime, <path>]` (include any file-execution flag the interpreter needs)",
     ),
     "claim": (
         "  callable shape: use `arguments.action` (`set` or `retire`), `arguments.claim_id`, and `arguments.text` (required for `set`)",
@@ -340,7 +379,7 @@ def run_capability_help(args: dict, *, deps: CapabilityHelpDeps) -> dict:
         return config_result
     normalized = resolve_capability_topic(requested, deps=deps)
     operator_topic = normalized == OPERATOR_COMMAND_TOPIC
-    user_cmd = "/help commands" if operator_topic else "/help tools"
+    user_cmd = "/help commands" if operator_topic else "/help runtime" if normalized == "runtimes" else "/help tools"
     if operator_topic:
         entries = [entry.name for entry in deps.operator_commands]
         lines = [f"capability help: {normalized}", f"user command: {user_cmd}", *operator_command_lines(deps=deps)]

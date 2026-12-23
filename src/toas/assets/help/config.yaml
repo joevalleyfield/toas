@@ -176,14 +176,20 @@ topics:
           - "/config show capability_advertisement  inspect profile and hidden-tool settings"
           - "/help tools  inspect the broader callable tool reference"
   - id: runtime
-    aliases: [async, worker, process]
-    summary: "Runtime controls streaming, thinking stream, prompt progress, and asynchronous execution."
+    aliases: [runtimes, async, worker, process]
+    summary: "Runtime controls script runtimes, streaming, thinking stream, prompt progress, and asynchronous execution."
     facets:
       plain:
-        summary: "Runtime settings shape live execution, streaming deltas, prompt progress feedback, and async execution mechanics."
+        summary: >-
+          Runtime settings control both script-fence launchers and live execution mechanics.
+          For fenced `exec` blocks: `bash exec` passes inline text as `[*runtime, <script>]` (include `-lc`/`-Command` when overriding `runtime=`), while `python exec`, `powershell exec`, and `<lang> exec runtime="..."` stage a file and run `[*runtime, <path>]`.
+          Defaults: `bash` auto-selects a POSIX shell (or `cmd.exe`), `python` uses the active interpreter, `powershell` uses `pwsh` (falling back to `powershell` on Windows and auto-inserting `-File` for staged `.ps1` paths), and other languages require explicit `runtime="..."`.
+        next_actions:
+          - "/help config runtime  inspect runtime.* config keys (shell_runtime, python_runtime, powershell_runtime)"
+          - "/config show runtime  inspect active runtime settings"
       config:
-        summary: "Select a shell argv prefix and adjust streaming, thinking streaming, prompt progress, and execution lifecycle behavior."
-        related_keys: [runtime.streaming_mode, runtime.thinking_stream_mode, runtime.prompt_progress_mode, runtime.async_runs, runtime.async_backend_mode, runtime.cancellation_mode, runtime.context_budget_mode, runtime.shell_runtime]
+        summary: "Select script runtime argv prefixes and adjust streaming, thinking streaming, prompt progress, and execution lifecycle behavior."
+        related_keys: [runtime.shell_runtime, runtime.python_runtime, runtime.powershell_runtime, runtime.streaming_mode, runtime.thinking_stream_mode, runtime.prompt_progress_mode, runtime.async_runs, runtime.async_backend_mode, runtime.cancellation_mode, runtime.context_budget_mode]
         next_actions: [/config show runtime, /config set runtime.prompt_progress_mode enabled, /config set runtime.thinking_stream_mode enabled]
   - id: streaming
     aliases: [stream, stream-output, live-output]
@@ -291,6 +297,8 @@ key_descriptions:
   runtime.async_backend_mode: "Selects the asynchronous runtime backend."
   runtime.cancellation_mode: "Controls step run cancellation behavior."
   runtime.shell_runtime: "Shell argv prefix, including command-mode flags; empty uses automatic shell selection. Example: /opt/own-sh/bin/sh -lc."
+  runtime.python_runtime: "Python argv prefix for `python exec` / `python_script` (staged `.py` path appended); empty uses the active Python interpreter. Example: uv run python."
+  runtime.powershell_runtime: "PowerShell argv prefix for `powershell exec` / `powershell_script` (staged `.ps1` path appended, with `-File` auto-inserted when no mode flag is given); empty uses `pwsh` or `powershell` on Windows."
   health_timing.first_frame_timeout_ms: "Controls the timeout before the first response frame."
   health_timing.inter_frame_timeout_ms: "Controls the timeout between response frames."
   health_timing.host_request_deadline_ms: "Controls the host request deadline."

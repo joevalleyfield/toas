@@ -228,3 +228,19 @@ def test_capability_help_delegate_skill_renders_contract_and_trace_handoff():
     assert "run_id" in content and "trace_path" in content
     assert ".toas/delegations/<run_id>.jsonl" in content
     assert "operation: delegate_skill" in content
+
+
+def test_capability_help_runtimes_topic_documents_script_tools_and_argv_shapes():
+    from toas.tools import execute_call
+
+    out = execute_call({"tool_name": "capability_help", "args": {"topic": "runtimes"}})
+    assert out["ok"] is True
+    assert out["topic"] == "runtimes"
+    assert out["operator_command"] == "/help runtime"
+    assert out["tools"] == ["shell_script", "python_script", "powershell_script", "interpreter_script"]
+
+    content = out["content"]
+    assert "bash exec" in content and "[*runtime, <script_text>]" in content
+    assert "python exec" in content and "runtime.python_runtime" in content
+    assert "powershell exec" in content and "runtime.powershell_runtime" in content and "-File" in content
+    assert "interpreter_script" in content and "explicit `runtime` is required" in content

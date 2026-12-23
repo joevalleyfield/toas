@@ -538,7 +538,7 @@ def _run_powershell_script(args: dict) -> dict:
     configured = () if "runtime" in args else _workspace_config().runtime.powershell_runtime
     source = "explicit" if "runtime" in args else "configured" if configured else "system-default"
     return run_powershell_script_cluster(
-        args if source == "explicit" else {**args, "runtime": list(configured or ("pwsh",))},
+        {**args, "runtime": list(configured)} if configured else args,
         workspace_path_fn=_workspace_path,
         runtime_source=source,
         authorize_launch=_script_launch_authorizer("powershell_script", source),

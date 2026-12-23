@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 from toas.runtime.environment_policy import active_environment_overrides
-from toas.tools_cluster.powershell_ops import run_powershell_script, validate_powershell_script_args
+from toas.tools_cluster.powershell_ops import (
+    default_powershell_runtime,
+    run_powershell_script,
+    validate_powershell_script_args,
+)
 
 
 def _workspace(tmp_path: Path):
@@ -111,3 +115,66 @@ def test_powershell_script_stdin_input(tmp_path: Path):
     )
     assert result["ok"] is True
     assert "PWSH_IN:test_pwsh_input" in result["stdout"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "available", "expected"),
+    [
+        ("win32", {"pwsh", "powershell"}, ["pwsh"]),
+        ("win32", {"powershell"}, ["powershell"]),
+        ("win32", set(), ["pwsh"]),
+        ("linux", {"powershell"}, ["pwsh"]),
+        ("darwin", {"pwsh"}, ["pwsh"]),
+    ],
+)
+def test_default_powershell_runtime_prefers_pwsh_and_falls_back_on_windows(
+    monkeypatch, platform: str, available: set[str], expected: list[str]
+):
+    monkeypatch.setattr("toas.tools_cluster.powershell_ops.sys.platform", platform)
+    monkeypatch.setattr(
+        "toas.tools_cluster.powershell_ops.shutil.which",
+        lambda name: f"/bin/{name}" if name in available else None,
+    )
+    assert default_powershell_runtime() == expected
+
+
+@pytest.mark.parametrize(
+    ("runtime", "expected"),
+    [
+        (["pwsh"], ["pwsh", "-File"]),
+        (["powershell"], ["powershell", "-File"]),
+        ([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"], [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-File"]),
+        (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass"], ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]),
+        (["powershell", "-NoProfile", "-File"], ["powershell", "-NoProfile", "-File"]),
+        (["powershell", "-Command"], ["powershell", "-Command"]),
+        (["pwsh", "-f"], ["pwsh", "-f"]),
+        ([sys.executable], [sys.executable]),
+    ],
+)
+def test_validate_powershell_script_normalizes_file_flag_for_powershell_runtimes(
+    tmp_path: Path, runtime: list[str], expected: list[str]
+):
+    req = validate_powershell_script_args(
+        {"script": "Write-Output 1", "runtime": runtime},
+        workspace_path_fn=_workspace(tmp_path),
+    )
+    assert req.runtime == expected
+
+
+def test_powershell_script_passes_file_flag_before_spaced_scratch_path(tmp_path: Path, monkeypatch):
+    spaced_dir = tmp_path / "dir with spaces"
+    spaced_dir.mkdir()
+    captured: list[list[str]] = []
+
+    def fake_run_subprocess(launch, **kwargs):
+        captured.append(list(launch))
+        return {"ok": True, "exit_code": 0, "stdout": "ok\n", "stderr": "", "argv": list(launch), "content": "exit=0\nstdout:\nok\n"}
+
+    monkeypatch.setattr("toas.tools_cluster.script_artifact.run_subprocess", fake_run_subprocess)
+    result = run_powershell_script(
+        {"script": "Write-Output ok", "runtime": ["powershell"]},
+        workspace_path_fn=_workspace(spaced_dir),
+    )
+    assert result["ok"] is True
+    assert captured == [["powershell", "-File", result["script_path"]]]
+    assert "dir with spaces" in result["script_path"]

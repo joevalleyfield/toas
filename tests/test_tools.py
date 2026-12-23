@@ -139,7 +139,7 @@ def test_powershell_script_runtime_resolution_prefers_explicit_then_config_then_
     assert seen == [
         ({"script": "x", "runtime": ["pwsh-explicit"]}, "explicit"),
         ({"script": "x", "runtime": ["pwsh-custom"]}, "configured"),
-        ({"script": "x", "runtime": ["pwsh"]}, "system-default"),
+        ({"script": "x"}, "system-default"),
     ]
 
 

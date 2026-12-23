@@ -152,6 +152,19 @@ def test_plain_help_renders_behavioral_facet_and_config_cross_link():
     assert "/shell list" in shell_plain
     assert render_plain_help("grants") == shell_plain
 
+    runtime_plain = render_plain_help("runtime")
+    assert runtime_plain is not None
+    assert runtime_plain.startswith("help: runtime")
+    assert "powershell exec" in runtime_plain and "-File" in runtime_plain
+    assert render_plain_help("runtimes") == runtime_plain
+
+    runtime_cfg = render_config_help(
+        "runtime",
+        valid_keys=["runtime.shell_runtime", "runtime.python_runtime", "runtime.powershell_runtime"],
+    )
+    assert "runtime.python_runtime" in runtime_cfg
+    assert "runtime.powershell_runtime" in runtime_cfg
+
     assert render_plain_help("unknown") is None
 
 
