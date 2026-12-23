@@ -273,35 +273,6 @@ def test_parse_interpreter_exec_fence_carries_artifact_attributes_and_rejects_ba
     assert parse_script_exec_fence(invalid, lane="interpreter") is None
 
 
-def test_resolve_fence_script_ref_and_error_handling(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from toas.runtime.executable_fence_lanes import _resolve_fence_script_ref
-
-    monkeypatch.chdir(tmp_path)
-    # direct file
-    script_file = tmp_path / "hello.py"
-    script_file.write_text("print('hello')", encoding="utf-8")
-    assert _resolve_fence_script_ref("hello.py") == "print('hello')"
-
-    # scratch file
-    scratch_dir = tmp_path / ".toas" / "scratch"
-    scratch_dir.mkdir(parents=True)
-    scratch_file = scratch_dir / "ib_abc123.txt"
-    scratch_file.write_text("echo scratch", encoding="utf-8")
-    assert _resolve_fence_script_ref("ib_abc123") == "echo scratch"
-
-    # missing file
-    assert _resolve_fence_script_ref("nonexistent") is None
-
-    # OSError during read
-    def raise_os_error(*args, **kwargs):
-        raise OSError("read failure")
-
-    monkeypatch.setattr(Path, "read_text", raise_os_error)
-    assert _resolve_fence_script_ref("hello.py") is None
-
-
 def test_parse_bash_exec_fence_handles_runtime_error_and_ref(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     sh_file = tmp_path / "script.sh"
@@ -311,6 +282,15 @@ def test_parse_bash_exec_fence_handles_runtime_error_and_ref(tmp_path, monkeypat
     fence_ref = scan_markdown_fences("```bash exec ref=script.sh\n\n```")[0]
     plan = parse_script_exec_fence(fence_ref, lane="bash")
     assert plan == [{"tool_name": "shell_script", "args": {"script": "echo from_file"}}]
+
+    # Named scratch references go through the same file resolution path.
+    scratch_dir = tmp_path / ".toas" / "scratch"
+    scratch_dir.mkdir(parents=True)
+    (scratch_dir / "ib_abc123.txt").write_text("echo scratch", encoding="utf-8")
+    scratch_ref = scan_markdown_fences("```bash exec ref=ib_abc123\n\n```")[0]
+    assert parse_script_exec_fence(scratch_ref, lane="bash") == [
+        {"tool_name": "shell_script", "args": {"script": "echo scratch"}}
+    ]
 
     # ref missing
     fence_missing_ref = scan_markdown_fences("```bash exec ref=missing.sh\n\n```")[0]
@@ -327,6 +307,13 @@ def test_parse_bash_exec_fence_handles_runtime_error_and_ref(tmp_path, monkeypat
         '```bash exec runtime="bash -c \'unclosed"\necho hi\n```'
     )[0]
     assert parse_script_exec_fence(fence_bad_runtime, lane="bash") is None
+
+    # An existing but unreadable file is refused without trying a scratch match.
+    def raise_os_error(*args, **kwargs):
+        raise OSError("read failure")
+
+    monkeypatch.setattr(Path, "read_text", raise_os_error)
+    assert parse_script_exec_fence(fence_ref, lane="bash") is None
 
 
 def test_parse_python_exec_fence_handles_ref_and_extract(tmp_path, monkeypatch):

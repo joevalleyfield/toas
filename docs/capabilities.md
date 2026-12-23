@@ -198,8 +198,16 @@ multiline bodies—using `trailing_newline=false` on the inert block header when
 body does not end with `\n` and `diff` syntax for `apply_patch`—into sized
 `inert` `<lang> block_id=` fences referenced with `ref(...)`, alongside an
 auxiliary read-only `diff inert preview=replace_block` fence for multiline
-`replace_block` edits). A later ordinary step executes the
-adopted requests under assistant capability policy. Plain `json` fences remain
+`replace_block` edits). Set `extraction.native_call_view = "mixed"` to stage
+file writes as `<lang> write path=...` and replacements as an inert search
+block plus `<lang> replace path=... search=...`. The raw write/replace body
+can omit its final newline with `trailing_newline=false`; this is independent
+of the replacement tool's `ensure_trailing_newline` file setting. Calls that
+cannot be represented with exact typed arguments (including raw payloads with
+nested callable YAML or literal carriage returns) use an active JSON fence.
+Other tools also use JSON. A later ordinary step executes the adopted fences
+in source order under assistant capability policy and records one request
+batch. Plain `json` fences remain
 inert, and historical staged YAML and authored callable YAML still work. Native calls own operation intent in a mixed
 response, whose accompanying text remains visible in an inert block. Malformed
 native batches stage no requests, and incomplete native streams fail generation.
@@ -436,7 +444,7 @@ Transport/runtime surfaces:
   ingress = "text-callable"
   ```
 
-  The route IDs refer to the endpoint and target catalog. Unspecified values inherit the operator configuration, then the selected endpoint, then the selected target. The effective `lane` takes precedence over `ingress` when rendering a new prompt; the provider function tool selection remains constrained by the operator's visible-tool policy. Set `native_call_view` to `json` or `python` for newly staged native calls. Existing transcript content remains authored; use `/prompt` or `toas prompt` to render a new seed for the selected lane if needed. Inspect the configured tables with `/config show llm.wire.native_lanes --flat`.
+  The route IDs refer to the endpoint and target catalog. Unspecified values inherit the operator configuration, then the selected endpoint, then the selected target. The effective `lane` takes precedence over `ingress` when rendering a new prompt; the provider function tool selection remains constrained by the operator's visible-tool policy. Set `native_call_view` to `json`, `python`, or `mixed` for newly staged native calls. Existing transcript content remains authored; use `/prompt` or `toas prompt` to render a new seed for the selected lane if needed. Inspect the configured tables with `/config show llm.wire.native_lanes --flat`.
 - configurable outbound HTTP `User-Agent` (`llm.wire.user_agent`, `llm.wire.user_agents`, `TOAS_LLM_USER_AGENT`, and opt-in provider profiles such as `opencode-go`)
 
 Async primary-surface ownership and cutover controls:

@@ -27,7 +27,7 @@ See `docs/terminology.md` ("Stateful View Terms") for the self-contained vocabul
 
 - [x] Immediate seam: align `native_tool_ingress.py` with an honest `` ```json `` fence (and adaptive outer backticks) and teach the structured-call lane to accept `` ```json `` alongside `` ```yaml `` — or offer an explicit operator presentation choice (`json` vs real `yaml`).
 - [x] Design frame: define staged tool calls as three aliasing partial views over `events.jsonl` (operator view in `session.md`, LLM view in `llm-input`, comms view on the wire), bound by `GetPut`, `PutGet-by-meaning`, and a faithfulness gate on edits.
-- [ ] Future follow-on spike: explore a human-shaped operator view (signature line + typed inline scalars + adaptive syntax-highlighted body fences) backed by round-trip tests and explicit opaque carriers only where needed.
+- [x] Human-shaped operator view: explore (signature line + typed inline scalars + adaptive syntax-highlighted body fences) backed by round-trip tests and explicit opaque carriers only where needed.
 
 ## Out of Scope
 
@@ -96,5 +96,36 @@ Remaining follow-on iteration (operator dogfooding evidence 2026-12-22):
   - Decided (cycle): represent non-`\n`-terminated multiline bodies with `trailing_newline=false` on the `inert block_id=` header (via shared `resolve_block_fence_body` in `src/toas/runtime/markdown_fence.py`) rather than `ref(..., trailing_newline=False)` so block slices and `replace search=<block_id>` remain self-contained; keep `\r`-bearing strings inline so LF transcript normalization cannot drop `\r`.
   - Added `apply_patch` (`patch` -> `diff`) to `_TOOL_BODY_SPECS` in `src/toas/runtime/toolset_fence_lanes.py`, plus an auxiliary read-only `diff inert preview=replace_block` fence (no `block_id=`) for multiline `replace_block` calls so operators get unified diff review while `b1`/`b2` stay directly editable and untouched `GetPut` / `native_tool_results` correlation stay exact.
   - Added `diff` (`syntax/diff.vim`) delegation for `diff inert ...` and `diff inert block_id=...` fences in `vim/syntax/toas_transcript.vim`, updated `docs/capabilities.md` and `docs/terminology.md`, and verified end-to-end via CLI (`toas step`, `toas llm-input --envelope`) against a loopback OpenAI fixture for both untouched adoption and edited-`b2` branch fallback.
-- **Revisit mixed/per-tool verb fences (Option B):** despite the earlier `GetPut`/`PutGet-by-meaning` spike gaps (trailing newline handling, multi-fence `tool_request` batching correlation), mixed fences are in many ways the most ergonomic operator view and should be supported once those `GetPut`/`PutGet` gaps are closed.
-- **Review-oriented unified `diff` fences (direct edit/convert flow):** `replace_block` now emits an auxiliary read-only `diff inert preview=replace_block` fence alongside editable `block_id=` operands; converting a directly edited unified `diff` fence back into `replace_block` remains part of future Option B/ergonomics exploration.
+- [x] **Mixed/per-tool file verb fences (Option B, 2026-12-23).** Set
+  `extraction.native_call_view = "mixed"` globally or for a route. File writes
+  stage as sized `<lang> write path=...` fences and replacements as inert
+  `block_id` search operands followed by `<lang> replace path=... search=...`.
+  `trailing_newline=false` removes the fence separator from the raw body
+  (distinct from `ensure_trailing_newline` on the replaced file). The native
+  response is normalized and each candidate is round-tripped through actual
+  transcript parsing and assistant intent selection before electing the direct
+  view, with strict typed equality. Other tools and calls whose arguments cannot
+  be safely expressed (e.g. CRLF, string indents or nested callable YAML examples)
+  use `json exec`, preserving exact typed arguments and sequence. JSON also
+  escapes Unicode line separators lost by transcript normalization.
+  Durable multi-fence request groups retain their existing structure, and
+  native correlation now compares their ordered flattened operations while
+  preserving the original execution occurrence, role, result digest and
+  lineage gates. Vim delegates adaptive file-verb syntax and recognizes their
+  frontier tool names. The default JSON and existing Python views remain.
+  CLI loopback regression exercised `replace_block`, JSON `apply_patch`, and
+  an append through an adaptive Markdown write containing a literal role marker;
+  results correlated in order on the next native request, while editing only
+  the replacement branched and continued as text. The unchanged adopted
+  transcript and prior journal prefix were preserved, and each append was
+  performed exactly once per branch.
+  Fresh subprocess verification against a loopback provider added a fourth
+  write containing nested callable YAML and provider prose with a role marker
+  and fake YAML call. Only the four intended operations executed; the faithful
+  continuation request retained original native arguments, four call IDs,
+  and ordered results. The branch edit returned to text, with
+  previous journal bytes and submitted transcript intact. Headless Vim
+  inspected the generated Python and five-backtick Markdown fences. Full
+  `./scripts/check.sh` passed 5,642 tests, 47 skipped, 36,921 statements at
+  100% coverage, 17 acceptance cases, timing, Ruff, mypy, workboard and metrics.
+- **Review-oriented unified `diff` fences (direct edit/convert flow):** `replace_block` now emits an auxiliary read-only `diff inert preview=replace_block` fence alongside editable `block_id=` operands; converting a directly edited unified `diff` fence back into `replace_block` remains the specific open ergonomics question; a preview is still inert and cannot silently mask authoritative operands.

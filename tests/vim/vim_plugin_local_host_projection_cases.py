@@ -59,6 +59,13 @@ def _scenario_config(scenario: str) -> tuple[str, str, str, str]:
             "",
             "tool: write_file",
         )
+    if scenario == "tool_mixed_file_verb_wrapper":
+        return (
+            "rtoolwrapper1",
+            "## TOAS:ASSISTANT\n\n```text write path=notes.txt\nhello\n```\n\n````python inert block_id=native-search-2\ntoas.fake_call(x=1)\n````\n\n````python replace path=app.py search=native-search-2 trailing_newline=false\ndef fn():\n    return '```'\n````\n",
+            "",
+            "tool: replace_block",
+        )
     if scenario == "tool_python_staged_wrapper":
         return (
             "rtoolpystaged1",
@@ -225,6 +232,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
             "tool_python_toolset_single_line_wrapper",
             "tool_python_toolset_multiline_adaptive_wrapper",
             "tool_python_toolset_after_inert_blocks_wrapper",
+            "tool_mixed_file_verb_wrapper",
         }:
             frontier_json = json.dumps(session_text.splitlines()).replace("'", "''")
             script_lines = [
@@ -809,6 +817,7 @@ def run(vim_bin: str, scenario: str, timeout_s: float) -> dict[str, object]:
             "tool_python_toolset_single_line_wrapper",
             "tool_python_toolset_multiline_adaptive_wrapper",
             "tool_python_toolset_after_inert_blocks_wrapper",
+            "tool_mixed_file_verb_wrapper",
             "tool_shell_prompt_wrapper",
             "tool_quoted_shell_prompt_wrapper",
             "tool_quoted_yaml_wrapper",

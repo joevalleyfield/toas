@@ -26,6 +26,7 @@ from .markdown_fence import (
     resolve_block_fence_body,
     scan_block_reference_fences,
     scan_markdown_fences,
+    strip_fence_separator,
 )
 from .toolset_fence_lanes import is_toolset_fence, parse_toolset_fence_plan
 
@@ -48,12 +49,10 @@ def _scratch_file_path(name: str, workspace_root: Path | None = None) -> Path:
     return base / f"{name}.txt"
 
 
-def _resolve_fence_script_ref(ref_str: str) -> str | None:
-    existed, text = _read_text_if_file(Path(ref_str))
-    if existed:
-        return text
-    _, scratch_text = _read_text_if_file(_scratch_file_path(ref_str))
-    return scratch_text
+def _resolve_file_or_scratch(name: str, workspace_root: Path | None = None) -> str | None:
+    target = (workspace_root / name) if workspace_root else Path(name)
+    existed, text = _read_text_if_file(target)
+    return text if existed else _read_text_if_file(_scratch_file_path(name, workspace_root))[1]
 
 
 def _resolve_fence_stdin(
@@ -79,12 +78,7 @@ def _resolve_fence_stdin(
                     return item.body.removesuffix("\n")
         return None
 
-    target = (workspace_root / stdin_val) if workspace_root else Path(stdin_val)
-    existed, text = _read_text_if_file(target)
-    if existed:
-        return text
-    _, scratch_text = _read_text_if_file(_scratch_file_path(stdin_val, workspace_root))
-    return scratch_text
+    return _resolve_file_or_scratch(stdin_val, workspace_root)
 
 
 def _apply_activation_io_channels(call: dict[str, Any], activation: FenceActivation) -> None:
@@ -146,7 +140,7 @@ def _parse_choice(name: str, choices: tuple[str, ...], value: str) -> str:
 
 
 _INSTRUCTION_PARSERS: dict[str, Callable[[str], Any]] = {
-    **{k: partial(_parse_bool, k) for k in ("show_silent", "overwrite", "force", "append", "continue_on_error", "ensure_trailing_newline")},
+    **{k: partial(_parse_bool, k) for k in ("show_silent", "overwrite", "force", "append", "continue_on_error", "ensure_trailing_newline", "trailing_newline")},
     "runtime": _parse_runtime,
     "streams": partial(_parse_choice, "streams", ("separate", "combined")),
     "sections": partial(_parse_choice, "sections", ("auto", "off", "xtrace")),
@@ -213,6 +207,8 @@ def parse_fence_header_tokens(
     allowed_instructions = frozenset(spec.arg_map) | {"continue_on_error"}
     if has_write:
         allowed_instructions |= frozenset(FENCE_TOOL_SPECS["write"].arg_map)
+    if has_write or spec.body_mode == "raw":
+        allowed_instructions |= {"trailing_newline"}
     label = _lane_label(spec, lane_key=lane_key, has_write=has_write, has_exec=has_exec)
     bounds: dict[str, int | str] = {}
     instructions: dict[str, Any] = {}
@@ -415,19 +411,20 @@ def _resolve_fence_body(
     fence: MarkdownFence,
     spec: FenceToolSpec,
     activation: FenceActivation,
+    *,
+    trailing_newline: bool,
 ) -> str | None:
     effective_body = resolve_fence_body_text(fence)
     if spec.body_mode == "raw":
-        body = effective_body
-        if not body.strip() and activation.ref:
-            return _resolve_fence_script_ref(activation.ref)
-        return body
+        if not effective_body.strip() and activation.ref:
+            return _resolve_file_or_scratch(activation.ref)
+        return effective_body if trailing_newline else strip_fence_separator(effective_body)
     script = effective_body.rstrip("\r\n")
     nonempty = [line for line in effective_body.splitlines() if line.strip()]
     if spec.body_mode == "bash_script" and nonempty and all(line.lstrip().startswith("$ ") for line in nonempty):
         script = "\n".join(line.lstrip()[2:] for line in nonempty)
     if not script.strip():
-        resolved = _resolve_fence_script_ref(activation.ref) if activation.ref else None
+        resolved = _resolve_file_or_scratch(activation.ref) if activation.ref else None
         return resolved.rstrip("\r\n") if resolved and resolved.strip() else None
     return script
 
@@ -441,7 +438,9 @@ def _compile_single_spec_plan(
     content: str | None = None,
     workspace_root: Path | None = None,
 ) -> list[dict[str, Any]] | None:
-    body = _resolve_fence_body(fence, spec, activation)
+    body = _resolve_fence_body(
+        fence, spec, activation, trailing_newline=parsed.instructions.get("trailing_newline", True)
+    )
     if body is None:
         return None
     extra_args: dict[str, Any] = {}

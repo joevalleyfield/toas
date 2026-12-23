@@ -141,6 +141,7 @@ _COMMON_ACTIVATION_ATTRIBUTES: frozenset[str] = frozenset({
     "stdin",
     "toolset",
     "toolsets",
+    "trailing_newline",
 }) | BOUND_ATTRIBUTES
 
 _NONEMPTY_ACTIVATION_ATTRIBUTES: tuple[str, ...] = ("toolset", "toolsets", "path", "search", "stdin", "out", "err")

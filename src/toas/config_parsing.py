@@ -17,7 +17,7 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "generation.effort": EFFORT_VALUES,
     "extraction.shell_staging": ("auto", "manual"),
     "extraction.projection_shape": ("auto", "yaml", "shell"),
-    "extraction.native_call_view": ("json", "python"),
+    "extraction.native_call_view": ("json", "python", "mixed"),
     "llm.api_key_source": ("env", "keyring"),
     "llm.reasoning_roundtrip": REASONING_ROUNDTRIP_MODES,
     "runtime.context_budget_mode": ("balanced", "strict"),

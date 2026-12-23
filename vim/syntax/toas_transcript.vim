@@ -83,6 +83,7 @@ let s:role_reset = '## TOAS:\%(SYSTEM\|USER\|ASSISTANT\|CONTROL\|STATE-DIFF\|STA
 let s:closing = '^ \{0,3}\z1`*[ \t]*$'
 let s:outer_recovery = '^\ze' . s:role_reset
 let s:inert_block_tail = '[ \t]\+inert[ \t]\+[^`]*\<block_id=[^`]*$'
+let s:file_verb_tail = '[ \t]\+\%(write\|replace\)\>[ \t][^`]*$'
 let s:python_toolset_header = 'python[ \t]\+\%(\%(exec\|staged\)[ \t]\+[^`]*\<toolsets\?=[^`]*\|[^`]*\<toolsets\?=[^ \t`]\+[ \t]\+\%(exec\|staged\)\>[^`]*\)$'
 for [s:header, s:group, s:contents] in [
       \ ['yaml\%([ \t]\+exec\%([ \t]\+toolsets\?=[^`]*\)\?\)\?[ \t]*$', 'Yaml', '@toasYaml'],
@@ -97,6 +98,12 @@ for [s:header, s:group, s:contents] in [
       \ ['json' . s:inert_block_tail, 'InertBlockJson', '@toasJson'],
       \ ['diff' . s:inert_block_tail, 'InertBlockDiff', '@toasDiff'],
       \ [s:python_toolset_header, 'PythonToolset', '@toasPython'],
+      \ ['[^`[:space:]]\+' . s:file_verb_tail, 'FileVerb', 'NONE'],
+      \ ['python' . s:file_verb_tail, 'FileVerbPython', '@toasPython'],
+      \ ['yaml' . s:file_verb_tail, 'FileVerbYaml', '@toasYaml'],
+      \ ['toml' . s:file_verb_tail, 'FileVerbToml', '@toasToml'],
+      \ ['json' . s:file_verb_tail, 'FileVerbJson', '@toasJson'],
+      \ ['diff' . s:file_verb_tail, 'FileVerbDiff', '@toasDiff'],
       \ ]
   let s:opening = '^ \{0,3}\z(`\{3,}\)' . s:header
   execute 'syn region toas' . s:group . 'Fence matchgroup=toasFenceDelimiter'
@@ -105,7 +112,7 @@ for [s:header, s:group, s:contents] in [
         \ . ' start=+' . s:opening . '+ end=+' . s:closing . '+ keepend contains=' . s:contents
         \ . ' contained containedin=toasTranscriptChannel'
 endfor
-unlet s:header s:group s:contents s:opening s:closing s:outer_recovery s:inert_block_tail s:python_toolset_header
+unlet s:header s:group s:contents s:opening s:closing s:outer_recovery s:inert_block_tail s:python_toolset_header s:file_verb_tail
 
 " Flat body-wide subregion ownership inside ## TOAS:USER turns.
 " RESULT and nested ASSISTANT subregions own their bodies and reset flatly

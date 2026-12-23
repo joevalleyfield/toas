@@ -16,6 +16,11 @@ def sized_backtick_fence(content: str) -> str:
     return "`" * max(3, longest + 1)
 
 
+def strip_fence_separator(body: str) -> str:
+    """Remove only the last line break that separates a body from its closing fence."""
+    return re.sub(r"(?:\r\n|\n)\Z", "", body)
+
+
 def resolve_block_fence_body(candidate: MarkdownFence, block_id: str) -> tuple[str | None, str | None]:
     """Return the exact payload of a ``block_id=`` fence, honoring ``trailing_newline=``."""
     trailing_newline = True
@@ -29,7 +34,7 @@ def resolve_block_fence_body(candidate: MarkdownFence, block_id: str) -> tuple[s
         trailing_newline = folded == "true"
     body = candidate.body
     if not trailing_newline:
-        body = re.sub(r"(?:\r\n|\n)\Z", "", body)
+        body = strip_fence_separator(body)
     return body, None
 
 

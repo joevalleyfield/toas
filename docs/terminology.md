@@ -86,13 +86,18 @@ The operator view exposes the normalized ordered operations and typed arguments
 as an editable `json exec` fence (or, with opt-in `extraction.native_call_view = "python"`,
 as `python exec toolset=toas` with sized `<lang> inert block_id=` fences—carrying
 `trailing_newline=false` when a multiline body omits a trailing newline—and an
-auxiliary read-only `diff inert preview=replace_block` review fence). Its delimiter exceeds every backtick run in
-the encoded body. A plain `json` fence is inert. Older native projections under
-`yaml`, as well as authored text-callable YAML, remain valid execution inputs.
+auxiliary read-only `diff inert preview=replace_block` review fence). In the
+opt-in `mixed` view, `write` and `replace` fences hold raw file operands.
+Other tools and calls whose typed arguments cannot round-trip through those
+verbs retain active JSON fences. Each fence's delimiter exceeds every backtick
+run in its encoded body. A plain `json` fence is inert. Older native projections
+under `yaml`, as well as authored text-callable YAML, remain valid execution inputs.
 
 The durable model-call response retains the provider call IDs, argument
 spelling, response text, and provider-specific metadata. A request/result batch
-records what actually executed and the ordered result occurrences. A native
+records what actually executed and the ordered result occurrences. Multiple
+active fences retain their request groups in the durable batch and are compared
+with the native call sequence in group and operation order. A native
 LLM input projects a provider assistant tool-call turn and matching tool-result
 turns only when the original lineage, advertised tools, normalized typed plan,
 unique execution occurrence, and adopted result digests agree. The comms adapter

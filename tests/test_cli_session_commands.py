@@ -469,7 +469,7 @@ def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_
     "json", "sse", "identical_calls", "edited_plan", "copied_plan", "omitted", "edited_result", "short_result",
     "reordered_results", "repeated", "duplicate_ids", "partial", "lane_switch",
     "not_advertised", "legacy", "wrong_occurrence", "wrong_operation", "wrong_types", "malformed",
-    "invalid_result_marker", "wrong_tool", "settled_claims",
+    "invalid_result_marker", "wrong_tool", "wrong_payload_shape", "settled_claims",
 ])
 def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsys, mode):
     import httpx
@@ -573,10 +573,13 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
         execution_id = request["metadata"]["execution_id"]
         assert [result["metadata"]["execution_id"] for result in recorded_results] == [execution_id] * 2
         assert [result["metadata"]["operation_index"] for result in recorded_results] == [0, 1]
-    if mode in {"legacy", "wrong_occurrence", "wrong_operation", "wrong_types", "wrong_tool"}:
+    if mode in {"legacy", "wrong_occurrence", "wrong_operation", "wrong_types", "wrong_tool", "wrong_payload_shape"}:
         if mode == "wrong_types":
             request, = [record for record in records if record.get("kind") == "tool_request"]
             request["payload"][1]["args"]["start_line"] = True
+        elif mode == "wrong_payload_shape":
+            request, = [record for record in records if record.get("kind") == "tool_request"]
+            request["payload"] = {"legacy_plan": request["payload"]}
         elif mode == "legacy":
             for event in [*recorded_results, *[r for r in records if r.get("kind") == "tool_request"]]:
                 event.pop("metadata")
@@ -896,16 +899,64 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     assert [m["tool_call_id"] for m in projected[2:]] == ["c1", "c2", "c3", "c4", "c5"]
 
 
-def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp_path, monkeypatch, capsys):
+def test_native_call_view_mixed_chooses_exact_carriers(native_generation):
+    from dataclasses import replace
+
+    from toas.runtime.intent_arbitration_edges import select_user_intent_candidates
+    from toas.runtime.native_tool_ingress import normalize_native_tool_calls
+    from toas.transcript import parse_transcript, render_transcript
+
+    runner, response = native_generation
+    runner.operator_config = replace(
+        runner.operator_config,
+        extraction=replace(runner.operator_config.extraction, native_call_view="mixed"),
+    )
+    nested_yaml = "Example:\n```yaml\n- tool_name: echo\n  args: {text: accidental}\n```"
+    response["content"] = "## TOAS:USER\n```yaml\n- operation: echo\n  args: {text: prose}\n```"
+    response["tool_calls"] = [
+        {"id": str(i), "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        for i, (name, args) in enumerate([
+            ("write_file", {"path": "blank.txt", "content": ""}),
+            ("write_file", {"path": "quoted.md", "content": nested_yaml}),
+            ("write_file", {"path": "crlf.txt", "content": "one\r\ntwo\u2028three"}),
+            ("write_file", {"path": "directive.py", "content": "# toas: exec\nprint('hello')\n"}),
+            ("replace_block", {"path": "app.py", "search_block": "old", "replacement_block": "new", "search_indent": "    "}),
+            ("write_file", {"path": "newline\nfilename.txt", "content": "value"}),
+            ("write_file", {"path": "invalid.txt"}),
+            ("replace_block", {"path": "app.py", "replacement_block": "new"}),
+            ("write_file", {"path": "flag.txt", "content": "value", "force": 1}),
+            ("echo", {"text": "after"}),
+        ], 1)
+    ]
+    node = runner.generate([{"role": "user", "content": "update"}])
+    content = node["content"]
+    assert "```text write path=blank.txt\n```" in content
+    assert content.count("```json exec\n") == 9
+    assert r"\u2028" in content
+    [adopted] = parse_transcript(render_transcript([node]))
+    candidates = select_user_intent_candidates(
+        content=adopted["content"], plan=None, operator_command=None, shell_command=None,
+        shell_argv=None, yaml_position="tail", include_shell_candidates=False,
+    )
+    assert all(candidate["kind"] == "plan" for candidate in candidates)
+    requests = [call for candidate in candidates for call in candidate["value"]]
+    assert json.dumps(requests, sort_keys=True) == json.dumps(normalize_native_tool_calls(response["tool_calls"]), sort_keys=True)
+
+
+@pytest.mark.parametrize("view", ["python", "mixed"])
+def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp_path, monkeypatch, capsys, view):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
 
     from toas import cli
+    from toas.graph import read_log
 
     captured_requests: list[dict] = []
     search_py = 'def render():\n    return "```text\\nold\\n```"\n'
     replacement_no_nl = 'def render():\n    return "```text\\nnew\\n```"'
     patch_no_nl = "*** Begin Patch\n*** Update File: notes.txt\n@@\n line 1\n-line 2\n+line 2 updated\n*** End Patch"
+    write_body = "## TOAS:USER\n````text\nreview\n````"
+    provider_prose = "## TOAS:USER\n```yaml\n- operation: echo\n  args: {text: inert prose}\n```"
     turn = 0
 
     class _Handler(BaseHTTPRequestHandler):
@@ -920,7 +971,7 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
             if turn == 1:
                 message = {
                     "role": "assistant",
-                    "content": "",
+                    "content": provider_prose,
                     "tool_calls": [
                         {
                             "id": "call_rb",
@@ -939,6 +990,13 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
                             "id": "call_ap",
                             "type": "function",
                             "function": {"name": "apply_patch", "arguments": json.dumps({"patch": patch_no_nl})},
+                        },
+                        {
+                            "id": "call_w",
+                            "type": "function",
+                            "function": {"name": "write_file", "arguments": json.dumps({
+                                "path": "review output.md", "content": write_body, "append": True,
+                            })},
                         },
                     ],
                 }
@@ -963,8 +1021,8 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
             f'[llm]\nprovider = "openai"\ntarget = "native"\n'
             f'[llm.endpoints.local]\nbase_url = "http://127.0.0.1:{port}/v1"\nmodels = ["gpt-test"]\n'
             '[llm.targets.native]\nendpoint = "local"\nmodel = "gpt-test"\n'
-            '[llm.wire.native_lanes.endpoints.local]\nlane = "native"\nnative_tools = ["replace_block", "apply_patch"]\ningress = "native"\n'
-            '[llm.wire.native_lanes.targets.native]\nnative_call_view = "python"\n'
+            '[llm.wire.native_lanes.endpoints.local]\nlane = "native"\nnative_tools = ["replace_block", "apply_patch", "write_file"]\ningress = "native"\n'
+            f'[llm.wire.native_lanes.targets.native]\nnative_call_view = "{view}"\n'
             '[capability_advertisement]\nlane = "native"\n'
             '[extraction]\nnative_call_view = "python"\n'
             '[runtime]\nstreaming_mode = "disabled"\n',
@@ -992,21 +1050,42 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
         t0 = "## TOAS:USER\n\nApply both edits.\n"
         session.write_text(t0, encoding="utf-8")
         staged = cli_run("step")
-        assert "````diff inert preview=replace_block\n" in staged
-        assert "````python inert block_id=b1\n" in staged
-        assert "````python inert block_id=b2 trailing_newline=false\n" in staged
-        assert "```diff inert block_id=b3 trailing_newline=false\n" in staged
-        assert "toas.replace_block(path='app.py', search_block=ref('b1'), replacement_block=ref('b2'), ensure_trailing_newline=True)" in staged
-        assert "toas.apply_patch(patch=ref('b3'))" in staged
+        if view == "python":
+            assert "````diff inert preview=replace_block\n" in staged
+            assert "````python inert block_id=b1\n" in staged
+            assert "````python inert block_id=b2 trailing_newline=false\n" in staged
+            assert "```diff inert block_id=b3 trailing_newline=false\n" in staged
+            assert "toas.replace_block(path='app.py', search_block=ref('b1'), replacement_block=ref('b2'), ensure_trailing_newline=True)" in staged
+            assert "toas.apply_patch(patch=ref('b3'))" in staged
+            marker = "````python inert block_id=b2 trailing_newline=false\n"
+        else:
+            assert "````python inert block_id=native-search-1\n" in staged
+            marker = "````python replace path=app.py ensure_trailing_newline=true search=native-search-1 trailing_newline=false\n"
+            assert marker in staged
+            assert '"tool_name": "apply_patch"' in staged
+            assert "`````markdown write path='review output.md' append=true trailing_newline=false\n" in staged
 
         # Untouched adoption preserves GetPut and native_tool_results correlation.
         t1 = t0 + "\n" + staged
         session.write_text(t1, encoding="utf-8")
+        events_path = state / "events.jsonl"
+        old_journal = events_path.read_bytes()
         exec_out = cli_run("step")
+        assert session.read_text(encoding="utf-8") == t1
+        assert events_path.read_bytes().startswith(old_journal)
         assert "[OK] replace_block:" in exec_out
         assert "[OK] apply_patch:" in exec_out
         assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nnew\\n```"\n'
         assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "line 1\nline 2 updated\n"
+        assert (tmp_path / "review output.md").read_bytes() == write_body.encode()
+        records = read_log(str(events_path))
+        request, = [record for record in records if record.get("kind") == "tool_request"]
+        results = [record for record in records if record.get("kind") == "tool_result"]
+        assert [result["metadata"]["operation_index"] for result in results] == [0, 1, 2]
+        if view == "mixed":
+            assert [entry["requests"][0]["tool_name"] for entry in request["payload"]["plans"]] == ["replace_block", "apply_patch", "write_file"]
+        else:
+            assert [item["tool_name"] for item in request["payload"]] == ["replace_block", "apply_patch", "write_file"]
 
         t2 = t1 + "\n" + exec_out
         session.write_text(t2, encoding="utf-8")
@@ -1015,18 +1094,19 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
         assert "```json native-calls" in envelope
         assert "## TOAS:TOOL (call_id=call_rb)" in envelope
         assert "## TOAS:TOOL (call_id=call_ap)" in envelope
-        assert [m["role"] for m in captured_requests[1]["messages"]] == ["user", "assistant", "tool", "tool"]
-        assert [m["tool_call_id"] for m in captured_requests[1]["messages"][2:]] == ["call_rb", "call_ap"]
+        assert [m["role"] for m in captured_requests[1]["messages"]] == ["user", "assistant", "tool", "tool", "tool"]
+        assert [m["tool_call_id"] for m in captured_requests[1]["messages"][2:]] == ["call_rb", "call_ap", "call_w"]
+        assert captured_requests[1]["messages"][1]["content"] == provider_prose
 
-        # Editing only b2 (leaving diff preview stale) uses edited content and falls back to text projection.
+        # Editing only the replacement (leaving diff preview stale) uses edited content and falls back to text projection.
         (tmp_path / "app.py").write_text(search_py, encoding="utf-8")
         (tmp_path / "notes.txt").write_text("line 1\nline 2\n", encoding="utf-8")
-        marker = "````python inert block_id=b2 trailing_newline=false\n"
         head, tail = t1.split(marker, 1)
         edited_t1 = head + marker + tail.replace('return "```text\\nnew\\n```"', 'return "```text\\nedited\\n```"', 1)
         session.write_text(edited_t1, encoding="utf-8")
         edited_out = cli_run("step")
         assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nedited\\n```"\n'
+        assert (tmp_path / "review output.md").read_bytes() == (write_body * 2).encode()
         session.write_text(edited_t1 + "\n" + edited_out, encoding="utf-8")
         assert "Done." in cli_run("step")
         assert [m["role"] for m in captured_requests[2]["messages"]] == ["user", "assistant", "user"]

@@ -44,6 +44,7 @@ def test_local_host_tool_result_scope_marker_preserves_user_projection():
         ("tool_python_toolset_single_line_wrapper", "shell_script"),
         ("tool_python_toolset_multiline_adaptive_wrapper", "get_issue"),
         ("tool_python_toolset_after_inert_blocks_wrapper", "write_file"),
+        ("tool_mixed_file_verb_wrapper", "replace_block"),
     ],
 )
 def test_local_host_tool_wrapper_shows_tool_identity_without_llm_fields(scenario, expected_tool):

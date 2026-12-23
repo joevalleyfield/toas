@@ -262,6 +262,7 @@ topics:
           - "/config values spill.default_mode"
           - "/config set spill.safety_brake_lines 1000"
 key_descriptions:
+  extraction.native_call_view: "Presentation of newly staged native calls: json (default), python (editable referenced body blocks), or mixed (direct write/replace fences when the exact call can be recovered; JSON for other calls)."
   llm.target: "Selects the active named model target."
   llm.model: "Selects the active model for generation."
   llm.endpoints: "Defines named endpoint tables [llm.endpoints.<id>]. Set dotted endpoint fields directly; keyed JSON updates merge sparsely. Remove an inherited endpoint with /config endpoint remove <id> or __op__ = unset in its table."

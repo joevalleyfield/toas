@@ -63,6 +63,16 @@ def _render_correlated_batch(
     ]
 
 
+def _recorded_requests(payload: list[dict] | dict) -> list[dict]:
+    """Flatten the ordered request groups recorded for a multi-fence execution."""
+    if isinstance(payload, list):
+        return payload
+    try:
+        return [call for entry in payload["plans"] for call in entry["requests"]]
+    except (KeyError, TypeError):
+        return []
+
+
 def _correlate_batch(
     *, response: dict, records: list[dict], adopted: list[dict], advertised_names: set[str], provider: str = "openai",
 ) -> list[dict]:
@@ -82,7 +92,7 @@ def _correlate_batch(
         return []
     execution_id = requests[0].get("metadata", {}).get("execution_id")
     # The serialized form preserves scalar types that compare equal in Python.
-    if not execution_id or json.dumps(plan, sort_keys=True) != json.dumps(requests[0]["payload"], sort_keys=True):
+    if not execution_id or json.dumps(plan, sort_keys=True) != json.dumps(_recorded_requests(requests[0]["payload"]), sort_keys=True):
         return []
     for index, (record, message) in enumerate(zip(results, adopted, strict=True)):
         metadata = record.get("metadata", {})

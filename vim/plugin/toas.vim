@@ -1568,6 +1568,8 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
           catch
             " An unfinished edit is not a callable JSON plan.
           endtry
+        elseif index(['write_file', 'replace_block'], l:in_fence) >= 0
+          call add(l:intents, l:in_fence)
         elseif l:in_fence ==# 'python' && l:current_python_tool !=# ''
           call add(l:intents, l:current_python_tool)
           let l:current_python_tool = ''
@@ -1582,6 +1584,10 @@ function! s:toas_extract_frontier_tool_name_from_lines(lines) abort
         if empty(l:tokens) || l:tokens[0] ==# 'inert' || l:tokens[0] ==# 'toas-output'
               \ || index(l:tokens[1 :], 'inert') >= 0 || index(l:tokens[1 :], 'staged') >= 0
           let l:in_fence = 'other'
+        elseif index(l:tokens[1 :], 'write') >= 0
+          let l:in_fence = 'write_file'
+        elseif index(l:tokens[1 :], 'replace') >= 0
+          let l:in_fence = 'replace_block'
         elseif l:tokens[0] =~# '^ya\?ml$'
           let l:in_fence = 'yaml'
           let l:current_yaml_tool = ''

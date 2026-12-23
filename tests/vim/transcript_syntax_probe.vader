@@ -545,3 +545,36 @@ Execute (diff inert preview and diff inert block_id fences delegate syntax/diff.
   Assert SyntaxAt(28, 1) ==# 'diffRemoved'
   Assert SyntaxAt(29, 1) ==# 'diffAdded'
   Assert SyntaxAt(31, 4) ==# 'toasChannelEnd'
+
+Execute (adaptive file verb fences delegate file syntax and preserve nested delimiters):
+  call setline(1, [
+        \ '## TOAS:ASSISTANT',
+        \ '````python inert block_id=native-search-1 trailing_newline=false',
+        \ 'def old():',
+        \ '```',
+        \ '    return 1',
+        \ '````',
+        \ '````python replace path=app.py search=native-search-1 trailing_newline=false',
+        \ 'def new():',
+        \ '```',
+        \ '    return 2',
+        \ '````',
+        \ '```text write path=notes.txt trailing_newline=false',
+        \ 'plain text',
+        \ '```',
+        \ '## TOAS:USER'])
+  set syntax=markdown
+  syntax on
+  unlet! b:current_syntax
+  execute 'source ' . fnameescape(g:toas_test_root . '/vim/syntax/toas_transcript.vim')
+  syntax sync fromstart
+  redraw!
+  Assert SyntaxAt(7, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(8, 2) =~# 'pythonStatement'
+  Assert SyntaxAt(9, 2) ==# 'toasFileVerbPythonFence'
+  Assert SyntaxAt(10, 6) =~# 'pythonStatement'
+  Assert SyntaxAt(11, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(12, 4) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(13, 2) ==# 'toasFileVerbFence'
+  Assert SyntaxAt(14, 2) ==# 'toasFenceDelimiter'
+  Assert SyntaxAt(15, 4) ==# 'toasRoleUser'
