@@ -321,6 +321,23 @@ def test_xtrace_silent_failed_cd_explicit_headers_bounds_and_paths(monkeypatch, 
     assert 'path=sub/a.py' in sub_cwd
 
 
+@pytest.mark.parametrize(("default_runtime", "expected_prefix"), [
+    (True, ["bash", "--posix"]),
+    (False, ["sh"]),
+])
+def test_linux_file_xtrace_respects_runtime_selection(monkeypatch, default_runtime, expected_prefix):
+    from toas.tools_cluster.script_artifact import apply_xtrace_to_shell_launch
+
+    with monkeypatch.context() as platform:
+        platform.setattr(sys, "platform", "linux")
+        argv, env = apply_xtrace_to_shell_launch(
+            ["sh", "run.sh"], None, is_file=True, default_runtime=default_runtime
+        )
+
+    assert argv == [*expected_prefix, "-x", "run.sh"]
+    assert env == {"PS4": "+::toas:xtrace:${LINENO:-0}: "}
+
+
 def test_xtrace_reader_and_launcher_edge_cases(tmp_path):
     from toas.tools_cluster.output_sections import extract_output_sections, parse_reader_command
     from toas.tools_cluster.script_artifact import apply_xtrace_to_shell_launch

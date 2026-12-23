@@ -499,7 +499,7 @@ def test_xtrace_reader_sections_honor_max_lines_and_bounded_defaults(tmp_path, m
     # cat inside xtrace with max_lines=15 spills the inner kind=file block
     xtrace_cat = execute_call({
         "tool_name": "shell_script",
-        "args": {"script": f"echo before\ncat {target}\n", "sections": "xtrace"},
+        "args": {"script": f"echo before\ncat {target.name}\n", "sections": "xtrace"},
         "max_lines": 15,
     })
     xtrace_cat_out = shape_result_content(xtrace_cat)
@@ -514,7 +514,7 @@ def test_xtrace_reader_sections_honor_max_lines_and_bounded_defaults(tmp_path, m
     # Bounded head inside xtrace without max_lines stays inline under bounded profile (500 lines)
     xtrace_head_inline = execute_call({
         "tool_name": "shell_script",
-        "args": {"script": f"head -n 100 {target}\n", "sections": "xtrace"},
+        "args": {"script": f"head -n 100 {target.name}\n", "sections": "xtrace"},
     })
     xtrace_head_inline_out = shape_result_content(xtrace_head_inline)
     assert "sections=xtrace" in xtrace_head_inline_out
@@ -526,7 +526,7 @@ def test_xtrace_reader_sections_honor_max_lines_and_bounded_defaults(tmp_path, m
     # Bounded head inside xtrace with max_lines=20 spills at 20 lines
     xtrace_head_spilled = execute_call({
         "tool_name": "shell_script",
-        "args": {"script": f"head -n 100 {target}\n", "sections": "xtrace"},
+        "args": {"script": f"head -n 100 {target.name}\n", "sections": "xtrace"},
         "max_lines": 20,
     })
     xtrace_head_spilled_out = shape_result_content(xtrace_head_spilled)
