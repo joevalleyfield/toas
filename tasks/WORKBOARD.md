@@ -142,7 +142,6 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
-- **[T261223-yaml-staged-transcript-supremacy]** Promote staged YAML consistently in USER turns
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -207,11 +206,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261223-yaml-staged-transcript-supremacy]** Promote staged YAML consistently in USER turns
 - **[T261223-reversible-view-flipping-for-staged-tool-calls]** Reversible view flipping for staged tool calls
 - **[T261223-powershell-runtime-fallback-file-launch-and-runtime-help]** PowerShell runtime fallback, -File launch, and runtime help
 - **[T261223-acknowledged-model-selection-replay]** Preserve acknowledged model selection across transcript edits
 - **[T261222-workspace-scope-survives-handoff]** Preserve workspace scope through transcript handoff
-- **[T261222-syntax-highlighting-for-vim-toasoutline]** Syntax highlighting and file jumps for Vim ToasOutline
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

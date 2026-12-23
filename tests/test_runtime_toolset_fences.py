@@ -422,7 +422,6 @@ def test_python_toolset_non_nl_blocks_apply_patch_diff_preview_and_slice_recover
         own_plan=plan,
         failed_index=3,
         results=[{"ok": True}, {"ok": True}, {"ok": True}, {"tool_name": "apply_patch", "applied_hunks": [{"kind": "update"}], "unapplied_patch": patch_no_nl}],
-        staged_remainder=[],
         plan_call=type("PlanCall", (), {"candidate": {"position": scan_markdown_fences(rendered)[-1].opening_offset}, "following_candidates": []})(),
     )
     assert parts.retry_content is not None

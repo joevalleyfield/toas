@@ -14,7 +14,7 @@ from ..shell_intent import (
 from ..tools import validate_call
 from .executable_fence_lanes import diagnose_executable_fence, parse_fence_plan
 from .fence_activation import classify_fence_activation
-from .markdown_fence import MarkdownFence, scan_markdown_fences
+from .markdown_fence import MarkdownFence, scan_markdown_fences, scan_visible_staged_fences
 from .operator_command_parse import split_operator_command
 from .plan_recovery_projection import authored_fence_with_context
 from .tool_plan_normalization import normalize_tool_plan
@@ -193,7 +193,7 @@ def extract_staged_plan(content: str) -> list[dict]:
         return python_staged
     matches = [
         fence.body.removesuffix("\n")
-        for fence in scan_markdown_fences(content)
+        for fence in scan_visible_staged_fences(content)
         if fence.info_string == "yaml staged"
     ]
     if len(matches) != 1:
