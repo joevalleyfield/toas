@@ -479,7 +479,7 @@ def _run_shell_script(args: dict) -> dict:
         )
         argv = shell_launcher_argv_cluster(script, runtime=runtime, workdir=cwd)
     runtime_source = "explicit" if "runtime" in args else "configured" if runtime else "system-default"
-    argv, env = maybe_apply_xtrace_launch(argv, env, is_file=is_staged_path)
+    argv, env = maybe_apply_xtrace_launch(argv, env, is_file=is_staged_path, runtime=runtime, cwd=cwd)
     stdin = args.get("input") if isinstance(args.get("input"), str) else None
     policy = _assistant_grant_policy()
     hook_decision: ExecutableGrantDecision | None = None

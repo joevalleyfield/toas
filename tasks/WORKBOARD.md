@@ -1,7 +1,7 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-22
+> **Last Sync:** 2026-12-23
 
 ## 0. Manual Triage
 
@@ -144,6 +144,7 @@ Neither dated vote is a literal current queue.
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
 - **[T261220-separate-operator-llm-and-comms-views-for-staged-tool-calls]** Separate operator, LLM, and comms views for staged tool calls
+- **[T261223-linux-xtrace-shell-runtime]** Restore Linux xtrace attribution with the default shell runtime
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
