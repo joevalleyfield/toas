@@ -9,13 +9,16 @@
 
 - **Inert diff preview boundary settled (`9265ef50`).** Closed the
   [staged-call views task](closed/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md):
-  `diff inert preview=replace_block` stays strictly read-only/inert rather than
-  converting back lossily from unified diffs, while `block_id=` operands,
-  `mixed` `<lang> replace`, and `apply_patch` `diff inert block_id=` blocks
-  provide direct faithful editing. Also closed the already-merged
+  `diff inert preview=replace_block` stays inert during ordinary `toas step`
+  rather than silently masking authoritative `block_id=` operands, while
+  `block_id=` operands, `mixed` `<lang> replace`, and `apply_patch` `diff inert block_id=`
+  blocks provide direct editing. Also closed the already-merged
   [subprocess cwd task](closed/261222-resolve-exec-target-through-cwd-in-run-subprocess.md).
 - **Next focus (queued):**
-  [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
+  [Reversible view flipping for staged tool calls](open/261223-reversible-view-flipping-for-staged-tool-calls.md)
+  (extend `/extract --shape` with free, optionally lossy view flipping including
+  `diff` and `original` restore from `events.jsonl`, plus Vim `:ToasFlipView`
+  cycling). [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
   remains queued for an explicit receiving-route contract.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
   records full verification and 7.24% debt reduction. Main remains below the
@@ -104,6 +107,7 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
+  - 261223-reversible-view-flipping-for-staged-tool-calls Reversible view flipping for staged tool calls (related `261220-separate-operator-llm-and-comms-views-for-staged-tool-calls`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -139,6 +143,7 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261214-model-input-reasoning-roundtrip]** Model-input reasoning roundtrip
 - **[T261214-reasoning-lifecycle-contract]** Reasoning lifecycle contract
+- **[T261223-reversible-view-flipping-for-staged-tool-calls]** Reversible view flipping for staged tool calls
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
