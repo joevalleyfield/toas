@@ -7,26 +7,25 @@
 
 ### Current focus — 2026-12-23
 
-- **Staged USER plan promotion shipped (`14f693d1`).** Closed
-  [the operator intake](closed/261223-yaml-staged-transcript-supremacy.md).
-  A valid authored staged plan promotes after successful frontier actions,
-  including standalone and shell-first turns. Failed action recovery retains
-  the staged remainder and referenced operands. Fresh CLI steps verified
-  promotion without inference, exactly one staged write after adoption, and
-  unchanged submitted transcript and prior journal bytes.
-- **Reversible staged-call views are shipped (`69131967`).** The
-  [closed view-flipping task](closed/261223-reversible-view-flipping-for-staged-tool-calls.md)
-  records the supported JSON, Python, mixed, YAML, diff, and original views.
-- **Next focus (decided cycle):**
+- **`state_step.py` burn-down gate cleared (`dc2d3b46`).** Reconciled `main*`
+  (`14f693d1` staged USER plan promotion) with `default@` (`06e50d78`), then
+  closed [the state_step decomposition task](closed/261223-decompose-state-step-burndown.md)
+  by splitting `state_step.py` (2,723 → 439 lines) into seven acyclic domain
+  modules (`state_step_format`, `state_step_templates`, `state_step_lineage`,
+  `state_step_history`, `state_step_references`, `state_step_observations`,
+  `state_step_packets`) with zero new design-metric violations. Repo debt
+  dropped from `341.39` to `319.59` (7.33% reduction vs `0.0.11.0`), clearing
+  the `<= 333.14` 3.4% release burn-down gate.
+- **Recent landed capabilities (`a442eb43`–`0143cc9d`):** Neovim editor
+  transport extraction, shell `[`/`[[` grants, continuation single-backtick
+  unwrap, YAML inline scalar healing, safe native tool-call prose unfencing, and
+  outline inert native-prose intention extraction are all landed on `main`.
+- **Next focus (release review DUE):** Run the `0.0.12.0` release review and
+  tag cut under `docs/release-process.md` (21 closed tasks >= 20 since
+  `0.0.11.0`, `--release-gate` green at `319.59 <= 333.14`), including doc
+  alignment for Neovim/`:ToasOutline` in `README.md` / `docs/capabilities.md`.
   [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
-  remains the outstanding reasoning-roundtrip obligation. Establish the explicit
-  receiving-route contract and exercise the actual request after a route switch;
-  deliver a bounded implementation if the receiving contract is viable.
-- **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
-  records full verification and 7.24% debt reduction. Main is below the
-  release tripwire (18 `feat`/`fix` commits and 15 closed tasks since the tag).
-  Debt (`341.81`) is checked against the next target `<= 333.14`
-  (top debt files: `state_step.py`, `cli_session_commands.py`, `step_runtime.py`).
+  remains queued behind the release cut.
 
 ### Queue reading
 
