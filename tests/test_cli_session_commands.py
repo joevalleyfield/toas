@@ -1111,6 +1111,19 @@ def test_native_call_view_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp
         assert "Done." in cli_run("step")
         assert [m["role"] for m in captured_requests[2]["messages"]] == ["user", "assistant", "user"]
         assert "tool_calls" not in captured_requests[2]["messages"][1]
+
+        if view == "python":
+            # Editing only the inert diff preview never overrides b1/b2, while branching back to text.
+            (tmp_path / "app.py").write_text(search_py, encoding="utf-8")
+            (tmp_path / "notes.txt").write_text("line 1\nline 2\n", encoding="utf-8")
+            preview_edited_t1 = t1.replace('+    return "```text\\nnew\\n```"', '+    return "```text\\npreview_only\\n```"', 1)
+            session.write_text(preview_edited_t1, encoding="utf-8")
+            preview_edited_out = cli_run("step")
+            assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nnew\\n```"\n'
+            session.write_text(preview_edited_t1 + "\n" + preview_edited_out, encoding="utf-8")
+            assert "Done." in cli_run("step")
+            assert [m["role"] for m in captured_requests[3]["messages"]] == ["user", "assistant", "user"]
+            assert "tool_calls" not in captured_requests[3]["messages"][1]
     finally:
         server.shutdown()
         server.server_close()
