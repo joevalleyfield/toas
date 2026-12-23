@@ -266,15 +266,45 @@ def test_bundled_vim_dir_falls_back_to_wheel_data_files_and_none(tmp_path, monke
         ("vim", True),
         ("gvim", True),
         ("nvim", True),
+        ("vimr", True),
         (r"C:\Vim\vim.exe", True),
         (r"C:\Neovim\bin\nvim.exe", True),
         ("/usr/local/bin/vim", True),
         ("/opt/homebrew/bin/nvim", True),
+        ("/opt/homebrew/bin/vimr", True),
         ("vimdiff", False),
     ],
 )
 def test_is_vim_editor(prog, expected):
     assert sf._is_vim_editor(prog) is expected
+
+
+@pytest.mark.parametrize(
+    ("editor", "expected_prefix"),
+    [
+        ("vimr", ["vimr", "--nvim", "--cur-env"]),
+        ("vimr --wait", ["vimr", "--wait", "--nvim", "--cur-env"]),
+        ("vimr --nvim --cur-env", ["vimr", "--nvim", "--cur-env"]),
+        ("vimr -n", ["vimr", "-n", "--nvim"]),
+    ],
+)
+def test_edit_vimr_injects_nvim_and_cur_env_before_vim_args(tmp_path, editor, expected_prefix):
+    session = tmp_path / ".toas" / "session.md"
+    session.parent.mkdir(parents=True)
+    session.write_text("hi")
+    calls, exec_fn = _captured_exec()
+
+    sf.run_edit(None, workdir=tmp_path, editor=editor, exec_fn=exec_fn)
+    assert len(calls) == 1
+    prog, argv = calls[0]
+    assert prog == "vimr"
+    assert argv[: len(expected_prefix)] == expected_prefix
+    rest = argv[len(expected_prefix) :]
+    assert rest[0] == "--cmd"
+    assert rest[2] == "-c"
+    assert "runtimepath^=" in rest[1]
+    assert "g:toas_cmd =" in rest[1]
+    assert rest[-1] == str(session)
 
 
 def test_invoking_toas_cmd_prefers_toas_executable_and_falls_back_to_python_m(tmp_path, monkeypatch):

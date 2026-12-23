@@ -94,9 +94,12 @@ def _default_exec(prog: str, args: list[str]) -> None:
     os.execvp(prog, args)
 
 
+def _editor_name(prog: str) -> str:
+    return Path(prog.replace("\\", "/")).name.lower().removesuffix(".exe")
+
+
 def _is_vim_editor(prog: str) -> bool:
-    name = Path(prog.replace("\\", "/")).name.lower().removesuffix(".exe")
-    return name in {"vim", "gvim", "nvim"}
+    return _editor_name(prog) in {"vim", "gvim", "nvim", "vimr"}
 
 
 def _bundled_vim_dir() -> Path | None:
@@ -142,6 +145,12 @@ def _open_in_editor(path: Path, *, editor: str | None = None, exec_fn=_default_e
     if _is_vim_editor(parts[0]):
         vim_dir = _bundled_vim_dir()
         if vim_dir is not None:
+            if _editor_name(parts[0]) == "vimr":
+                existing = set(parts[1:])
+                if "--nvim" not in existing:
+                    parts.append("--nvim")
+                if not ({"--cur-env", "-n", "-s"} & existing):
+                    parts.append("--cur-env")
             parts.extend(_vim_launch_args(vim_dir, _invoking_toas_cmd()))
     parts.append(str(path))
     exec_fn(parts[0], parts)

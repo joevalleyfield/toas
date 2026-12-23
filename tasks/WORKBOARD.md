@@ -210,9 +210,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261223-yaml-staged-transcript-supremacy]** Promote staged YAML consistently in USER turns
 - **[T261223-unfence-safe-native-tool-call-prose-and-use-minimal-inert-fallback]** Unfence safe native tool-call prose and use minimal inert fallback
+- **[T261223-support-vimr-in-toas-edit-and-toas-new-edit]** Support VimR in toas edit and toas new --edit
 - **[T261223-reversible-view-flipping-for-staged-tool-calls]** Reversible view flipping for staged tool calls
 - **[T261223-preserve-inline-scalars-and-skip-valid-yaml-in-yaml-healing]** Preserve inline scalars and skip valid YAML in yaml_healing
-- **[T261223-powershell-runtime-fallback-file-launch-and-runtime-help]** PowerShell runtime fallback, -File launch, and runtime help
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
