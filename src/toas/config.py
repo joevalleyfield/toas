@@ -120,7 +120,7 @@ class ShellPolicy:
     assistant_sections: str = "auto"
     show_silent: bool = False
     allowed_commands: tuple[str, ...] = (
-        "awk", "basename", "cat", "command", "cut", "date", "diff", "dirname", "echo", "false", "file", "find", "grep", "head", "id", "ls", "printenv", "printf",
+        "[", "[[", "awk", "basename", "cat", "command", "cut", "date", "diff", "dirname", "echo", "false", "file", "find", "grep", "head", "id", "ls", "printenv", "printf",
         "pwd", "readlink", "realpath", "rg", "sed", "set", "sort", "stat", "tail", "test", "tr", "tree", "true", "type", "uname", "uniq", "wc", "which", "whoami",
     )
     environment: EnvironmentPolicy = field(default_factory=EnvironmentPolicy)

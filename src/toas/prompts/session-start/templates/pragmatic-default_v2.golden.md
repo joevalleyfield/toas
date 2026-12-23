@@ -38,7 +38,7 @@ tools:
   defaults: arguments=""
 ```
 
-exec/shell_script are workspace-bounded; timeout_s accepts any positive integer and omitted values use shell.assistant_timeout_s; allowed commands (shell.allowed_commands): awk, basename, cat, command, cut, date, diff, dirname, echo, false, file, find, grep, head, id, ls, printenv, printf, pwd, readlink, realpath, rg, sed, set, sort, stat, tail, test, tr, tree, true, type, uname, uniq, wc, which, whoami
+exec/shell_script are workspace-bounded; timeout_s accepts any positive integer and omitted values use shell.assistant_timeout_s; allowed commands (shell.allowed_commands): [, [[, awk, basename, cat, command, cut, date, diff, dirname, echo, false, file, find, grep, head, id, ls, printenv, printf, pwd, readlink, realpath, rg, sed, set, sort, stat, tail, test, tr, tree, true, type, uname, uniq, wc, which, whoami
 
 Schema format:
 

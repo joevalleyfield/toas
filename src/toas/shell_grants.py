@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from .runtime.executable_grants import ExecutableGrantDecision, ExecutableGrantPolicy, Matcher
 
 _EXACT_RE = re.compile(r"^(?:[A-Za-z]:[\\/])?[A-Za-z0-9._+/\\-]+$")
+_EXACT_SPECIAL = frozenset({"[", "[["})
 _PREFIX_RE = re.compile(r"^(?:[A-Za-z]:[\\/])?[A-Za-z0-9._+/\\-]+$")
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 
@@ -56,8 +57,8 @@ class ShellGrantParser:
 
     @staticmethod
     def _parse_exact(text: str) -> ShellGrant:
-        if not _EXACT_RE.fullmatch(text):
-            raise ValueError("invalid exact grant; expected [A-Za-z0-9._+/-]+")
+        if text not in _EXACT_SPECIAL and not _EXACT_RE.fullmatch(text):
+            raise ValueError("invalid exact grant; expected [A-Za-z0-9._+/-]+ or shell test token ([ or [[)")
         return ShellGrant(raw=text, kind="exact", pattern=text)
 
 

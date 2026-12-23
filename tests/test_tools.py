@@ -1080,11 +1080,13 @@ def test_shell_script_allows_expanded_readonly_defaults():
     from toas.tools import SHELL_ALLOWED
 
     assert set(ShellPolicy().allowed_commands) == SHELL_ALLOWED
-    assert {"set", "which", "printenv", "grep", "sort", "basename", "dirname"}.issubset(SHELL_ALLOWED)
+    assert {"[", "[[", "set", "which", "printenv", "grep", "sort", "basename", "dirname"}.issubset(SHELL_ALLOWED)
     result = execute_call(
         {
             "tool_name": "shell_script",
-            "args": {"script": "set -e; which sh >/dev/null && printenv PATH >/dev/null && echo ok"},
+            "args": {
+                "script": "set -e; if [ -d . ]; then which sh >/dev/null && printenv PATH >/dev/null && echo ok; fi"
+            },
         }
     )
     assert result["ok"] is True

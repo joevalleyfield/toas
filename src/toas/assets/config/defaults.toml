@@ -61,6 +61,8 @@ user_sections = "auto"
 assistant_sections = "auto"
 show_silent = false
 allowed_commands = [
+    "[",
+    "[[",
     "awk",
     "basename",
     "cat",

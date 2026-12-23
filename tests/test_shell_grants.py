@@ -71,7 +71,10 @@ def test_shell_script_segment_commands_skips_control_words_and_assignment_prefix
     assert shell_script_segment_commands("FOO=bar python -V") == ["python"]
 
 
-def test_normalize_shell_grants_rejects_invalid_entry():
+def test_normalize_shell_grants_allows_shell_test_tokens_and_rejects_invalid_entry():
+    assert normalize_shell_grants(("[", "[[", "test")) == ("[", "[[", "test")
+    assert shell_command_allowed("[", ("[",))
+    assert shell_command_allowed("[[", ("[[",))
     with pytest.raises(ValueError, match="invalid exact grant"):
         normalize_shell_grants(("bad grant",))
 
