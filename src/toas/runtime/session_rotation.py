@@ -36,7 +36,7 @@ from .policy import SHELL_DECLARATION_PREFIX, PolicyResolver, transcript_shell_p
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .scratch_retention import prune_continuation_spills
 from .session_file_edges import read_text_preserve_newlines
-from .session_naming import handoff_section
+from .session_naming import handoff_shell_entries
 from .session_naming import suggested_continuation_name as suggested_continuation_name
 from .session_naming import suggested_rotation_name as suggested_rotation_name
 from .session_step_edges import extract_operator_command_tail
@@ -96,18 +96,6 @@ def rotation_blocker(events: list[dict]) -> str | None:
     return continuation_blocker(events)
 
 
-def _shell_entries(content: str, heading: str) -> list[str]:
-    entries: list[str] = []
-    for line in handoff_section(content, heading):
-        normalized = line[2:].strip() if line.startswith("- ") else line
-        if not normalized.startswith("$ "):
-            continue
-        command = normalized[2:].strip()
-        if command:
-            entries.append(command)
-    return entries
-
-
 def _file_wc_comment(workdir: Path, rel_path: str) -> str:
     is_user_toas = rel_path == _USER_TOAS_MD_TOKEN
     target = _user_toas_md_path() if is_user_toas else (workdir / rel_path)
@@ -140,7 +128,7 @@ def _restoration_file_command(path: str, *, config: OperatorConfig | None) -> st
 
 
 def restoration_commands(handoff: str, *, workdir: Path, config: OperatorConfig | None = None) -> list[str]:
-    file_commands = _shell_entries(handoff, "### Files to Restore")
+    file_commands = handoff_shell_entries(handoff, "### Files to Restore")
     user_toas_path = _user_toas_md_path()
     user_toas_tokens = {_USER_TOAS_MD_TOKEN, "$HOME/.toas/TOAS.md", user_toas_path.as_posix()}
     entries: list[tuple[str, str]] = []
@@ -181,7 +169,7 @@ def restoration_commands(handoff: str, *, workdir: Path, config: OperatorConfig 
         tail = shlex.split(value)[-1].replace("\\", "/")
         wc_comment = "" if tail.startswith("-") else _file_wc_comment(workdir, tail)
         commands.append(f"{value}{wc_comment}")
-    commands.extend(_shell_entries(handoff, "### Commands to Run"))
+    commands.extend(handoff_shell_entries(handoff, "### Commands to Run"))
     return commands
 
 

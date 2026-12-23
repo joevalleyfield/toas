@@ -22,6 +22,20 @@ def handoff_section(content: str, heading: str) -> list[str]:
     return out
 
 
+def handoff_shell_entries(content: str, heading: str) -> list[str]:
+    entries: list[str] = []
+    for line in handoff_section(content, heading):
+        normalized = line[2:].strip() if line.startswith(("- ", "* ")) else line
+        if normalized.startswith("`") and normalized.endswith("`") and "`" not in normalized[1:-1]:
+            normalized = normalized[1:-1].strip()
+        if not normalized.startswith("$ "):
+            continue
+        command = normalized[2:].strip()
+        if command:
+            entries.append(command)
+    return entries
+
+
 def _objective_slug(handoff: str) -> str:
     objective = " ".join(handoff_section(handoff, "## Current Objective"))
     objective = re.sub(r"[`*_#]", "", objective).strip().lower()

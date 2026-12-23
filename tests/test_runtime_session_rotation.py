@@ -342,6 +342,61 @@ def test_restoration_commands_preserve_user_shape_agents_first_and_order(tmp_pat
     ]
 
 
+def test_restoration_commands_and_continuation_unwrap_single_backtick_fences(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("rules", encoding="utf-8")
+    handoff = _handoff(
+        files="\n".join(
+            [
+                "- `$ cat AGENTS.md`",
+                "- `$ sed -n '1,20p' src/toas/step.py`",
+                "* `$ cat 'docs/my notes.md'`",
+                "`$ rg -n 'def main' src/toas/cli.py`",
+                "- `$ cat a.py` or `$ cat b.py`",
+                "- `cat skipped.txt`",
+                "- `$ `",
+            ]
+        ),
+        commands="\n".join(
+            [
+                "- `$ jj status`",
+                "* `$ uv run pytest -q`",
+                "`$ echo ok`",
+                "- `$ echo one` and `$ echo two`",
+            ]
+        ),
+    )
+
+    assert restoration_commands(handoff, workdir=tmp_path) == [
+        "cat AGENTS.md  # 1 lines, 1 words, 5 bytes",
+        "sed -n '1,20p' src/toas/step.py",
+        "cat 'docs/my notes.md'",
+        "rg -n 'def main' src/toas/cli.py",
+        "jj status",
+        "uv run pytest -q",
+        "echo ok",
+    ]
+
+    session_path, _ = _compacted_repo(tmp_path, handoff=handoff)
+    result = continue_session(workdir=tmp_path, predecessor_path=str(session_path), accepted_name="backticks")
+    assert result["status"] == "continued"
+    assert result["restoration_commands"] == 7
+    nodes = parse_transcript((tmp_path / result["successor_path"]).read_text(encoding="utf-8"))
+    assert nodes[-1] == {
+        "role": "user",
+        "content": "\n".join(
+            [
+                "$ cat AGENTS.md  # 1 lines, 1 words, 5 bytes",
+                "$ sed -n '1,20p' src/toas/step.py",
+                "$ cat 'docs/my notes.md'",
+                "$ rg -n 'def main' src/toas/cli.py",
+                "$ jj status",
+                "$ uv run pytest -q",
+                "$ echo ok",
+            ]
+        ),
+    }
+
+
 def test_restoration_commands_normalize_windows_paths_to_forward_slashes(tmp_path):
     handoff = _handoff(files=r"$ cat src\toas\graph.py", commands="$ jj status")
 
