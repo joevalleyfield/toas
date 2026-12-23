@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -898,9 +896,11 @@ def test_native_call_view_python_extracts_tool_body_blocks_and_round_trips(nativ
     assert [m["tool_call_id"] for m in projected[2:]] == ["c1", "c2", "c3", "c4", "c5"]
 
 
-def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp_path, monkeypatch):
+def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_edit(tmp_path, monkeypatch, capsys):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
+
+    from toas import cli
 
     captured_requests: list[dict] = []
     search_py = 'def render():\n    return "```text\\nold\\n```"\n'
@@ -971,8 +971,8 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
             encoding="utf-8",
         )
         session = state / "session.md"
-        env = {
-            **os.environ,
+        monkeypatch.chdir(tmp_path)
+        for key, value in {
             "HOME": str(tmp_path),
             "USERPROFILE": str(tmp_path),
             "XDG_CONFIG_HOME": str(tmp_path / ".config"),
@@ -980,15 +980,18 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
             "TOAS_LLM_API_KEY": "k",
             "NO_PROXY": "127.0.0.1,localhost",
             "no_proxy": "127.0.0.1,localhost",
-        }
+        }.items():
+            monkeypatch.setenv(key, value)
 
-        def cli(*args: str) -> str:
-            proc = subprocess.run([sys.executable, "-m", "toas", *args], cwd=tmp_path, env=env, capture_output=True, text=True, check=True)
-            return proc.stdout
+        def cli_run(*args: str) -> str:
+            capsys.readouterr()
+            monkeypatch.setattr(sys, "argv", ["toas", *args])
+            cli.main()
+            return capsys.readouterr().out
 
         t0 = "## TOAS:USER\n\nApply both edits.\n"
         session.write_text(t0, encoding="utf-8")
-        staged = cli("step")
+        staged = cli_run("step")
         assert "````diff inert preview=replace_block\n" in staged
         assert "````python inert block_id=b1\n" in staged
         assert "````python inert block_id=b2 trailing_newline=false\n" in staged
@@ -999,7 +1002,7 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
         # Untouched adoption preserves GetPut and native_tool_results correlation.
         t1 = t0 + "\n" + staged
         session.write_text(t1, encoding="utf-8")
-        exec_out = cli("step")
+        exec_out = cli_run("step")
         assert "[OK] replace_block:" in exec_out
         assert "[OK] apply_patch:" in exec_out
         assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nnew\\n```"\n'
@@ -1007,8 +1010,8 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
 
         t2 = t1 + "\n" + exec_out
         session.write_text(t2, encoding="utf-8")
-        assert "Done." in cli("step")
-        envelope = cli("llm-input", "--envelope")
+        assert "Done." in cli_run("step")
+        envelope = cli_run("llm-input", "--envelope")
         assert "```json native-calls" in envelope
         assert "## TOAS:TOOL (call_id=call_rb)" in envelope
         assert "## TOAS:TOOL (call_id=call_ap)" in envelope
@@ -1022,14 +1025,15 @@ def test_native_call_view_python_edit_review_cli_loopback_roundtrip_and_branch_e
         head, tail = t1.split(marker, 1)
         edited_t1 = head + marker + tail.replace('return "```text\\nnew\\n```"', 'return "```text\\nedited\\n```"', 1)
         session.write_text(edited_t1, encoding="utf-8")
-        edited_out = cli("step")
+        edited_out = cli_run("step")
         assert (tmp_path / "app.py").read_text(encoding="utf-8") == 'def render():\n    return "```text\\nedited\\n```"\n'
         session.write_text(edited_t1 + "\n" + edited_out, encoding="utf-8")
-        assert "Done." in cli("step")
+        assert "Done." in cli_run("step")
         assert [m["role"] for m in captured_requests[2]["messages"]] == ["user", "assistant", "user"]
         assert "tool_calls" not in captured_requests[2]["messages"][1]
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def test_merge_nested_dicts_recurses():
