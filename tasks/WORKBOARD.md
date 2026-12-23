@@ -7,27 +7,27 @@
 
 ### Current focus — 2026-12-22
 
-- **Route-specific native lanes (landed in `7ac6573b`).** The
-  [native-lane dogfood task](open/261222-openai-responses-api-and-native-lane-dogfood.md)
-  now supports sparse endpoint and target profiles for advertisement, ingress,
-  and editable call view. A fresh CLI selected a native route, staged and ran
-  Python `echo`, carried the correlated result and opaque Responses reasoning,
-  switched to a text-callable target, and switched back. Both streaming and
-  non-streaming paths passed with intact journal prefixes. Newly rendered
-  prompts follow the selected route; previously authored prompts remain editable.
-- **Next focus (decided cycle):** Resolve the remaining reported
-  `thinking` rejection on OpenAI-compatible Chat Completions routes. Establish
-  provider-specific translation or omission from actual request evidence and
-  preserve supported thinking controls on other routes. The retained
-  `/model select` acknowledgment in the
+- **OpenAI `/v1/responses` & native-lane dogfood closed (`7c2a849a`).** The
+  [native-lane dogfood task](closed/261222-openai-responses-api-and-native-lane-dogfood.md)
+  is closed: `OpenAIDriver` (`provider = "openai"`) now omits
+  `thinking.budget_tokens` on `/v1/chat/completions` while preserving
+  `NO_THINKING` (`thinking_mode = "disabled"`), explicit
+  `[llm.effort_mappings]` paths (`thinking.effort`), `openai-responses`
+  omission, and `gemini-rest` `thinkingBudget` translation. Unit and
+  fresh-process CLI loopback tests across all three providers passed.
+- **Next focus (decided cycle):** Address the retained `/model select`
+  acknowledgment in the
   [source-reference parent](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch)
-  remains queued. Cross-route plaintext reasoning remains a separate need.
+  or improve multiline/diff readability for `replace_block` and `apply_patch`
+  in the [staged-call views task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md).
+  Cross-route plaintext reasoning transfer remains open in
+  [model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md).
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
   records full verification and 7.24% debt reduction. Main is below the release
-  tripwire (five `feat`/`fix` commits and three closed tasks since the tag).
+  tripwire (six `feat`/`fix` commits and four closed tasks since the tag).
   Debt is `342.38` against the next target `<= 333.14`.
 - **Separate Vim development line.** The default workspace contains the cwd fix
-  and outline/recovery commits through `df6168d9`, on a sibling history to main.
+  and outline/recovery commits through `9a549932`, on a sibling history to main.
   Their integration remains independent of native-lane work.
 
 ### Queue reading
