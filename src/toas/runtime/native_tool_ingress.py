@@ -8,7 +8,7 @@ from ..tools_cluster.rendering import infer_fence_language, render_fenced_output
 from ..transcript import parse_transcript, render_transcript
 from .fence_activation import FENCE_TOOL_SPECS
 from .intent_arbitration_edges import select_user_intent_candidates
-from .markdown_fence import sized_backtick_fence
+from .markdown_fence import scan_markdown_fences, sized_backtick_fence
 from .tool_plan_normalization import normalize_tool_plan
 from .toolset_fence_lanes import render_python_toolset_calls
 
@@ -100,21 +100,76 @@ def render_mixed_calls(plan: list[dict]) -> str:
     )
 
 
+def _prose_is_safe_unfenced(
+    body: str,
+    *,
+    outcome: str,
+    staged: str,
+    expected_plan: list[dict] | None,
+) -> bool:
+    candidate = f"{outcome}\n\n{body}\n\n{staged}"
+    staged_offset = len(outcome) + 2 + len(body) + 2
+    candidate_fences = scan_markdown_fences(candidate)
+    staged_fences = scan_markdown_fences(staged)
+    suffix_spans = [
+        (fence.opening_offset - staged_offset, fence.closing_offset - staged_offset)
+        for fence in candidate_fences
+        if fence.opening_offset >= staged_offset
+    ]
+    if suffix_spans != [(fence.opening_offset, fence.closing_offset) for fence in staged_fences]:
+        return False
+    [turn] = parse_transcript(render_transcript([{"role": "assistant", "content": candidate}]))
+    candidates = select_user_intent_candidates(
+        content=turn["content"],
+        plan=None,
+        operator_command=None,
+        shell_command=None,
+        shell_argv=None,
+        yaml_position="tail",
+        include_shell_candidates=False,
+    )
+    if expected_plan is None:
+        return not candidates
+    return (
+        all(cand["kind"] == "plan" for cand in candidates)
+        and json.dumps([call for cand in candidates for call in cand["value"]], sort_keys=True)
+        == json.dumps(expected_plan, sort_keys=True)
+    )
+
+
+def _wrap_inert_prose(body: str) -> str:
+    fence = sized_backtick_fence(body)
+    return f"{fence}inert\n{body}\n{fence}"
+
+
 def project_native_tool_calls(content: str, calls: list[dict], *, view: str = "json") -> str:
-    blocks = []
-    if content:
-        blocks.append(render_fenced_output(content=content, kind="native-text", source="model", language="text", allow_spill=False))
     try:
         plan = normalize_native_tool_calls(calls)
     except (KeyError, TypeError, ValueError) as exc:
         outcome = f"[ERROR] native tool calls: {exc}; no requests staged."
-        blocks.append(render_fenced_output(content=json.dumps(calls, ensure_ascii=False, indent=2), kind="native-calls", source="model", language="json", allow_spill=False))
+        staged = render_fenced_output(
+            content=json.dumps(calls, ensure_ascii=False, indent=2),
+            kind="native-calls",
+            source="model",
+            language="json",
+            allow_spill=False,
+        )
+        expected_plan = None
     else:
         outcome = f"[READY] native tool calls: {len(plan)} request(s) staged for the next step."
         if view == "python":
-            blocks.append(render_python_toolset_calls(plan, extract_blocks=True))
+            staged = render_python_toolset_calls(plan, extract_blocks=True)
         elif view == "mixed":
-            blocks.append(render_mixed_calls(plan))
+            staged = render_mixed_calls(plan)
         else:
-            blocks.append(render_json_calls(plan))
-    return "\n\n".join([outcome, *blocks])
+            staged = render_json_calls(plan)
+        expected_plan = plan
+    body = content.rstrip("\r\n")
+    if not body:
+        return f"{outcome}\n\n{staged}"
+    prose = (
+        body
+        if _prose_is_safe_unfenced(body, outcome=outcome, staged=staged, expected_plan=expected_plan)
+        else _wrap_inert_prose(body)
+    )
+    return f"{outcome}\n\n{prose}\n\n{staged}"

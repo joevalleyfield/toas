@@ -24,7 +24,8 @@ call s:check(get(g:, 'toas_last_flip_view', '') ==# 'python', 'expected python a
 let s:py_text = join(getline(1, '$'), "\n")
 call s:check(s:py_text =~# 'python exec toolset=toas', 'expected python exec toolset=toas fence')
 call s:check(s:py_text =~# 'diff inert preview=replace_block', 'expected inert diff preview in python view')
-call s:check(s:py_text =~# 'kind=native-text', 'expected native-text block preserved')
+call s:check(s:py_text =~# 'Updating app\.py\.', 'expected native prose preserved')
+call s:check(s:py_text !~# 'kind=native-text', 'expected plain native prose to stay unfenced')
 
 " 2. Explicit :ToasFlipView diff emits editable diff block + lossiness warning
 ToasFlipView diff

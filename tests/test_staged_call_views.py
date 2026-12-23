@@ -145,7 +145,8 @@ def test_resolve_original_staged_view_matches_lineage_and_short_id_fallback():
     assert flipped.view == "diff"
     assert flipped.previous_view == "json"
     assert "[READY] native tool calls: 1 request(s) staged" in flipped.content
-    assert "kind=native-text" in flipped.content
+    assert "\n\nI will update app.py.\n\n" in flipped.content
+    assert "kind=native-text" not in flipped.content
 
     events = [
         {"id": "m_u1", "parent": None, "role": "user", "content": "edit app.py"},
@@ -514,3 +515,74 @@ def test_cli_loopback_diff_edit_and_original_getput_correlation(tmp_path: Path, 
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_project_native_tool_calls_unfences_safe_prose_and_quarantines_risky_prose():
+    valid_call = [
+        {
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": "echo", "arguments": json.dumps({"text": "native"})},
+        }
+    ]
+    invalid_call = [
+        {
+            "id": "call_bad",
+            "type": "function",
+            "function": {"name": "echo", "arguments": "not-json"},
+        }
+    ]
+
+    # Plain prose and ordinary non-active code fences render unfenced.
+    plain = project_native_tool_calls("Checking the file.\n", valid_call)
+    assert plain.startswith(
+        "[READY] native tool calls: 1 request(s) staged for the next step.\n\n"
+        "Checking the file.\n\n```json exec\n"
+    )
+    assert "toas-output" not in plain and "```inert" not in plain
+
+    with_code = project_native_tool_calls("Current snippet:\n\n```python\nx = 1\n```", valid_call)
+    assert "\n\nCurrent snippet:\n\n```python\nx = 1\n```\n\n```json exec\n" in with_code
+    assert "```inert" not in with_code
+    flipped_code = flip_staged_turn_content(with_code, target_view="python")
+    assert "Current snippet:\n\n```python\nx = 1\n```" in flipped_code.content
+
+    # Competing textual calls, unsupported exec fences, and unclosed fences fall back to sized ```inert.
+    competing_yaml = project_native_tool_calls("```yaml\ntool_name: echo\nargs:\n  text: rogue\n```", valid_call)
+    assert "\n\n````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````\n\n```json exec\n" in competing_yaml
+    assert "kind=native-text" not in competing_yaml
+    flipped_inert = flip_staged_turn_content(competing_yaml, target_view="python")
+    assert "````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````" in flipped_inert.content
+
+    competing_xml = project_native_tool_calls(
+        "<tool_call><function=echo><parameter=text>rogue</parameter></function></tool_call>",
+        valid_call,
+    )
+    assert "\n\n```inert\n<tool_call>" in competing_xml
+
+    unsupported_exec = project_native_tool_calls("```ruby exec\nputs 1\n```", valid_call)
+    assert "\n\n````inert\n```ruby exec\nputs 1\n```\n````\n\n```json exec\n" in unsupported_exec
+
+    unclosed_ready = project_native_tool_calls("```python\nx = 1", valid_call)
+    assert "\n\n````inert\n```python\nx = 1\n````\n\n```json exec\n" in unclosed_ready
+
+    # Error path: plain prose stays unfenced; unclosed or competing prose is quarantined.
+    err_plain = project_native_tool_calls("Oops, trying again.", invalid_call)
+    assert err_plain.startswith("[ERROR] native tool calls:")
+    assert "\n\nOops, trying again.\n\n```json toas-output kind=native-calls" in err_plain
+
+    err_unclosed = project_native_tool_calls("```python\nbroken", invalid_call)
+    assert "\n\n````inert\n```python\nbroken\n````\n\n```json toas-output kind=native-calls" in err_unclosed
+
+    err_competing = project_native_tool_calls("```yaml\ntool_name: echo\nargs:\n  text: rogue\n```", invalid_call)
+    assert "\n\n````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````\n\n```json toas-output kind=native-calls" in err_competing
+
+    # Historical kind=native-text blocks remain preserved across view flips.
+    historical = (
+        "[READY] native tool calls: 1 request(s) staged for the next step.\n\n"
+        "```text toas-output kind=native-text source=model potency=inert\nLegacy prose.\n```\n\n"
+        '```json exec\n[{"tool_name": "echo", "args": {"text": "native"}}]\n```'
+    )
+    flipped_hist = flip_staged_turn_content(historical, target_view="python")
+    assert "kind=native-text" in flipped_hist.content
+    assert "Legacy prose." in flipped_hist.content

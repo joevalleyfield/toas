@@ -20,7 +20,7 @@ from ..tools_cluster.registry import SPILL_CONTROLS
 from ..transcript import parse_transcript_document
 from .fence_activation import classify_fence_activation
 from .intention_outline import _scan_turn_header_lines
-from .markdown_fence import scan_markdown_fences, sized_backtick_fence
+from .markdown_fence import MarkdownFence, scan_markdown_fences, sized_backtick_fence
 from .native_tool_ingress import render_json_calls, render_mixed_calls
 from .request_ops import resolve_events_path, resolve_session_path
 from .toolset_fence_lanes import is_toolset_fence, render_python_toolset_calls
@@ -201,23 +201,26 @@ def detect_staged_turn_view(content: str) -> str | None:
     return "yaml" if has_yaml else None
 
 
+def _is_staged_call_fence(fence: MarkdownFence) -> bool:
+    activation = classify_fence_activation(fence)
+    if activation.status == "active":
+        return True
+    if (
+        fence.info_tokens
+        and fence.info_tokens[0].lower() == "yaml"
+        and "inert" not in fence.info_tokens[1:]
+        and "staged" not in fence.info_tokens[1:]
+    ):
+        return True
+    return any(tok.startswith(("block_id=", "preview=")) for tok in fence.info_tokens[1:])
+
+
 def _extract_preserved_prefix(content: str) -> list[str]:
-    """Preserve non-callable ``[READY]`` header and ``native-text`` inert blocks across flips."""
+    """Preserve non-callable leading content (``[READY]`` header and prose) across flips."""
     fences = scan_markdown_fences(content)
-    first_fence_offset = fences[0].opening_offset if fences else len(content)
-    prefix: list[str] = []
-    lead_lines = [
-        line.strip()
-        for line in content[:first_fence_offset].splitlines()
-        if line.strip().startswith("[READY]")
-    ]
-    if lead_lines:
-        prefix.append(lead_lines[0])
-    for fence in fences:
-        tokens = set(fence.info_tokens[1:])
-        if "toas-output" in tokens and "kind=native-text" in tokens:
-            prefix.append(content[fence.opening_offset : fence.closing_line_end].rstrip("\r\n"))
-    return prefix
+    first_staged = next((fence.opening_offset for fence in fences if _is_staged_call_fence(fence)), len(content))
+    leading = content[:first_staged].strip()
+    return [leading] if leading else []
 
 
 def _extract_turn_plan(content: str) -> list[dict[str, Any]]:
