@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -171,8 +173,9 @@ def test_edit_preserves_spaces_and_hyphen_on_posix(tmp_path, monkeypatch):
     session.write_text("hi")
 
     calls: list[tuple[str, list[str]]] = []
-    monkeypatch.setattr(sf.os, "name", "posix")
-    monkeypatch.setattr(sf.os, "execvp", lambda prog, args: calls.append((prog, list(args))))
+    monkeypatch.setattr(
+        sf, "os", SimpleNamespace(name="posix", execvp=lambda prog, args: calls.append((prog, list(args))))
+    )
 
     sf.run_edit(None, workdir=workdir, editor="vim")
     assert len(calls) == 1
@@ -287,7 +290,7 @@ def test_invoking_toas_cmd_prefers_toas_executable_and_falls_back_to_python_m(tm
 
 
 def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugin(tmp_path):
-    vim = shutil.which("vim")
+    vim = shutil.which("vim.exe" if os.name == "nt" else "vim")
     if vim is None:
         pytest.skip("vim not available")
 
@@ -301,7 +304,7 @@ def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugi
         encoding="utf-8",
     )
     vimrc = tmp_path / "vimrc"
-    vimrc.write_text(f"set runtimepath^={wrong_rtp.as_posix()}\n", encoding="utf-8")
+    vimrc.write_text(f"execute 'set runtimepath^=' . fnameescape({sf._vim_quote(wrong_rtp.as_posix())})\n", encoding="utf-8")
 
     session = tmp_path / ".toas" / "session.md"
     session.parent.mkdir(parents=True)
@@ -309,7 +312,7 @@ def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugi
     out_file = tmp_path / "probe.txt"
 
     calls, exec_fn = _captured_exec()
-    sf.run_edit(None, workdir=tmp_path, editor=f"{vim} -Nu {vimrc} -n -es", exec_fn=exec_fn)
+    sf.run_edit(None, workdir=tmp_path, editor=shlex.join([vim, "-Nu", str(vimrc), "-n", "-es"]), exec_fn=exec_fn)
     _, argv = calls[0]
 
     expected_plugin = (Path(__file__).resolve().parents[1] / "vim" / "plugin" / "toas.vim").resolve()
