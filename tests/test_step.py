@@ -2467,7 +2467,7 @@ def test_operator_extract_rejects_legacy_flags_after_pivot():
 
     _, out = step(transcript, [])
 
-    assert out == [_slash_result("[ERROR] /extract: usage: /extract [--verbose] [--shape <auto|yaml|shell>] [index] | --salvage-indent [#sN] | --coalesce [#cN]")]
+    assert out == [_slash_result("[ERROR] /extract: usage: /extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index] | --salvage-indent [#sN] | --coalesce [#cN]")]
 
 
 def test_operator_extract_lists_and_adopts_yaml_literal_salvage_source():
@@ -4081,7 +4081,7 @@ def test_render_help_commands_inert_wraps_slash_examples_in_inert_region():
     assert "```text (inert response)" in out
     assert "preview only" in out
     assert "/help" in out
-    assert "/extract [--verbose] [--shape <auto|yaml|shell>] [index]" in out
+    assert "/extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index]" in out
 
 
 def test_slash_help_commands_returns_inert_command_examples():

@@ -17,61 +17,45 @@ from .operator_command_registry import (
 from .tool_plan_normalization import normalize_tool_plan
 
 
-def render_extract_candidates(
-    candidates: list[dict],
-    skipped: list[str],
-    *,
-    verbose: bool,
-) -> str:
+def render_extract_candidates(candidates: list[dict], skipped: list[str], *, verbose: bool) -> str:
     """Render candidates extracted from the latest assistant message."""
-    header = "extract candidates from latest assistant message:"
     lines = [
-        header,
+        "extract candidates from latest assistant message:",
         *[
-            f"{i}. {candidate['kind']} [#{candidate['intent_id']}]\n"
-            f"{candidate.get('preview_verbose', candidate['preview']) if verbose else candidate['preview']}"
-            for i, candidate in enumerate(candidates, start=1)
+            f"{i}. {c['kind']} [#{c['intent_id']}]\n{c.get('preview_verbose', c['preview']) if verbose else c['preview']}"
+            for i, c in enumerate(candidates, start=1)
         ],
     ]
     if skipped:
-        lines.append("skipped callable-looking blocks:")
-        lines.extend(skipped)
-    return f"{lines[0]}\n" + "\n".join(lines[1:])
+        lines.extend(["skipped callable-looking blocks:", *skipped])
+    return "\n".join(lines)
 
 
 def render_extract_salvageable_sources(sources: list[dict]) -> str:
     """Render salvageable YAML literal blocks overview."""
-    header = "salvageable YAML source fences from latest assistant message:"
     lines = [
-        header,
-        *[
-            f"#s{source['index']} unindented {', '.join(source['keys'])} "
-            f"literal{'s' if len(source['keys']) > 1 else ''}"
-            for source in sources
-        ],
+        "salvageable YAML source fences from latest assistant message:",
+        *[f"#s{s['index']} unindented {', '.join(s['keys'])} literal{'s' if len(s['keys']) > 1 else ''}" for s in sources],
     ]
     return "\n".join(lines)
 
 
 def render_extract_coalescible_sources(sources: list[dict]) -> str:
     """Render coalescible YAML plan runs overview."""
-    header = "coalescible YAML plan runs from latest assistant message:"
     lines = [
-        header,
-        *[f"#c{source['index']} {source['count']} adjacent single-operation plans" for source in sources],
+        "coalescible YAML plan runs from latest assistant message:",
+        *[f"#c{s['index']} {s['count']} adjacent single-operation plans" for s in sources],
     ]
     return "\n".join(lines)
 
 
 def render_replay_candidates_list(items: list[tuple[int, str, str, str]]) -> str:
     """Render multiple replay candidates with header and usage footer."""
-    header = "replay candidates:"
-    footer = "execute with: /replay --index <n|rN>"
-    lines = [header]
-    for n, preview, intent_id, status in items:
-        lines.append(f"{n}. {preview} [#{intent_id}] [{status}]")
-    lines.append(footer)
-    return "\n".join(lines)
+    return "\n".join([
+        "replay candidates:",
+        *[f"{n}. {preview} [#{intent_id}] [{status}]" for n, preview, intent_id, status in items],
+        "execute with: /replay --index <n|rN>",
+    ])
 
 
 from .replay_queue_edges import (
@@ -98,11 +82,13 @@ from .replay_queue_edges import (
 from .replay_queue_edges import (
     queue_summary as _queue_summary,
 )
+from .staged_call_views import STAGED_CALL_VIEWS, resolve_original_staged_view
 
 if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
 
-_EXTRACT_USAGE = "usage: /extract [--verbose] [--shape <auto|yaml|shell>] [index] | --salvage-indent [#sN] | --coalesce [#cN]"
+_EXTRACT_USAGE = "usage: /extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index] | --salvage-indent [#sN] | --coalesce [#cN]"
+_EXTRACT_SHAPES = frozenset({"auto", "shell", *STAGED_CALL_VIEWS})
 _EXTRACT_SALVAGE_USAGE = "usage: /extract --salvage-indent [#sN]"
 _EXTRACT_COALESCE_USAGE = "usage: /extract --coalesce [#cN]"
 _REPLAY_USAGE = "usage: /replay [--dry-run] [--index <n>] [--force]"
@@ -295,7 +281,7 @@ def _parse_extract_selection(args: list[str]) -> tuple[int | None, bool, str | N
             if i + 1 >= len(args):
                 raise ValueError(_EXTRACT_USAGE)
             shape = args[i + 1].strip().lower()
-            if shape not in {"auto", "yaml", "shell"}:
+            if shape not in _EXTRACT_SHAPES:
                 raise ValueError(_EXTRACT_USAGE)
             projection_shape = shape
             i += 2
@@ -407,13 +393,20 @@ def handle_extract_command(
     if args and args[0] == "--coalesce":
         return _handle_extract_coalesce(args[1:], step_mod=step_mod, context=context)
     extract_selection, verbose, projection_shape_override = _parse_extract_selection(args)
-    target_message, _target_message_index = _latest_assistant_target(context.working)
+    target_message, target_message_index = _latest_assistant_target(context.working)
     projection_shape = projection_shape_override or getattr(context.config.extraction, "projection_shape", "auto")
 
-    candidates, skipped = step_mod._extract_frontier_assistant_candidates(
-        target_message["content"],
-        projection_shape=projection_shape,
-    )
+    if projection_shape == "original":
+        original = resolve_original_staged_view(context.working, context.events, target_index=target_message_index - 1)
+        if original is None:
+            raise ValueError("no durable pre-conversion assistant turn found in history for --shape original")
+        candidates = [{"kind": "original_staged", "preview": original, "adopt": original}]
+        skipped: list[str] = []
+    else:
+        candidates, skipped = step_mod._extract_frontier_assistant_candidates(
+            target_message["content"],
+            projection_shape=projection_shape,
+        )
     if not candidates:
         if skipped:
             detail = "\n".join(skipped)

@@ -1,0 +1,53 @@
+set nocompatible hidden
+let s:repo = $TOAS_TEST_REPO
+let s:python = $TOAS_TEST_PYTHON
+let g:toas_cmd = [s:python, '-m', 'toas']
+let g:toas_workdir = getcwd()
+execute 'set runtimepath^=' . fnameescape(s:repo . '/vim')
+syntax on
+runtime plugin/toas.vim
+
+let s:errors = []
+function! s:check(cond, msg) abort
+  if !a:cond
+    call add(s:errors, a:msg)
+  endif
+endfunction
+
+edit .toas/session.md
+let s:original_lines = copy(getline(1, '$'))
+
+" 1. No-arg cycle from json (original) -> python
+ToasFlipView
+call s:check(get(g:, 'toas_last_error', '') ==# '', 'unexpected error on cycle 1: ' . get(g:, 'toas_last_error', ''))
+call s:check(get(g:, 'toas_last_flip_view', '') ==# 'python', 'expected python after cycle 1, got ' . get(g:, 'toas_last_flip_view', ''))
+let s:py_text = join(getline(1, '$'), "\n")
+call s:check(s:py_text =~# 'python exec toolset=toas', 'expected python exec toolset=toas fence')
+call s:check(s:py_text =~# 'diff inert preview=replace_block', 'expected inert diff preview in python view')
+call s:check(s:py_text =~# 'kind=native-text', 'expected native-text block preserved')
+
+" 2. Explicit :ToasFlipView diff emits editable diff block + lossiness warning
+ToasFlipView diff
+call s:check(get(g:, 'toas_last_flip_view', '') ==# 'diff', 'expected diff view, got ' . get(g:, 'toas_last_flip_view', ''))
+call s:check(!empty(get(g:, 'toas_last_flip_warnings', [])), 'expected lossiness warning for match_mode=strict')
+let s:diff_text = join(getline(1, '$'), "\n")
+call s:check(s:diff_text =~# 'diff inert block_id=b1', 'expected editable diff inert block_id=b1')
+call s:check(s:diff_text =~# 'toas\.apply_patch', 'expected apply_patch call in diff view')
+
+" 3. Vim undo restores the previous (python) buffer state in one undo step
+undo
+let s:after_undo = join(getline(1, '$'), "\n")
+call s:check(s:after_undo ==# s:py_text, 'expected Vim undo to restore python view')
+
+" 4. Explicit :ToasFlipView original restores exact durable pre-conversion turn
+ToasFlipView diff
+ToasFlipView original
+call s:check(get(g:, 'toas_last_flip_view', '') ==# 'original', 'expected original view, got ' . get(g:, 'toas_last_flip_view', ''))
+call s:check(getline(1, '$') ==# s:original_lines, 'expected exact original buffer lines after :ToasFlipView original')
+
+call writefile(s:errors, 'flip-view-errors.txt')
+if empty(s:errors)
+  qall!
+else
+  cquit!
+endif

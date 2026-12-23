@@ -269,7 +269,7 @@
     "src/toas/runtime/operator_command_models.py:_handle_models_refresh:R0914": 19,
     "src/toas/runtime/operator_command_models.py:handle_models_command:R0914": 18,
     "src/toas/runtime/operator_command_prompts.py:handle_prompt_command:R1260": 14,
-    "src/toas/runtime/operator_command_replay.py:<module>:C0302": 907,
+    "src/toas/runtime/operator_command_replay.py:<module>:C0302": 900,
     "src/toas/runtime/operator_command_replay.py:_handle_extract_yaml_source:R0913": 10,
     "src/toas/runtime/operator_command_replay.py:_handle_extract_yaml_source:R0914": 16,
     "src/toas/runtime/operator_command_replay.py:_parse_heal_args:R1260": 13,

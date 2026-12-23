@@ -28,11 +28,11 @@ Key surface decisions:
 
 ## In Scope
 
-- [ ] Shared runtime view-flipping seam supporting `json`, `python`, `mixed`, `yaml`, editable `diff` (`replace_block` ↔ unified diff / `apply_patch`), and `original` restoration from durable `events.jsonl` / `llm_call`.
-- [ ] Explicit lossiness reporting (warnings naming dropped or approximated fields such as `match_mode`, `expected_count`, `ensure_trailing_newline`, or hunk context) instead of refusing lossy flips.
-- [ ] Extend `/extract --shape` with the new view targets and `original`, keeping `/extract`'s append semantics and refining default heuristics if needed.
-- [ ] Add Vim `:ToasFlipView [view]` (in-place replacement; no args cycles views) backed by the same runtime seam.
-- [ ] End-to-end CLI and Vim verification (including round-tripping through a lossy flip and restoring `original` cleanly) plus `docs/capabilities.md` / `docs/terminology.md` updates.
+- [x] Shared runtime view-flipping seam supporting `json`, `python`, `mixed`, `yaml`, editable `diff` (`replace_block` ↔ unified diff / `apply_patch`), and `original` restoration from durable `events.jsonl` / `llm_call`.
+- [x] Explicit lossiness reporting (warnings naming dropped or approximated fields such as `match_mode`, `expected_count`, `ensure_trailing_newline`, or hunk context) instead of refusing lossy flips.
+- [x] Extend `/extract --shape` with the new view targets and `original`, keeping `/extract`'s append semantics and refining default heuristics if needed.
+- [x] Add Vim `:ToasFlipView [view]` (in-place replacement; no args cycles views) backed by the same runtime seam.
+- [x] End-to-end CLI and Vim verification (including round-tripping through a lossy flip and restoring `original` cleanly) plus `docs/capabilities.md` / `docs/terminology.md` updates.
 
 ## Out of Scope
 
@@ -45,3 +45,7 @@ Key surface decisions:
 2. Restoring `original` reconstructs the exact pre-conversion staged turn from durable `events.jsonl` / `llm_call`, preserving untouched `GetPut` native correlation when adopted unedited.
 3. `:ToasFlipView [view]` replaces the staged turn in-place in Vim and cycles views when called with no arguments.
 4. Full `./scripts/check.sh` passes (100% coverage, acceptance tests, Ruff, mypy, workboard invariants, and design metrics).
+
+## Release Note
+
+Added reversible view flipping for staged tool calls via a shared runtime seam (`src/toas/runtime/staged_call_views.py`), `/extract --shape <json|python|mixed|yaml|diff|original>`, `toas flip-view [view]`, and Vim `:ToasFlipView [view]`. Operators can flip freely between `json`, `python`, `mixed`, `yaml`, and editable unified `diff` (`replace_block` → `apply_patch` with explicit `[WARN]` lossiness reporting) while always able to restore the exact pre-conversion staged assistant turn from durable `events.jsonl` (`original`) to preserve untouched `GetPut` native correlation.

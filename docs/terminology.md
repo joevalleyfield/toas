@@ -88,7 +88,11 @@ as `python exec toolset=toas` with sized `<lang> inert block_id=` fences—carry
 `trailing_newline=false` when a multiline body omits a trailing newline—and an
 auxiliary read-only `diff inert preview=replace_block` review fence). That
 preview remains inert during `toas step` and never silently masks authoritative
-`block_id=` operands. In the opt-in `mixed` view, `write` and `replace` fences hold raw file operands.
+`block_id=` operands. Operators can flip freely between staged-call views
+(`json`, `python`, `mixed`, `yaml`, editable `diff`/`apply_patch` with explicit
+lossiness warnings, or durable `original` restoration from `events.jsonl`) via
+`/extract --shape <view>`, `toas flip-view [view]`, or Vim `:ToasFlipView [view]`.
+In the opt-in `mixed` view, `write` and `replace` fences hold raw file operands.
 Other tools and calls whose typed arguments cannot round-trip through those
 verbs retain active JSON fences. Each fence's delimiter exceeds every backtick
 run in its encoded body. A plain `json` fence is inert. Older native projections

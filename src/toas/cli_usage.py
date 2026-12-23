@@ -217,6 +217,11 @@ OUTLINE_USAGE = (
     "render a folded intention-tail outline with phonetic turn-handle spans and line numbers\n"
     "falls back to flat turn summaries when a transcript has no intention tails"
 )
+FLIP_VIEW_USAGE = (
+    "usage: toas flip-view [json|python|mixed|yaml|diff|original|next] "
+    "[--session <path> | --stdin] [--events <path>] [--line <N>] [--json]\n"
+    "flip a staged tool-call assistant turn between views or restore its durable original view"
+)
 
 _SUBCOMMAND_HELP: dict[str, str] = {
     "step": STEP_HELP,
@@ -251,6 +256,7 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "edit": EDIT_USAGE,
     "offline": OFFLINE_USAGE,
     "outline": OUTLINE_USAGE,
+    "flip-view": FLIP_VIEW_USAGE,
 }
 
 

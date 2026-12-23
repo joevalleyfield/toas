@@ -5247,6 +5247,7 @@ endfunction
 command! ToasSyntax call <SID>toas_apply_syntax()
 command! ToasChannelFolds call <SID>toas_channel_folds()
 command! -nargs=? ToasOutline call ToasOutline(<f-args>)
+command! -nargs=? ToasFlipView call ToasFlipView(<f-args>)
 command! -nargs=? ToasRecover call ToasRecover(<f-args>)
 
 command! -count=0 -nargs=? ToasStepHere call ToasStepHere(<q-args> !=# '' ? str2nr(<q-args>) : <count>)
@@ -5768,4 +5769,47 @@ function! ToasOutline(...) abort
   nnoremap <buffer> <silent> q :close<CR>
   autocmd WinEnter <buffer> silent! call matchdelete(get(w:, 'toas_outline_hl_id', -1)) | unlet! w:toas_outline_hl_id
   call s:toas_outline_refresh(bufnr('%'))
+endfunction
+
+function! ToasFlipView(...) abort
+  let l:bufnr = bufnr('%')
+  let l:args = ['flip-view', '--stdin', '--json', '--line', string(line('.'))]
+  if a:0 > 0 && trim(a:1) !=# ''
+    call insert(l:args, trim(a:1), 1)
+  endif
+  let l:text = join(getbufline(l:bufnr, 1, '$'), "\n") . "\n"
+  let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:text)
+  if l:res.exit_code != 0
+    let g:toas_last_error = trim(l:res.stdout)
+    echoerr 'ToasFlipView failed: ' . g:toas_last_error
+    return
+  endif
+  try
+    let l:payload = json_decode(l:res.stdout)
+  catch
+    let g:toas_last_error = 'invalid flip-view JSON: ' . v:exception
+    echoerr 'ToasFlipView failed: ' . g:toas_last_error
+    return
+  endtry
+  let l:start = get(l:payload, 'body_start_line', 0)
+  let l:end = get(l:payload, 'body_end_line', 0)
+  let l:content = get(l:payload, 'content', '')
+  if l:start < 1 || l:end < l:start
+    let g:toas_last_error = 'invalid target line range from flip-view'
+    echoerr 'ToasFlipView failed: ' . g:toas_last_error
+    return
+  endif
+  let l:lines = split(substitute(l:content, '\r', '', 'g'), "\n", 1)
+  let &undolevels = &undolevels
+  call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:lines, 0)
+  call s:toas_apply_syntax()
+  let l:view = get(l:payload, 'view', '')
+  let l:warnings = get(l:payload, 'warnings', [])
+  let g:toas_last_flip_view = l:view
+  let g:toas_last_flip_warnings = l:warnings
+  let l:msg = 'ToasFlipView: ' . l:view
+  if !empty(l:warnings)
+    let l:msg .= ' [WARN: ' . join(l:warnings, '; ') . ']'
+  endif
+  echomsg l:msg
 endfunction

@@ -368,6 +368,15 @@ def _handle_outline(argv: list[str], _deps: DispatchDeps) -> None:
         raise SystemExit(str(exc)) from None
 
 
+def _handle_flip_view(argv: list[str], _deps: DispatchDeps) -> None:
+    from .runtime.staged_call_views import run_flip_view_cli
+
+    try:
+        print(run_flip_view_cli(argv[1:]))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+
+
 _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "step": _handle_step,
     "watch": _handle_watch,
@@ -403,6 +412,7 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "stitch": _handle_stitch,
     "reasoning": _handle_reasoning,
     "outline": _handle_outline,
+    "flip-view": _handle_flip_view,
 }
 
 

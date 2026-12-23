@@ -334,7 +334,13 @@ def _build_tool_plan_candidate(tool_plan: list[dict], *, projection_shape: str) 
         except RuntimeError as exc:
             return None, str(exc)
     verbose_preview = _render_plan_yaml(tool_plan)
-    preview = render_plan_preview(tool_plan, projection_shape=projection_shape)
+    if projection_shape in {"json", "python", "mixed", "diff"}:
+        from .staged_call_views import format_view_warnings, render_plan_view
+
+        rendered = render_plan_view(tool_plan, view=projection_shape)
+        preview = f"{format_view_warnings(rendered.warnings)}\n\n{rendered.text}" if rendered.warnings else rendered.text
+    else:
+        preview = render_plan_preview(tool_plan, projection_shape=projection_shape)
     return {
         "kind": "tool_plan",
         "preview": preview,

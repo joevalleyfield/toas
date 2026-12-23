@@ -29,7 +29,7 @@ def normalize_native_tool_calls(calls: list[dict]) -> list[dict]:
     return plan
 
 
-def _render_json_calls(plan: list[dict]) -> str:
+def render_json_calls(plan: list[dict]) -> str:
     # The transcript parser treats these literal Unicode separators as line
     # boundaries. Preserve them as JSON escapes just like CR and LF.
     body = json.dumps(plan, ensure_ascii=False, indent=2).translate({0x85: r"\u0085", 0x2028: r"\u2028", 0x2029: r"\u2029"})
@@ -93,9 +93,9 @@ def _render_file_verb(call: dict, index: int) -> str | None:
     return candidate if _matches_file_call(candidate, call) else None
 
 
-def _render_mixed_calls(plan: list[dict]) -> str:
+def render_mixed_calls(plan: list[dict]) -> str:
     return "\n\n".join(
-        _render_file_verb(call, index) or _render_json_calls([call])
+        _render_file_verb(call, index) or render_json_calls([call])
         for index, call in enumerate(plan, start=1)
     )
 
@@ -114,7 +114,7 @@ def project_native_tool_calls(content: str, calls: list[dict], *, view: str = "j
         if view == "python":
             blocks.append(render_python_toolset_calls(plan, extract_blocks=True))
         elif view == "mixed":
-            blocks.append(_render_mixed_calls(plan))
+            blocks.append(render_mixed_calls(plan))
         else:
-            blocks.append(_render_json_calls(plan))
+            blocks.append(render_json_calls(plan))
     return "\n\n".join([outcome, *blocks])

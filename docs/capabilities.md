@@ -128,11 +128,18 @@ Session command surfaces include:
   `/coordination show [procedure]` for explicit, append-only coordinator-state
   assertions and read-only cohort/exception inspection. Each current row
   shows its declared needs, blockers, and evidence references when present.
-- `/extract [--verbose] [--shape <auto|yaml|shell>] [index]` previews or
+- `/extract [--verbose] [--shape <auto|yaml|shell|json|python|mixed|diff|original>] [index]` previews or
   materializes assistant candidates. `auto` and `shell` render compact shell
   shorthand where its fields fit. Candidates with additional arguments or
   execution/result controls use YAML, preserving `cwd`, `env`, `timeout_s`,
   spill limits, and per-call continuation flags in the executable proposal.
+  `json`, `python`, `mixed`, `yaml`, and `diff` flip staged tool-call views
+  (including lossy `replace_block` -> `apply_patch` unified-diff conversions
+  with explicit `[WARN]` lines naming any dropped or approximated fields), and
+  `original` restores the exact durable pre-conversion staged assistant turn
+  from `events.jsonl`. `toas flip-view [view]` and Vim `:ToasFlipView [view]`
+  expose the same view-flipping seam in-place (cycling views when called with
+  no arguments).
 - `/stage pN` emits a user `/run pN` reference for later submission. `/run pN`
   executes only that assistant plan, with direct user authority for shell
   calls. `/run pN.oM` selects one operation. Adding `..` selects the rest of
