@@ -119,6 +119,9 @@ endif
 if !exists('g:toas_watch_render_interval_ms')
   let g:toas_watch_render_interval_ms = 60
 endif
+if !exists('g:toas_streaming_syn_sync_maxlines')
+  let g:toas_streaming_syn_sync_maxlines = 200
+endif
 if !exists('g:toas_watch_first_frame_timeout_ms')
   let g:toas_watch_first_frame_timeout_ms = 45000
 endif
@@ -833,30 +836,32 @@ endfunction
 function! s:toas_find_run_region(bufnr, run_id) abort
   let l:start_marker = s:toas_run_marker_start(a:run_id)
   let l:end_marker = s:toas_run_marker_end(a:run_id)
-  let l:lines = getbufline(a:bufnr, 1, '$')
-  let l:line_count = len(l:lines)
-  if l:line_count == 0
-    return []
-  endif
   let l:cached_start = -1
   let l:cached_end = -1
-  " Fast path: bounded search around the previous hit for this run.
+  " Fast path 1: O(1) check of the exact cached marker lines.
   if has_key(s:toas_run_region_cache, a:run_id)
     let l:cached = s:toas_run_region_cache[a:run_id]
     let l:cached_start = get(l:cached, 'start', -1)
     let l:cached_end = get(l:cached, 'end', -1)
-    if l:cached_start >= 1 && l:cached_end >= l:cached_start
+    if l:cached_start >= 1 && l:cached_end > l:cached_start
+      if getbufline(a:bufnr, l:cached_start) ==# [l:start_marker]
+            \ && getbufline(a:bufnr, l:cached_end) ==# [l:end_marker]
+        return [l:cached_start, l:cached_end]
+      endif
+      " Fast path 2: bounded window search without copying the whole buffer.
       let l:window = max([20, (l:cached_end - l:cached_start + 1) * 4])
       let l:from = max([1, l:cached_start - l:window])
-      let l:to = min([l:line_count, l:cached_end + l:window])
-      let l:i = l:from - 1
-      while l:i <= l:to - 1
-        if l:lines[l:i] ==# l:start_marker
+      let l:to = l:cached_end + l:window
+      let l:win_lines = getbufline(a:bufnr, l:from, l:to)
+      let l:win_len = len(l:win_lines)
+      let l:i = 0
+      while l:i < l:win_len
+        if l:win_lines[l:i] ==# l:start_marker
           let l:j = l:i + 1
-          while l:j <= l:to - 1
-            if l:lines[l:j] ==# l:end_marker
-              let l:start_hit = l:i + 1
-              let l:end_hit = l:j + 1
+          while l:j < l:win_len
+            if l:win_lines[l:j] ==# l:end_marker
+              let l:start_hit = l:from + l:i
+              let l:end_hit = l:from + l:j
               let s:toas_run_region_cache[a:run_id] = {'start': l:start_hit, 'end': l:end_hit}
               return [l:start_hit, l:end_hit]
             endif
@@ -866,6 +871,11 @@ function! s:toas_find_run_region(bufnr, run_id) abort
         let l:i += 1
       endwhile
     endif
+  endif
+  let l:lines = getbufline(a:bufnr, 1, '$')
+  let l:line_count = len(l:lines)
+  if l:line_count == 0
+    return []
   endif
   let l:start = -1
   let l:end = -1
@@ -2115,6 +2125,9 @@ function! s:toas_replace_run_region(run_id, status, text, keep_markers, ...) abo
   endif
   let l:join_undo = a:0 >= 1 ? a:1 : 1
   call s:toas_replace_buffer_region(l:bufnr, l:start, l:end, l:new_lines, l:join_undo, 'last_line')
+  if a:keep_markers
+    let s:toas_run_region_cache[a:run_id] = {'start': l:start, 'end': l:start + len(l:new_lines) - 1}
+  endif
   let s:toas_run_last_rendered_text[a:run_id] = a:text
   if !a:keep_markers
     call s:toas_outline_schedule_refresh(l:bufnr, get(g:, 'toas_outline_debounce_ms', 300), 1)
@@ -2289,7 +2302,7 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
   let l:bufnr = get(s:toas_run_buffers, a:run_id, -1)
   let s:toas_run_finalized[a:run_id] = 1
   call s:toas_stop_run_watcher(a:run_id)
-  if l:bufnr != -1
+  if l:bufnr != -1 && !s:toas_buffer_has_active_watcher(l:bufnr)
     call s:toas_restore_transcript_syntax(l:bufnr)
   endif
   return 1
@@ -2321,7 +2334,9 @@ function! s:toas_append_run_region_chunk(run_id, status, chunk) abort
   endif
   let l:prefix = s:toas_render_run_header_lines(a:run_id, a:status, get(s:toas_run_progress, a:run_id, ''))
   let l:body = s:toas_render_run_body_lines(l:new_text)
-  call s:toas_replace_buffer_region(l:bufnr, l:start + 1, l:end - 1, l:prefix + l:body, 1)
+  let l:inner = l:prefix + l:body
+  call s:toas_replace_buffer_region(l:bufnr, l:start + 1, l:end - 1, l:inner, 1)
+  let s:toas_run_region_cache[a:run_id] = {'start': l:start, 'end': l:start + len(l:inner) + 1}
   let s:toas_run_last_rendered_text[a:run_id] = l:new_text
   return 1
 endfunction
@@ -2342,6 +2357,7 @@ function! s:toas_insert_run_region(run_id, status, insert_after) abort
   let s:toas_run_region_cache[a:run_id] = {'start': a:insert_after + 1, 'end': a:insert_after + len(l:lines)}
   let s:toas_run_status[a:run_id] = a:status
   let s:toas_run_progress[a:run_id] = ''
+  call s:toas_set_streaming_syntax_sync(l:bufnr)
   return 1
 endfunction
 
@@ -3180,12 +3196,17 @@ function! s:toas_watch_tick(run_id, timer_id) abort
       let l:t_apply_ms = l:t_apply_carriage_ms
       call s:toas_wire_log('RUN_TEXT_APPLIED run_id=' . a:run_id . ' text_len=' . strlen(s:toas_run_text[a:run_id]))
       let l:progress_start = reltime()
-      let l:progress_from_text = s:toas_extract_prompt_progress(s:toas_run_display_text(a:run_id))
-      let l:t_progress_extract_ms = s:toas_ms_since(l:progress_start)
-      if s:toas_prompt_progress_enabled_for_run(a:run_id) && l:progress_from_text !=# ''
-        let s:toas_run_progress[a:run_id] = l:progress_from_text
-        call s:toas_prompt_progress_debug_note(a:run_id, l:progress_from_text)
+      if s:toas_prompt_progress_enabled_for_run(a:run_id)
+        let l:run_text = s:toas_run_text[a:run_id]
+        let l:tail_budget = max([256, strlen(l:to_apply) + 128])
+        let l:tail_start = max([0, strlen(l:run_text) - l:tail_budget])
+        let l:progress_from_text = s:toas_extract_prompt_progress(strpart(l:run_text, l:tail_start))
+        if l:progress_from_text !=# ''
+          let s:toas_run_progress[a:run_id] = l:progress_from_text
+          call s:toas_prompt_progress_debug_note(a:run_id, l:progress_from_text)
+        endif
       endif
+      let l:t_progress_extract_ms = s:toas_ms_since(l:progress_start)
     endif
     let l:phase_apply_done_ms = float2nr(reltimefloat(reltime()) * 1000.0)
     let l:t_tick_bookkeeping_ms = s:toas_ms_since(l:parse_bookkeeping_start) - l:t_parse_fields_ms - l:t_event_scan_ms - l:t_pending_queue_ms - l:t_progress_extract_ms - l:t_apply_ms
@@ -5148,6 +5169,43 @@ function! s:toas_apply_syntax() abort
   finally
     unlet! g:_toas_applying_syntax
   endtry
+endfunction
+
+function! s:toas_buffer_has_active_watcher(bufnr) abort
+  for l:other_id in keys(s:toas_run_timers)
+    if get(s:toas_run_buffers, l:other_id, -1) == a:bufnr
+      return 1
+    endif
+  endfor
+  return 0
+endfunction
+
+function! s:toas_set_streaming_syntax_sync(bufnr) abort
+  if !exists('g:syntax_on') || !get(g:, 'toas_auto_syntax', 1)
+    return 0
+  endif
+  let l:maxlines = get(g:, 'toas_streaming_syn_sync_maxlines', 200)
+  if l:maxlines <= 0
+    return 0
+  endif
+  if !bufexists(a:bufnr) || !bufloaded(a:bufnr)
+    return 0
+  endif
+  if getbufvar(a:bufnr, 'current_syntax', '') !=# 'toas_transcript'
+    return 0
+  endif
+  let l:minlines = min([50, l:maxlines])
+  let l:cmd = 'syntax sync clear | syntax sync minlines=' . l:minlines . ' maxlines=' . l:maxlines
+  let l:winid = bufwinid(a:bufnr)
+  if l:winid == -1
+    return 0
+  endif
+  if l:winid == win_getid()
+    execute l:cmd
+  elseif exists('*win_execute')
+    call win_execute(l:winid, l:cmd)
+  endif
+  return 1
 endfunction
 
 function! s:toas_restore_transcript_syntax(bufnr) abort

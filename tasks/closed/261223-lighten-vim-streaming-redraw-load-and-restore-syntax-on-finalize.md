@@ -26,11 +26,13 @@ after the run settled.
 - [x] Incremental prefix/suffix/single-line buffer patching in `s:toas_replace_buffer_region` and shared header formatting (`s:toas_render_run_header_lines`)
 - [x] Render-cadence coalescing in `s:toas_watch_tick` (`g:toas_watch_render_interval_ms`, default 60 ms) while preserving zero-latency first-token renders per turn and immediate terminal/projection flushes
 - [x] Automatic transcript syntax restore (`s:toas_restore_transcript_syntax` with `redraw!`) on run finalization in `s:toas_finalize_terminal_run_region`
-- [x] Targeted Vader tests covering render coalescing, mark-preserving incremental patching, and post-finalize syntax restore
+- [x] Bounded syntax sync (`syntax sync clear | syntax sync minlines=50 maxlines=200`, configurable via `g:toas_streaming_syn_sync_maxlines`) during active streaming, restored to `syn sync fromstart` when the last active watcher on the buffer finalizes
+- [x] O(1) cached marker lookup in `s:toas_find_run_region` (2-line check, then bounded window `getbufline`, only reading `1, '$'` on miss) and gated tail-window scanning for `s:toas_extract_prompt_progress`
+- [x] Targeted Vader tests covering render coalescing, mark-preserving incremental patching, bounded streaming sync lifecycle, and post-finalize syntax restore
 
 ## Out of Scope
 
-- Changing `vim/syntax/toas_transcript.vim` sync strategy (`syn sync fromstart`); revisit only if live sessions still trip `'redrawtime'` after cutting 100 Hz full-region rewrites.
+- Permanently replacing `syn sync fromstart` in `vim/syntax/toas_transcript.vim` outside active streaming.
 
 ## Acceptance Criteria
 

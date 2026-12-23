@@ -122,9 +122,15 @@ Execute (terminal finalization restores transcript syntax after syntax clear):
   ToasSyntax
   redraw!
   let g:rc_syn_before = synIDattr(synID(1, 5, 1), 'name')
+  redir => g:rc_sync_before
+  silent syntax sync
+  redir END
 
   call ToasStep()
   call call(function(g:_toas_rc_watch_tick_fn), ['rsyn1', 0])
+  redir => g:rc_sync_streaming
+  silent syntax sync
+  redir END
 
   " Simulate redrawtime disabling syntax rules while keeping b:current_syntax.
   syntax clear
@@ -132,15 +138,22 @@ Execute (terminal finalization restores transcript syntax after syntax clear):
   redraw!
   let g:rc_syn_cleared = synIDattr(synID(1, 5, 1), 'name')
 
-  " Finalizing the run should automatically restore transcript syntax.
+  " Finalizing the run should automatically restore transcript syntax and fromstart sync.
   call call(function(g:_toas_rc_watch_tick_fn), ['rsyn1', 0])
   redraw!
+  redir => g:rc_sync_after
+  silent syntax sync
+  redir END
   let g:rc_syn_restored_user = synIDattr(synID(1, 5, 1), 'name')
   let g:rc_asst_lnum = search('^## TOAS:ASSISTANT$', 'nw')
   let g:rc_syn_restored_asst = g:rc_asst_lnum > 0 ? synIDattr(synID(g:rc_asst_lnum, 5, 1), 'name') : ''
 
 Then:
   AssertEqual 'toasRoleUser', g:rc_syn_before
+  Assert g:rc_sync_before =~# 'from the first line'
+  Assert g:rc_sync_streaming =~# 'syncing starts 50 lines before top line'
+  Assert g:rc_sync_streaming !~# 'from the first line'
   AssertEqual '', g:rc_syn_cleared
   AssertEqual 'toasRoleUser', g:rc_syn_restored_user
   AssertEqual 'toasRoleAssistant', g:rc_syn_restored_asst
+  Assert g:rc_sync_after =~# 'from the first line'
