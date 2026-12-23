@@ -38,7 +38,7 @@ through explicit operator control over prompting, tool execution, and replay.
    /models refresh local
    ```
 
-   In Vim, run `:ToasStep`. From a shell, pass the created transcript path to
+   In Vim or Neovim, run `:ToasStep`. From a shell, use
    `toas step --session <path>` (creation does not change the default session).
    Pick one of the printed selection commands, for example
    `/model select local Qwen.gguf`.
@@ -52,10 +52,11 @@ through explicit operator control over prompting, tool execution, and replay.
 
 ## Everyday Operator Workflows
 
-### Vim Persistent Channel (Recommended Editor Flow)
+### Vim and Neovim (Recommended Editor Flow)
 
 `toas new --edit` and `toas edit` load the invoking installation’s bundled
-plugin when launching Vim or gVim. For direct Vim use, add the plugin to your runtimepath:
+plugin when launching Vim, gVim or Neovim. For direct use, add it to your
+runtimepath:
 
 ```vim
 set runtimepath^=/path/to/toas/vim
@@ -63,15 +64,19 @@ set runtimepath^=/path/to/toas/vim
 
 - `:ToasStep` — streams the next step in place over the local persistent host
   (falls back to sync RPC / CLI if needed).
-- `:ToasCancel` (`<leader>x`) — cancels an active async run.
+- `:ToasCancel` (`<leader>x`) — cancels an active async run. `:ToasRecover`
+  reattaches a watcher after streaming markers are deleted.
 - `<leader>t` — doubles the time remaining on the active shell command.
 - `<leader>T` — removes its time limit so the command can finish or be cancelled.
   Vim shows the time remaining, confirms removal, or reports that the run
   already timed out.
 - `:ToasContinue` — creates a successor transcript carrying your handoff and
   restoration reads.
-- `:ToasChannelFolds` — highlights and folds inline transcript subchannels
-  (`zc` / `zo` / `zx`).
+- `:ToasChannelFolds` — highlights and folds inline transcript subchannels (`zc` / `zo` / `zx`).
+- `:ToasOutline` — toggles a live outline sidebar. Press Enter to jump to a turn,
+  or `+`/`-` to change depth.
+- `:ToasFlipView [view]` — changes staged tool-call presentation for review.
+  `original` restores the durable assistant turn.
 
 ### Direct Shell Shorthand vs. Assistant Shell Policy
 
@@ -111,6 +116,8 @@ To send eligible retained reasoning back to the same model route, set
 `llm.reasoning_roundtrip = "same_route"` and inspect the projected messages with
 `toas llm-input --envelope`. The default is `off`. Eligibility is defined in the
 [projection rules](docs/capabilities.md#prompt-and-generation-surfaces).
+
+`toas outline [path]` gives a read-only map of a transcript from the shell.
 
 To ask a side question, add `## TOAS:CHANNEL help` at the end of the transcript
 and write the question under `### TOAS:USER`. Use `meta` to discuss the main
