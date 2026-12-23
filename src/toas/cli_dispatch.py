@@ -359,6 +359,15 @@ def _handle_reasoning(argv: list[str], _deps: DispatchDeps) -> None:
     print(outcome.text)
 
 
+def _handle_outline(argv: list[str], _deps: DispatchDeps) -> None:
+    from .runtime.intention_outline import run_outline_cli
+
+    try:
+        print(run_outline_cli(argv[1:]))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+
+
 _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "step": _handle_step,
     "watch": _handle_watch,
@@ -393,6 +402,7 @@ _COMMANDS: dict[str, Callable[[list[str], DispatchDeps], None]] = {
     "offline": _handle_offline,
     "stitch": _handle_stitch,
     "reasoning": _handle_reasoning,
+    "outline": _handle_outline,
 }
 
 

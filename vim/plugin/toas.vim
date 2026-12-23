@@ -4759,6 +4759,18 @@ function! s:toas_system_in_workdir(cmd) abort
   return {'stdout': l:out, 'exit_code': l:code}
 endfunction
 
+function! s:toas_system_with_input(cmd, stdin_text) abort
+  let l:cwd_save = getcwd()
+  try
+    execute 'lcd! ' . fnameescape(s:toas_workdir())
+    let l:out = system(a:cmd, a:stdin_text)
+    let l:code = v:shell_error
+  finally
+    execute 'lcd! ' . fnameescape(l:cwd_save)
+  endtry
+  return {'stdout': l:out, 'exit_code': l:code}
+endfunction
+
 function! s:toas_owner_id() abort
   if exists('g:toas_owner_id') && type(g:toas_owner_id) == type('') && g:toas_owner_id !=# ''
     return g:toas_owner_id
@@ -5172,6 +5184,7 @@ endfunction
 
 command! ToasSyntax call <SID>toas_apply_syntax()
 command! ToasChannelFolds call <SID>toas_channel_folds()
+command! -nargs=? ToasOutline call ToasOutline(<f-args>)
 
 command! -count=0 -nargs=? ToasStepHere call ToasStepHere(<q-args> !=# '' ? str2nr(<q-args>) : <count>)
 nnoremap <silent> <leader>S :<C-U>call ToasStepHere(v:count)<CR>
@@ -5227,4 +5240,144 @@ call s:toas_register_syntax_autocmds()
 function! s:ToasProbe() abort
   let l:ok = s:toas_channel_open()
   echo 'ok=' . l:ok . ' addr=' . get(g:, 'toas_last_addr', '') . ' status=' . get(g:, 'toas_last_open_status', '')
+endfunction
+
+function! s:toas_outline_find_win(src_buf) abort
+  for l:w in range(1, winnr('$'))
+    if getbufvar(winbufnr(l:w), 'toas_outline_src_buf', -1) == a:src_buf
+      return l:w
+    endif
+  endfor
+  return 0
+endfunction
+
+function! s:toas_outline_depth_str(val) abort
+  return type(a:val) == type('') ? a:val : string(a:val)
+endfunction
+
+function! s:toas_outline_refresh(outline_buf) abort
+  if !bufexists(a:outline_buf)
+    return
+  endif
+  let l:src_buf = getbufvar(a:outline_buf, 'toas_outline_src_buf', -1)
+  if !bufexists(l:src_buf)
+    return
+  endif
+  let l:depth = s:toas_outline_depth_str(getbufvar(a:outline_buf, 'toas_outline_depth', get(g:, 'toas_outline_depth', 2)))
+  let l:turns = getbufvar(a:outline_buf, 'toas_outline_turns', 0)
+  let l:args = ['outline', '--stdin', '--json', '--depth', l:depth]
+  if l:turns
+    call add(l:args, '--turns')
+  endif
+  let l:text = join(getbufline(l:src_buf, 1, '$'), "\n") . "\n"
+  let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:text)
+  if l:res.exit_code != 0
+    let g:toas_last_error = trim(l:res.stdout)
+    echoerr 'ToasOutline failed: ' . g:toas_last_error
+    return
+  endif
+  try
+    let l:payload = json_decode(l:res.stdout)
+  catch
+    let g:toas_last_error = 'invalid outline JSON: ' . v:exception
+    echoerr 'ToasOutline failed: ' . g:toas_last_error
+    return
+  endtry
+  let l:items = get(l:payload, 'items', [])
+  let l:lines = empty(l:items) ? ['(no outline entries)'] : map(copy(l:items), 'v:val.display_line')
+  let l:mode = get(l:payload, 'mode', 'focus')
+  call setbufvar(a:outline_buf, '&modifiable', 1)
+  call deletebufline(a:outline_buf, 1, '$')
+  call setbufline(a:outline_buf, 1, l:lines)
+  call setbufvar(a:outline_buf, '&modifiable', 0)
+  call setbufvar(a:outline_buf, 'toas_outline_items', l:items)
+  let l:outline_win = bufwinid(a:outline_buf)
+  if l:outline_win != -1
+    call setwinvar(l:outline_win, '&statusline', 'ToasOutline [' . l:mode . ' d=' . l:depth . ']')
+  endif
+endfunction
+
+function! s:toas_outline_jump() abort
+  let l:items = get(b:, 'toas_outline_items', [])
+  let l:idx = line('.') - 1
+  if l:idx < 0 || l:idx >= len(l:items)
+    return
+  endif
+  let l:target_line = get(l:items[l:idx], 'start_line', 1)
+  let l:src_win = bufwinid(get(b:, 'toas_outline_src_buf', -1))
+  if l:src_win != -1
+    call win_gotoid(l:src_win)
+    call cursor(l:target_line, 1)
+    normal! zz
+  endif
+endfunction
+
+function! s:toas_outline_step_depth(delta) abort
+  let l:levels = ['1', '2', '3', 'all']
+  let l:cur = s:toas_outline_depth_str(get(b:, 'toas_outline_depth', '2'))
+  let l:idx = index(l:levels, l:cur)
+  if l:idx < 0
+    let l:idx = 1
+  endif
+  let l:next = l:idx + a:delta
+  if l:next < 0
+    let l:next = 0
+  elseif l:next >= len(l:levels)
+    let l:next = len(l:levels) - 1
+  endif
+  let b:toas_outline_depth = l:levels[l:next]
+  call s:toas_outline_refresh(bufnr('%'))
+endfunction
+
+function! s:toas_outline_toggle_turns() abort
+  let b:toas_outline_turns = !get(b:, 'toas_outline_turns', 0)
+  call s:toas_outline_refresh(bufnr('%'))
+endfunction
+
+function! ToasOutline(...) abort
+  let l:has_arg = a:0 > 0 && a:1 !=# ''
+  if exists('b:toas_outline_src_buf')
+    if !l:has_arg
+      close
+      return
+    endif
+    let b:toas_outline_depth = a:1
+    call s:toas_outline_refresh(bufnr('%'))
+    return
+  endif
+
+  let l:src_buf = bufnr('%')
+  let l:existing = s:toas_outline_find_win(l:src_buf)
+  if l:existing > 0
+    if !l:has_arg
+      execute l:existing . 'wincmd c'
+      return
+    endif
+    let l:outline_buf = winbufnr(l:existing)
+    call setbufvar(l:outline_buf, 'toas_outline_depth', a:1)
+    call s:toas_outline_refresh(l:outline_buf)
+    return
+  endif
+
+  let l:depth = l:has_arg ? a:1 : s:toas_outline_depth_str(get(g:, 'toas_outline_depth', 2))
+  let l:width = get(g:, 'toas_outline_width', 44)
+  execute 'topleft ' . l:width . 'vnew'
+  setlocal buftype=nofile bufhidden=wipe noswapfile nowrap nonumber norelativenumber cursorline
+  if exists('+signcolumn')
+    setlocal signcolumn=no
+  endif
+  setlocal filetype=toas_outline
+  let b:toas_outline_src_buf = l:src_buf
+  let b:toas_outline_depth = l:depth
+  let b:toas_outline_turns = 0
+  let b:toas_outline_items = []
+  nnoremap <buffer> <silent> <CR> :call <SID>toas_outline_jump()<CR>
+  nnoremap <buffer> <silent> o :call <SID>toas_outline_jump()<CR>
+  nnoremap <buffer> <silent> + :call <SID>toas_outline_step_depth(1)<CR>
+  nnoremap <buffer> <silent> = :call <SID>toas_outline_step_depth(1)<CR>
+  nnoremap <buffer> <silent> - :call <SID>toas_outline_step_depth(-1)<CR>
+  nnoremap <buffer> <silent> t :call <SID>toas_outline_toggle_turns()<CR>
+  nnoremap <buffer> <silent> r :call <SID>toas_outline_refresh(bufnr('%'))<CR>
+  nnoremap <buffer> <silent> q :close<CR>
+  call s:toas_outline_refresh(bufnr('%'))
 endfunction
