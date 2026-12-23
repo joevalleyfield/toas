@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -566,7 +564,9 @@ def test_responses_cross_provider_switch_strips_item_id_and_reasoning_items(tmp_
 
 @pytest.mark.slow
 @pytest.mark.parametrize("stream", [False, True])
-def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(tmp_path: Path, stream: bool) -> None:
+def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stream: bool
+) -> None:
     captured_requests: list[dict] = []
     stream_flag = stream
 
@@ -653,14 +653,20 @@ def test_e2e_cli_loopback_responses_native_roundtrip_and_edit_fallback(tmp_path:
         )
         session = state / "session.md"
         events_path = state / "events.jsonl"
-        env = {**os.environ, "TOAS_RPC_MODE": "off", "TOAS_LLM_API_KEY": "test-key", "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+        monkeypatch.chdir(tmp_path)
+        for key, value in {
+            "TOAS_RPC_MODE": "off",
+            "TOAS_LLM_API_KEY": "test-key",
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+        }.items():
+            monkeypatch.setenv(key, value)
 
         def run_cli(*args: str) -> str:
-            proc = subprocess.run(
-                [sys.executable, "-m", "toas", *args],
-                cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
-            )
-            return proc.stdout
+            capsys.readouterr()
+            monkeypatch.setattr(sys, "argv", ["toas", *args])
+            cli.main()
+            return capsys.readouterr().out
 
         native_prompt = run_cli("prompt", "default")
         assert "TOAS NATIVE ACTION LANE" in native_prompt
