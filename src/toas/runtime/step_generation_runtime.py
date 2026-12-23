@@ -402,17 +402,16 @@ class GenerationRunner:
             "transport_mode": plan.selected_settings.llm_transport_mode if plan.selected_settings.llm_transport_mode != "chat_messages" else None,
             **_plan_provenance_fields(plan),
         }
-        native_tool_advertisement = getattr(plan, "native_tool_advertisement", None)
-        if native_tool_advertisement is not None:
-            model_call["native_tool_advertisement"] = native_tool_advertisement
-        if recovery := response.get("recovery"):
-            model_call["recovery"] = recovery
+        if (adv := getattr(plan, "native_tool_advertisement", None)) is not None:
+            model_call["native_tool_advertisement"] = adv
+        for key in ("recovery", "reasoning_items"):
+            if val := response.get(key):
+                model_call[key] = val
         if native_calls:
             model_call["response_tool_calls"] = native_calls
             if (
-                plan.selected_settings.llm_provider in {"openai", "gemini-rest"}
-                and native_tool_advertisement
-                and native_tool_advertisement["request_fields"]
+                plan.selected_settings.llm_provider in {"openai", "openai-responses", "gemini-rest"}
+                and adv and adv["request_fields"]
             ):
                 node.setdefault("metadata", {})["native_tool_round_trip"] = True
         return GenerationOutcome(node=node, attempt=result.attempt, max_attempts=result.max_attempts, model_call=model_call)

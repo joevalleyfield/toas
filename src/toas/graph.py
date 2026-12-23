@@ -928,6 +928,24 @@ def state_step_records(path: str) -> list[dict]:
     return [record for record in read_log(path) if record.get("kind") in allowed]
 
 
+def _apply_llm_call_response(
+    payload: dict, *, response_content: str | None, response_tool_calls: list[dict] | None,
+    reasoning_content: str | None, reasoning_items: object, effective_retention: str,
+) -> None:
+    if response_content is not None:
+        response_payload: dict[str, object] = {"content": response_content}
+        if effective_retention == "full" and reasoning_content is not None:
+            response_payload["reasoning_content"] = reasoning_content
+        response_payload["has_reasoning_blocks"] = has_reasoning_blocks(response_content)
+        payload["response"] = response_payload
+    if response_tool_calls is not None:
+        payload.setdefault("response", {})["tool_calls"] = response_tool_calls
+    if isinstance(reasoning_items, list) and reasoning_items and effective_retention == "full":
+        payload.setdefault("response", {})["reasoning_items"] = reasoning_items
+    if (reasoning_content is not None or bool(reasoning_items)) and effective_retention != "none":
+        payload["response_has_reasoning_content"] = True
+
+
 def write_llm_call_record(
     path: str,
     *,
@@ -972,45 +990,20 @@ def write_llm_call_record(
         if reasoning_retention is not None
         else ("full" if trace_mode == "full" else "presence")
     )
-    if response_content is not None:
-        response_payload: dict[str, object] = {"content": response_content}
-        if effective_retention == "full" and reasoning_content is not None:
-            response_payload["reasoning_content"] = reasoning_content
-        response_payload["has_reasoning_blocks"] = has_reasoning_blocks(response_content)
-        payload["response"] = response_payload
-    if response_tool_calls is not None:
-        payload.setdefault("response", {})["tool_calls"] = response_tool_calls
-    if reasoning_content is not None and effective_retention != "none":
-        payload["response_has_reasoning_content"] = True
+    _apply_llm_call_response(
+        payload, response_content=response_content, response_tool_calls=response_tool_calls,
+        reasoning_content=reasoning_content, reasoning_items=_extra.get("reasoning_items"), effective_retention=effective_retention,
+    )
     if isinstance(content_origin, str) and content_origin and content_origin != "answer":
         payload["response_content_origin"] = content_origin
-    if error is not None:
-        payload["error"] = error
-    if error_class is not None:
-        payload["error_class"] = error_class
-    if isinstance(duration_ms, int):
-        payload["duration_ms"] = duration_ms
-    if usage is not None:
-        payload["usage"] = usage
-    if isinstance(attempt, int):
-        payload["attempt"] = attempt
-    if isinstance(max_attempts, int):
-        payload["max_attempts"] = max_attempts
-    if isinstance(transport_mode, str) and transport_mode:
-        payload["transport_mode"] = transport_mode
-    for field_name, field_value in (
-        ("effort", effort),
-        ("target", target),
-        ("endpoint_id", endpoint_id),
-        ("endpoint_base_url", endpoint_base_url),
-        ("api_protocol", api_protocol),
-    ):
-        if isinstance(field_value, str) and field_value and not (field_name == "effort" and field_value == "unset"):
-            payload[field_name] = field_value
-    if message_id is not None:
-        payload["message_id"] = message_id
-    if transition_id is not None:
-        payload["transition_id"] = transition_id
+    payload.update({k: v for k, v in (("error", error), ("error_class", error_class)) if v is not None})
+    payload.update({k: v for k, v in (("duration_ms", duration_ms), ("usage", usage), ("attempt", attempt), ("max_attempts", max_attempts)) if (v is not None if k == "usage" else isinstance(v, int))})
+    payload.update({
+        k: v
+        for k, v in (("transport_mode", transport_mode), ("effort", effort), ("target", target), ("endpoint_id", endpoint_id), ("endpoint_base_url", endpoint_base_url), ("api_protocol", api_protocol))
+        if isinstance(v, str) and v and not (k == "effort" and v == "unset")
+    })
+    payload.update({k: v for k, v in (("message_id", message_id), ("transition_id", transition_id)) if v is not None})
 
     record = {"kind": "llm_call", "payload": payload}
     append_nodes(path, [record])

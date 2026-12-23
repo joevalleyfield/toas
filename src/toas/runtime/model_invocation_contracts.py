@@ -192,7 +192,7 @@ def build_native_tool_advertisement(
         return None, []
     request_fields: dict = {}
     advertised_names: list[str] = []
-    openai_native = selected_settings.llm_transport_mode == "chat_messages" and selected_settings.llm_provider == "openai"
+    openai_native = selected_settings.llm_transport_mode == "chat_messages" and selected_settings.llm_provider in {"openai", "openai-responses"}
     gemini_native = selected_settings.llm_transport_mode == "chat_messages" and selected_settings.llm_provider == "gemini-rest"
     if (openai_native and lane in (None, "native")) or (gemini_native and lane == "native"):
         visible = visible_tool_names(profile=capability.profile, hidden_tools=capability.hidden_tools)
@@ -210,11 +210,10 @@ def build_native_tool_advertisement(
                 ]}],
                 "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
             }
+        elif selected_settings.llm_provider == "openai-responses":
+            request_fields = {"tools": [{"type": "function", **_native_tool_schema(n), "strict": False} for n in advertised_names], "tool_choice": "auto"}
         else:
-            request_fields = {
-                "tools": [{"type": "function", "function": _native_tool_schema(n)} for n in advertised_names],
-                "tool_choice": "auto",
-            }
+            request_fields = {"tools": [{"type": "function", "function": _native_tool_schema(n)} for n in advertised_names], "tool_choice": "auto"}
     advertisement: dict = {
         "source": settings_sources.get(source_key, "operator_config"),
         "request_fields": request_fields,
@@ -366,7 +365,7 @@ def _project_invocation_messages(
             project_kwargs["reasoning_by_id"] = reasoning_by_id
     if project_kwargs:
         projection = partial(projection, **project_kwargs)
-    if advertised_names and selected_settings.llm_provider in {"openai", "gemini-rest"}:
+    if advertised_names and selected_settings.llm_provider in {"openai", "openai-responses", "gemini-rest"}:
         projection = partial(
             project_native_tool_results,
             events=events,

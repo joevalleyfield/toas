@@ -88,7 +88,13 @@ def apply_effort_mapping(
     model = settings.llm_model
     mapping = config.llm.effort_mappings.get(endpoint, {}).get(model)
     if mapping is None and effort not in DIALECT_ONLY_EFFORT_VALUES:
-        return replace(policy, effort_outcome=f"sent as reasoning_effort={effort!r}")
+        is_resp = settings.llm_provider == "openai-responses"
+        extra = {k: v for k, v in (policy.extra_body or {}).items() if not (is_resp and k == "reasoning_effort")}
+        return replace(
+            policy,
+            extra_body=deep_merge(extra, {"reasoning": {"effort": effort}}) if is_resp else policy.extra_body,
+            effort_outcome=f"sent as {'reasoning.effort' if is_resp else 'reasoning_effort'}={effort!r}",
+        )
 
     extra = dict(policy.extra_body or {})
     extra.pop("reasoning_effort", None)
@@ -101,7 +107,7 @@ def apply_effort_mapping(
         return replace(policy, extra_body=extra or None, effort_outcome=error, effort_error=error)
     if not mapping.path:
         return replace(policy, extra_body=extra or None, effort_outcome="suppressed by target mapping")
-    if settings.llm_provider != "openai":
+    if settings.llm_provider not in {"openai", "openai-responses"}:
         error = f"generation.effort mapping unsupported for provider {settings.llm_provider!r}. Wire mappings require an OpenAI-compatible provider."
         return replace(policy, extra_body=extra or None, effort_outcome=error, effort_error=error)
 

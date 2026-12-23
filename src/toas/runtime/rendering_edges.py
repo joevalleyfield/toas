@@ -1,3 +1,5 @@
+import json
+
 from ..transcript import escape_transcript_content, render_transcript_marker
 from .result_nodes import validate_result_node
 
@@ -62,16 +64,41 @@ def render_transcript_blocks(nodes: list[dict]) -> str:
     return "\n".join(lines) + ("\n" if lines else "")
 
 
+def _render_llm_input_item(node: dict) -> list[str]:
+    if "role" not in node:
+        item_type = str(node.get("type") or "item")
+        call_id = node.get("call_id")
+        header = f"## TOAS:RESPONSES-ITEM {item_type}" + (f" (call_id={call_id})" if isinstance(call_id, str) and call_id else "")
+        body = (
+            escape_transcript_content(str(node.get("output") or ""))
+            if item_type == "function_call_output"
+            else json.dumps(node, ensure_ascii=False, indent=2)
+        )
+        return [header, "", body, ""]
+    if node["role"] == "tool":
+        content = node.get("content")
+        return [
+            f"## TOAS:TOOL (call_id={node.get('tool_call_id', '')})",
+            "",
+            escape_transcript_content(content if isinstance(content, str) else ""),
+            "",
+        ]
+    lines = [render_transcript_marker(node["role"]), ""]
+    reasoning = node.get("reasoning_content")
+    if isinstance(reasoning, str) and reasoning:
+        lines.extend(["## TOAS:THINKING", escape_transcript_content(reasoning), "## /TOAS:THINKING", ""])
+    content = node.get("content")
+    lines.extend([escape_transcript_content(content if isinstance(content, str) else ""), ""])
+    if tool_calls := node.get("tool_calls"):
+        lines.extend(["```json native-calls", json.dumps(tool_calls, ensure_ascii=False, indent=2), "```", ""])
+    return lines
+
+
 def render_llm_input_blocks(nodes: list[dict]) -> str:
-    """Render projected model-input messages, including carried reasoning_content when present."""
+    """Render projected model-input messages, including carried reasoning_content and native items."""
     lines: list[str] = []
     for node in nodes:
-        lines.extend([render_transcript_marker(node["role"]), ""])
-        reasoning = node.get("reasoning_content")
-        if isinstance(reasoning, str) and reasoning:
-            lines.extend(["## TOAS:THINKING", escape_transcript_content(reasoning), "## /TOAS:THINKING", ""])
-        content = node.get("content")
-        lines.extend([escape_transcript_content(content if isinstance(content, str) else ""), ""])
+        lines.extend(_render_llm_input_item(node))
     return "\n".join(lines) + ("\n" if lines else "")
 
 

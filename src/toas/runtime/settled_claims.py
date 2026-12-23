@@ -196,7 +196,10 @@ def project_settled_claims(
     events: list[dict],
     mode: str = "operator",
 ) -> list[dict]:
-    if mode == "off" or not messages or messages[-1]["role"] not in {"user", "tool"}:
+    if mode == "off" or not messages:
+        return messages
+    frontier = messages[-1]
+    if frontier.get("role") not in {"user", "tool"} and frontier.get("type") != "function_call_output":
         return messages
     claims = fold_settled_claims(working, events)
     operator_claims = {cid: claim.text for cid, claim in claims.items() if claim.authority == "operator"}
@@ -222,7 +225,7 @@ def project_settled_claims(
         return messages
     block = "\n\n".join(sections)
     frontier = messages[-1]
-    if frontier["role"] == "tool":
+    if frontier.get("role") == "tool" or frontier.get("type") == "function_call_output":
         return [*messages, {"role": "user", "content": block}]
     return [
         *messages[:-1],

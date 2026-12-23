@@ -455,7 +455,7 @@ Prompt-guidance starter recipes (operator presets):
   - `/config unset prompt.constraints`
 
 Generation/runtime capabilities:
-- OpenAI-compatible and Gemini REST backend integration (including Gemini REST `part.thoughtSignature`, provider `functionCall.id`, and `modelVersion` preservation plus correlated `functionCall`/`functionResponse` round-tripping under the `native` lane)
+- OpenAI-compatible (`openai` Chat Completions and `openai-responses` `/v1/responses`, including `reasoning.encrypted_content` / opaque `reasoning` item capture and correlated `function_call` / `function_call_output` round-tripping under the `native` lane) and Gemini REST backend integration (including Gemini REST `part.thoughtSignature`, provider `functionCall.id`, and `modelVersion` preservation plus correlated `functionCall`/`functionResponse` round-tripping under the `native` lane)
 - tool advertisement lane (`capability_advertisement.lane`: `text-callable`, `native`, or `none`) governing both seed prompt teaching and advertised tool schemas
 - config-backed generation policy controls (thinking mode, scalar effort level, `llama-server` cache hints `id_slot`/`cache_prompt`, `storage.reasoning_retention` = `full`|`presence`|`none`, `llm.reasoning_roundtrip` = `off`|`same_route`, and `llm.wire.continuation.strategy` = `off`|`session`|`branch`|`literal:<id>` paired with per-endpoint `llm.wire.continuation.carriers` `header:<name>`/`body:<field>` mappings; Gemini REST allows `header:<name>` only)
 - bounded retry behavior with transient/permanent error classification
@@ -468,7 +468,8 @@ Generation/runtime capabilities:
 
 Set `generation.effort` globally, on an endpoint, or on a named target. The
 most specific value wins. `unset` omits the wire field. By default
-`low`, `medium`, and `high` are sent as `reasoning_effort`. Configure an
+`low`, `medium`, and `high` are sent as `reasoning_effort` on `openai` and
+`reasoning.effort` on `openai-responses`. Configure an
 exact endpoint ID and model ID pair in `toas.toml` when a provider accepts
 different values or uses a different field.
 
@@ -483,7 +484,7 @@ or booleans to send. A dotted path writes a nested provider field. A mapping
 with `path = ""` and no values suppresses effort for that model. With a
 nonempty path, any set effort missing from `values` fails generation before
 contacting the provider. `xhigh` and `off` require a mapping. Wire translation
-is supported for OpenAI-compatible providers. Higher config layers replace
+is supported for OpenAI-compatible providers (`openai` and `openai-responses`). Higher config layers replace
 the entire mapping for a matching endpoint and model.
 `/config show target <name>` reports the effective effort and its wire outcome.
 
@@ -525,13 +526,17 @@ LLM-input projection guardrails:
   - adjacent user turns are coalesced
 - `toas llm-input --envelope` mirrors live generation's packet/system shaping,
   `session.model_turn_ids`, and `llm.reasoning_roundtrip = "same_route"`.
-  On OpenAI-compatible `chat_messages` transport, roundtrip carries structured
+  On `openai` Chat Completions `chat_messages` transport, roundtrip carries structured
   `reasoning_content` from a single completed ordinary answer call matching the
   resolved endpoint URL, protocol, and requested model. Authored/edited turns,
   fallback output, absent reasoning, route mismatches, and missing or ambiguous
-  attribution are excluded. Gemini REST and `single_user_blob` omit structured
-  reasoning from both the envelope and request. Journal retention and `toas reasoning`
-  retrieval remain independent. The CLI inspects the current workspace. When calling
+  attribution are excluded. On `openai-responses` `chat_messages` transport,
+  faithfully adopted native tool-call batches project Responses `input` items
+  carrying correlated opaque `reasoning` items (when retained under
+  `storage.reasoning_retention = "full"`), `function_call`, and `function_call_output`
+  items while omitting plaintext `reasoning_content` on ordinary turns. Gemini REST
+  and `single_user_blob` omit structured reasoning from both the envelope and
+  request. Journal retention and `toas reasoning` retrieval remain independent. The CLI inspects the current workspace. When calling
   the operator API with an explicit journal path, workspace configuration and
   active-channel transcript lookup follow that journal’s workspace.
 

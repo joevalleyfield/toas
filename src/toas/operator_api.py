@@ -1059,14 +1059,26 @@ class ReasoningOutcome:
     model: str | None
 
 
+def _reasoning_body(*, reasoning_content: str | None, response: dict, has_reasoning: bool) -> str:
+    if reasoning_content is not None:
+        return reasoning_content
+    if isinstance(response.get("reasoning_items"), list) and response["reasoning_items"]:
+        return "(opaque provider reasoning items retained; no plaintext reasoning summary returned)"
+    if has_reasoning:
+        return '(reasoning present on call, but text was not retained; set storage.reasoning_retention = "full")'
+    return "(no reasoning recorded for this turn)"
+
+
 def reasoning_text(*, events_path: Path, message_ref: str | None = None) -> ReasoningOutcome:
     events = read_logical_history(str(events_path))
-    calls_by_id: dict[str, dict] = {}
-    for event in events:
-        if event.get("kind") == "llm_call" and isinstance(payload := event.get("payload"), dict):
-            mid = payload.get("message_id")
-            if isinstance(mid, str) and mid:
-                calls_by_id[mid] = payload
+    calls_by_id = {
+        mid: payload
+        for event in events
+        if event.get("kind") == "llm_call"
+        and isinstance(payload := event.get("payload"), dict)
+        and isinstance(mid := payload.get("message_id"), str)
+        and mid
+    }
     if message_ref is not None:
         matches = resolve_message_id_matches(events, message_ref)
         if not matches:
@@ -1093,26 +1105,11 @@ def reasoning_text(*, events_path: Path, message_ref: str | None = None) -> Reas
     raw_model = payload.get("response_model") or payload.get("requested_model")
     model = raw_model if isinstance(raw_model, str) and raw_model else None
 
-    header_parts = [short_id]
-    if model:
-        header_parts.append(f"model={model}")
-    if content_origin:
-        header_parts.append(f"origin={content_origin}")
-    header = f"# Reasoning [{' '.join(header_parts)}]"
-    if reasoning_content is not None:
-        body = reasoning_content
-    elif has_reasoning:
-        body = '(reasoning present on call, but text was not retained; set storage.reasoning_retention = "full")'
-    else:
-        body = "(no reasoning recorded for this turn)"
+    header_parts = [short_id, *([f"model={model}"] if model else ()), *([f"origin={content_origin}"] if content_origin else ())]
+    body = _reasoning_body(reasoning_content=reasoning_content, response=response, has_reasoning=has_reasoning)
     return ReasoningOutcome(
-        message_id=selected_id,
-        short_id=short_id,
-        text=f"{header}\n\n{body}",
-        reasoning_content=reasoning_content,
-        has_reasoning=has_reasoning,
-        content_origin=content_origin,
-        model=model,
+        message_id=selected_id, short_id=short_id, text=f"# Reasoning [{' '.join(header_parts)}]\n\n{body}",
+        reasoning_content=reasoning_content, has_reasoning=has_reasoning, content_origin=content_origin, model=model,
     )
 
 

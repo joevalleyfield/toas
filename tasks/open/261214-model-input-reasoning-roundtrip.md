@@ -170,11 +170,13 @@ Keep opaque-item support grounded in a concrete endpoint requirement.
 
 ## Remaining work
 
-Cross-route transfer remains open. Opaque items now have a concrete forcing function in `261222-openai-responses-api-and-native-lane-dogfood` (OpenAI `/v1/responses` transport for function tools + non-`none` `reasoning_effort`).
+- **Opaque provider items (implemented & verified 2026-12-22):** `openai-responses` (`/v1/responses`) captures opaque `reasoning` output items (`reasoning.encrypted_content` requested automatically when `store` is not `true`) into `llm_call.response.reasoning_items` under `storage.reasoning_retention = "full"` (`presence`/`none` suppress opaque payloads), projects correlated `reasoning` + `function_call` + `function_call_output` items in `project_native_tool_results` and `toas llm-input --envelope`, and drops them cleanly on transcript edits, partial batches, mismatches, or cross-provider switches (`tests/test_openai_responses.py`). Ordinary non-tool turns on `openai-responses` omit plaintext `reasoning_content`.
+- **Cross-route plaintext transfer (open):** Explicit operator policy and destination contract for carrying plaintext reasoning across distinct routes remain open.
 
 ## Acceptance
 
 - [x] Verify same-route opt-in with live Qwen, envelope parity, and public-seam eligibility controls.
 - [x] Measure live KV-cache reuse against `off` for ordinary same-route continuation.
 - [x] Establish whether a distilled handoff helps the operator resume correctly within a smaller prompt budget.
-- [ ] Resolve cross-route and opaque provider item obligations.
+- [x] Resolve opaque provider reasoning item continuity on an established receiving route (`openai-responses` `/v1/responses`).
+- [ ] Resolve cross-route plaintext reasoning transfer.

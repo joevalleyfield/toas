@@ -24,6 +24,45 @@ def rendered_result_digest(node: dict) -> str | None:
     return _block_digest(rendered["content"])
 
 
+def _render_correlated_batch(
+    *, response: dict, calls: list[dict], ids: list[str], adopted: list[dict], provider: str,
+) -> list[dict]:
+    if provider == "openai-responses":
+        items: list[dict] = [
+            dict(item) for item in (response.get("reasoning_items") or ())
+            if isinstance(item, dict) and item.get("type") == "reasoning"
+        ]
+        if isinstance(content := response.get("content"), str) and content:
+            items.append({"role": "assistant", "content": content})
+        for call in calls:
+            fc_item: dict[str, object] = {
+                "type": "function_call",
+                "call_id": call["id"],
+                "name": call["function"]["name"],
+                "arguments": call["function"]["arguments"],
+            }
+            if isinstance(item_id := call.get("item_id"), str) and item_id:
+                fc_item["id"] = item_id
+            items.append(fc_item)
+        items.extend(
+            {"type": "function_call_output", "call_id": call_id, "output": message["content"].partition("\n\n")[2]}
+            for call_id, message in zip(ids, adopted, strict=True)
+        )
+        return items
+    stripped_keys = {"item_id"} if provider == "gemini-rest" else {"thought_signature", "item_id"}
+    return [
+        {
+            "role": "assistant",
+            "content": response["content"] or None,
+            "tool_calls": [{k: v for k, v in call.items() if k not in stripped_keys} for call in calls],
+        },
+        *[
+            {"role": "tool", "tool_call_id": call_id, "content": message["content"].partition("\n\n")[2]}
+            for call_id, message in zip(ids, adopted, strict=True)
+        ],
+    ]
+
+
 def _correlate_batch(
     *, response: dict, records: list[dict], adopted: list[dict], advertised_names: set[str], provider: str = "openai",
 ) -> list[dict]:
@@ -55,21 +94,9 @@ def _correlate_batch(
             or metadata.get("transcript_digest") != _block_digest(message["content"])
         ):
             return []
-    return [
-        {
-            "role": "assistant",
-            "content": response["content"] or None,
-            "tool_calls": (
-                calls
-                if provider == "gemini-rest"
-                else [{k: v for k, v in call.items() if k != "thought_signature"} for call in calls]
-            ),
-        },
-        *[
-            {"role": "tool", "tool_call_id": call_id, "content": message["content"].partition("\n\n")[2]}
-            for call_id, message in zip(ids, adopted, strict=True)
-        ],
-    ]
+    return _render_correlated_batch(
+        response=response, calls=calls, ids=ids, adopted=adopted, provider=provider,
+    )
 
 
 def project_native_tool_results(
