@@ -4972,3 +4972,34 @@ def test_step_unknown_tool_guidance_respects_capability_visibility_and_lane():
     assert 'call function echo with arguments {"text": "<value>"}' in echo_content
 
 
+
+
+@pytest.mark.parametrize("prefix", ["", "```yaml\n- tool_name: echo\n  args: {text: active}\n```\n\n"])
+def test_assistant_staged_yaml_is_inert_even_with_an_active_plan(prefix):
+    stage = "```yaml staged\n- tool_name: echo\n  args: {text: later}\n```"
+    _, out = step("## TOAS:ASSISTANT\n\n" + prefix + stage + "\n", [])
+    assert not any("later" in node["content"] for node in out)
+    assert bool([node for node in out if node["role"] == "result"]) == bool(prefix)
+
+
+@pytest.mark.parametrize("opening,closing", [
+    ("!inert\n", ""),
+    ("[[inert]]\n", "\n[[/inert]]"),
+    ("````text toas-output potency=inert\n", "\n````"),
+    ("~~~text\n", "\n~~~"),
+])
+@pytest.mark.parametrize("stage", [
+    "```yaml staged\n- tool_name: echo\n  args: {text: later}\n```",
+    "```python staged toolset=toas\ntoas.echo(text='later')\n```",
+])
+def test_inert_user_staged_plan_remains_model_text(opening, closing, stage):
+    generated = {"role": "assistant", "content": "not executed"}
+    _, out = step("## TOAS:USER\n\n" + opening + stage + closing + "\n", [], generate=lambda _: generated)
+    assert out == [generated]
+
+
+@pytest.mark.parametrize("staged_token", ["staged", "STAGED"])
+def test_standalone_python_toolset_recovery_plan_promotes_in_user_turn(staged_token):
+    stage = f"```python {staged_token} toolset=toas\ntoas.echo(text='later')\n```"
+    _, out = step("## TOAS:USER\n\n" + stage + "\n", [])
+    assert out == [{"role": "user", "content": stage.replace(staged_token, "exec"), "provenance": {"source": "adopted"}}]

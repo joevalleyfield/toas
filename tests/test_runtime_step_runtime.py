@@ -16,7 +16,6 @@ from toas.runtime.step_runtime import (
     FrontierRunEnv,
     PlanCallContext,
     _adjacent_config_load_resolution,
-    _append_plan_frontier_results,
     _append_plan_recovery_consequence,
     _apply_live_config_update,
     _bootstrap_seed_consequences,
@@ -30,7 +29,6 @@ from toas.runtime.step_runtime import (
     _collect_frontier_intents,
     _decorate_step_telemetry,
     _execute_frontier_consequences,
-    _failed_result_index,
     _frontier_callable_near_miss_error,
     _frontier_has_callable_intent,
     _handle_assistant_non_plan_frontier,
@@ -44,7 +42,6 @@ from toas.runtime.step_runtime import (
     _run_user_intent_candidate,
     _should_auto_stage_assistant_shell_block,
     _should_project_assistant_single_shell,
-    _should_return_after_user_or_control,
     _stabilize_lcp_for_assistant_tail_replay,
     _working_with_transcript_tail_frontier,
     run_step,
@@ -564,7 +561,6 @@ def test_step_runtime_helper_collect_frontier_intents_obeys_extraction_flags():
     out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
     assert out.turn_inert is False
     assert out.plan == [{"tool_name": "echo_block", "args": {"content": "x"}}]
-    assert out.operator_command == ("config", [])
     assert out.operator_commands == [("config", [])]
     assert out.shell_command == "echo hi"
 
@@ -602,7 +598,6 @@ def test_step_runtime_helper_collect_frontier_intents_honors_turn_header_inert()
     out = _collect_frontier_intents(step_mod=step_mod, frontier=frontier, working=[frontier], config=config)
     assert out.turn_inert is True
     assert out.plan is None
-    assert out.operator_command == ("help", [])
     assert out.operator_commands == [("help", [])]
     assert out.shell_command is None
     assert out.loose_command is None
@@ -1953,10 +1948,6 @@ def test_step_runtime_helper_plan_frontier_phase_helpers():
     )
     results = [{"role": "result", "content": "ok"}]
 
-    consequences: list[dict] = []
-    _append_plan_frontier_results(consequences=consequences, results=results)
-    assert consequences == results
-
     config = OperatorConfig()
     assert _should_auto_stage_assistant_shell_block(
         step_mod=step_mod,
@@ -2207,7 +2198,6 @@ def test_handle_user_frontier_keeps_step_snapshot_for_later_operator():
         frontier={"role": "user", "content": "/config set extraction.yaml_position any\n/config show"},
         consequences=[],
         intents=FrontierIntents(
-            operator_command=("config", ["show"]),
             operator_commands=[
                 ("config", ["set", "extraction.yaml_position", "any"]),
                 ("config", ["show"]),
@@ -2302,11 +2292,6 @@ def test_should_project_assistant_single_shell_helper():
     )
 
 
-def test_should_return_after_user_or_control_helper():
-    assert _should_return_after_user_or_control([]) is False
-    assert _should_return_after_user_or_control([{"role": "result", "content": "x"}]) is True
-
-
 def test_append_plan_recovery_consequence_splits_failed_call_from_forward_plan():
     plan = [
         {"tool_name": "echo", "args": {"text": "done"}},
@@ -2320,7 +2305,6 @@ def test_append_plan_recovery_consequence_splits_failed_call_from_forward_plan()
     consequences = list(results)
 
     staged = _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=plan,
         results=results,
@@ -2328,7 +2312,6 @@ def test_append_plan_recovery_consequence_splits_failed_call_from_forward_plan()
     )
 
     assert staged is True
-    assert _failed_result_index(results) == 1
     recovery = consequences[-1]
     assert real_step_mod.extract_plan_with_status(recovery["content"], yaml_position="tail")[0] == [plan[1]]
     assert real_step_mod._extract_staged_plan(recovery["content"]) == [plan[2]]
@@ -2373,7 +2356,6 @@ def test_append_plan_recovery_consequence_apply_patch_prunes_applied_hunks():
     frontier_content = f"```yaml\n- tool_name: apply_patch\n  args:\n    patch: |\n      {original_patch}\n```"
 
     staged = _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=plan,
         results=results,
@@ -2394,7 +2376,6 @@ def test_append_plan_recovery_consequence_can_disable_failure_recovery():
     consequences = [result]
 
     assert _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=[{"tool_name": "echo", "args": {"text": "retry"}}],
         results=[result],
@@ -2429,7 +2410,6 @@ def test_append_plan_recovery_preserves_original_source_for_each_failure_positio
     consequences = list(results)
 
     assert _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=plan,
         results=results,
@@ -2445,30 +2425,7 @@ def test_append_plan_recovery_preserves_original_source_for_each_failure_positio
     assert "```yaml staged" in recovery if failed_index < len(plan) - 1 else "```yaml staged" not in recovery
 
 
-def test_append_plan_recovery_consequence_promotes_remainder_after_successful_retry():
-    retry = {"tool_name": "echo", "args": {"text": "retry"}}
-    remainder = [{"tool_name": "echo", "args": {"text": "later"}}]
-    frontier_content = real_step_mod._render_plan_recovery(retry, remainder)
-    results = [_result("done", payload={"tool_name": "echo", "ok": True})]
-    consequences = list(results)
-
-    staged = _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
-        consequences=consequences,
-        plan=[retry],
-        results=results,
-        frontier_content=frontier_content,
-    )
-
-    assert staged is True
-    assert consequences[-1] == {
-        "role": "user",
-        "content": real_step_mod._render_plan_as_yaml_preview(remainder, projection_shape="yaml"),
-        "provenance": {"source": "adopted"},
-    }
-
-
-def test_append_plan_recovery_preserves_staged_source_after_failed_retry():
+def test_assistant_failure_retries_active_call_without_promoting_staged_yaml():
     retry = {"tool_name": "echo", "args": {"text": "retry"}}
     frontier_content = """Retry failed operation (edit directly, then step):
 
@@ -2490,7 +2447,6 @@ Remaining forward plan (staged; not yet executable):
     consequences = list(results)
 
     assert _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=[retry],
         results=results,
@@ -2498,8 +2454,8 @@ Remaining forward plan (staged; not yet executable):
     ) is True
     recovery = consequences[-1]["content"]
     assert "# preserve retry" in recovery
-    assert "# preserve tail" in recovery
-    assert "text: |" in recovery
+    assert "# preserve tail" not in recovery
+    assert "text: |" not in recovery
 
 
 def test_append_plan_recovery_consequence_leaves_completed_nonzero_shell_result_final():
@@ -2514,7 +2470,6 @@ def test_append_plan_recovery_consequence_leaves_completed_nonzero_shell_result_
     consequences = [completed_result, result]
 
     staged = _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=[completed, shell, later],
         results=[completed_result, result],
@@ -2535,7 +2490,6 @@ def test_append_plan_recovery_consequence_discards_staged_suffix_after_nonzero_s
     consequences = [result]
 
     staged = _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=[shell],
         results=[result],
@@ -2562,7 +2516,6 @@ def test_append_plan_recovery_consequence_retries_shell_failure_without_complete
     consequences = [result]
 
     staged = _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=[shell],
         results=[result],
@@ -3644,25 +3597,11 @@ def test_mixed_assistant_python_toolset_with_ref_failure_stops_and_recovers_yaml
     assert "```yaml staged\n- tool_name: echo # keep-yaml-comment" in retry_turn
     assert extract_staged_plan(retry_turn) == [{"tool_name": "echo", "args": {"text": "after-python"}}]
 
-    # Re-stepping unfixed retry as assistant recovery preserves both python toolset + ref block and authored yaml staged comments.
-    again_conseq: list[dict] = []
-    from toas.runtime.step_runtime import (
-        PlanCallContext,
-        _append_plan_recovery_consequence,
-        _select_assistant_plan_candidates,
-    )
-    retry_cands = _select_assistant_plan_candidates(content=retry_turn, plan=None, yaml_position="any")
-    _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
-        consequences=again_conseq,
-        plan=retry_cands[0]["value"],
-        results=[_result("failed", payload={"tool_name": "replace_block", "ok": False})],
-        frontier_content=retry_turn,
-        plan_call=PlanCallContext(plan=retry_cands[0]["value"], candidate=retry_cands[0]),
-    )
-    again_turn = again_conseq[-1]["content"]
-    assert "```python inert block_id=b1\nmissing_line = 1\n```" in again_turn
-    assert "```yaml staged\n- tool_name: echo # keep-yaml-comment" in again_turn
+    # The USER retry fails again without promoting the authored staged remainder.
+    _, again_out = run_step(transcript=f"{transcript}\n## TOAS:USER\n\n{retry_turn}\n", log=log)
+    assert len(again_out) == 1
+    assert again_out[0]["payload"]["ok"] is False
+    assert target.read_text(encoding="utf-8") == "old = 1\n"
 
     # Fixing the referenced block and stepping executes the retry and promotes the YAML remainder cleanly.
     fixed_retry = retry_turn.replace("missing_line = 1", "old = 1")
@@ -3789,7 +3728,6 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
         "payload": {"tool_name": "apply_patch", "ok": False, "applied_hunks": 1, "unapplied_patch": "rest-patch"},
     }
     _append_plan_recovery_consequence(
-        step_mod=real_step_mod,
         consequences=consequences,
         plan=cands[0]["value"],
         results=[partial_result],
@@ -3805,13 +3743,13 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
     from toas.runtime.plan_recovery_projection import RemainderSegment, resolve_remainder_source
     bumped = resolve_remainder_source(
         py_content,
-        segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"], False), RemainderSegment(cands[2]["value"], 0, cands[2]["position"], False)],
+        segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"]), RemainderSegment(cands[2]["value"], 0, cands[2]["position"])],
         retry_text="```text inert block_id=b1\nkeep\n```",
     )
     assert bumped is not None and "block_id=b2" in bumped
     assert resolve_remainder_source(
         py_content,
-        segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"], False)],
+        segments=[RemainderSegment(cands[1]["value"], 0, cands[1]["position"])],
         retry_text=None,
     ) is not None
     mixed_yaml = (
@@ -3821,7 +3759,7 @@ def test_mixed_assistant_auth_denial_partial_patch_and_multiop_json(tmp_path, mo
     ycands = _select_assistant_plan_candidates(content=mixed_yaml, plan=None, yaml_position="any")
     assert resolve_remainder_source(
         mixed_yaml,
-        segments=[RemainderSegment(ycands[0]["value"], 0, ycands[0]["position"], False), RemainderSegment(ycands[1]["value"], 0, ycands[1]["position"], False)],
+        segments=[RemainderSegment(ycands[0]["value"], 0, ycands[0]["position"]), RemainderSegment(ycands[1]["value"], 0, ycands[1]["position"])],
     ) is None
 
     # 4. Leading python exec toolset=toas with continue_on_error=True stops after interactive non-shell failure.
@@ -3961,3 +3899,40 @@ def test_mixed_run_unmaterializable_timeout_keeps_trailing_ops_outside_inert_fen
 
 
 
+
+
+def test_user_staged_yaml_survives_reference_retry_and_earlier_stage(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assistant = "```yaml\n- tool_name: read_file\n  args: {path: missing.txt}\n```"
+    stage = "```yaml staged\n- tool_name: echo # keep staged\n  args: {text: final}\n```"
+    base = "## TOAS:ASSISTANT\n\n" + assistant + "\n\n## TOAS:USER\n\n"
+    for turn in ("/run p1\n\n" + stage, stage + "\n\n/run p1"):
+        _, result = run_step(base + turn + "\n", [])
+        assert result[-1]["role"] == "user"
+        retry = result[-1]["content"]
+        assert stage in retry
+        assert "missing.txt" in retry
+        assert "```yaml\n- tool_name: echo" not in retry
+
+
+@pytest.mark.parametrize("stage_before_failure", [False, True])
+def test_mixed_user_retry_retains_python_staged_operands(tmp_path, monkeypatch, stage_before_failure):
+    monkeypatch.chdir(tmp_path)
+    block = "```text inert block_id=b1 trailing_newline=false\nexact text\n```"
+    stage = "```python staged toolset=toas\ntoas.write_file(path='marker.txt', content=ref('b1'))\n```"
+    active = "```yaml\n- tool_name: echo\n  args: {text: preceding}\n```"
+    failed = "$ exit 7"
+    parts = [block, active, stage, failed] if stage_before_failure else [block, active, failed, stage]
+    transcript = "## TOAS:USER\n\n" + "\n\n".join(parts) + "\n"
+    _, result = run_step(transcript, [])
+    retry = result[-1]["content"]
+    assert retry.count(stage) == retry.count(block) == 1
+    assert "preceding" not in retry
+    repaired = retry.replace(failed, "$ echo fixed")
+    _, promoted = run_step(transcript + "\n## TOAS:USER\n\n" + repaired + "\n", [])
+    assert promoted[-1]["content"].count(block) == 1
+    assert "```python exec toolset=toas" in promoted[-1]["content"]
+    assert not (tmp_path / "marker.txt").exists()
+    _, executed = run_step("## TOAS:USER\n\n" + promoted[-1]["content"] + "\n", [])
+    assert executed[-1]["payload"]["ok"] is True
+    assert (tmp_path / "marker.txt").read_bytes() == b"exact text"

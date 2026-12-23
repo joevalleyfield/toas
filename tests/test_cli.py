@@ -5991,3 +5991,78 @@ def test_run_step_retains_typed_tool_progress_emitter(monkeypatch, tmp_path, cap
     assert captured.out.startswith("## TOAS:USER\n\n### RESULT")
     assert captured.out.count("rate = 1.2") == 1
     assert captured.err == ""
+
+
+@pytest.mark.parametrize("prefix", [
+    "",
+    "$ echo ready\n\n",
+    "```yaml\n- tool_name: echo\n  args: {text: ready}\n```\n\n",
+    "```yaml\n- tool_name: echo\n  args: {text: ready}\n```\n\n$ echo also-ready\n\n",
+])
+def test_user_staged_plan_promotes_once_after_successful_frontier(monkeypatch, capsys, prefix):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    marker = Path("staged.txt")
+    staged = (
+        "```yaml staged\n- tool_name: write_file # preserve authored comment\n"
+        "  args: {path: staged.txt, content: chosen, append: true}\n```\n"
+    )
+    authored = "## TOAS:USER\n\n" + prefix + staged
+    session.write_text(authored, encoding="utf-8")
+    cli.run_step(preview=True)
+    assert "no_inference" in capsys.readouterr().out
+    assert not journal.exists()
+    assert not marker.exists()
+
+    cli.run_step()
+    promoted = capsys.readouterr().out
+    assert promoted.count(staged.replace("yaml staged", "yaml")) == 1
+    assert ("ready" in promoted) == bool(prefix)
+    assert not marker.exists()
+    assert session.read_text(encoding="utf-8") == authored
+    first_events = journal.read_bytes()
+    assert not any(e.get("kind") == "llm_call" for e in _events_without_message_timestamps(journal))
+
+    adopted = authored + "\n" + promoted
+    session.write_text(adopted, encoding="utf-8")
+    cli.run_step()
+    assert "[OK] write_file" in capsys.readouterr().out
+    assert marker.read_bytes() == b"chosen"
+    assert journal.read_bytes().startswith(first_events)
+    records = _events_without_message_timestamps(journal)
+    requests = [e for e in records if e.get("kind") == "tool_request"]
+    write_requests = [r for r in requests if isinstance(r["payload"], list) and r["payload"][0]["tool_name"] == "write_file"]
+    assert len(write_requests) == 1
+    assert not any(e.get("kind") == "llm_call" for e in records)
+    assert session.read_text(encoding="utf-8") == adopted
+
+
+@pytest.mark.parametrize("prefix", [
+    "$ exit 7\n\n",
+    "```yaml\n- tool_name: read_file\n  args: {path: missing.txt}\n```\n\n",
+    "```yaml\n- tool_name: echo\n  args: {text: ready}\n```\n\n$ exit 7\n\n",
+])
+def test_user_staged_plan_waits_after_failed_action(monkeypatch, capsys, prefix):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    stage = "```yaml staged\n- tool_name: echo # keep staged\n  args: {text: later}\n```"
+    authored = "## TOAS:USER\n\n" + prefix + stage + "\n"
+    session.write_text(authored, encoding="utf-8")
+    cli.run_step()
+    rendered = capsys.readouterr().out
+    assert "[ERROR]" in rendered
+    assert stage.replace("yaml staged", "yaml") not in rendered
+    assert "[OK] echo: later" not in rendered
+    if "ready" in prefix:
+        assert stage in rendered
+        assert "[OK] echo: ready" in rendered
+        retry = rendered[rendered.rfind("## TOAS:USER"):].replace("$ exit 7", "$ echo repaired")
+        session.write_text(authored + "\n" + retry, encoding="utf-8")
+        cli.run_step()
+        promoted = capsys.readouterr().out
+        assert stage.replace("yaml staged", "yaml") in promoted
+        assert "[OK] echo: ready" not in promoted
+    else:
+        assert session.read_text(encoding="utf-8") == authored
+    assert not any(e.get("kind") == "llm_call" for e in _events_without_message_timestamps(Path(".toas/events.jsonl")))

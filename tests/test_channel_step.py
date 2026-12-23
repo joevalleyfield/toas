@@ -1057,3 +1057,23 @@ def test_open_channel_assistant_telemetry_uses_channel_lineage_and_exact_short_i
 
 
 
+
+
+def test_open_channel_promotes_staged_user_plan_without_inference(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _write_session(tmp_path, "## TOAS:CHANNEL help\n\n### TOAS:USER\n\n```yaml staged\n- tool_name: echo\n  args: {text: later}\n```\n")
+    preview = cli_session_commands.run_step(preview=True)
+    assert not preview.completed
+    assert "no_inference" in capsys.readouterr().out
+
+    def fail_generate(_messages):
+        raise AssertionError("staged channel plan must not reach generation")
+
+    promoted = cli_session_commands.run_step(generate_override=fail_generate)
+    assert promoted.rendered_text is not None
+    assert "### TOAS:USER\n\n```yaml\n" in promoted.rendered_text
+    assert "[OK] echo" not in promoted.rendered_text
+    assert promoted.transcript is not None
+    _write_session(tmp_path, promoted.transcript)
+    executed = cli_session_commands.run_step(generate_override=fail_generate)
+    assert "[OK] echo: later" in (executed.rendered_text or "")

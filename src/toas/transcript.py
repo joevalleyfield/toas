@@ -30,9 +30,9 @@ STATE_DONE_DIRECTIVE_RE = re.compile(r"(?m)^/done\s*$")
 
 
 def transcript_directive_matches(
-    content: str, pattern: re.Pattern[str],
+    content: str, pattern: re.Pattern[str], *, include_fence_openings: bool = False,
 ) -> Iterator[tuple[int, re.Match[str]]]:
-    """Match authored directive lines outside Markdown fences and inert regions."""
+    """Match authored lines outside fenced/inert regions, optionally including fence openings."""
     from .shell_intent import _INERT_END, _INERT_START
 
     fence: tuple[str, str] | None = None
@@ -52,6 +52,8 @@ def transcript_directive_matches(
             if opening := _CODE_FENCE_OPEN_RE.fullmatch(line):
                 if opening["fence"][0] == "~" or "`" not in opening["info"]:
                     fence = (opening["indent"], opening["fence"])
+                    if include_fence_openings and (match := pattern.fullmatch(line)):
+                        yield offset, match
             elif match := pattern.fullmatch(line):
                 yield offset, match
         offset += len(raw)

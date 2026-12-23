@@ -291,8 +291,8 @@ def _persist_channel_frontier_consequences(
 def _has_channel_frontier_candidates(step_runtime, frontier: dict[str, Any], intents: Any, config) -> bool:
     if frontier["role"] == "user":
         return bool(
-            step_runtime._select_user_intent_candidates(
-                content=frontier["content"], plan=intents.plan, operator_command=intents.operator_command,
+            intents.staged_plan or step_runtime._select_user_intent_candidates(
+                content=frontier["content"], plan=intents.plan,
                 shell_command=intents.shell_command, shell_argv=intents.shell_argv,
                 yaml_position=config.extraction.yaml_position, include_plan_candidates=not intents.turn_inert,
                 operator_commands=intents.operator_commands,

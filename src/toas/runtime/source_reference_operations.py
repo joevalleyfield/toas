@@ -327,7 +327,6 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
         if reason is not None else None
     )
     _append_plan_recovery_consequence(
-        step_mod=step_mod,
         consequences=nodes,
         plan=plan,
         results=nodes,

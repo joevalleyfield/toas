@@ -190,6 +190,21 @@ def scan_markdown_fences(content: str) -> list[MarkdownFence]:
     return fences
 
 
+def scan_visible_staged_fences(content: str) -> list[MarkdownFence]:
+    """Select top-level staged fences outside explicit inert regions."""
+    from ..transcript import transcript_directive_matches
+
+    if "staged" not in content.casefold():
+        return []
+    visible_offsets = {
+        offset for offset, _ in transcript_directive_matches(content, _OPENING_RE, include_fence_openings=True)
+    }
+    return [
+        fence for fence in scan_markdown_fences(content)
+        if fence.opening_offset in visible_offsets and len(fence.info_tokens) > 1 and fence.info_tokens[1].casefold() == "staged"
+    ]
+
+
 def scan_block_reference_fences(content: str) -> list[MarkdownFence]:
     """Expose only addressable inner fences of a structured output envelope."""
     fences = scan_markdown_fences(content)

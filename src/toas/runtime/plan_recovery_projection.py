@@ -13,10 +13,12 @@ from .markdown_fence import (
     MarkdownFence,
     scan_block_reference_fences,
     scan_markdown_fences,
+    scan_visible_staged_fences,
     sized_backtick_fence,
 )
 from .toolset_fence_lanes import (
     _find_staged_python_toolset_fence,
+    extract_staged_python_toolset_plan,
     is_toolset_fence,
     python_toolset_self_contained_fence,
     referenced_block_fences,
@@ -43,7 +45,6 @@ class RemainderSegment:
     plan: list[dict[str, Any]]
     start: int
     position: int | None
-    staged: bool
 
 
 @dataclass(frozen=True)
@@ -177,9 +178,6 @@ def _block_ids_in_text(text: str | None) -> frozenset[str]:
 
 
 def _segment_python_fence(frontier_content: str, seg: RemainderSegment) -> MarkdownFence | None:
-    if seg.staged:
-        staged = _find_staged_python_toolset_fence(frontier_content)
-        return staged[0] if staged is not None else None
     matched = _fence_at_offset(frontier_content, seg.position)
     if matched is not None and is_toolset_fence(matched[1]) and matched[1].language == "python":
         return matched[0]
@@ -194,7 +192,6 @@ def _render_yaml_remainder(frontier_content: str, segments: list[RemainderSegmen
         source = extract_plan_source(
             frontier_content,
             plan=seg.plan,
-            staged=seg.staged,
             source_position=seg.position,
             isolate_flow=True,
         )
@@ -250,7 +247,6 @@ def _build_remainder_segments(
     own_plan: list[dict[str, Any]],
     own_remainder: list[dict[str, Any]],
     remainder_start: int,
-    staged_remainder: list[dict[str, Any]],
     plan_call: Any,
 ) -> list[RemainderSegment]:
     candidate = plan_call.candidate if plan_call is not None else None
@@ -258,13 +254,9 @@ def _build_remainder_segments(
     candidate_pos = candidate.get("position") if candidate is not None else None
     segments: list[RemainderSegment] = []
     if own_remainder:
-        segments.append(
-            RemainderSegment(staged_remainder, 0, None, True)
-            if len(own_plan) == 1 and staged_remainder
-            else RemainderSegment(own_plan, remainder_start, candidate_pos, False)
-        )
+        segments.append(RemainderSegment(own_plan, remainder_start, candidate_pos))
     segments.extend(
-        RemainderSegment(cand["value"], 0, cand.get("position"), False)
+        RemainderSegment(cand["value"], 0, cand.get("position"))
         for cand in (following or ()) if cand["value"]
     )
     return segments
@@ -276,14 +268,13 @@ def resolve_recovery_plan_parts(
     own_plan: list[dict[str, Any]],
     failed_index: int,
     results: list[dict[str, Any]],
-    staged_remainder: list[dict[str, Any]],
     plan_call: Any = None,
 ) -> RecoveryPlanParts:
     """Compute retry call, combined remainder, and source-preserving snippets for one failure."""
     remainder_start = (
         len(results) if (len(results) > failed_index + 1 and own_plan[failed_index].get("continue_on_error")) else failed_index + 1
     )
-    own_remainder = staged_remainder if len(own_plan) == 1 and staged_remainder else own_plan[remainder_start:]
+    own_remainder = own_plan[remainder_start:]
     remainder = [*own_remainder, *(call for cand in ((plan_call.following_candidates if plan_call else None) or ()) for call in cand["value"])]
     retry_call, partial_patch = _partial_patch_retry(own_plan[failed_index], results[failed_index])
     failed_source, retry_content = resolve_failed_candidate_retry(
@@ -301,7 +292,7 @@ def resolve_recovery_plan_parts(
             frontier_content,
             segments=_build_remainder_segments(
                 own_plan=own_plan, own_remainder=own_remainder, remainder_start=remainder_start,
-                staged_remainder=staged_remainder, plan_call=plan_call,
+                plan_call=plan_call,
             ),
             retry_text=retry_content or failed_source,
         ) if remainder else None,
@@ -339,21 +330,18 @@ def render_mixed_turn_retry_content(
     candidate: dict[str, Any],
     failed_index: int,
     recovery_content: str | None = None,
+    preserve_staged: bool = False,
 ) -> str:
     """Build the retry body for a failed mixed-turn candidate, preserving overlays and trailing ops."""
     from ..graph_message_edges import POLICY_OVERLAY_RE, POLICY_OVERLAY_START
 
-    position = candidate["position"]
-    pos = position if position is not None else 0
-    fence = next(
-        (item for item in scan_markdown_fences(content) if item.opening_offset <= pos < item.closing_offset),
-        None,
-    )
+    pos = candidate["position"] or 0
+    fence = next((item for item in scan_markdown_fences(content) if item.opening_offset <= pos < item.closing_offset), None)
     start = fence.opening_offset if fence is not None else content.rfind("\n", 0, pos) + 1
     in_overlay = any(overlay.start() < start < overlay.end() for overlay in POLICY_OVERLAY_RE.finditer(content))
     if fence is not None:
         suffix = content[fence.closing_line_end :].strip()
-    elif recovery_content is not None and position is not None:
+    elif recovery_content is not None and candidate["position"] is not None:
         line_end = content.find("\n", pos)
         suffix = content[line_end + 1 :].strip() if line_end != -1 else ""
     else:
@@ -367,4 +355,25 @@ def render_mixed_turn_retry_content(
         body = _mixed_plan_remainder_body(
             content=content, candidate=candidate, failed_index=failed_index, suffix=suffix,
         )
+    if preserve_staged:
+        body = preserve_staged_retry_source(content, body)
     return f"{POLICY_OVERLAY_START}\n{body}" if in_overlay else body
+
+
+def preserve_staged_retry_source(content: str, retry_body: str) -> str:
+    """Keep the authored staged plan when slicing a USER retry past its source or operands."""
+    from .frontier_resolution import extract_staged_plan
+
+    if extract_staged_plan(retry_body) == extract_staged_plan(content):
+        return retry_body
+    python_stage = _find_staged_python_toolset_fence(content)
+    if python_stage is not None and extract_staged_python_toolset_plan(content):
+        fence = python_stage[0]
+        authored = content[fence.opening_offset:fence.closing_line_end].rstrip("\r\n")
+        recovered = python_toolset_self_contained_fence(fence, content, skip_ids=_block_ids_in_text(retry_body))
+        if authored in retry_body:
+            recovered = recovered.removesuffix(authored).rstrip()
+    else:
+        fence = next(item for item in scan_visible_staged_fences(content) if item.info_string == "yaml staged")
+        recovered = content[fence.opening_offset:fence.closing_line_end].rstrip("\r\n")
+    return f"{retry_body}\n\n{recovered}".rstrip()

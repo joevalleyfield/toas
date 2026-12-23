@@ -7,23 +7,25 @@
 
 ### Current focus — 2026-12-23
 
-- **Inert diff preview boundary settled (`9265ef50`).** Closed the
-  [staged-call views task](closed/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md):
-  `diff inert preview=replace_block` stays inert during ordinary `toas step`
-  rather than silently masking authoritative `block_id=` operands, while
-  `block_id=` operands, `mixed` `<lang> replace`, and `apply_patch` `diff inert block_id=`
-  blocks provide direct editing. Also closed the already-merged
-  [subprocess cwd task](closed/261222-resolve-exec-target-through-cwd-in-run-subprocess.md).
-- **Next focus (queued):**
-  [Reversible view flipping for staged tool calls](open/261223-reversible-view-flipping-for-staged-tool-calls.md)
-  (extend `/extract --shape` with free, optionally lossy view flipping including
-  `diff` and `original` restore from `events.jsonl`, plus Vim `:ToasFlipView`
-  cycling). [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
-  remains queued for an explicit receiving-route contract.
+- **Staged USER plan promotion shipped (`14f693d1`).** Closed
+  [the operator intake](closed/261223-yaml-staged-transcript-supremacy.md).
+  A valid authored staged plan promotes after successful frontier actions,
+  including standalone and shell-first turns. Failed action recovery retains
+  the staged remainder and referenced operands. Fresh CLI steps verified
+  promotion without inference, exactly one staged write after adoption, and
+  unchanged submitted transcript and prior journal bytes.
+- **Reversible staged-call views are shipped (`69131967`).** The
+  [closed view-flipping task](closed/261223-reversible-view-flipping-for-staged-tool-calls.md)
+  records the supported JSON, Python, mixed, YAML, diff, and original views.
+- **Next focus (decided cycle):**
+  [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
+  remains the outstanding reasoning-roundtrip obligation. Establish the explicit
+  receiving-route contract and exercise the actual request after a route switch;
+  deliver a bounded implementation if the receiving contract is viable.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
-  records full verification and 7.24% debt reduction. Main remains below the
-  release tripwire (fifteen `feat`/`fix` commits and twelve closed tasks since
-  the tag). Debt (`342.36`) is checked against the next target `<= 333.14`
+  records full verification and 7.24% debt reduction. Main is below the
+  release tripwire (18 `feat`/`fix` commits and 15 closed tasks since the tag).
+  Debt (`341.81`) is checked against the next target `<= 333.14`
   (top debt files: `state_step.py`, `cli_session_commands.py`, `step_runtime.py`).
 
 ### Queue reading
@@ -206,11 +208,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261223-yaml-staged-transcript-supremacy]** Promote staged YAML consistently in USER turns
 - **[T261223-unfence-safe-native-tool-call-prose-and-use-minimal-inert-fallback]** Unfence safe native tool-call prose and use minimal inert fallback
 - **[T261223-reversible-view-flipping-for-staged-tool-calls]** Reversible view flipping for staged tool calls
 - **[T261223-preserve-inline-scalars-and-skip-valid-yaml-in-yaml-healing]** Preserve inline scalars and skip valid YAML in yaml_healing
 - **[T261223-powershell-runtime-fallback-file-launch-and-runtime-help]** PowerShell runtime fallback, -File launch, and runtime help
-- **[T261223-extend-editor-capability-to-neovim-via-extracted-transport-layer]** Extend editor capability to Neovim via extracted transport layer
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

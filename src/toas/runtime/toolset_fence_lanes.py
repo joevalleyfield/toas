@@ -19,6 +19,7 @@ from .markdown_fence import (
     resolve_block_fence_body,
     scan_block_reference_fences,
     scan_markdown_fences,
+    scan_visible_staged_fences,
     sized_backtick_fence,
 )
 from .tool_plan_normalization import normalize_tool_plan
@@ -361,11 +362,15 @@ def referenced_block_fences(
     return blocks
 
 
-def python_toolset_self_contained_fence(fence: MarkdownFence, content: str) -> str:
+def python_toolset_self_contained_fence(
+    fence: MarkdownFence, content: str, *, skip_ids: Iterable[str] = (),
+) -> str:
     """Return *fence* with any referenced ``block_id=`` inert blocks from *content* prepended."""
     authored = content[fence.opening_offset : fence.closing_line_end].rstrip("\r\n")
     tree = ast.parse(resolve_fence_body_text(fence))
-    ref_blocks = referenced_block_fences(content, _python_ref_ids_in_ast(tree), exclude_offset=fence.opening_offset)
+    ref_blocks = referenced_block_fences(
+        content, _python_ref_ids_in_ast(tree), exclude_offset=fence.opening_offset, skip_ids=skip_ids,
+    )
     return "\n\n".join([*ref_blocks, authored]) if ref_blocks else authored
 
 
@@ -442,7 +447,7 @@ def materialize_python_toolset_timeout(*, content: str, timeout_s: int) -> str:
 
 def _find_staged_python_toolset_fence(content: str) -> tuple[MarkdownFence, tuple[str, ...]] | None:
     matches: list[tuple[MarkdownFence, tuple[str, ...]]] = []
-    for fence in scan_markdown_fences(content):
+    for fence in scan_visible_staged_fences(content):
         tokens = fence.info_tokens
         if len(tokens) < 3 or tokens[0].casefold() != "python" or tokens[1].casefold() != "staged":
             continue
