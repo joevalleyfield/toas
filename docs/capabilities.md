@@ -198,7 +198,9 @@ multiline bodies—using `trailing_newline=false` on the inert block header when
 body does not end with `\n` and `diff` syntax for `apply_patch`—into sized
 `inert` `<lang> block_id=` fences referenced with `ref(...)`, alongside an
 auxiliary read-only `diff inert preview=replace_block` fence for multiline
-`replace_block` edits). That preview stays strictly read-only and inert: it never overrides authoritative `block_id=` operands and is not converted back into `replace_block` or `apply_patch` (unified diffs drop trailing-newline presence, `match_mode`/`expected_count`/`ensure_trailing_newline`, indent separation, and multi-hunk interior lines), so edit `block_id=` operands or `diff inert block_id=` (`apply_patch`) directly. Set `extraction.native_call_view = "mixed"` to stage
+`replace_block` edits). That preview stays inert during `toas step` and never
+silently overrides authoritative `block_id=` operands, so edit `block_id=`
+operands or `diff inert block_id=` (`apply_patch`) directly. Set `extraction.native_call_view = "mixed"` to stage
 file writes as `<lang> write path=...` and replacements as an inert search
 block plus `<lang> replace path=... search=...`. The raw write/replace body
 can omit its final newline with `trailing_newline=false`; this is independent

@@ -86,7 +86,9 @@ The operator view exposes the normalized ordered operations and typed arguments
 as an editable `json exec` fence (or, with opt-in `extraction.native_call_view = "python"`,
 as `python exec toolset=toas` with sized `<lang> inert block_id=` fences—carrying
 `trailing_newline=false` when a multiline body omits a trailing newline—and an
-auxiliary read-only `diff inert preview=replace_block` review fence). That preview remains strictly inert and is not converted into `replace_block` or `apply_patch`, because unified diffs omit trailing-newline state, multi-hunk interiors, indent separation, and replacement controls; operators edit `block_id=` operands directly. In the opt-in `mixed` view, `write` and `replace` fences hold raw file operands.
+auxiliary read-only `diff inert preview=replace_block` review fence). That
+preview remains inert during `toas step` and never silently masks authoritative
+`block_id=` operands. In the opt-in `mixed` view, `write` and `replace` fences hold raw file operands.
 Other tools and calls whose typed arguments cannot round-trip through those
 verbs retain active JSON fences. Each fence's delimiter exceeds every backtick
 run in its encoded body. A plain `json` fence is inert. Older native projections
