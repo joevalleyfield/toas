@@ -7,26 +7,28 @@
 
 ### Current focus — 2026-12-23
 
-- **Python native-call edit review and non-`\n` blocks (`a17401ff`).** Under
-  `extraction.native_call_view = "python"`, multiline bodies without a trailing
-  newline now extract into `<lang> inert block_id=bN trailing_newline=false`
-  fences via shared `resolve_block_fence_body`, `apply_patch` extracts into
-  `diff` blocks, multiline `replace_block` emits an auxiliary read-only
-  `diff inert preview=replace_block` fence with Vim `diff` highlighting, and
-  CLI loopback round-trip + edited-`b2` branch tests pass.
-  [Staged-call views](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
-  remains open for Option B mixed verb fences and convertible unified `diff`
-  edits.
-- **Next focus (decided cycle):** Either close the cross-route plaintext
-  reasoning transfer contract in
-  [model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md)
-  (and decide remaining Option B / multi-fence `tool_request` correlation work
-  in [staged-call views](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)),
-  or triage/integrate the separate Vim development line (`9a549932`) when ready.
+- **Direct mixed native-call staging (`ba1d6977`).** Opt in globally or by
+  route with `extraction.native_call_view = "mixed"` for directly editable
+  adaptive write/replace fences, with exact JSON fallback for other calls or
+  unrepresentable arguments. The ordered multi-fence request retains native
+  correlation after untouched adoption; an edited replacement branches and
+  continues as text. Independent fresh CLI trials verified the exact native
+  call IDs, typed arguments, read-after-replace, once-per-branch append,
+  untouched submitted transcripts, and append-only journal prefixes. The
+  [staged-call views task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
+  remains open solely for explicit conversion of directly edited unified diffs.
+- **Next focus (decided cycle):** Determine whether a directly edited unified
+  diff can be explicitly converted into faithful executable intent using the
+  existing patch/replacement lanes. Exercise an operator review, edit, and
+  application with concrete file bytes and the next native/text request;
+  preserve the inert preview and strict lineage boundary. If the existing
+  workflow already meets this need, settle the remaining staged-call task.
+  [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
+  remains queued for an explicit receiving-route contract.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
   records full verification and 7.24% debt reduction. Main remains below the
-  release tripwire (eight `feat`/`fix` commits and five closed tasks since the
-  tag). Debt is `342.36` against the next target `<= 333.14`.
+  release tripwire (nine `feat`/`fix` commits and five closed tasks since
+  the tag). Debt is `342.36` against the next target `<= 333.14`.
 - **Separate Vim development line.** Default workspace remains on the sibling
   cwd and outline/recovery commits through `9a549932` at cycle end. Its
   integration remains independent of this cycle.
