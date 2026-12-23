@@ -7,28 +7,28 @@
 
 ### Current focus — 2026-12-23
 
-- **Acknowledged model selection survives transcript edits (`5ad62e1d`).** The
-  [selection replay task](closed/261223-acknowledged-model-selection-replay.md)
-  is closed. Retained `Model selection:` declarations keep configured targets
-  and exact discovered API model IDs on the edited branch; `/model`, prompt
-  routing, and inference agree. Removing the selection restores fallback;
-  failed-turn suffixes remain inert. Fresh CLI inference after index rebuild
-  verified both routes, immutable journal prefixes, and one execution per
-  original selection. Legacy ambiguous receipts give a repair instruction.
-- **Next focus (decided cycle):** Improve edit review for native staged calls
-  under the [staged-call views task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md).
-  Operator dogfood identifies escaped inline `replace_block`/`apply_patch`
-  bodies as hard to read. Exercise representative multiline replacements and
-  patch proposals through real staging, execution, and the next provider request;
-  deliver a readable opt-in presentation that preserves exact body bytes and
-  strict lineage correlation. Cross-route plaintext reasoning remains open in
-  [model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md).
+- **Python native-call edit review and non-`\n` blocks (`a17401ff`).** Under
+  `extraction.native_call_view = "python"`, multiline bodies without a trailing
+  newline now extract into `<lang> inert block_id=bN trailing_newline=false`
+  fences via shared `resolve_block_fence_body`, `apply_patch` extracts into
+  `diff` blocks, multiline `replace_block` emits an auxiliary read-only
+  `diff inert preview=replace_block` fence with Vim `diff` highlighting, and
+  CLI loopback round-trip + edited-`b2` branch tests pass.
+  [Staged-call views](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)
+  remains open for Option B mixed verb fences and convertible unified `diff`
+  edits.
+- **Next focus (decided cycle):** Either close the cross-route plaintext
+  reasoning transfer contract in
+  [model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md)
+  (and decide remaining Option B / multi-fence `tool_request` correlation work
+  in [staged-call views](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md)),
+  or triage/integrate the separate Vim development line (`9a549932`) when ready.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
   records full verification and 7.24% debt reduction. Main remains below the
-  release tripwire (seven `feat`/`fix` commits and five closed tasks since the
-  tag). Debt is `342.37` against the next target `<= 333.14`.
+  release tripwire (eight `feat`/`fix` commits and five closed tasks since the
+  tag). Debt is `342.36` against the next target `<= 333.14`.
 - **Separate Vim development line.** Default workspace remains on the sibling
-  cwd and outline/recovery commits through `9a549932` at cycle start. Its
+  cwd and outline/recovery commits through `9a549932` at cycle end. Its
   integration remains independent of this cycle.
 
 ### Queue reading
