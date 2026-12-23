@@ -66,6 +66,8 @@ let s:toas_run_finalized = {}
 let s:toas_run_finalizing = {}
 let s:toas_run_pending_append = {}
 let s:toas_run_last_rendered_text = {}
+let s:toas_run_last_render_ms = {}
+let s:toas_run_render_dirty = {}
 let s:toas_run_region_cache = {}
 let s:toas_wire_log_buffer = []
 let s:toas_wire_log_dir_ready = 0
@@ -113,6 +115,9 @@ if !exists('g:toas_watch_pump_log_every')
 endif
 if !exists('g:toas_watch_apply_bytes_per_tick')
   let g:toas_watch_apply_bytes_per_tick = 16384
+endif
+if !exists('g:toas_watch_render_interval_ms')
+  let g:toas_watch_render_interval_ms = 60
 endif
 if !exists('g:toas_watch_first_frame_timeout_ms')
   let g:toas_watch_first_frame_timeout_ms = 45000
@@ -910,13 +915,13 @@ function! s:toas_find_run_region(bufnr, run_id) abort
   return []
 endfunction
 
-function! s:toas_render_run_lines(run_id, status, text, progress) abort
+function! s:toas_render_run_header_lines(run_id, status, progress) abort
   let l:elapsed = s:toas_run_elapsed_label(a:run_id)
   let l:status_line = 'status: ' . a:status
   if l:elapsed !=# ''
     let l:status_line .= ' ' . l:elapsed
   endif
-  let l:lines = [s:toas_run_marker_start(a:run_id), l:status_line]
+  let l:lines = [l:status_line]
   let l:kind = get(s:toas_run_kind, a:run_id, '')
   if l:kind ==# 'tool'
     let l:tool_meta = get(s:toas_run_tool_meta, a:run_id, {})
@@ -937,6 +942,11 @@ function! s:toas_render_run_lines(run_id, status, text, progress) abort
     call add(l:lines, 'progress: ' . a:progress)
   endif
   call add(l:lines, '')
+  return l:lines
+endfunction
+
+function! s:toas_render_run_lines(run_id, status, text, progress) abort
+  let l:lines = [s:toas_run_marker_start(a:run_id)] + s:toas_render_run_header_lines(a:run_id, a:status, a:progress)
   if a:text !=# ''
     let l:body = split(substitute(a:text, '\r', '', 'g'), "\n", 1)
     for l:line in l:body
@@ -1953,16 +1963,57 @@ endfunction
 function! s:toas_replace_buffer_region(bufnr, start, end, lines, ...) abort
   let l:join_undo = a:0 >= 1 ? a:1 : 0
   let l:end_anchor = a:0 >= 2 ? a:2 : ''
-  if l:join_undo
-    call s:toas_safe_undojoin(a:bufnr)
-  endif
 
   let l:orig = bufnr('%')
   let l:view = winsaveview()
-  if exists('*deletebufline') && exists('*appendbufline')
-    call deletebufline(a:bufnr, a:start, a:end)
-    call appendbufline(a:bufnr, a:start - 1, a:lines)
+  if exists('*setbufline') && exists('*deletebufline') && exists('*appendbufline')
+    let l:old_lines = a:start <= a:end ? getbufline(a:bufnr, a:start, a:end) : []
+    if l:old_lines ==# a:lines
+      return
+    endif
+    if l:join_undo
+      call s:toas_safe_undojoin(a:bufnr)
+    endif
+    let l:old_len = len(l:old_lines)
+    let l:new_len = len(a:lines)
+    let l:p = 0
+    while l:p < l:old_len && l:p < l:new_len && l:old_lines[l:p] ==# a:lines[l:p]
+      let l:p += 1
+    endwhile
+    let l:s = 0
+    while l:s < (l:old_len - l:p) && l:s < (l:new_len - l:p)
+          \ && l:old_lines[l:old_len - 1 - l:s] ==# a:lines[l:new_len - 1 - l:s]
+      let l:s += 1
+    endwhile
+    " Patch isolated single-line header edits (e.g. elapsed status) in place so
+    " unchanged body lines below are not invalidated or rewritten.
+    while l:p < (l:old_len - l:s) && l:p < (l:new_len - l:s)
+      if l:old_lines[l:p] ==# a:lines[l:p]
+        let l:p += 1
+      elseif (l:p + 1) < (l:old_len - l:s) && (l:p + 1) < (l:new_len - l:s)
+            \ && l:old_lines[l:p + 1] ==# a:lines[l:p + 1]
+        call setbufline(a:bufnr, a:start + l:p, a:lines[l:p])
+        let l:p += 1
+      else
+        break
+      endif
+    endwhile
+    let l:rem_old = l:old_len - l:p - l:s
+    let l:rem_new = l:new_len - l:p - l:s
+    let l:edit_start = a:start + l:p
+    let l:common = min([l:rem_old, l:rem_new])
+    if l:common > 0
+      call setbufline(a:bufnr, l:edit_start, a:lines[l:p : l:p + l:common - 1])
+    endif
+    if l:rem_new > l:rem_old
+      call appendbufline(a:bufnr, l:edit_start + l:common - 1, a:lines[l:p + l:common : l:new_len - 1 - l:s])
+    elseif l:rem_old > l:rem_new
+      call deletebufline(a:bufnr, l:edit_start + l:common, l:edit_start + l:rem_old - 1)
+    endif
   else
+    if l:join_undo
+      call s:toas_safe_undojoin(a:bufnr)
+    endif
     " Fallback for older Vim builds lacking appendbufline/deletebufline.
     if l:orig != a:bufnr
       execute 'silent noautocmd keepalt buffer ' . a:bufnr
@@ -2235,8 +2286,12 @@ function! s:toas_finalize_terminal_run_region(run_id, status, error_summary, ...
       call s:toas_replace_run_region(a:run_id, a:status, l:render_text, 1)
     endif
   endif
+  let l:bufnr = get(s:toas_run_buffers, a:run_id, -1)
   let s:toas_run_finalized[a:run_id] = 1
   call s:toas_stop_run_watcher(a:run_id)
+  if l:bufnr != -1
+    call s:toas_restore_transcript_syntax(l:bufnr)
+  endif
   return 1
   finally
     if has_key(s:toas_run_finalizing, a:run_id)
@@ -2264,32 +2319,7 @@ function! s:toas_append_run_region_chunk(run_id, status, chunk) abort
   if l:new_text ==# l:old_text
     return 0
   endif
-  let l:prefix = ['status: ' . a:status]
-  let l:elapsed = s:toas_run_elapsed_label(a:run_id)
-  if l:elapsed !=# ''
-    let l:prefix = ['status: ' . a:status . ' ' . l:elapsed]
-  endif
-  let l:kind = get(s:toas_run_kind, a:run_id, '')
-  if l:kind ==# 'tool'
-    let l:tool_meta = get(s:toas_run_tool_meta, a:run_id, {})
-    let l:tool_label = s:toas_format_tool_label(l:tool_meta)
-    if l:tool_label !=# ''
-      call add(l:prefix, l:tool_label)
-    endif
-  endif
-  if l:kind ==# 'llm' && has_key(s:toas_run_stream_policy, a:run_id)
-    let l:policy = s:toas_run_stream_policy[a:run_id]
-    if type(l:policy) == type({})
-      let l:thinking = get(l:policy, 'thinking', v:false) ? 'on' : 'off'
-      let l:prompt = get(l:policy, 'prompt_progress', v:false) ? 'on' : 'off'
-      call add(l:prefix, 'stream: thinking=' . l:thinking . ' prompt_progress=' . l:prompt)
-    endif
-  endif
-  let l:progress = get(s:toas_run_progress, a:run_id, '')
-  if l:kind ==# 'llm' && l:progress !=# ''
-    call add(l:prefix, 'progress: ' . l:progress)
-  endif
-  call add(l:prefix, '')
+  let l:prefix = s:toas_render_run_header_lines(a:run_id, a:status, get(s:toas_run_progress, a:run_id, ''))
   let l:body = s:toas_render_run_body_lines(l:new_text)
   call s:toas_replace_buffer_region(l:bufnr, l:start + 1, l:end - 1, l:prefix + l:body, 1)
   let s:toas_run_last_rendered_text[a:run_id] = l:new_text
@@ -2418,6 +2448,12 @@ function! s:toas_stop_run_watcher(run_id) abort
   endif
   if has_key(s:toas_run_last_rendered_text, a:run_id)
     call remove(s:toas_run_last_rendered_text, a:run_id)
+  endif
+  if has_key(s:toas_run_last_render_ms, a:run_id)
+    call remove(s:toas_run_last_render_ms, a:run_id)
+  endif
+  if has_key(s:toas_run_render_dirty, a:run_id)
+    call remove(s:toas_run_render_dirty, a:run_id)
   endif
   if has_key(s:toas_run_region_cache, a:run_id)
     call remove(s:toas_run_region_cache, a:run_id)
@@ -3178,7 +3214,16 @@ function! s:toas_watch_tick(run_id, timer_id) abort
     let g:toas_last_run_status = l:status
     let g:toas_active_run_id = a:run_id
     let l:redraw = v:false
-    if l:to_apply !=# '' || l:projection_changed || l:tool_changed || l:status !=# l:previous_status || l:progress_changed || l:elapsed_changed
+    let l:has_render_change = (l:to_apply !=# '' || l:projection_changed || l:tool_changed || l:status !=# l:previous_status || l:progress_changed || l:elapsed_changed)
+    if l:has_render_change
+      let s:toas_run_render_dirty[a:run_id] = 1
+    endif
+    let l:render_dirty = get(s:toas_run_render_dirty, a:run_id, 0)
+    let l:render_interval_ms = max([0, get(g:, 'toas_watch_render_interval_ms', 60)])
+    let l:now_render_ms = float2nr(reltimefloat(reltime()) * 1000.0)
+    let l:force_render = (l:status !=# 'running' || l:status !=# l:previous_status || l:projection_changed || l:tool_changed || !has_key(s:toas_run_last_render_ms, a:run_id) || l:render_interval_ms == 0)
+    let l:render_due = l:force_render || (l:now_render_ms - get(s:toas_run_last_render_ms, a:run_id, 0)) >= l:render_interval_ms
+    if l:render_dirty && l:render_due
       let l:phase_start = reltime()
       let l:render_prep_start = reltime()
       let l:render_text = s:toas_run_display_text(a:run_id)
@@ -3198,7 +3243,7 @@ function! s:toas_watch_tick(run_id, timer_id) abort
       call s:toas_wire_log('RUN_REGION_RENDER run_id=' . a:run_id . ' status=' . l:status . ' render_text_len=' . strlen(l:render_text))
       let l:t_render_prep_ms = s:toas_ms_since(l:render_prep_start)
       let l:render_commit_start = reltime()
-      if l:status ==# 'running' && l:to_apply !=# ''
+      if l:status ==# 'running' && !l:projection_changed && !l:tool_changed && l:status ==# l:previous_status
         let l:render_path_start = reltime()
         if !s:toas_append_run_region_chunk(a:run_id, l:status, l:to_apply)
           let l:render_mode = 'replace_fallback'
@@ -3221,6 +3266,14 @@ function! s:toas_watch_tick(run_id, timer_id) abort
       let l:t_render_commit_ms = s:toas_ms_since(l:render_commit_start)
       let l:t_render_ms = s:toas_ms_since(l:phase_start)
       let l:phase_render_done_ms = float2nr(reltimefloat(reltime()) * 1000.0)
+      if l:projection_changed
+        if has_key(s:toas_run_last_render_ms, a:run_id)
+          call remove(s:toas_run_last_render_ms, a:run_id)
+        endif
+      else
+        let s:toas_run_last_render_ms[a:run_id] = l:phase_render_done_ms
+      endif
+      let s:toas_run_render_dirty[a:run_id] = 0
       let l:redraw = v:true
     endif
     let l:debug_chunk_len = strlen(l:event_chunk)
@@ -4703,6 +4756,8 @@ function! s:toas_reset_runtime_state() abort
   let s:toas_run_last_elapsed_label = {}
   let s:toas_run_finalized = {}
   let s:toas_run_finalizing = {}
+  let s:toas_run_last_render_ms = {}
+  let s:toas_run_render_dirty = {}
   let g:toas_active_run_id = ''
   let g:toas_last_run_status = ''
 endfunction
@@ -5093,6 +5148,30 @@ function! s:toas_apply_syntax() abort
   finally
     unlet! g:_toas_applying_syntax
   endtry
+endfunction
+
+function! s:toas_restore_transcript_syntax(bufnr) abort
+  if !exists('g:syntax_on') || !get(g:, 'toas_auto_syntax', 1)
+    return 0
+  endif
+  if !bufexists(a:bufnr) || !bufloaded(a:bufnr)
+    return 0
+  endif
+  if getbufvar(a:bufnr, 'current_syntax', '') !=# 'toas_transcript'
+    return 0
+  endif
+  let l:winid = bufwinid(a:bufnr)
+  if l:winid == -1
+    return 0
+  endif
+  if l:winid == win_getid()
+    call s:toas_apply_syntax()
+    redraw!
+  elseif exists('*win_execute')
+    call win_execute(l:winid, 'call ' . expand('<SID>') . 'toas_apply_syntax()')
+    redraw!
+  endif
+  return 1
 endfunction
 
 function! s:toas_maybe_apply_syntax() abort

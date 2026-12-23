@@ -1,0 +1,146 @@
+Before:
+  set nocompatible
+  let g:toas_step_nonblocking = 1
+  let g:toas_workdir = getcwd()
+  let g:toas_notice_enabled = 0
+  let g:toas_transport_mode = 'rpc_local_backend'
+  let g:_toas_rc_watch_i = 0
+
+  redir => g:_toas_rc_funcs
+  silent function /toas_watch_tick
+  redir END
+  let g:_toas_rc_watch_tick_fn = matchstr(g:_toas_rc_funcs, '<SNR>\d\+_toas_watch_tick')
+
+  function! g:ToasCoalesceRpc(op, payload, timeout_s) abort
+    if a:op ==# 'step_async'
+      return {'payload': {'run_id': g:_toas_rc_run_id, 'status': 'running', 'stream_policy': {}}}
+    endif
+    if a:op ==# 'watch'
+      let g:_toas_rc_watch_i += 1
+      let l:seq = g:_toas_rc_watch_i
+      if l:seq <= len(g:_toas_rc_responses)
+        return g:_toas_rc_responses[l:seq - 1]
+      endif
+      return g:_toas_rc_responses[-1]
+    endif
+    throw 'unexpected op: ' . a:op
+  endfunction
+
+  let g:ToasTestRpcRequestFn = function('g:ToasCoalesceRpc')
+
+After:
+  unlet! g:ToasTestRpcRequestFn
+  unlet! g:ToasCoalesceRpc
+  unlet! g:_toas_rc_watch_i
+  unlet! g:_toas_rc_funcs
+  unlet! g:_toas_rc_watch_tick_fn
+  unlet! g:_toas_rc_run_id
+  unlet! g:_toas_rc_responses
+  unlet! g:toas_transport_mode
+  let g:toas_watch_render_interval_ms = 60
+
+Execute (render coalescing suppresses redundant mid-burst redraws and flushes on terminal):
+  let g:toas_watch_render_interval_ms = 500
+  let g:_toas_rc_run_id = 'rcoal1'
+  let g:_toas_rc_watch_i = 0
+  let g:_toas_rc_responses = [
+        \ {'payload': {'run_id': 'rcoal1', 'status': 'running', 'next_offset': 7, 'next_seq': 1, 'events': [{'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': "line 1\n"}}]}},
+        \ {'payload': {'run_id': 'rcoal1', 'status': 'running', 'next_offset': 14, 'next_seq': 2, 'events': [{'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': "line 2\n"}}]}},
+        \ {'payload': {'run_id': 'rcoal1', 'status': 'running', 'next_offset': 21, 'next_seq': 3, 'events': [{'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 3, 'payload': {'text': "line 3\n"}}]}},
+        \ {'payload': {'run_id': 'rcoal1', 'status': 'succeeded', 'next_offset': 28, 'next_seq': 4, 'events': [{'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 4, 'payload': {'text': "line 4\n"}}]}},
+        \ ]
+  let g:toas_test_session = tempname() . '.md'
+  call writefile(['## TOAS:USER', '', 'stream test'], g:toas_test_session)
+  execute 'edit ' . fnameescape(g:toas_test_session)
+  call ToasStep()
+
+  " Tick 1 renders immediately (zero TTFT latency).
+  call call(function(g:_toas_rc_watch_tick_fn), ['rcoal1', 0])
+  let g:rc_after_t1 = join(getline(1, '$'), "\n")
+  let g:rc_tick_after_t1 = b:changedtick
+
+  " Ticks 2 & 3 arrive within the 500ms coalescing window: ingested, not redrawn.
+  call call(function(g:_toas_rc_watch_tick_fn), ['rcoal1', 0])
+  call call(function(g:_toas_rc_watch_tick_fn), ['rcoal1', 0])
+  let g:rc_tick_after_t3 = b:changedtick
+
+  " Tick 4 is terminal: flushes all coalesced lines immediately.
+  call call(function(g:_toas_rc_watch_tick_fn), ['rcoal1', 0])
+  let g:rc_final = join(getline(1, '$'), "\n")
+
+Then:
+  Assert g:rc_after_t1 =~# 'line 1'
+  AssertEqual g:rc_tick_after_t1, g:rc_tick_after_t3
+  Assert g:rc_final =~# 'line 1'
+  Assert g:rc_final =~# 'line 2'
+  Assert g:rc_final =~# 'line 3'
+  Assert g:rc_final =~# 'line 4'
+
+Execute (incremental patching preserves unchanged middle lines and marks):
+  let g:toas_watch_render_interval_ms = 0
+  let g:_toas_rc_run_id = 'rpatch1'
+  let g:_toas_rc_watch_i = 0
+  let g:_toas_rc_responses = [
+        \ {'payload': {'run_id': 'rpatch1', 'status': 'running', 'next_offset': 26, 'next_seq': 1, 'events': [{'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': "alpha\nmiddle-anchor\ntail"}}]}},
+        \ {'payload': {'run_id': 'rpatch1', 'status': 'running', 'next_offset': 36, 'next_seq': 2, 'events': [{'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 2, 'payload': {'text': "-ext\nomega"}}]}},
+        \ {'payload': {'run_id': 'rpatch1', 'status': 'succeeded', 'next_offset': 36, 'next_seq': 2, 'events': []}},
+        \ ]
+  let g:toas_test_session = tempname() . '.md'
+  call writefile(['## TOAS:USER', '', 'patch test'], g:toas_test_session)
+  execute 'edit ' . fnameescape(g:toas_test_session)
+  call ToasStep()
+
+  call call(function(g:_toas_rc_watch_tick_fn), ['rpatch1', 0])
+  let g:rc_anchor_lnum = search('^middle-anchor$', 'nw')
+  call setpos("'a", [0, g:rc_anchor_lnum, 4, 0])
+
+  call call(function(g:_toas_rc_watch_tick_fn), ['rpatch1', 0])
+  let g:rc_mark_after = getpos("'a")
+  let g:rc_mid_buf = join(getline(1, '$'), "\n")
+
+  call call(function(g:_toas_rc_watch_tick_fn), ['rpatch1', 0])
+
+Then:
+  Assert g:rc_anchor_lnum > 0
+  AssertEqual [0, g:rc_anchor_lnum, 4, 0], g:rc_mark_after
+  Assert g:rc_mid_buf =~# 'tail-ext'
+  Assert g:rc_mid_buf =~# 'omega'
+
+Execute (terminal finalization restores transcript syntax after syntax clear):
+  syntax on
+  let g:toas_watch_render_interval_ms = 0
+  let g:_toas_rc_run_id = 'rsyn1'
+  let g:_toas_rc_watch_i = 0
+  let g:_toas_rc_responses = [
+        \ {'payload': {'run_id': 'rsyn1', 'status': 'running', 'next_offset': 10, 'next_seq': 1, 'events': [{'type': 'llm_delta', 'lane': 'llm_answer', 'phase': 'delta', 'seq': 1, 'payload': {'text': "streaming\n"}}]}},
+        \ {'payload': {'run_id': 'rsyn1', 'status': 'succeeded', 'next_offset': 36, 'next_seq': 2, 'events': [{'type': 'projection', 'lane': 'projection', 'phase': 'delta', 'seq': 2, 'payload': {'text': "## TOAS:ASSISTANT\n\ndone\n"}}]}},
+        \ ]
+  let g:toas_test_session = tempname() . '.md'
+  call writefile(['## TOAS:USER', '', 'syntax restore test'], g:toas_test_session)
+  execute 'edit ' . fnameescape(g:toas_test_session)
+  setlocal syntax=markdown
+  ToasSyntax
+  redraw!
+  let g:rc_syn_before = synIDattr(synID(1, 5, 1), 'name')
+
+  call ToasStep()
+  call call(function(g:_toas_rc_watch_tick_fn), ['rsyn1', 0])
+
+  " Simulate redrawtime disabling syntax rules while keeping b:current_syntax.
+  syntax clear
+  let b:current_syntax = 'toas_transcript'
+  redraw!
+  let g:rc_syn_cleared = synIDattr(synID(1, 5, 1), 'name')
+
+  " Finalizing the run should automatically restore transcript syntax.
+  call call(function(g:_toas_rc_watch_tick_fn), ['rsyn1', 0])
+  redraw!
+  let g:rc_syn_restored_user = synIDattr(synID(1, 5, 1), 'name')
+  let g:rc_asst_lnum = search('^## TOAS:ASSISTANT$', 'nw')
+  let g:rc_syn_restored_asst = g:rc_asst_lnum > 0 ? synIDattr(synID(g:rc_asst_lnum, 5, 1), 'name') : ''
+
+Then:
+  AssertEqual 'toasRoleUser', g:rc_syn_before
+  AssertEqual '', g:rc_syn_cleared
+  AssertEqual 'toasRoleUser', g:rc_syn_restored_user
+  AssertEqual 'toasRoleAssistant', g:rc_syn_restored_asst
