@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 
 import pytest
 
@@ -717,10 +718,14 @@ def test_policy_init_and_unbounded_workspace_mode_with_cd(tmp_path, monkeypatch,
     out = capsys.readouterr().out
     assert "[OK] exec: exit=0" in out
     resolved = outside.resolve()
-    expected_paths = {str(resolved)}
+    expected_paths = {str(resolved), resolved.as_posix()}
     if resolved.drive:
         expected_paths.add(f"/{resolved.drive[0].lower()}{resolved.as_posix()[2:]}")
-    assert any(candidate in out for candidate in expected_paths)
+    if sys.platform == "win32":
+        temp_root = type(resolved)(tempfile.gettempdir()).resolve()
+        if resolved.is_relative_to(temp_root):
+            expected_paths.add(f"/tmp/{resolved.relative_to(temp_root).as_posix()}")
+    assert any(candidate in out for candidate in expected_paths), out
 
     # A strict root-pinned hook (respect_unbounded=False default) still denies under unbounded mode.
     (workspace / ".toas" / "policy.py").write_text(

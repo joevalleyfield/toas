@@ -4,12 +4,14 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..runtime.shell_runtime import configured_shell_runtime
 from .registry import (
     SCRIPT_DEFAULT_SECTIONS,
     SCRIPT_SECTIONS,
@@ -220,13 +222,18 @@ def apply_xtrace_to_shell_launch(
     env: Mapping[str, str | None] | None,
     *,
     is_file: bool,
+    default_runtime: bool = False,
 ) -> tuple[list[str], dict[str, str | None] | None]:
     """Inject POSIX line-numbered PS4 and xtrace without mutating stored scripts."""
     if Path(argv[0]).stem.lower() == "cmd":
         return argv, dict(env) if env is not None else None
+    # The default Linux sh (dash on Ubuntu) lacks LINENO and separate
+    # assignment traces. Preserve POSIX mode while using Bash's trace format.
+    if default_runtime and sys.platform == "linux":
+        argv = ["bash", "--posix", *argv[1:]]
     if is_file:
         next_argv = list(argv) if "-x" in argv[:-1] else [*argv[:-1], "-x", argv[-1]]
-        return next_argv, {**(env or {}), "PS4": "+::toas:xtrace:${LINENO}: "}
+        return next_argv, {**(env or {}), "PS4": "+::toas:xtrace:${LINENO:-0}: "}
     header = "_toas_l0=${LINENO:-0}; PS4='+::toas:xtrace:$((LINENO-${_toas_l0:-0})): '; set -x"
     return [*argv[:-1], f"{header}\n{argv[-1]}"], dict(env) if env is not None else None
 
@@ -236,10 +243,14 @@ def maybe_apply_xtrace_launch(
     env: dict[str, str] | None,
     *,
     is_file: bool,
+    runtime: list[str] | None,
+    cwd: Path,
 ) -> tuple[list[str], dict[str, str] | None]:
     if SCRIPT_SECTIONS.get() != "xtrace":
         return argv, env
-    next_argv, next_env = apply_xtrace_to_shell_launch(argv, env, is_file=is_file)
+    next_argv, next_env = apply_xtrace_to_shell_launch(
+        argv, env, is_file=is_file, default_runtime=runtime is None and not configured_shell_runtime(cwd),
+    )
     return next_argv, {k: v for k, v in next_env.items() if v is not None} if next_env is not None else None
 
 
@@ -275,7 +286,10 @@ def user_script_execution_context(
     )
     effective_env = env_overrides
     if is_shell_script and settings["sections"] == "xtrace" and isinstance(shell_args.get("argv"), list):
-        next_argv, next_env = apply_xtrace_to_shell_launch(shell_args["argv"], dict(env_overrides), is_file=script_path is not None)
+        next_argv, next_env = apply_xtrace_to_shell_launch(
+            shell_args["argv"], dict(env_overrides), is_file=script_path is not None,
+            default_runtime=shell_args.get("runtime") is None and not configured_shell_runtime(Path(base_cwd)),
+        )
         shell_args["argv"] = next_argv
         if next_env is not None:
             effective_env = next_env
