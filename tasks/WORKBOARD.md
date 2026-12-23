@@ -5,30 +5,31 @@
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-22
+### Current focus — 2026-12-23
 
-- **OpenAI `/v1/responses` & native-lane dogfood closed (`7c2a849a`).** The
-  [native-lane dogfood task](closed/261222-openai-responses-api-and-native-lane-dogfood.md)
-  is closed: `OpenAIDriver` (`provider = "openai"`) now omits
-  `thinking.budget_tokens` on `/v1/chat/completions` while preserving
-  `NO_THINKING` (`thinking_mode = "disabled"`), explicit
-  `[llm.effort_mappings]` paths (`thinking.effort`), `openai-responses`
-  omission, and `gemini-rest` `thinkingBudget` translation. Unit and
-  fresh-process CLI loopback tests across all three providers passed.
-- **Next focus (decided cycle):** Address the retained `/model select`
-  acknowledgment in the
-  [source-reference parent](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch)
-  or improve multiline/diff readability for `replace_block` and `apply_patch`
-  in the [staged-call views task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md).
-  Cross-route plaintext reasoning transfer remains open in
+- **Acknowledged model selection survives transcript edits (`5ad62e1d`).** The
+  [selection replay task](closed/261223-acknowledged-model-selection-replay.md)
+  is closed. Retained `Model selection:` declarations keep configured targets
+  and exact discovered API model IDs on the edited branch; `/model`, prompt
+  routing, and inference agree. Removing the selection restores fallback;
+  failed-turn suffixes remain inert. Fresh CLI inference after index rebuild
+  verified both routes, immutable journal prefixes, and one execution per
+  original selection. Legacy ambiguous receipts give a repair instruction.
+- **Next focus (decided cycle):** Improve edit review for native staged calls
+  under the [staged-call views task](open/261220-separate-operator-llm-and-comms-views-for-staged-tool-calls.md).
+  Operator dogfood identifies escaped inline `replace_block`/`apply_patch`
+  bodies as hard to read. Exercise representative multiline replacements and
+  patch proposals through real staging, execution, and the next provider request;
+  deliver a readable opt-in presentation that preserves exact body bytes and
+  strict lineage correlation. Cross-route plaintext reasoning remains open in
   [model-input reasoning roundtrip](open/261214-model-input-reasoning-roundtrip.md).
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
-  records full verification and 7.24% debt reduction. Main is below the release
-  tripwire (six `feat`/`fix` commits and four closed tasks since the tag).
-  Debt is `342.38` against the next target `<= 333.14`.
-- **Separate Vim development line.** The default workspace contains the cwd fix
-  and outline/recovery commits through `9a549932`, on a sibling history to main.
-  Their integration remains independent of native-lane work.
+  records full verification and 7.24% debt reduction. Main remains below the
+  release tripwire (seven `feat`/`fix` commits and five closed tasks since the
+  tag). Debt is `342.37` against the next target `<= 333.14`.
+- **Separate Vim development line.** Default workspace remains on the sibling
+  cwd and outline/recovery commits through `9a549932` at cycle start. Its
+  integration remains independent of this cycle.
 
 ### Queue reading
 
