@@ -9,10 +9,12 @@ from pathlib import Path
 def test_vim_toas_reload_and_syntax(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
     vim_copy = tmp_path / "vim"
+    (vim_copy / "autoload" / "toas").mkdir(parents=True)
     (vim_copy / "plugin").mkdir(parents=True)
     (vim_copy / "syntax").mkdir(parents=True)
     plugin_copy = vim_copy / "plugin" / "toas.vim"
     syntax_copy = vim_copy / "syntax" / "toas_transcript.vim"
+    shutil.copy2(root / "vim" / "autoload" / "toas" / "transport.vim", vim_copy / "autoload" / "toas" / "transport.vim")
     shutil.copy2(root / "vim" / "plugin" / "toas.vim", plugin_copy)
     shutil.copy2(root / "vim" / "syntax" / "toas_transcript.vim", syntax_copy)
 

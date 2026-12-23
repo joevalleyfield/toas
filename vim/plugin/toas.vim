@@ -3,6 +3,11 @@ if exists('g:loaded_toas_plugin')
 endif
 let g:loaded_toas_plugin = 1
 
+let s:toas_transport_path = expand('<sfile>:p:h:h') . '/autoload/toas/transport.vim'
+if filereadable(s:toas_transport_path)
+  execute 'source ' . fnameescape(s:toas_transport_path)
+endif
+
 let s:toas_channel = v:null
 let s:toas_host_channel = v:null
 let s:toas_host_rx_buffer = ''
@@ -697,12 +702,12 @@ function! s:toas_cancel_terminal_response(request_id, payload) abort
 endfunction
 
 function! s:toas_channel_open() abort
-  if !exists('*ch_open') || !exists('*ch_status') || !exists('*ch_sendraw') || !exists('*ch_readraw')
+  if !toas#transport#has_rpc()
     return 0
   endif
 
   try
-    if s:toas_channel isnot v:null && ch_status(s:toas_channel) ==# 'open'
+    if toas#transport#channel_open(s:toas_channel)
       return 1
     endif
   catch
@@ -725,12 +730,12 @@ function! s:toas_channel_open() abort
   let g:toas_last_addr = l:addr
 
   try
-    let s:toas_channel = ch_open(l:addr, {'mode': 'raw'})
+    let s:toas_channel = toas#transport#rpc_open(l:addr)
     if s:toas_channel is v:null
       let g:toas_last_open_status = 'null'
       return 0
     endif
-    let g:toas_last_open_status = ch_status(s:toas_channel)
+    let g:toas_last_open_status = toas#transport#channel_status(s:toas_channel)
     return g:toas_last_open_status ==# 'open'
   catch
     let s:toas_channel = v:null
@@ -2564,7 +2569,7 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
     if !s:toas_host_ensure_started()
       throw 'local_host unavailable: host process not running'
     endif
-    if s:toas_host_channel is v:null || ch_status(s:toas_host_channel) !=# 'open'
+    if !toas#transport#channel_open(s:toas_host_channel)
       throw 'local_host unavailable: host channel not open'
     endif
     let l:req = {
@@ -2580,7 +2585,7 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
           \ }
     call s:toas_wire_log('SEND op=stream_subscribe request_id=' . l:req.request_id . ' attempt=1')
     call s:toas_phase_mark(a:run_id, 'subscribe_send')
-    call ch_sendraw(s:toas_host_channel, json_encode(l:req) . "\n")
+    call toas#transport#channel_send(s:toas_host_channel, json_encode(l:req) . "\n")
     let l:pump.phase = 'harvest'
     let l:pump.request_id = l:req.request_id
     let l:pump.last_activity_ms = l:now_ms
@@ -2593,7 +2598,7 @@ function! s:toas_watch_pump_tick(run_id, payload) abort
   " harvest phase: strictly nonblocking drain of pushed frames
   let l:pump.pump_tick = get(l:pump, 'pump_tick', 0) + 1
   let l:pump.ticks_since_subscribe = get(l:pump, 'ticks_since_subscribe', 0) + 1
-  if s:toas_host_channel is v:null || ch_status(s:toas_host_channel) !=# 'open'
+  if !toas#transport#channel_open(s:toas_host_channel)
     throw 'local_host unavailable: host channel not open'
   endif
   " Keep newline as the only frame boundary; NULs are transport noise on some Vim builds.
@@ -3232,7 +3237,7 @@ function! s:toas_watch_tick(run_id, timer_id) abort
           \ l:event_bytes_appended,
           \ {
           \   'kind': 'vim',
-          \   'transport': (s:toas_host_channel isnot v:null && (!exists('*ch_status') || ch_status(s:toas_host_channel) ==# 'open')) ? 'open' : 'lost',
+          \   'transport': toas#transport#channel_open(s:toas_host_channel) ? 'open' : 'lost',
           \   'delivery_idle_ms': max([0, float2nr(reltimefloat(reltime()) * 1000.0) - get(get(s:toas_watch_pump, a:run_id, {}), 'last_activity_ms', float2nr(reltimefloat(reltime()) * 1000.0))]),
           \   'pending_events': len(get(get(s:toas_watch_pump, a:run_id, {}), 'pending', [])) + len(get(get(s:toas_watch_pump, a:run_id, {}), 'ingress_lines', [])),
           \   'decode_ms': l:t_decode_ms,
@@ -3498,18 +3503,7 @@ function! s:toas_rpc_request(op, payload, timeout_s) abort
         \ 'payload': a:payload,
         \ }
 
-  call ch_sendraw(s:toas_channel, json_encode(l:req) . "\n")
-  let l:raw = ''
-  let l:deadline = reltimefloat(reltime()) + a:timeout_s
-  while reltimefloat(reltime()) < l:deadline
-    let l:chunk = ch_readraw(s:toas_channel, {'timeout': 250})
-    if type(l:chunk) == type('') && l:chunk !=# ''
-      let l:raw .= l:chunk
-      if stridx(l:raw, "\n") >= 0
-        break
-      endif
-    endif
-  endwhile
+  let l:raw = toas#transport#rpc_request_raw(s:toas_channel, json_encode(l:req) . "\n", a:timeout_s)
   if l:raw ==# '' || stridx(l:raw, "\n") < 0
     throw 'empty or partial rpc response'
   endif
@@ -3600,13 +3594,13 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
   if exists('g:ToasTestLocalHostRequestFn') && type(g:ToasTestLocalHostRequestFn) == type(function('tr'))
     return call(g:ToasTestLocalHostRequestFn, [a:op, a:payload, a:timeout_s])
   endif
-  if !exists('*job_getchannel')
-    throw 'local_host unavailable: missing job_getchannel'
+  if !toas#transport#has_jobs()
+    throw 'local_host unavailable: missing job transport'
   endif
   if !s:toas_host_ensure_started()
     throw 'local_host unavailable: host process not running'
   endif
-  if s:toas_host_channel is v:null || ch_status(s:toas_host_channel) !=# 'open'
+  if !toas#transport#channel_open(s:toas_host_channel)
     throw 'local_host unavailable: host channel not open'
   endif
 
@@ -3628,10 +3622,10 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
       call s:toas_wire_log('CANCEL_REQUEST_WAIT_BEGIN request_id=' . l:expect_id)
     endif
     try
-      call ch_sendraw(s:toas_host_channel, json_encode(l:req) . "\n")
+      call toas#transport#channel_send(s:toas_host_channel, json_encode(l:req) . "\n")
     catch
-      if l:allow_host_refresh && l:attempt < 2 && v:exception =~# 'E630'
-        call s:toas_host_reset('ch_sendraw disconnected')
+      if l:allow_host_refresh && l:attempt < 2 && toas#transport#is_disconnect_error(v:exception)
+        call s:toas_host_reset('channel_send disconnected')
         call s:toas_host_ensure_started()
         continue
       endif
@@ -3663,12 +3657,8 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
       " Windows/Vim channel callback delivery can lag for stdio host output.
       " Pull directly from the channel as a bounded fallback so request start
       " does not fail with an empty buffer when a full line is already available.
-      try
-        let l:direct_chunk = ch_readraw(s:toas_host_channel, {'timeout': l:read_timeout_ms})
-      catch
-        let l:direct_chunk = ''
-      endtry
-      if type(l:direct_chunk) == type('') && l:direct_chunk !=# ''
+      let l:direct_chunk = toas#transport#channel_read_direct(s:toas_host_channel, l:read_timeout_ms)
+      if l:direct_chunk !=# ''
         if get(g:, 'toas_cancel_race_diag', 0) && a:op ==# 'cancel'
           call s:toas_wire_log('CANCEL_REQUEST_DIRECT_READ request_id=' . l:expect_id . ' bytes=' . strlen(l:direct_chunk))
         endif
@@ -3736,7 +3726,7 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
       if a:op ==# 'watch' && l:reads >= l:max_reads
         break
       endif
-      sleep 10m
+      call toas#transport#wait_ms(10, {-> stridx(s:toas_host_rx_buffer, "\n") >= 0})
     endwhile
     if l:resp isnot v:null
       break
@@ -3747,7 +3737,7 @@ function! s:toas_local_host_request(op, payload, timeout_s) abort
     " Retry once after refreshing channel/host to handle transient startup pipe state.
     let s:toas_host_channel = v:null
     call s:toas_host_ensure_started()
-    if s:toas_host_channel is v:null || ch_status(s:toas_host_channel) !=# 'open'
+    if !toas#transport#channel_open(s:toas_host_channel)
       break
     endif
   endwhile
@@ -3813,13 +3803,13 @@ function! s:toas_local_host_subscribe_frames(run_id, timeout_s) abort
   if exists('g:ToasTestLocalHostSubscribeFn') && type(g:ToasTestLocalHostSubscribeFn) == type(function('tr'))
     return call(g:ToasTestLocalHostSubscribeFn, [a:run_id, a:timeout_s])
   endif
-  if !exists('*job_getchannel')
-    throw 'local_host unavailable: missing job_getchannel'
+  if !toas#transport#has_jobs()
+    throw 'local_host unavailable: missing job transport'
   endif
   if !s:toas_host_ensure_started()
     throw 'local_host unavailable: host process not running'
   endif
-  if s:toas_host_channel is v:null || ch_status(s:toas_host_channel) !=# 'open'
+  if !toas#transport#channel_open(s:toas_host_channel)
     throw 'local_host unavailable: host channel not open'
   endif
 
@@ -3841,7 +3831,7 @@ function! s:toas_local_host_subscribe_frames(run_id, timeout_s) abort
         \ },
         \ }
   let l:frames = []
-  call ch_sendraw(s:toas_host_channel, json_encode(l:req) . "\n")
+  call toas#transport#channel_send(s:toas_host_channel, json_encode(l:req) . "\n")
   let l:deadline = reltimefloat(reltime()) + a:timeout_s + 1.0
   while reltimefloat(reltime()) < l:deadline
     let l:norm = substitute(s:toas_host_rx_buffer, "\%x00", '', 'g')
@@ -3882,7 +3872,7 @@ function! s:toas_local_host_subscribe_frames(run_id, timeout_s) abort
         endtry
       endfor
     endif
-    sleep 10m
+    call toas#transport#wait_ms(10, {-> stridx(s:toas_host_rx_buffer, "\n") >= 0})
   endwhile
   return l:frames
 endfunction
@@ -4387,7 +4377,7 @@ function! ToasWatch(...) abort
         " - write/read partial-response transients from host channel
         if exists('g:ToasTestLocalHostRequestFn') && type(g:ToasTestLocalHostRequestFn) == type(function('tr'))
           " test seam: use watch stub flow
-        elseif v:exception !~# 'local_host unavailable' && v:exception !~# 'ch_sendraw' && v:exception !~# 'empty or partial local_host response'
+        elseif v:exception !~# 'local_host unavailable' && v:exception !~# 'ch_sendraw\|chansend' && !toas#transport#is_disconnect_error(v:exception) && v:exception !~# 'empty or partial local_host response'
           let g:toas_last_error = v:exception
           echoerr 'ToasWatch failed: ' . g:toas_last_error
           return
@@ -4669,14 +4659,7 @@ endfunction
 
 function! s:toas_reset_runtime_state() abort
   call s:toas_host_reset('reset')
-  if exists('*ch_close')
-    try
-      if s:toas_channel isnot v:null
-        call ch_close(s:toas_channel)
-      endif
-    catch
-    endtry
-  endif
+  call toas#transport#rpc_close(s:toas_channel)
   let s:toas_channel = v:null
   let s:toas_host_start_cmd = []
   let s:toas_host_last_exit = v:null
@@ -4724,15 +4707,11 @@ function! s:toas_reset_runtime_state() abort
   let g:toas_last_run_status = ''
 endfunction
 
-function! s:toas_host_on_stderr(...) abort
-  if a:0 < 2
+function! s:toas_host_on_stderr(lines) abort
+  if type(a:lines) != type([])
     return
   endif
-  let l:data = a:2
-  if type(l:data) != type([])
-    return
-  endif
-  for l:line in l:data
+  for l:line in a:lines
     if type(l:line) == type('') && l:line !=# ''
       call add(s:toas_host_stderr_tail, l:line)
     endif
@@ -4742,7 +4721,7 @@ function! s:toas_host_on_stderr(...) abort
   endif
 endfunction
 
-function! s:toas_host_on_stdout(ch, msg) abort
+function! s:toas_host_on_stdout(msg) abort
   if type(a:msg) != type('') || a:msg ==# ''
     return
   endif
@@ -4759,36 +4738,16 @@ function! s:toas_host_on_stdout(ch, msg) abort
   endfor
 endfunction
 
-function! s:toas_host_on_exit(...) abort
-  if a:0 >= 2
-    let s:toas_host_last_exit = a:2
-    return
-  endif
-  if a:0 >= 1
-    let s:toas_host_last_exit = a:1
-  endif
+function! s:toas_host_on_exit(code) abort
+  let s:toas_host_last_exit = a:code
 endfunction
 
 function! s:toas_host_job_handle_valid() abort
-  if s:toas_host_job is v:null
-    return 0
-  endif
-  if type(s:toas_host_job) == type(0)
-    return s:toas_host_job > 0
-  endif
-  if type(s:toas_host_job) == type('')
-    return s:toas_host_job !=# ''
-  endif
-  return 1
+  return toas#transport#job_valid(s:toas_host_job)
 endfunction
 
 function! s:toas_host_reset(reason) abort
-  if exists('*job_stop') && s:toas_host_job_handle_valid()
-    try
-      call job_stop(s:toas_host_job)
-    catch
-    endtry
-  endif
+  call toas#transport#job_stop(s:toas_host_job)
   let s:toas_host_job = -1
   let s:toas_host_channel = v:null
   let s:toas_host_rx_buffer = ''
@@ -4844,34 +4803,18 @@ function! s:toas_set_owner_env() abort
 endfunction
 
 function! s:toas_host_ensure_started() abort
-  if !exists('*job_start') || !exists('*job_status')
+  if !toas#transport#has_jobs()
     return 0
   endif
   let l:target_transport = s:toas_transport_mode() ==# 'local_host' ? 'local_host' : 'rpc'
   if s:toas_host_job_handle_valid() && s:toas_host_launch_transport !=# '' && s:toas_host_launch_transport !=# l:target_transport
     call s:toas_host_reset('transport switch')
   endif
-  if s:toas_host_job_handle_valid()
-    try
-      if job_status(s:toas_host_job) ==# 'run'
-        if s:toas_transport_mode() ==# 'local_host' && exists('*job_getchannel')
-          let l:deadline = reltimefloat(reltime()) + 1.0
-          while reltimefloat(reltime()) < l:deadline
-            let s:toas_host_channel = job_getchannel(s:toas_host_job)
-            if s:toas_host_channel isnot v:null
-              try
-                call ch_setoptions(s:toas_host_channel, {'mode': 'raw'})
-              catch
-              endtry
-              break
-            endif
-            sleep 20m
-          endwhile
-        endif
-        return 1
-      endif
-    catch
-    endtry
+  if toas#transport#job_status(s:toas_host_job) ==# 'run'
+    if s:toas_transport_mode() ==# 'local_host'
+      let s:toas_host_channel = toas#transport#job_channel(s:toas_host_job, 1.0)
+    endif
+    return 1
   endif
   call s:toas_set_owner_env()
   let l:cwd_save = getcwd()
@@ -4892,43 +4835,30 @@ function! s:toas_host_ensure_started() abort
       let s:toas_host_start_time = reltime()
       let s:toas_host_last_exit = v:null
       let s:toas_host_stderr_tail = []
-      let s:toas_host_job = job_start(
+      let s:toas_host_job = toas#transport#job_start(
             \ s:toas_host_start_cmd,
-            \ {'in_io': 'pipe', 'out_io': 'pipe', 'out_mode': 'raw', 'out_cb': function('s:toas_host_on_stdout'), 'err_io': 'pipe', 'err_cb': function('s:toas_host_on_stderr'), 'exit_cb': function('s:toas_host_on_exit')}
+            \ {'stdio_json': 1, 'on_stdout': function('s:toas_host_on_stdout'), 'on_stderr': function('s:toas_host_on_stderr'), 'on_exit': function('s:toas_host_on_exit')}
             \ )
       let s:toas_host_launch_transport = 'local_host'
-      if s:toas_host_job_handle_valid() && exists('*job_getchannel')
-        let l:deadline = reltimefloat(reltime()) + 1.0
-        while reltimefloat(reltime()) < l:deadline
-          let s:toas_host_channel = job_getchannel(s:toas_host_job)
-          if s:toas_host_channel isnot v:null
-            try
-              call ch_setoptions(s:toas_host_channel, {'mode': 'raw'})
-            catch
-            endtry
-            break
-          endif
-          sleep 20m
-        endwhile
-      endif
+      let s:toas_host_channel = toas#transport#job_channel(s:toas_host_job, 1.0)
     else
       let s:toas_host_start_cmd = l:toas_cmd + ['host', 'serve', '--owner-pid', string(getpid())]
       let s:toas_host_start_time = reltime()
       let s:toas_host_last_exit = v:null
       let s:toas_host_stderr_tail = []
-      let s:toas_host_job = job_start(
+      let s:toas_host_job = toas#transport#job_start(
             \ s:toas_host_start_cmd,
-            \ {'in_io': 'null', 'out_io': 'null', 'err_io': 'pipe', 'err_cb': function('s:toas_host_on_stderr'), 'exit_cb': function('s:toas_host_on_exit')}
+            \ {'stdio_json': 0, 'on_stderr': function('s:toas_host_on_stderr'), 'on_exit': function('s:toas_host_on_exit')}
             \ )
       let s:toas_host_launch_transport = 'rpc'
     endif
   finally
     execute 'lcd! ' . fnameescape(l:cwd_save)
   endtry
-  if s:toas_host_job_handle_valid() && exists('*job_status')
+  if s:toas_host_job_handle_valid()
     let l:deadline = reltimefloat(reltime()) + 0.5
     while reltimefloat(reltime()) < l:deadline
-      let l:status = job_status(s:toas_host_job)
+      let l:status = toas#transport#job_status(s:toas_host_job)
       if l:status ==# 'run'
         break
       endif
@@ -4936,10 +4866,10 @@ function! s:toas_host_ensure_started() abort
         let g:toas_last_error = s:toas_host_fail_detail('host process died during startup')
         return 0
       endif
-      sleep 20m
+      call toas#transport#wait_ms(20)
     endwhile
   endif
-  if exists('*job_status') && s:toas_host_job_handle_valid() && job_status(s:toas_host_job) !=# 'run'
+  if s:toas_host_job_handle_valid() && toas#transport#job_status(s:toas_host_job) !=# 'run'
     let g:toas_last_error = s:toas_host_fail_detail('host process not running after startup wait')
     return 0
   endif
@@ -4947,22 +4877,8 @@ function! s:toas_host_ensure_started() abort
 endfunction
 
 function! s:toas_host_debug_state() abort
-  let l:job_status = 'none'
-  if exists('*job_status') && s:toas_host_job_handle_valid()
-    try
-      let l:job_status = job_status(s:toas_host_job)
-    catch
-      let l:job_status = 'error'
-    endtry
-  endif
-  let l:channel_status = 'none'
-  if exists('*ch_status') && s:toas_host_channel isnot v:null
-    try
-      let l:channel_status = ch_status(s:toas_host_channel)
-    catch
-      let l:channel_status = 'error'
-    endtry
-  endif
+  let l:job_status = toas#transport#job_status(s:toas_host_job)
+  let l:channel_status = toas#transport#channel_status(s:toas_host_channel)
   let l:age_ms = -1
   if type(s:toas_host_start_time) == type(reltime())
     let l:age_ms = float2nr(reltimefloat(reltime(s:toas_host_start_time)) * 1000.0)
@@ -4980,24 +4896,7 @@ function! s:toas_host_debug_state() abort
 endfunction
 
 function! s:toas_host_pid() abort
-  if !s:toas_host_job_handle_valid()
-    return -1
-  endif
-  if exists('*job_info')
-    try
-      let l:info = job_info(s:toas_host_job)
-      if type(l:info) == type({})
-        if has_key(l:info, 'process') && type(l:info.process) == type(0) && l:info.process > 0
-          return l:info.process
-        endif
-        if has_key(l:info, 'pid') && type(l:info.pid) == type(0) && l:info.pid > 0
-          return l:info.pid
-        endif
-      endif
-    catch
-    endtry
-  endif
-  return -1
+  return toas#transport#job_pid(s:toas_host_job)
 endfunction
 
 function! s:toas_host_fail_detail(reason) abort
@@ -5461,29 +5360,19 @@ function! s:toas_outline_refresh(outline_buf, ...) abort
     call add(l:args, '--turns')
   endif
   let l:text = join(getbufline(l:src_buf, 1, '$'), "\n") . "\n"
-  if l:async && exists('*job_start') && exists('*ch_sendraw')
+  if l:async && toas#transport#has_jobs()
     if has_key(s:toas_outline_jobs, a:outline_buf)
-      try
-        if job_status(s:toas_outline_jobs[a:outline_buf]) ==# 'run'
-          call job_stop(s:toas_outline_jobs[a:outline_buf])
-        endif
-      catch
-      endtry
+      if toas#transport#job_status(s:toas_outline_jobs[a:outline_buf]) ==# 'run'
+        call toas#transport#job_stop(s:toas_outline_jobs[a:outline_buf])
+      endif
     endif
-    let l:state = {'chunks': [], 'buf': a:outline_buf, 'depth': l:depth}
-    let l:job = job_start(s:toas_cmd() + l:args, {
-          \ 'cwd': s:toas_workdir(),
-          \ 'in_mode': 'raw',
-          \ 'out_mode': 'raw',
-          \ 'out_cb': {ch, msg -> add(l:state.chunks, msg)},
-          \ 'close_cb': {ch -> s:toas_outline_job_done(l:state, ch)},
-          \ })
+    let l:job = toas#transport#outline_job_start(
+          \ s:toas_cmd() + l:args,
+          \ s:toas_workdir(),
+          \ l:text,
+          \ {stdout -> s:toas_outline_job_done(a:outline_buf, l:depth, stdout)},
+          \ )
     let s:toas_outline_jobs[a:outline_buf] = l:job
-    try
-      call ch_sendraw(l:job, l:text)
-      call ch_close_in(l:job)
-    catch
-    endtry
     return
   endif
   let l:res = s:toas_system_with_input(s:toas_shell_cmd(l:args), l:text)
@@ -5495,17 +5384,15 @@ function! s:toas_outline_refresh(outline_buf, ...) abort
   call s:toas_outline_apply_stdout(a:outline_buf, l:res.stdout, l:depth, 0)
 endfunction
 
-function! s:toas_outline_job_done(state, channel) abort
-  let l:buf = a:state.buf
-  if has_key(s:toas_outline_jobs, l:buf)
-    call remove(s:toas_outline_jobs, l:buf)
+function! s:toas_outline_job_done(buf, depth, stdout) abort
+  if has_key(s:toas_outline_jobs, a:buf)
+    call remove(s:toas_outline_jobs, a:buf)
   endif
-  if !bufexists(l:buf)
+  if !bufexists(a:buf)
     return
   endif
-  let l:stdout = join(a:state.chunks, '')
-  if l:stdout !=# ''
-    call s:toas_outline_apply_stdout(l:buf, l:stdout, a:state.depth, 1)
+  if a:stdout !=# ''
+    call s:toas_outline_apply_stdout(a:buf, a:stdout, a:depth, 1)
   endif
 endfunction
 

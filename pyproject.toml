@@ -30,6 +30,7 @@ where = ["src"]
 toas = ["py.typed", "assets/**/*.yaml", "assets/**/*.toml", "assets/**/*.txt", "assets/**/*.md", "assets/**/*.py"]
 
 [tool.setuptools.data-files]
+"share/toas/vim/autoload/toas" = ["vim/autoload/toas/*.vim"]
 "share/toas/vim/plugin" = ["vim/plugin/toas.vim"]
 "share/toas/vim/syntax" = ["vim/syntax/*.vim"]
 "share/toas/vim/after/syntax" = ["vim/after/syntax/*.vim"]

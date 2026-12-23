@@ -96,7 +96,7 @@ def _default_exec(prog: str, args: list[str]) -> None:
 
 def _is_vim_editor(prog: str) -> bool:
     name = Path(prog.replace("\\", "/")).name.lower().removesuffix(".exe")
-    return name in {"vim", "gvim"}
+    return name in {"vim", "gvim", "nvim"}
 
 
 def _bundled_vim_dir() -> Path | None:

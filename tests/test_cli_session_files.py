@@ -222,7 +222,7 @@ def test_edit_uses_subprocess_run_on_windows_for_space_paths(tmp_path, monkeypat
     assert argv[-1] == str(session)
 
 
-@pytest.mark.parametrize("editor", ["nvim", "nano", "ed"])
+@pytest.mark.parametrize("editor", ["nano", "ed"])
 def test_edit_does_not_inject_vim_args_for_non_vim_editors(tmp_path, editor):
     session = tmp_path / ".toas" / "session.md"
     session.parent.mkdir(parents=True)
@@ -265,9 +265,11 @@ def test_bundled_vim_dir_falls_back_to_wheel_data_files_and_none(tmp_path, monke
     [
         ("vim", True),
         ("gvim", True),
+        ("nvim", True),
         (r"C:\Vim\vim.exe", True),
+        (r"C:\Neovim\bin\nvim.exe", True),
         ("/usr/local/bin/vim", True),
-        ("nvim", False),
+        ("/opt/homebrew/bin/nvim", True),
         ("vimdiff", False),
     ],
 )
@@ -286,10 +288,11 @@ def test_invoking_toas_cmd_prefers_toas_executable_and_falls_back_to_python_m(tm
     assert sf._invoking_toas_cmd() == [sys.executable, "-m", "toas.cli"]
 
 
-def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugin(tmp_path):
-    vim = shutil.which("vim")
-    if vim is None:
-        pytest.skip("vim not available")
+@pytest.mark.parametrize("editor_name", ["vim", "nvim"])
+def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugin(tmp_path, editor_name):
+    editor_bin = shutil.which(editor_name)
+    if editor_bin is None:
+        pytest.skip(f"{editor_name} not available")
 
     wrong_rtp = tmp_path / "wrong-vim"
     wrong_plugin = wrong_rtp / "plugin" / "toas.vim"
@@ -309,7 +312,8 @@ def test_vim_launch_loads_invoking_plugin_and_force_reloads_over_preloaded_plugi
     out_file = tmp_path / "probe.txt"
 
     calls, exec_fn = _captured_exec()
-    sf.run_edit(None, workdir=tmp_path, editor=f"{vim} -Nu {vimrc} -n -es", exec_fn=exec_fn)
+    headless_flags = f"-u {vimrc} -n --headless" if editor_name == "nvim" else f"-Nu {vimrc} -n -es"
+    sf.run_edit(None, workdir=tmp_path, editor=f"{editor_bin} {headless_flags}", exec_fn=exec_fn)
     _, argv = calls[0]
 
     expected_plugin = (Path(__file__).resolve().parents[1] / "vim" / "plugin" / "toas.vim").resolve()
