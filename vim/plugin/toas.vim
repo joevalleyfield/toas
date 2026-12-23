@@ -5065,6 +5065,9 @@ function! s:toas_reload_finish(ctx) abort
       if getbufvar(l:buf, 'current_syntax', '') ==# 'toas_transcript'
         call win_execute(l:win.winid, 'call ' . expand('<SID>') . 'toas_apply_syntax()')
         let l:syntax_reloaded += 1
+      elseif getbufvar(l:buf, '&filetype', '') ==# 'toas_outline'
+        call win_execute(l:win.winid, 'unlet! b:current_syntax | setlocal syntax=toas_outline')
+        let l:syntax_reloaded += 1
       endif
     endfor
   elseif get(b:, 'current_syntax', '') ==# 'toas_transcript'
@@ -5629,6 +5632,60 @@ function! s:toas_outline_jump() abort
   endif
 endfunction
 
+function! s:toas_outline_open_file() abort
+  let l:line = getline('.')
+  let l:col = col('.') - 1
+  let l:raw = ''
+  let l:pos = 0
+  while 1
+    let l:s = match(l:line, '`[^`]\+`', l:pos)
+    if l:s < 0
+      break
+    endif
+    let l:e = matchend(l:line, '`[^`]\+`', l:s)
+    if l:col >= l:s && l:col < l:e
+      let l:raw = strpart(l:line, l:s + 1, l:e - l:s - 2)
+      break
+    endif
+    let l:pos = l:e
+  endwhile
+  if l:raw ==# ''
+    let l:raw = expand('<cfile>')
+  endif
+  if l:raw ==# ''
+    return
+  endif
+  let l:path = l:raw
+  let l:lnum = 0
+  let l:m = matchlist(l:raw, '^\(.\{-}\):\(\d\+\)\%(:\d\+\)\?$')
+  if !empty(l:m)
+    let l:path = l:m[1]
+    let l:lnum = str2nr(l:m[2])
+  endif
+  let l:resolved = ''
+  if filereadable(l:path)
+    let l:resolved = l:path
+  else
+    let l:candidate = s:toas_workdir() . '/' . l:path
+    if filereadable(l:candidate)
+      let l:resolved = l:candidate
+    endif
+  endif
+  if l:resolved ==# ''
+    call s:toas_notice('toas outline: file not found: ' . l:raw)
+    return
+  endif
+  let l:src_win = bufwinid(get(b:, 'toas_outline_src_buf', -1))
+  if l:src_win != -1
+    call win_gotoid(l:src_win)
+  endif
+  execute 'split ' . fnameescape(l:resolved)
+  if l:lnum > 0
+    call cursor(l:lnum, 1)
+    normal! zz
+  endif
+endfunction
+
 function! s:toas_outline_step_depth(delta) abort
   let l:levels = ['1', '2', '3', 'all']
   let l:cur = s:toas_outline_depth_str(get(b:, 'toas_outline_depth', '2'))
@@ -5695,6 +5752,8 @@ function! ToasOutline(...) abort
   let b:toas_outline_items = []
   nnoremap <buffer> <silent> <CR> :call <SID>toas_outline_jump()<CR>
   nnoremap <buffer> <silent> o :call <SID>toas_outline_jump()<CR>
+  nnoremap <buffer> <silent> gf :call <SID>toas_outline_open_file()<CR>
+  nnoremap <buffer> <silent> <C-]> :call <SID>toas_outline_open_file()<CR>
   nnoremap <buffer> <silent> + :call <SID>toas_outline_step_depth(1)<CR>
   nnoremap <buffer> <silent> = :call <SID>toas_outline_step_depth(1)<CR>
   nnoremap <buffer> <silent> - :call <SID>toas_outline_step_depth(-1)<CR>

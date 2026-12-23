@@ -6,6 +6,7 @@ let g:toas_workdir = getcwd()
 let g:toas_outline_cursor_debounce_ms = 20
 let g:toas_outline_debounce_ms = 20
 execute 'set runtimepath^=' . fnameescape(s:repo . '/vim')
+syntax on
 runtime plugin/toas.vim
 
 let s:errors = []
@@ -43,6 +44,9 @@ call s:check(&l:wrap && &l:linebreak, 'expected wrap and linebreak enabled in ou
 if exists('+breakindent')
   call s:check(&l:breakindent && &l:breakindentopt ==# 'list:-1', 'expected breakindent hanging-indent options in outline vsplit')
 endif
+call s:check(synIDattr(synID(1, 1, 1), 'name') ==# 'toasOutlineBullet', 'expected bullet syntax on L1 col 1, got ' . synIDattr(synID(1, 1, 1), 'name'))
+call s:check(synIDattr(synID(1, 5, 1), 'name') ==# 'toasOutlineL1', 'expected L1 syntax on L1 text, got ' . synIDattr(synID(1, 5, 1), 'name'))
+call s:check(synIDattr(synID(1, len(getline(1)) - 1, 1), 'name') ==# 'toasOutlineHandle', 'expected handle syntax on L1 tail, got ' . synIDattr(synID(1, len(getline(1)) - 1, 1), 'name'))
 call s:check(getline(1) ==# '- Root intention [bravo–charlie]', 'line 1 mismatch: ' . getline(1))
 call s:check(getline(2) ==# '  - First sub-goal [bravo]', 'line 2 mismatch: ' . getline(2))
 call s:check(getline(3) ==# '  - Second sub-goal [charlie]', 'line 3 mismatch: ' . getline(3))
@@ -111,6 +115,29 @@ let s:outline_lines = getbufline(s:outline_buf, 1, '$')
 call s:check(len(s:outline_lines) == 4, 'expected 4 outline lines after live refresh, got ' . len(s:outline_lines))
 call s:check(s:outline_lines[3] ==# '  - Third sub-goal [delta]', 'expected live-refreshed line 4, got: ' . get(s:outline_lines, 3, ''))
 call s:check(line('.', s:outline_win) == 4, 'expected outline cursor synced to row 4 for delta, got ' . line('.', s:outline_win))
+
+" gf / Ctrl-] on a backticked file:line in the outline opens it in a split without wiping the outline
+call writefile(['line 1', 'line 2', 'target line 3'], 'demo_target.txt')
+call append(line('$'), [
+      \ '',
+      \ '## TOAS:ASSISTANT [echo Qwen 10:00:20 5.0s 1.7k m_e*555555]',
+      \ 'Checked file.',
+      \ '',
+      \ '- Root intention',
+      \ '  - Inspect `demo_target.txt:3`',
+      \ ])
+doautocmd InsertLeave
+let s:started = reltime()
+while len(getbufline(s:outline_buf, 1, '$')) < 5 && reltimefloat(reltime(s:started)) < 2
+  sleep 20m
+endwhile
+call win_gotoid(s:outline_win)
+call cursor(5, match(getline(5), 'demo_target') + 1)
+execute "normal \<C-]>"
+call s:check(expand('%:t') ==# 'demo_target.txt', 'expected Ctrl-] to open demo_target.txt, got ' . expand('%:t'))
+call s:check(line('.') == 3, 'expected Ctrl-] to jump to line 3, got ' . line('.'))
+call s:check(bufwinid(s:outline_buf) != -1, 'expected outline window to remain open after Ctrl-]')
+close
 
 " Toggle close from source window via :ToasOutline
 call win_gotoid(s:src_win)

@@ -216,10 +216,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261222-workspace-scope-survives-handoff]** Preserve workspace scope through transcript handoff
+- **[T261222-syntax-highlighting-for-vim-toasoutline]** Syntax highlighting and file jumps for Vim ToasOutline
 - **[T261222-protect-and-recover-vim-run-streaming-markers]** Protect and recover Vim RUN streaming markers
 - **[T261222-offline-replay-paused-results]** Preserve paused execution results when reconstructing offline sessions
 - **[T261222-lossless-shell-candidate-projection]** Preserve shell candidate parameters when materializing
-- **[T261222-live-refresh-and-cursor-sync-for-vim-toasoutline]** Live refresh and cursor sync for Vim ToasOutline
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
