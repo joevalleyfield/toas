@@ -25,15 +25,15 @@ Split `src/toas/runtime/state_step.py` (2,723 lines, 28.10 debt — the repo's #
 
 ## In Scope
 
-- [ ] Extract cohesive, acyclic domain modules from `src/toas/runtime/state_step.py` (each `<= 500` lines, zero new design-metric violations):
-  - `state_step_format.py` / `state_step_templates.py` (or clean split keeping every module `< 500` lines)
-  - `state_step_lineage.py` / `state_step_history.py`
-  - `state_step_references.py` / `state_step_observations.py`
-  - `state_step_packets.py`
-- [ ] Collapse duplicate `active_single_turn_ephemeral(True)` `*_impl` wrapper pairs (`build_state_step_packet`, `build_multi_state_sequence_packet`, `preview_state_request`) and simplify high-complexity/branching functions (`resolve_state_turn_protocol`, `_compound_observation`, `extract_state_history_points`, `project_state_history_points`, `parse_state_turn`, `render_state_turn`, `_identified_batch_observation`, `reconcile_state_lineage`, `close_state_episode`, `_resolve_reference_target`, `_log_tool_failure`).
-- [ ] Keep `src/toas/runtime/state_step.py` (`<= 500` lines) as the clean entry/facade surface re-exporting established public and test-imported symbols so existing callers work cleanly without behavioral drift.
-- [ ] Lock in the reduced ceilings via `uv run python scripts/check_metrics.py --update-ratchet` and verify `uv run python scripts/check_metrics.py --release-gate` passes (`<= 333.14`).
-- [ ] Verify the full suite (`env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh`) with 100.00% statement coverage and zero regressions.
+- [x] Extract cohesive, acyclic domain modules from `src/toas/runtime/state_step.py` (each `<= 500` lines, zero new design-metric violations):
+  - `state_step_format.py` (316 lines) / `state_step_templates.py` (471 lines)
+  - `state_step_lineage.py` (355 lines) / `state_step_history.py` (395 lines)
+  - `state_step_references.py` (351 lines) / `state_step_observations.py` (458 lines)
+  - `state_step_packets.py` (380 lines)
+- [x] Collapse duplicate `active_single_turn_ephemeral(True)` `*_impl` wrapper pairs (`build_state_step_packet`, `build_multi_state_sequence_packet`, `preview_state_request`) and simplify high-complexity/branching functions (`resolve_state_turn_protocol`, `_compound_observation`, `extract_state_history_points`, `project_state_history_points`, `parse_state_turn`, `render_state_turn`, `_identified_batch_observation`, `reconcile_state_lineage`, `close_state_episode`, `_resolve_reference_target`, `_log_tool_failure`).
+- [x] Keep `src/toas/runtime/state_step.py` (439 lines, `<= 500` lines) as the clean entry/facade surface re-exporting established public and test-imported symbols so existing callers work cleanly without behavioral drift.
+- [x] Lock in the reduced ceilings via `uv run python scripts/check_metrics.py --update-ratchet` and verify `uv run python scripts/check_metrics.py --release-gate` passes (`<= 333.14`).
+- [x] Verify the full suite (`env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh`) with 100.00% statement coverage and zero regressions.
 
 ## Out of Scope
 
@@ -45,3 +45,7 @@ Split `src/toas/runtime/state_step.py` (2,723 lines, 28.10 debt — the repo's #
 1. `src/toas/runtime/state_step.py` and all extracted `state_step_*.py` modules are `<= 500` lines each with zero new design-metric violations (`check_metrics.py`).
 2. `uv run python scripts/check_metrics.py --release-gate` exits 0 (`debt <= 333.14`).
 3. `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh` passes completely (100.00% statement coverage, acceptance tests, Ruff, mypy, workboard invariants, and metrics ratchet).
+
+## Release Note
+
+none — internal burn-down refactor.

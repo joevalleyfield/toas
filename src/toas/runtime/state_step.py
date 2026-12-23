@@ -2,55 +2,52 @@
 
 from __future__ import annotations
 
-import copy
-import json
-import re
-from collections import Counter, defaultdict
 from collections.abc import Callable
-from contextlib import nullcontext
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from ..graph import append_state_step_records, read_log
 from ..graph import state_step_records as _state_step_records
-from ..graph_message_edges import closed_state_episode_ranges, message_channel
-from ..tools_cluster.search_paths import normalize_workspace_path
-from ..transcript import (
-    _CODE_FENCE_CLOSE_RE,
-    _CODE_FENCE_OPEN_RE,
-    STATE_DONE_DIRECTIVE_RE,
-    transcript_directive_matches,
-)
 from .state_step_artifacts import (
-    ToolOutcomeError as ToolOutcomeError,
-)
-from .state_step_artifacts import (
+    ToolOutcomeError,
     _apply_captured_artifacts_from_records,
-)
-from .state_step_artifacts import (
-    _capture_fence_io_artifacts as _capture_fence_io_artifacts,
-)
-from .state_step_artifacts import (
-    _ensure_artifact_in_state as _ensure_artifact_in_state,
-)
-from .state_step_artifacts import (
-    _extract_tool_result_content as _extract_tool_result_content,
-)
-from .state_step_artifacts import (
-    _extract_tool_result_stderr as _extract_tool_result_stderr,
-)
-from .state_step_artifacts import (
-    _write_scratch_artifact as _write_scratch_artifact,
-)
-from .state_step_artifacts import (
-    inject_artifact_into_state as inject_artifact_into_state,
+    _capture_fence_io_artifacts,
+    _ensure_artifact_in_state,
+    _extract_tool_result_content,
+    _extract_tool_result_stderr,
+    _write_scratch_artifact,
+    inject_artifact_into_state,
 )
 from .state_step_execution import _normalize_calls as _normalize_tool_call_aliases  # noqa: F401
 from .state_step_execution import run_state_step
+from .state_step_format import (
+    STATE_DIFF_MARKER,
+    STATE_MARKER,
+    STATE_TURN_PATTERN,
+    StateTurnBodySpec,
+    StateTurnMarkerSpec,
+    StateTurnYamlError,
+    is_state_turn_marker,
+    parse_state_marker,
+    parse_state_turn,
+    partition_state_transcript,
+    render_state_turn_parts,
+)
+from .state_step_history import (
+    extract_state_history_points as _extract_state_history_points_impl,
+)
+from .state_step_history import (
+    parse_approve_directive,
+    parse_done_directive,
+    parse_infer_from_directive,
+    parse_sync_directive,
+    pending_shell_commands,
+    project_state_history_points,
+    project_state_transcript,
+    project_state_turns,
+    user_state_edit_needed,
+)
 from .state_step_inference import (
     BatchHooks,
     InferenceHooks,
@@ -59,137 +56,258 @@ from .state_step_inference import (
     StepInputs,
     StepRunners,
 )
-from .state_step_response import (
-    StateProposalDecodeError as StateProposalDecodeError,
+from .state_step_lineage import (
+    StateLineageReconciliation,
+    _extract_explicit_state_anchor,
+    _resolve_explicit_anchor_lineage,
+    close_state_episode,
+    ensure_initial_state_snapshot,
+    find_lineage_state_snapshot,
+    materialize_state_turns,
+    reconcile_state_lineage,
+)
+from .state_step_observations import (
+    _compound_observation,
+    _control_result_observations,
+    _identified_batch_observation,
+    _latest_pending,
+    _operator_observation,
+    _reconcile_tool_outcomes,
+    _result_sections,
+    _sanitize_projected_tool_outcomes,
+    _user_input_observations,
+    _user_observation_inputs,
+    _user_result_observations,
+    _user_result_sections,
+    observation_with_user_turns,
+    state_batch_operation_id,
+    state_batch_result_nodes,
+    transcript_observation_with_tool_outcomes,
+)
+from .state_step_packets import (
+    MultiStateSequenceRequest,
+    StatePacketRequest,
+    StatePreviewRequest,
+    _is_stale_pending,
+    _scope_records_to_lineage,
+    build_multi_state_sequence_packet_from_request,
+    build_state_step_packet_from_request,
+    preview_state_request_from_spec,
+    with_ephemeral_turns,
+)
+from .state_step_references import (
+    ReferenceSource,
+    StateReferences,
+    _expand_report_references,
+    _index_inert_blocks,
+    _resolve_reference_target,
+    condense_inert_blocks,
+    expand_inert_blocks,
+    extract_inert_blocks_by_id,
 )
 from .state_step_response import (
-    StateResponseError as StateResponseError,
+    StateProposalDecodeError,
+    StateResponseError,
+    _parse_state_response,
+    _parse_state_response_details,
 )
-from .state_step_response import (
-    _parse_state_response as _parse_state_response,
-)
-from .state_step_response import (
-    _parse_state_response_details as _parse_state_response_details,
+from .state_step_templates import (
+    PROJECTION_ALIASES,
+    STATE_INSTRUCTIONS,
+    _merge_patch,
+    _normalize_resolved_tools,
+    default_protocol,
+    expand_state_turn_protocol,
+    find_state_turn_index_by_label,
+    initial_state,
+    list_state_templates,
+    load_state_instructions,
+    load_state_template,
+    normalize_projection_spec,
+    read_state_key_designations,
+    read_state_projection_selection,
+    render_state_template,
+    resolve_state_turn_protocol,
+    seed_state_turn,
+    state_delta,
+    write_state_key_designations,
+    write_state_projection_selection,
 )
 
-STATE_MARKER = "## TOAS:STATE/1"
-STATE_DIFF_MARKER = "## TOAS:STATE-DIFF/1"
-STATE_TURN_PATTERN = re.compile(
-    r"^## TOAS:(STATE|STATE-DIFF)"
-    r"(?:/([a-zA-Z0-9_-]+(?:->[a-zA-Z0-9_-]+)?))?"
-    r"(?:[ \t]+\[\[([a-zA-Z0-9_-]+(?:->[a-zA-Z0-9_-]+)?)\]\])?"
-    r"(?:[ \t]+\[(.*?)\])?$"
-)
+__all__ = [
+    "PROJECTION_ALIASES", "STATE_DIFF_MARKER", "STATE_INSTRUCTIONS", "STATE_MARKER", "STATE_TURN_PATTERN",
+    "ReferenceSource", "StateHistoryPoint", "StateLineageReconciliation", "StateProposalDecodeError",
+    "StateReferences", "StateResponseError", "StateTurnYamlError", "ToolOutcomeError",
+    "_apply_captured_artifacts_from_records", "_capture_fence_io_artifacts", "_compound_observation",
+    "_control_result_observations", "_ensure_artifact_in_state", "_expand_report_references",
+    "_extract_explicit_state_anchor", "_extract_tool_result_content", "_extract_tool_result_stderr",
+    "_identified_batch_observation", "_index_inert_blocks", "_is_stale_pending", "_latest_pending",
+    "_log_tool_failure", "_merge_patch", "_normalize_resolved_tools", "_normalize_tool_call_aliases",
+    "_operator_observation", "_parse_state_response", "_parse_state_response_details",
+    "_reconcile_tool_outcomes", "_resolve_explicit_anchor_lineage", "_resolve_reference_target",
+    "_result_sections", "_sanitize_projected_tool_outcomes", "_scope_records_to_lineage",
+    "_user_input_observations", "_user_observation_inputs", "_user_result_observations",
+    "_user_result_sections", "_write_scratch_artifact", "append_state_step_records",
+    "build_multi_state_sequence_packet", "build_state_step_packet", "close_state_episode",
+    "condense_inert_blocks", "default_protocol", "ensure_initial_state_snapshot",
+    "execute_state_step", "expand_inert_blocks", "expand_state_turn_protocol",
+    "extract_inert_blocks_by_id", "extract_state_history_points", "find_lineage_state_snapshot",
+    "find_state_turn_index_by_label", "initial_state", "inject_artifact_into_state",
+    "is_state_turn_marker", "list_state_templates", "load_state_instructions", "load_state_template",
+    "materialize_state_turns", "normalize_projection_spec", "observation_with_user_turns",
+    "parse_approve_directive", "parse_done_directive", "parse_infer_from_directive",
+    "parse_state_marker", "parse_state_turn", "parse_sync_directive", "partition_state_transcript",
+    "pending_shell_commands", "preview_state_request", "project_state_history_points",
+    "project_state_transcript", "project_state_turns", "read_log", "read_state_key_designations",
+    "read_state_projection_selection", "reconcile_state_lineage", "render_state_template",
+    "render_state_turn", "resolve_state_turn_protocol", "run_state_step", "seed_state_turn",
+    "state_batch_operation_id", "state_batch_result_nodes", "state_delta", "state_records",
+    "step_state", "transcript_observation_with_tool_outcomes", "user_state_edit_needed",
+    "write_state_key_designations", "write_state_projection_selection",
+]
 
 
-def parse_state_marker(marker_str: str) -> dict[str, Any] | None:
-    """Extract kind, handle, source/target handles, is_key, and ordinal from a marker line."""
-    m = STATE_TURN_PATTERN.match(marker_str.strip())
-    if not m or not (m.group(2) or m.group(3)):
-        return None
-    kind = m.group(1)
-    qualifier = m.group(2)
-    bracket_handle = m.group(3)
-    trailer = m.group(4)
-
-    handle = bracket_handle or qualifier or "1"
+@dataclass
+class StateHistoryPoint:
+    handle: str
+    state: dict[str, Any]
+    is_key: bool = False
     state_number: int | None = None
-    if qualifier and qualifier.isdigit():
-        state_number = int(qualifier)
-    elif handle.isdigit():
-        state_number = int(handle)
-
-    source_handle: str | None = None
-    target_handle: str | None = None
-    if "->" in handle:
-        source_handle, target_handle = handle.split("->", 1)
-
-    is_key = False
-    if trailer:
-        trailer_parts = [p.strip().lower() for p in trailer.split()]
-        for part in trailer_parts:
-            if part in {"key", "key:true", "key=true"}:
-                is_key = True
-
-    return {
-        "kind": kind,
-        "handle": handle,
-        "source_handle": source_handle,
-        "target_handle": target_handle,
-        "is_key": is_key,
-        "state_number": state_number,
-    }
-def load_state_instructions(ref: str = "state/instructions_v1") -> str:
-    """Load operational instructions prose from a packaged prompt asset."""
-    from ..assets.loader import load_packaged_asset
-
-    normalized = ref.strip()
-    try:
-        raw = load_packaged_asset("prompts", normalized, suffix=".txt").content
-    except RuntimeError as exc:
-        raise RuntimeError(f"missing state instructions asset: {normalized}") from exc
-    match = re.match(r"\A---\n(.*?)\n---\n?", raw, re.DOTALL)
-    if match:
-        return raw[match.end() :].strip()
-    return raw.strip()
+    format: str = "yaml"
+    instructions: str | None = None
+    protocol: Any = None
+    pending_tools: list[dict[str, Any]] | None = None
+    observation: Any = None
+    outcome: str | None = None
+    report: str | None = None
 
 
-def default_protocol() -> dict[str, Any]:
-    """Return the canonical base protocol specification for state-step turns."""
-    from ..tools import REGISTRY, tool_definitions
-
-    return {
-        "handle": "toas.state-step/1",
-        "instructions": load_state_instructions("state/instructions_v1"),
-        "schema": {
-            "state_patch": "object",
-            "tool_calls": [
-                {
-                    "tool_name": "string",
-                    "args": "object",
-                    "label": "string (optional)",
-                    "target": "string (optional)",
-                }
-            ],
-            "continue_on_error": "boolean (optional)",
-            "outcome": ["continue", "complete"],
-            "report": "string",
-        },
-        "tools": {
-            "available": sorted(REGISTRY),
-            "definitions": tool_definitions(REGISTRY),
-            "protocol": "TOAS batch calls; validate and execute only on a later explicit step",
-        },
-    }
+def extract_state_history_points(
+    turns: list[dict[str, Any]],
+    *,
+    events_path: str | Path | None = None,
+) -> list[StateHistoryPoint]:
+    """Extract ordered state snapshots and their metadata from transcript turns."""
+    return _extract_state_history_points_impl(
+        turns,
+        events_path=events_path,
+        point_cls=StateHistoryPoint,
+    )
 
 
-STATE_INSTRUCTIONS = default_protocol()["instructions"]
+def render_state_turn(  # noqa: PLR0913
+    state: dict[str, Any],
+    *,
+    observation: Any = None,
+    format: str = "markdown",
+    state_patch: dict[str, Any] | None = None,
+    instructions: str | None = None,
+    protocol: Any = None,
+    user_tool_calls: list[dict[str, Any]] | None = None,
+    pending_tools: list[dict[str, Any]] | None = None,
+    tool_calls: list[dict[str, Any]] | None = None,
+    state_number: int | None = None,
+    handle: str | None = None,
+    vector: tuple[str, str] | None = None,
+    is_key: bool = False,
+    outcome: str | None = None,
+    report: str | None = None,
+    continue_on_error: bool | None = None,
+) -> str:
+    return render_state_turn_parts(
+        StateTurnBodySpec(
+            state=state,
+            state_patch=state_patch,
+            observation=observation,
+            instructions=instructions,
+            protocol=protocol,
+            user_tool_calls=user_tool_calls,
+            pending_tools=pending_tools if pending_tools is not None else tool_calls,
+            outcome=outcome,
+            report=report,
+            continue_on_error=continue_on_error,
+        ),
+        StateTurnMarkerSpec(state_number=state_number, handle=handle, vector=vector, is_key=is_key),
+        fmt=format,
+    )
 
 
-def is_state_turn_marker(line: str) -> bool:
-    """Return True if the line is any typed state or state-diff turn marker."""
-    m = STATE_TURN_PATTERN.match(line.strip())
-    if not m:
-        return False
-    return bool(m.group(2) or m.group(3))
+def build_state_step_packet(
+    *,
+    events_path: str | Path,
+    state: dict,
+    observation: Any,
+    instructions: str | None = None,
+    protocol: dict[str, Any] | str | None = None,
+    session_text: str | None = None,
+    state_message_id: str | None = None,
+) -> dict[str, Any]:
+    """Build the shared state-only packet used by preview and inference."""
+    return build_state_step_packet_from_request(
+        StatePacketRequest(
+            events_path=events_path,
+            state=state,
+            observation=observation,
+            instructions=instructions,
+            protocol=protocol,
+            session_text=session_text,
+            state_message_id=state_message_id,
+        )
+    )
 
 
-class _LiteralString(str):
-    pass
+def build_multi_state_sequence_packet(
+    *,
+    events_path: str | Path,
+    state: dict[str, Any],
+    turns: list[dict[str, Any]],
+    start_index: int,
+    instructions: str | None = None,
+    protocol: dict[str, Any] | str | None = None,
+    session_text: str | None = None,
+) -> dict[str, Any]:
+    """Build model-facing sequence projection from start_index through the transcript frontier."""
+    return build_multi_state_sequence_packet_from_request(
+        MultiStateSequenceRequest(
+            events_path=events_path,
+            state=state,
+            turns=turns,
+            start_index=start_index,
+            instructions=instructions,
+            protocol=protocol,
+            session_text=session_text,
+        )
+    )
 
 
-class _StateYamlDumper(yaml.SafeDumper):
-    """Keep multiline operator instructions readable as YAML block scalars."""
-
-
-_StateYamlDumper.add_representer(
-    _LiteralString,
-    lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:str", value, style="|"),
-)
-
-
-class StateTurnYamlError(ValueError):
-    """Invalid YAML in an authored state or state-diff turn."""
+def preview_state_request(
+    *,
+    events_path: str | Path,
+    state: dict,
+    observation: Any,
+    instructions: str | None = None,
+    protocol: dict[str, Any] | str | None = None,
+    session_text: str | None = None,
+    infer_from: str | None = None,
+    transcript_turns: list[dict[str, Any]] | None = None,
+    pending_tool_calls: list[dict[str, Any]] | None = None,
+    state_message_id: str | None = None,
+) -> dict[str, Any]:
+    """Return the request messages step would send, without generation or writes."""
+    return preview_state_request_from_spec(
+        StatePreviewRequest(
+            events_path=events_path,
+            state=state,
+            observation=observation,
+            instructions=instructions,
+            protocol=protocol,
+            session_text=session_text,
+            infer_from=infer_from,
+            transcript_turns=transcript_turns,
+            pending_tool_calls=pending_tool_calls,
+            state_message_id=state_message_id,
+        )
+    )
 
 
 def _log_tool_failure(
@@ -225,2103 +343,8 @@ def _log_tool_failure(
         pass
 
 
-def partition_state_transcript(
-    transcript: str | list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
-    """Partition a transcript into turns before, at, and after the latest state turn."""
-    from ..transcript import parse_transcript
-
-    turns = parse_transcript(transcript) if isinstance(transcript, str) else list(transcript)
-    state_indices = [
-        index for index, turn in enumerate(turns)
-        if turn.get("role") in {"state", "state-diff"}
-    ]
-    if not state_indices:
-        raise ValueError("state turn must begin with ## TOAS:STATE/1 or ## TOAS:STATE-DIFF/1")
-    last_idx = state_indices[-1]
-    return turns[:last_idx], turns[last_idx], turns[last_idx + 1 :]
-
-
-def parse_state_turn(target: dict[str, Any] | str) -> dict[str, Any]:
-    """Parse a state turn mapping from a turn dict or state turn content."""
-    if isinstance(target, dict):
-        turn = target
-    else:
-        _prefix, turn, _suffix = partition_state_transcript(target)
-
-    role = turn.get("role", "state")
-    kind = "STATE" if role == "state" else "STATE-DIFF"
-    marker = turn.get("marker") or f"## TOAS:{role.upper()}/1"
-    marker_info = parse_state_marker(marker) or {
-        "kind": kind, "handle": "1", "source_handle": None,
-        "target_handle": None, "is_key": False, "state_number": 1,
-    }
-    kind = marker_info["kind"]
-
-    body = turn.get("content", "").strip()
-    fence_match = re.match(r"^(`{3,})yaml\s*\n([\s\S]*?)\n\1\s*$", body)
-    format_name = "markdown" if fence_match else "yaml"
-    if fence_match:
-        body = fence_match.group(2)
-    body = re.sub(
-        r"(?m)^(\s*protocol:\s*)\(ref:\s*([^)]+)\)\s*$",
-        r"\1{ref: \2}",
-        body,
-    )
-    try:
-        payload = yaml.safe_load(body) or {}
-    except yaml.YAMLError as exc:
-        from .yaml_healing import format_yaml_error
-
-        raise StateTurnYamlError(format_yaml_error(exc, body, label="YAML in state turn")) from exc
-    if not isinstance(payload, dict):
-        raise ValueError("state turn body must be a mapping")
-    if "protocol" in payload:
-        protocol_val = payload["protocol"]
-        if not isinstance(protocol_val, (str, dict)):
-            raise ValueError("state turn protocol must be a string or mapping")
-        if isinstance(protocol_val, dict):
-            for field in ("handle", "instructions", "instructions_ref", "ref", "anchor"):
-                if field in protocol_val and not isinstance(protocol_val[field], str):
-                    raise ValueError(f"protocol {field} must be a string")
-            if "schema" in protocol_val and not isinstance(protocol_val["schema"], dict):
-                raise ValueError("protocol schema must be a mapping")
-            if "tools" in protocol_val and not isinstance(protocol_val["tools"], (list, dict)):
-                raise ValueError("protocol tools must be a list or mapping")
-    if "instructions" in payload and not isinstance(payload["instructions"], str):
-        raise ValueError("state turn instructions must be a string")
-    for field in ("user_tool_calls", "pending_tools", "tool_calls"):
-        if field in payload and (
-            not isinstance(payload[field], list)
-            or not all(isinstance(call, dict) for call in payload[field])
-        ):
-            raise ValueError(f"state turn {field} must be an array of objects")
-    for field in ("outcome", "report"):
-        if field in payload and not isinstance(payload[field], str):
-            raise ValueError(f"state turn {field} must be a string")
-    if "continue_on_error" in payload and not isinstance(payload["continue_on_error"], bool):
-        raise ValueError("state turn continue_on_error must be a boolean")
-
-    calls = payload.get("pending_tools") or payload.get("tool_calls")
-    if calls is not None:
-        payload["pending_tools"] = calls
-        payload["tool_calls"] = calls
-
-    if kind == "STATE" and not isinstance(payload.get("state"), dict):
-        raise ValueError("state turn must contain a state mapping")
-    if kind == "STATE-DIFF" and not isinstance(payload.get("state_patch"), dict):
-        raise ValueError("state-diff turn must contain a state_patch mapping")
-    payload["turn_type"] = "state" if kind == "STATE" else "state_diff"
-    for field in ("handle", "source_handle", "target_handle", "is_key"):
-        payload[field] = marker_info[field]
-    payload["state_number"] = marker_info["state_number"] if marker_info["state_number"] is not None else 1
-    payload["format"] = format_name
-    return payload
-
-
-def _literalize_multiline_strings(value: Any) -> Any:
-    if isinstance(value, _LiteralString):
-        return value
-    if isinstance(value, str):
-        if (
-            "\n" in value
-            and "\r" not in value
-            and not any(line.endswith((" ", "\t")) for line in value.splitlines())
-        ):
-            return _LiteralString(value)
-        return value
-    if isinstance(value, dict):
-        return {k: _literalize_multiline_strings(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_literalize_multiline_strings(item) for item in value]
-    return value
-
-
-def render_state_turn(  # noqa: PLR0913
-    state: dict[str, Any],
-    *,
-    observation: Any = None,
-    format: str = "markdown",
-    state_patch: dict[str, Any] | None = None,
-    instructions: str | None = None,
-    protocol: Any = None,
-    user_tool_calls: list[dict[str, Any]] | None = None,
-    pending_tools: list[dict[str, Any]] | None = None,
-    tool_calls: list[dict[str, Any]] | None = None,
-    state_number: int | None = None,
-    handle: str | None = None,
-    vector: tuple[str, str] | None = None,
-    is_key: bool = False,
-    outcome: str | None = None,
-    report: str | None = None,
-    continue_on_error: bool | None = None,
-) -> str:
-    if format not in {"yaml", "markdown"}:
-        raise ValueError("state format must be 'yaml' or 'markdown'")
-    is_diff = state_patch is not None
-    payload: dict[str, Any] = {}
-    if protocol is not None:
-        if isinstance(protocol, dict):
-            formatted_proto = dict(protocol)
-            if (
-                "instructions" in formatted_proto
-                and isinstance(formatted_proto["instructions"], str)
-                and "\n" in formatted_proto["instructions"]
-            ):
-                formatted_proto["instructions"] = _LiteralString(formatted_proto["instructions"])
-            payload["protocol"] = formatted_proto
-        else:
-            payload["protocol"] = protocol
-    elif instructions is not None:
-        payload["instructions"] = _LiteralString(instructions)
-    payload["state_patch" if is_diff else "state"] = state_patch if is_diff else state
-    if user_tool_calls is not None:
-        payload["user_tool_calls"] = user_tool_calls
-    calls = pending_tools if pending_tools is not None else tool_calls
-    if calls:
-        payload["pending_tools"] = calls
-    if continue_on_error is not None:
-        payload["continue_on_error"] = continue_on_error
-    if observation is not None:
-        payload["observation"] = observation
-    if outcome is not None:
-        payload["outcome"] = outcome
-    if report is not None:
-        payload["report"] = _LiteralString(report) if "\n" in report else report
-    marker_name = "STATE-DIFF" if is_diff else "STATE"
-    if vector is not None:
-        marker = f"## TOAS:{marker_name} [[{vector[0]}->{vector[1]}]]"
-    elif handle is not None:
-        marker = f"## TOAS:{marker_name} [[{handle}]]"
-    else:
-        marker = f"## TOAS:{marker_name}/{state_number if state_number is not None else 1}"
-    if is_key:
-        marker += " [key:true]"
-    literal_payload = _literalize_multiline_strings(payload)
-    body = yaml.dump(
-        literal_payload,
-        Dumper=_StateYamlDumper,
-        sort_keys=False,
-        allow_unicode=True,
-        width=4096,
-    ).rstrip()
-    if format == "yaml":
-        return f"{marker}\n\n{body}\n"
-    fence = "````" if "```" in body else "```"
-    return f"{marker}\n\n{fence}yaml\n{body}\n{fence}\n"
-
-
-def list_state_templates() -> list[str]:
-    """List available state template names in the asset catalog."""
-    from ..assets.loader import list_packaged_assets
-
-    return list_packaged_assets("state", suffix=".yaml")
-
-
-def load_state_template(name_or_ref: str = "swe_v1") -> dict[str, Any]:
-    """Load a state template definition from the packaged asset catalog."""
-    from ..assets.loader import load_packaged_asset, normalize_asset_ref
-
-    raw = name_or_ref.strip()
-    if not raw:
-        raise RuntimeError(f"invalid state template: {name_or_ref}")
-    normalized = normalize_asset_ref(raw)
-    if normalized.startswith("state/"):
-        normalized = normalized[len("state/") :]
-    try:
-        raw_text = load_packaged_asset("state", normalized, suffix=".yaml").content
-    except RuntimeError as exc:
-        if str(exc) == f"missing state asset: {normalized}":
-            raise RuntimeError(f"missing state template: {normalized}") from exc
-        raise
-    try:
-        data = yaml.safe_load(raw_text) or {}
-    except yaml.YAMLError as exc:
-        raise RuntimeError(f"invalid state template yaml: {normalized}") from exc
-    if not isinstance(data, dict):
-        raise RuntimeError(f"invalid state template: {normalized}")
-    return data
-
-
-def expand_state_turn_protocol(
-    target: Any = None,
-    turns: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Expand a protocol target into a concrete, self-describing protocol mapping for turn 1."""
-    resolved = resolve_state_turn_protocol(target, turns=turns)
-    tools = resolved.get("tools")
-    tools_val = (
-        tools["definitions"]
-        if isinstance(tools, dict) and "definitions" in tools
-        else tools
-    )
-    expanded = {
-        "handle": resolved.get("handle") or "toas.state-step/1",
-        "instructions": resolved["instructions"],
-        "tools": tools_val,
-    }
-    if "schema" in resolved:
-        expanded["schema"] = resolved["schema"]
-    return expanded
-
-
-def render_state_template(
-    name: str = "swe_v1",
-    *,
-    format: str | None = None,
-    observation: Any = None,
-) -> str:
-    """Render a fresh state turn from a template definition."""
-    data = load_state_template(name)
-    state = data.get("state_template")
-    if not isinstance(state, dict):
-        raise RuntimeError(f"invalid state template: {name} (missing state_template)")
-    protocol = data.get("protocol", "toas.state-step/1")
-    expanded_protocol = expand_state_turn_protocol(protocol)
-    resolved_format = format if format is not None else data.get("format", "markdown")
-    return render_state_turn(
-        copy.deepcopy(state),
-        format=resolved_format,
-        observation=observation,
-        protocol=expanded_protocol,
-    )
-
-
-def initial_state(template: str = "swe_v1") -> dict[str, Any]:
-    """Return the editable initial state from a template; defaults to swe_v1."""
-    data = load_state_template(template)
-    state = data.get("state_template")
-    if not isinstance(state, dict):
-        raise RuntimeError(f"invalid state template: {template} (missing state_template)")
-    return copy.deepcopy(state)
-
-
-def seed_state_turn(
-    *,
-    template: str = "swe_v1",
-    format: str = "markdown",
-    observation: Any = None,
-    protocol: Any = None,
-) -> str:
-    """Render a fresh state turn with an intentionally blank operator goal."""
-    if protocol is None:
-        return render_state_template(template, format=format, observation=observation)
-    state = initial_state(template)
-    try:
-        resolved_proto = expand_state_turn_protocol(protocol)
-    except Exception:
-        resolved_proto = protocol
-    return render_state_turn(
-        state,
-        observation=observation,
-        format=format,
-        protocol=resolved_proto,
-    )
-
-
-def _merge_patch(state: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(state)
-    for key, value in patch.items():
-        if value is None:
-            merged.pop(key, None)
-        elif isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merge_patch(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
-
-
-def state_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    """Describe the actual sparse change from one full state to another."""
-    delta: dict[str, Any] = {}
-    for key in sorted(before.keys() | after.keys(), key=str):
-        if key not in after:
-            delta[key] = None
-        elif key not in before:
-            delta[key] = after[key]
-        elif isinstance(before[key], dict) and isinstance(after[key], dict):
-            nested = state_delta(before[key], after[key])
-            if nested:
-                delta[key] = nested
-        elif before[key] != after[key]:
-            delta[key] = after[key]
-    return delta
-
-
-PROJECTION_ALIASES: dict[str, tuple[str, str]] = {
-    "snapshots": ("all", "none"),
-    "redundant": ("all", "step"),
-    "diffs": ("anchor", "step"),
-    "milestones": ("key", "cumulative"),
-    "delta": ("anchor", "cumulative"),
-}
-
-
-def normalize_projection_spec(
-    snapshots: str | None = None,
-    diffs: str | None = None,
-    alias: str | None = None,
-) -> tuple[str, str]:
-    """Normalize snapshot frequency and diff granularity, resolving any alias."""
-    if alias is not None:
-        clean_alias = alias.lower().strip()
-        if clean_alias not in PROJECTION_ALIASES:
-            raise ValueError(
-                f"unknown projection alias: {alias!r}; expected one of {sorted(PROJECTION_ALIASES.keys())}"
-            )
-        alias_snapshots, alias_diffs = PROJECTION_ALIASES[clean_alias]
-        snapshots = snapshots or alias_snapshots
-        diffs = diffs or alias_diffs
-
-    clean_snapshots = (snapshots or "all").lower().strip()
-    clean_diffs = (diffs or "none").lower().strip()
-
-    valid_snapshots = {"all", "key", "anchor"}
-    if clean_snapshots not in valid_snapshots:
-        raise ValueError(
-            f"invalid snapshots value: {snapshots!r}; expected one of {sorted(valid_snapshots)}"
-        )
-
-    valid_diffs = {"none", "step", "cumulative"}
-    if clean_diffs not in valid_diffs:
-        raise ValueError(
-            f"invalid diffs value: {diffs!r}; expected one of {sorted(valid_diffs)}"
-        )
-
-    return clean_snapshots, clean_diffs
-
-
-def write_state_projection_selection(
-    events_path: str | Path,
-    *,
-    snapshots: str | None = None,
-    diffs: str | None = None,
-    alias: str | None = None,
-) -> dict[str, Any]:
-    """Durably record the chosen state-history projection selection."""
-    norm_snapshots, norm_diffs = normalize_projection_spec(snapshots, diffs, alias)
-    record: dict[str, Any] = {
-        "kind": "state_projection_selection",
-        "snapshots": norm_snapshots,
-        "diffs": norm_diffs,
-    }
-    if alias is not None:
-        record["alias"] = alias.lower().strip()
-    append_state_step_records(str(events_path), [record])
-    return record
-
-
-def read_state_projection_selection(events_path: str | Path) -> tuple[str, str] | None:
-    """Read the latest recorded state-history projection selection, or None."""
-    records = state_records(str(events_path))
-    for record in reversed(records):
-        if record.get("kind") == "state_projection_selection":
-            snapshots = record.get("snapshots")
-            diffs = record.get("diffs")
-            if isinstance(snapshots, str) and isinstance(diffs, str):
-                return normalize_projection_spec(snapshots, diffs)
-    return None
-
-
-def write_state_key_designations(
-    events_path: str | Path,
-    keys: dict[str, bool],
-) -> dict[str, Any]:
-    """Durably record key-state milestone designations."""
-    record = {
-        "kind": "state_key_designation",
-        "keys": dict(keys),
-    }
-    append_state_step_records(str(events_path), [record])
-    return record
-
-
-def read_state_key_designations(events_path: str | Path) -> dict[str, bool]:
-    """Read all accumulated durable key-state milestone designations."""
-    records = state_records(str(events_path))
-    key_map: dict[str, bool] = {}
-    for record in records:
-        if record.get("kind") == "state_key_designation":
-            kdict = record.get("keys")
-            if isinstance(kdict, dict):
-                for k, v in kdict.items():
-                    key_map[str(k)] = bool(v)
-    return key_map
-
-
-_SYNC_DIRECTIVE_RE = re.compile(r"(?m)^/sync\s*$")
-_APPROVE_DIRECTIVE_RE = re.compile(r"(?m)^/approve\s*$")
-
-
-def _strip_directive_lines(
-    content: str, pattern: re.Pattern[str],
-) -> tuple[list[re.Match[str]], str]:
-    matches = list(transcript_directive_matches(content, pattern))
-    for offset, match in reversed(matches):
-        end = offset + match.end()
-        end += len(content[end:]) - len(content[end:].lstrip("\r\n"))
-        content = content[:offset] + content[end:]
-    return [match for _, match in matches], content.strip()
-
-
-def _parse_line_directive(
-    turns: list[dict[str, Any]],
-    pattern: re.Pattern[str],
-) -> tuple[bool, list[dict[str, Any]]]:
-    """Strip authored slash directives from trailing user/control turns."""
-    found = False
-    modified_turns: list[dict[str, Any]] = []
-    for turn in turns:
-        content = turn.get("content")
-        if turn.get("role") not in {"user", "control"} or not isinstance(content, str):
-            modified_turns.append(turn)
-            continue
-        matches, new_content = _strip_directive_lines(content, pattern)
-        if matches:
-            found = True
-            if new_content:
-                modified_turns.append({**turn, "content": new_content})
-        else:
-            modified_turns.append(turn)
-    return found, modified_turns
-
-
-def parse_done_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
-    """Inspect trailing user/control turns for /done, stripping directive from prose."""
-    return _parse_line_directive(turns, STATE_DONE_DIRECTIVE_RE)
-
-
-def parse_approve_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
-    """Inspect trailing user/control turns for /approve, stripping directive from prose."""
-    return _parse_line_directive(turns, _APPROVE_DIRECTIVE_RE)
-
-
-def pending_shell_commands(pending_tools: list[dict[str, Any]] | None) -> tuple[str, ...]:
-    """Extract unique shell command executables from pending_tools."""
-    import shlex
-
-    from ..shell_grants import parse_shell_grant
-
-    commands: list[str] = []
-    for call in pending_tools or []:
-        if call.get("tool_name") not in {"exec", "shell"}:
-            continue
-        args = call.get("args") or {}
-        argv = args.get("argv")
-        cmd = args.get("command")
-        token: str | None = None
-        if isinstance(argv, list) and argv and isinstance(argv[0], str) and argv[0].strip():
-            token = argv[0].strip()
-        elif isinstance(cmd, str) and cmd.strip():
-            parts = shlex.split(cmd.strip())
-            if parts:
-                token = parts[0]
-        if token:
-            try:
-                parsed = parse_shell_grant(token)
-                grant = parsed.raw if parsed.kind == "exact" else f"glob:{token}"
-            except ValueError:
-                grant = f"glob:{token}"
-            if grant not in commands:
-                commands.append(grant)
-    return tuple(commands)
-
-
-def parse_sync_directive(turns: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]]]:
-    """Inspect trailing user/control turns for /sync, stripping directive from prose."""
-    return _parse_line_directive(turns, _SYNC_DIRECTIVE_RE)
-
-
-@dataclass
-class StateHistoryPoint:
-    handle: str
-    state: dict[str, Any]
-    is_key: bool = False
-    state_number: int | None = None
-    format: str = "yaml"
-    instructions: str | None = None
-    protocol: Any = None
-    pending_tools: list[dict[str, Any]] | None = None
-    observation: Any = None
-    outcome: str | None = None
-    report: str | None = None
-
-
-def extract_state_history_points(
-    turns: list[dict[str, Any]],
-    *,
-    events_path: str | Path | None = None,
-) -> list[StateHistoryPoint]:
-    """Extract ordered state snapshots and their metadata from transcript turns."""
-    durable_keys = read_state_key_designations(events_path) if events_path else {}
-    points: list[StateHistoryPoint] = []
-    points_by_handle: dict[str, StateHistoryPoint] = {}
-
-    for turn in turns:
-        role = turn.get("role")
-        if role not in {"state", "state-diff"}:
-            continue
-        parsed = parse_state_turn(turn)
-        handle = parsed.get("handle") or "1"
-        is_key = durable_keys.get(handle, parsed.get("is_key", False))
-        fmt = parsed.get("format", "yaml")
-        instructions = parsed.get("instructions")
-        protocol = parsed.get("protocol")
-        pending_tools = parsed.get("pending_tools")
-        obs = parsed.get("observation")
-        snum = parsed.get("state_number")
-        outcome = parsed.get("outcome")
-        report = parsed.get("report")
-
-        if role == "state":
-            st = parsed["state"]
-            if handle in points_by_handle:
-                pt = points_by_handle[handle]
-                pt.state = st
-                pt.is_key = is_key or pt.is_key
-                pt.format = fmt
-                if protocol is not None:
-                    pt.protocol = protocol
-                if instructions is not None:
-                    pt.instructions = instructions
-                if pending_tools is not None:
-                    pt.pending_tools = pending_tools
-                if obs is not None:
-                    pt.observation = obs
-                if outcome is not None:
-                    pt.outcome = outcome
-                if report is not None:
-                    pt.report = report
-            else:
-                pt = StateHistoryPoint(
-                    handle=handle,
-                    state=st,
-                    is_key=is_key,
-                    state_number=snum,
-                    format=fmt,
-                    instructions=instructions,
-                    protocol=protocol,
-                    pending_tools=pending_tools,
-                    observation=obs,
-                    outcome=outcome,
-                    report=report,
-                )
-                points.append(pt)
-                points_by_handle[handle] = pt
-        elif role == "state-diff":
-            patch = parsed["state_patch"]
-            src_handle = parsed.get("source_handle")
-            target_handle = parsed.get("target_handle") or handle
-            base_state = (
-                points_by_handle[src_handle].state
-                if src_handle and src_handle in points_by_handle
-                else (points[-1].state if points else initial_state())
-            )
-            applied = _merge_patch(base_state, patch)
-            if target_handle in points_by_handle:
-                pt = points_by_handle[target_handle]
-                pt.state = applied
-                pt.is_key = is_key or pt.is_key
-                if protocol is not None:
-                    pt.protocol = protocol
-                if instructions is not None:
-                    pt.instructions = instructions
-                if outcome is not None:
-                    pt.outcome = outcome
-                if report is not None:
-                    pt.report = report
-            else:
-                pt = StateHistoryPoint(
-                    handle=target_handle,
-                    state=applied,
-                    is_key=is_key,
-                    state_number=snum,
-                    format=fmt,
-                    instructions=instructions,
-                    protocol=protocol,
-                    pending_tools=pending_tools,
-                    observation=obs,
-                    outcome=outcome,
-                    report=report,
-                )
-                points.append(pt)
-                points_by_handle[target_handle] = pt
-
-    if points:
-        points[0].is_key = True
-
-    return points
-
-
-def project_state_history_points(
-    points: list[StateHistoryPoint],
-    *,
-    snapshots: str = "all",
-    diffs: str = "none",
-) -> list[dict[str, Any]]:
-    """Render state history points into typed turns according to Cartesian parameters."""
-    if not points:
-        return []
-
-    norm_snapshots, norm_diffs = normalize_projection_spec(snapshots, diffs)
-    n = len(points) - 1
-    key_indices = [i for i, pt in enumerate(points) if i == 0 or pt.is_key]
-
-    def _render_snapshot_node(pt: StateHistoryPoint) -> dict[str, Any]:
-        rendered = render_state_turn(
-            pt.state,
-            handle=pt.handle,
-            is_key=pt.is_key,
-            format=pt.format,
-            instructions=pt.instructions,
-            protocol=pt.protocol,
-            pending_tools=pt.pending_tools,
-            observation=pt.observation,
-            state_number=pt.state_number,
-            outcome=pt.outcome,
-            report=pt.report,
-        )
-        from ..transcript import parse_transcript
-        parsed = parse_transcript(rendered)
-        return dict(parsed[0]) if parsed else {"role": "state", "content": ""}
-
-    def _render_diff_node(src: StateHistoryPoint, dst: StateHistoryPoint) -> dict[str, Any]:
-        delta = state_delta(src.state, dst.state)
-        rendered = render_state_turn(
-            state={},
-            state_patch=delta,
-            vector=(src.handle, dst.handle),
-            format=dst.format,
-        )
-        from ..transcript import parse_transcript
-        parsed = parse_transcript(rendered)
-        return dict(parsed[0]) if parsed else {"role": "state-diff", "content": ""}
-
-    emitted: list[dict[str, Any]] = []
-
-    if norm_snapshots == "all":
-        if norm_diffs == "none":
-            for pt in points:
-                emitted.append(_render_snapshot_node(pt))
-        else:
-            emitted.append(_render_snapshot_node(points[0]))
-            for i in range(1, len(points)):
-                emitted.append(_render_diff_node(points[i - 1], points[i]))
-                emitted.append(_render_snapshot_node(points[i]))
-
-    elif norm_snapshots == "anchor":
-        emitted.append(_render_snapshot_node(points[0]))
-        if norm_diffs == "step":
-            for i in range(1, len(points)):
-                emitted.append(_render_diff_node(points[i - 1], points[i]))
-        elif norm_diffs == "cumulative":
-            if n > 0:
-                emitted.append(_render_diff_node(points[0], points[n]))
-
-    elif norm_snapshots == "key":
-        if norm_diffs == "none":
-            for idx in key_indices:
-                emitted.append(_render_snapshot_node(points[idx]))
-        elif norm_diffs == "step":
-            emitted.append(_render_snapshot_node(points[0]))
-            for i in range(1, len(points)):
-                emitted.append(_render_diff_node(points[i - 1], points[i]))
-                if i in key_indices:
-                    emitted.append(_render_snapshot_node(points[i]))
-        elif norm_diffs == "cumulative":
-            emitted.append(_render_snapshot_node(points[0]))
-            for j in range(len(key_indices) - 1):
-                k_src = key_indices[j]
-                k_dst = key_indices[j + 1]
-                emitted.append(_render_diff_node(points[k_src], points[k_dst]))
-                emitted.append(_render_snapshot_node(points[k_dst]))
-            last_key = key_indices[-1]
-            if n > last_key:
-                emitted.append(_render_diff_node(points[last_key], points[n]))
-
-    return emitted
-
-
-def project_state_turns(
-    turns: list[dict[str, Any]],
-    *,
-    snapshots: str | None = None,
-    diffs: str | None = None,
-    alias: str | None = None,
-    events_path: str | Path | None = None,
-) -> list[dict[str, Any]]:
-    """Project transcript turns by transforming the state-turn horizon."""
-    state_indices = [
-        i for i, t in enumerate(turns)
-        if t.get("role") in {"state", "state-diff"}
-    ]
-    if not state_indices:
-        return list(turns)
-
-    if snapshots is None and diffs is None and alias is None and events_path:
-        recorded = read_state_projection_selection(events_path)
-        if recorded:
-            snapshots, diffs = recorded
-
-    if snapshots is None and diffs is None and alias is None:
-        last_closed = max((episode.stop for episode in closed_state_episode_ranges(turns)), default=-1)
-        state_indices = [index for index in state_indices if index > last_closed]
-        if not state_indices:
-            return list(turns)
-
-    norm_snapshots, norm_diffs = normalize_projection_spec(snapshots, diffs, alias)
-    first_idx = state_indices[0]
-    last_idx = state_indices[-1]
-
-    prefix_turns = turns[:first_idx]
-    suffix_turns = turns[last_idx + 1 :]
-    state_slice = turns[first_idx : last_idx + 1]
-
-    points = extract_state_history_points(state_slice, events_path=events_path)
-    projected = project_state_history_points(
-        points, snapshots=norm_snapshots, diffs=norm_diffs
-    )
-    return [*prefix_turns, *projected, *suffix_turns]
-
-
-def project_state_transcript(
-    transcript: str,
-    *,
-    snapshots: str | None = None,
-    diffs: str | None = None,
-    alias: str | None = None,
-    events_path: str | Path | None = None,
-) -> str:
-    """Project a transcript string across the selected Cartesian state geometry."""
-    from ..transcript import parse_transcript, render_transcript
-
-    turns = parse_transcript(transcript)
-    projected = project_state_turns(
-        turns,
-        snapshots=snapshots,
-        diffs=diffs,
-        alias=alias,
-        events_path=events_path,
-    )
-    return render_transcript(projected, spaced=True)
-
-
-def user_state_edit_needed(
-    *, events_path: str | Path, state: dict[str, Any], observation: Any,
-    has_user_tool_calls: bool,
-) -> bool:
-    """Detect editable frontier changes that need consolidation before inference."""
-    records = state_records(str(events_path))
-    snapshots = [record for record in records if record.get("kind") == "state_snapshot"]
-    baseline = snapshots[-1].get("state", initial_state()) if snapshots else initial_state()
-    if state_delta(baseline, state) or has_user_tool_calls:
-        return True
-    observations = [record for record in records if record.get("kind") == "state_observation"]
-    prior = observations[-1].get("observation") if observations else None
-    prior_operator = prior.get("operator_observation") if isinstance(prior, dict) else prior
-    current_operator = _operator_observation(observation)
-    return current_operator != prior_operator
-
-
-def _latest_pending(records: list[dict]) -> dict | None:
-    transitions = [r for r in records if r.get("kind") == "state_transition"]
-    if not transitions:
-        return None
-    latest = transitions[-1]
-    return latest if latest.get("status") in {"pending", "running"} else None
-
-
-def _operator_observation(value: Any) -> Any:
-    if isinstance(value, dict) and value.get("kind") == "toas.compound-observation/1":
-        return value.get("operator_observation")
-    return value
-
-
-def _user_observation_inputs(value: Any) -> list[dict[str, str]]:
-    if isinstance(value, dict) and value.get("kind") == "toas.compound-observation/1":
-        inputs = value.get("user_inputs")
-        if isinstance(inputs, list):
-            return [item for item in inputs if isinstance(item, dict)]
-    return []
-
-
-def condense_inert_blocks(content: str) -> str:
-    """Condense inert fenced output blocks that have a block_id to an unexpanded reference."""
-    pattern = re.compile(r'(?ms)^(`{3,})([^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*)\n(.*?)\n\1$')
-
-    def repl(m: re.Match) -> str:
-        fence, header, block_id, body = m.group(1), m.group(2), m.group(3), m.group(4)
-        stripped = body.strip()
-        if stripped == f"(ref: {block_id})" or stripped.startswith(f"(ref: {block_id}:"):
-            return m.group(0)
-        if "lines=" in header or ".toas/scratch/" in header:
-            return m.group(0)
-        return f"{fence}{header}\n(ref: {block_id})\n{fence}"
-
-    return pattern.sub(repl, content)
-
-
-_FENCED_REF_PATTERN = re.compile(
-    r'(?ms)^(`{3,})([^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*)\n\(ref:\s*([^\s)]+)\)\n\1$'
-)
-_STANDALONE_REF_PATTERN = re.compile(
-    r'^\s*(?:\(ref:\s*([^\s)]+)\)|ref:\s*([^\s)]+)|([a-zA-Z0-9_./@+-]+:\d+-\d+))\s*$'
-)
-
-
-def _safe_existing_file(target: str, workspace_root: Path | None) -> Path | None:
-    """Return existing file Path only when target is a plausible single-line path."""
-    if "\n" in target or "\r" in target or "\x00" in target or len(target.encode("utf-8")) > 4096:
-        return None
-    target_path = (workspace_root / target) if workspace_root else Path(target)
-    if any(len(part.encode("utf-8")) > 255 for part in target_path.parts):
-        return None
-    return target_path if target_path.is_file() else None
-
-
-@dataclass(frozen=True)
-class ReferenceSource:
-    text: str
-    path: str
-    kind: str
-    language: str | None = None
-
-
-def _load_reference_source(
-    target: str, block_id: str | None, bodies: dict[str, str], full_blocks: dict[str, str],
-    *, workspace_root: Path | None, ranged: bool,
-) -> ReferenceSource | None:
-    from ..tools_cluster.rendering import infer_fence_language
-
-    if block_id:
-        if block_id in bodies:
-            header = full_blocks.get(block_id, "").partition("\n")[0]
-            language_match = re.match(r"^`+([a-zA-Z0-9_-]+)", header)
-            kind_match = re.search(r'kind="?([a-zA-Z0-9_-]+)"?', header)
-            return ReferenceSource(
-                bodies[block_id], target, kind_match.group(1) if kind_match else "result",
-                language_match.group(1) if language_match else None,
-            )
-        scratch_path = f".toas/scratch/{block_id}.txt"
-        scratch_file = (workspace_root or Path()) / scratch_path
-        if scratch_file.is_file():
-            text = (scratch_file.read_bytes().decode("utf-8", errors="replace")
-                    .replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n"))
-            return ReferenceSource(text, target if ranged else scratch_path, "result")
-        if ranged:
-            return None
-
-    file_path = _safe_existing_file(target, workspace_root)
-    if file_path is None:
-        return None
-    path = normalize_workspace_path(target, resolved_path=file_path, workspace_root=workspace_root)
-    return ReferenceSource(file_path.read_text(encoding="utf-8"), path, "file", infer_fence_language(path) if ranged else None)
-
-
-def _resolve_reference_target(
-    ref_str: str,
-    blocks_by_id: dict[str, str],
-    full_blocks_by_id: dict[str, str] | None = None,
-    workspace_root: Path | None = None,
-) -> str | None:
-    from ..tools_cluster.rendering import SpillRequest, get_active_spill_policy, render_import_block
-
-    clean_ref = ref_str.strip()
-    if clean_ref.startswith("(ref:") and clean_ref.endswith(")"):
-        clean_ref = clean_ref[5:-1].strip()
-    match = re.match(r"^(.*?):(\d+)-(\d+)$", clean_ref)
-    target = match.group(1).strip() if match else clean_ref
-    scratch_m = re.match(r"^(?:\.toas/)?scratch/(ib_[a-zA-Z0-9_-]+)\.txt$", target)
-    block_id = scratch_m.group(1) if scratch_m else (target if target.startswith("ib_") else None)
-    full_blocks = full_blocks_by_id or {}
-
-    if not match and block_id:
-        existing = full_blocks.get(block_id, blocks_by_id.get(block_id))
-        if existing is not None:
-            return existing
-    source = _load_reference_source(target, block_id, blocks_by_id, full_blocks, workspace_root=workspace_root, ranged=bool(match))
-    if source is None:
-        return None
-    if not match:
-        spill = SpillRequest(threshold_lines=get_active_spill_policy().resolve_profile("bounded").threshold_lines)
-        return render_import_block(
-            content=source.text, path=source.path, kind=source.kind,
-            block_id=block_id if source.kind == "result" else None, spill=spill, single_turn_ephemeral=True,
-        )
-
-    start_line, end_line = int(match.group(2)), int(match.group(3))
-    lines = source.text.splitlines(keepends=True)
-    first, last = max(1, start_line), min(len(lines), end_line)
-    sliced_content = "".join(lines[first - 1:last]) if first <= last else ""
-    return render_import_block(
-        content=sliced_content, path=source.path, kind=source.kind, language=source.language,
-        line_start=start_line, line_end=end_line, source="workspace", single_turn_ephemeral=True,
-    )
-
-
-def expand_inert_blocks(
-    content: str,
-    blocks_by_id: dict[str, str],
-    full_blocks_by_id: dict[str, str] | None = None,
-    *,
-    workspace_root: Path | None = None,
-    max_depth: int = 5,
-) -> str:
-    """Expand unexpanded block references when the full block body or full block is available."""
-    current = content
-    seen_ids: set[str] = set()
-
-    for _ in range(max_depth):
-        matched = False
-
-        def repl_fenced(m: re.Match) -> str:
-            nonlocal matched
-            fence, header, block_id, ref_target = m.group(1), m.group(2), m.group(3), m.group(4)
-            if "lines=" in header or ".toas/scratch/" in header:
-                return m.group(0)
-            if block_id in seen_ids or ref_target in seen_ids:
-                return m.group(0)
-            if ":" in ref_target:
-                resolved = _resolve_reference_target(
-                    ref_target,
-                    blocks_by_id,
-                    full_blocks_by_id,
-                    workspace_root,
-                )
-                if resolved is not None:
-                    matched = True
-                    seen_ids.add(ref_target)
-                    return resolved
-            body = blocks_by_id.get(block_id)
-            if body is not None:
-                matched = True
-                seen_ids.add(block_id)
-                return f"{fence}{header}\n{body}\n{fence}"
-            resolved = _resolve_reference_target(
-                ref_target,
-                blocks_by_id,
-                full_blocks_by_id,
-                workspace_root,
-            )
-            if resolved is not None:
-                matched = True
-                seen_ids.add(ref_target)
-                return resolved
-            return m.group(0)
-
-        current = _FENCED_REF_PATTERN.sub(repl_fenced, current)
-
-        if full_blocks_by_id or blocks_by_id or workspace_root:
-            def repl_standalone(m: re.Match) -> str:
-                nonlocal matched
-                ref_target = m.group(1) or m.group(2) or m.group(3)
-                if ref_target in seen_ids:
-                    return m.group(0)
-                resolved = _resolve_reference_target(
-                    ref_target,
-                    blocks_by_id,
-                    full_blocks_by_id,
-                    workspace_root,
-                )
-                if resolved is not None:
-                    matched = True
-                    seen_ids.add(ref_target)
-                    return resolved
-                return m.group(0)
-
-            current = _STANDALONE_REF_PATTERN.sub(repl_standalone, current)
-
-        if not matched:
-            break
-
-    return current
-
-
-def _expand_report_references(
-    report_str: str,
-    records: list[dict[str, Any]],
-    events_path: Path,
-) -> str:
-    references = StateReferences.from_sources(events_path, records)
-    expanded = references.expand(report_str)
-    if expanded != report_str:
-        return expanded
-
-    lines = report_str.splitlines(keepends=True)
-    out_lines: list[str] = []
-    in_fence = False
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith("```"):
-            in_fence = not in_fence
-            out_lines.append(line)
-        elif not in_fence and _STANDALONE_REF_PATTERN.match(stripped):
-            m = _STANDALONE_REF_PATTERN.match(stripped)
-            target = m.group(1) or m.group(2) or m.group(3) if m else None
-            resolved = (
-                references.resolve(target)
-                if target
-                else None
-            )
-            if resolved is not None:
-                out_lines.append(resolved + ("\n" if not resolved.endswith("\n") else ""))
-            else:
-                out_lines.append(line)
-        else:
-            out_lines.append(line)
-    return "".join(out_lines)
-
-
-def _index_inert_blocks(text_or_records: Any) -> dict[str, tuple[str, str]]:
-    blocks: dict[str, tuple[str, str]] = {}
-    pattern = re.compile(r'(?ms)^(`{3,})[^\n]*block_id="?([a-zA-Z0-9_-]+)"?[^\n]*\n(.*?)\n\1$')
-
-    def scan(val: Any) -> None:
-        if isinstance(val, str):
-            for match in pattern.finditer(val):
-                block_id, body = match.group(2), match.group(3)
-                if not body.strip().startswith(f"(ref: {block_id})"):
-                    blocks[block_id] = (body, match.group(0))
-        elif isinstance(val, dict):
-            for value in val.values():
-                scan(value)
-        elif isinstance(val, (list, tuple)):
-            for item in val:
-                scan(item)
-
-    scan(text_or_records)
-    return blocks
-
-
-def extract_inert_blocks_by_id(text_or_records: Any, *, full_blocks: bool = False) -> dict[str, str]:
-    """Index non-reference inert block bodies (or full blocks) by block_id from text, records, or structures."""
-    return {key: pair[int(full_blocks)] for key, pair in _index_inert_blocks(text_or_records).items()}
-
-
-@dataclass(frozen=True)
-class StateReferences:
-    """Consistent reference contents and headers from the selected history and authored transcript."""
-
-    bodies: dict[str, str]
-    full_blocks: dict[str, str]
-    workspace_root: Path
-
-    @classmethod
-    def from_sources(cls, events_path: str | Path, records: list[dict], session_text: str | None = None) -> StateReferences:
-        blocks = _index_inert_blocks([records, session_text])
-        events_file = Path(events_path)
-        workspace_root = events_file.parent.parent if events_file.parent.name == ".toas" else events_file.parent
-        return cls(
-            {key: body for key, (body, _) in blocks.items()},
-            {key: full for key, (_, full) in blocks.items()},
-            workspace_root,
-        )
-
-    def resolve(self, target: str) -> str | None:
-        return _resolve_reference_target(target, self.bodies, self.full_blocks, self.workspace_root)
-
-    def expand(self, value: Any) -> Any:
-        if isinstance(value, dict):
-            expanded = {}
-            for key, item in value.items():
-                if key == "ref" and isinstance(item, str):
-                    resolved = self.resolve(item)
-                    if resolved is not None and len(value) == 1:
-                        return resolved
-                    expanded[key] = resolved if resolved is not None else item
-                else:
-                    expanded[key] = self.expand(item)
-            return expanded
-        if isinstance(value, list):
-            return [self.expand(item) for item in value]
-        if isinstance(value, str):
-            return expand_inert_blocks(value, self.bodies, self.full_blocks, workspace_root=self.workspace_root)
-        return value
-
-
-def _control_result_observations(turns: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Expose CONTROL turn results without projecting the control text."""
-    results: list[dict[str, str]] = []
-    for turn in turns:
-        if turn.get("role") != "control" or not isinstance(turn.get("content"), str):
-            continue
-        blocks = re.split(r"(?m)^#{2,3} RESULT(?:[ \t]+[^\r\n]*)?$", turn["content"])
-        for block in blocks[1:]:
-            content = block.strip()
-            if content:
-                results.append({"content": condense_inert_blocks(content), "source": "control"})
-    return results
-
-
-_RESULT_HEADING = re.compile(r"#{2,3} RESULT(?:[ \t]+(?P<suffix>[^\r\n]*))?")
-_STATE_RESULT_TAG = re.compile(r"(?:^|[ \t])state_result=(?P<key>[^ \t]+)(?=$|[ \t])")
-
-
-def _result_sections(content: str) -> list[tuple[str | None, str]]:
-    """Separate authored prose and top-level RESULTs, preserving fenced examples."""
-    sections: list[tuple[str | None, str]] = []
-    heading = None
-    body: list[str] = []
-    fence: tuple[str, str] | None = None
-    for line in content.splitlines():
-        if fence is not None:
-            closing = _CODE_FENCE_CLOSE_RE.fullmatch(line)
-            if closing and closing["indent"] == fence[0] and closing["fence"].startswith(fence[1]):
-                fence = None
-        elif match := _RESULT_HEADING.fullmatch(line):
-            sections.append((heading, "\n".join(body).strip()))
-            heading = match["suffix"] or ""
-            body = []
-            continue
-        elif opening := _CODE_FENCE_OPEN_RE.fullmatch(line):
-            if opening["fence"][0] == "~" or "`" not in opening["info"]:
-                fence = (opening["indent"], opening["fence"])
-        body.append(line)
-    sections.append((heading, "\n".join(body).strip()))
-    return sections
-
-
-def _user_result_sections(turns: list[dict[str, str]]) -> list[tuple[str, str]]:
-    return [
-        (heading, body)
-        for turn in turns if turn.get("role") == "user"
-        for heading, body in _result_sections(turn.get("content", ""))
-        if heading is not None
-    ]
-
-
-def _user_result_observations(turns: list[dict[str, str]]) -> list[str]:
-    return [condense_inert_blocks(body) for _, body in _user_result_sections(turns) if body]
-
-
-def _user_input_observations(turns: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Extract user prompt prose from trailing USER turns, ignoring RESULT blocks."""
-    inputs: list[dict[str, str]] = []
-    for turn in turns:
-        if turn.get("role") != "user" or not isinstance(turn.get("content"), str):
-            continue
-        _, prose = _result_sections(turn["content"])[0]
-        if prose:
-            inputs.append({"content": condense_inert_blocks(prose)})
-    return inputs
-
-
-def observation_with_user_turns(
-    observation: Any, turns: list[dict[str, str]],
-) -> dict[str, Any]:
-    """Project trailing USER turns into one observation envelope."""
-    inputs = _user_input_observations(turns)
-    user_results = _user_result_observations(turns)
-    result = {
-        "kind": "toas.compound-observation/1",
-        "operator_observation": _operator_observation(observation),
-        "tool_outcomes": (
-            observation.get("tool_outcomes", [])
-            if isinstance(observation, dict)
-            and observation.get("kind") == "toas.compound-observation/1"
-            else []
-        ),
-        "control_results": (
-            observation.get("control_results", [])
-            if isinstance(observation, dict)
-            and observation.get("kind") == "toas.compound-observation/1"
-            else []
-        ),
-        "user_results": [
-            *(
-                observation.get("user_results", [])
-                if isinstance(observation, dict)
-                and observation.get("kind") == "toas.compound-observation/1"
-                else []
-            ),
-            *user_results,
-        ],
-    }
-    previous_inputs = _user_observation_inputs(observation)
-    combined_inputs = [*previous_inputs, *inputs]
-    if combined_inputs:
-        result["user_inputs"] = combined_inputs
-    control_results = [
-        *result["control_results"],
-        *_control_result_observations(turns),
-    ]
-    if control_results:
-        result["control_results"] = control_results
-    else:
-        result.pop("control_results", None)
-    return result
-
-
-def transcript_observation_with_tool_outcomes(
-    operator_observation: Any, outcomes: list[dict],
-) -> dict[str, Any]:
-    """Return the editable observation envelope shown after batch execution."""
-    result = {
-        "kind": "toas.compound-observation/1",
-        "operator_observation": _operator_observation(operator_observation),
-        "tool_outcomes": outcomes,
-    }
-    user_inputs = _user_observation_inputs(operator_observation)
-    if user_inputs:
-        result["user_inputs"] = user_inputs
-    if isinstance(operator_observation, dict):
-        control_results = operator_observation.get("control_results")
-        if isinstance(control_results, list) and control_results:
-            result["control_results"] = control_results
-    return result
-
-
-def _reconcile_tool_outcomes(
-    prior_outcomes: list[dict[str, Any]],
-    user_results: list[str],
-) -> list[dict[str, Any]]:
-    """Reconcile prior tool results against authoritative transcript results."""
-    if not user_results:
-        return []
-
-    reconciled: list[dict[str, Any]] = []
-    res_idx = 0
-
-    for outcome in prior_outcomes:
-        if res_idx >= len(user_results):
-            break
-        outcome_copy = copy.deepcopy(outcome)
-        outcome_copy["index"] = len(reconciled)
-        result_val = outcome_copy.get("result")
-        if isinstance(result_val, list) and result_val:
-            kept_nodes = []
-            for node in result_val:
-                if res_idx < len(user_results):
-                    if isinstance(node, dict):
-                        node_copy = {k: v for k, v in node.items() if k != "payload"}
-                        node_copy["content"] = user_results[res_idx]
-                        kept_nodes.append(node_copy)
-                    else:
-                        kept_nodes.append(
-                            {"role": "result", "content": user_results[res_idx], "projection_lane": "user"}
-                        )
-                    res_idx += 1
-                else:
-                    break
-            outcome_copy["result"] = kept_nodes
-        elif isinstance(result_val, dict):
-            node_copy = {k: v for k, v in result_val.items() if k != "payload"}
-            node_copy["content"] = user_results[res_idx]
-            outcome_copy["result"] = [node_copy]
-            res_idx += 1
-        else:
-            outcome_copy["result"] = [
-                {"role": "result", "content": user_results[res_idx], "projection_lane": "user"}
-            ]
-            res_idx += 1
-
-        reconciled.append(outcome_copy)
-
-    while res_idx < len(user_results):
-        reconciled.append(
-            {
-                "index": len(reconciled),
-                "status": "completed",
-                "result": [
-                    {"role": "result", "content": user_results[res_idx], "projection_lane": "user"}
-                ],
-                "source": "user",
-            }
-        )
-        res_idx += 1
-
-    return reconciled
-
-
-def state_batch_operation_id(call: dict) -> str:
-    source_json = json.dumps(call, sort_keys=True, separators=(",", ":"))
-    return "op_" + sha256(source_json.encode("utf-8")).hexdigest()[:16]
-
-
-def state_batch_result_nodes(transition_id: str, outcomes: list[dict]) -> list[dict]:
-    """Render every outcome with its execution, source operation, and part identity."""
-    from .result_nodes import make_result_node
-
-    nodes = []
-    for outcome in outcomes:
-        parts = [
-            node for node in (outcome.get("result") or [])
-            if isinstance(node, dict) and node.get("role") == "result"
-        ]
-        if not parts:
-            index = outcome["index"]
-            status = outcome["status"]
-            tool = outcome["tool_name"]
-            detail = outcome.get("error") or f"status={status}"
-            parts = [make_result_node(
-                f"[{status.upper()}] tool {index} ({tool}): {detail}",
-                origin_role="assistant", origin_kind="tool_call",
-            )]
-        for part, node in enumerate(parts):
-            identity = f'{transition_id}/{outcome["operation_id"]}/{outcome["index"]}/{part}'
-            heading = node.get("result_marker") or "### RESULT"
-            nodes.append({**node, "result_marker": f"{heading} state_result={identity}"})
-    return nodes
-
-
-def _identified_batch_observation(
-    records: list[dict], prefix: list[dict], state_turn: dict, sections: list[tuple[str, str]],
-) -> tuple[list[dict], list[str]] | None:
-    """Accept only unique parts from settled attempts on the selected state."""
-    tags = [
-        [match["key"] for match in _STATE_RESULT_TAG.finditer(heading)]
-        for heading, _ in sections
-    ]
-    counts = Counter(key for keys in tags for key in keys)
-    has_tag = any("state_result=" in heading for heading, _ in sections)
-    tool_results = [row for row in records if row.get("kind") == "state_tool_result"]
-    if not has_tag and not tool_results:
-        return None
-    reconciliation = reconcile_state_lineage(
-        events=records, transcript_turns=[*prefix, state_turn], state_index=len(prefix),
-    )
-    anchor = reconciliation.parent_id if not reconciliation.unmaterialized_turns else None
-    transition_anchors = {
-        row["transition_id"]: row["message_id"] for row in records
-        if row.get("kind") == "state_transition" and "message_id" in row
-    }
-    attempts = {key for key, message_id in transition_anchors.items() if anchor is not None and message_id == anchor}
-    settled = {
-        row["transition_id"] for row in records
-        if row.get("kind") == "state_transition" and row.get("transition_id") in attempts
-        and row.get("status") in {"completed", "failed", "cancelled", "indeterminate"}
-    }
-    batch_rows = [
-        row for row in tool_results if row.get("transition_id") in settled
-    ]
-    if not batch_rows and not has_tag:
-        return None
-
-    parts = defaultdict(list)
-    for row in batch_rows:
-        if "operation_id" not in row:
-            continue
-        nodes = state_batch_result_nodes(row["transition_id"], [row])
-        for part, node in enumerate(nodes):
-            key = node["result_marker"].rsplit("state_result=", 1)[1]
-            parts[key].append((row, part, node))
-
-    matched = defaultdict(list)
-    untyped = []
-    for keys, (_, body) in zip(tags, sections, strict=True):
-        if not body:
-            continue
-        if len(keys) == 1 and counts[keys[0]] == 1 and len(parts.get(keys[0], [])) == 1:
-            row, part, node = parts[keys[0]][0]
-            matched[(row["index"], row["transition_id"])].append((part, row, {**node, "content": body}))
-        else:
-            untyped.append(condense_inert_blocks(body))
-
-    outcomes = []
-    for key in sorted(matched):
-        entries = sorted(matched[key], key=lambda entry: entry[0])
-        row = entries[0][1]
-        outcome = {k: v for k, v in row.items() if k not in {"kind", "transition_id", "result"}}
-        outcome["result"] = [node for _, _, node in entries]
-        outcomes.append(outcome)
-    return outcomes, untyped
-
-
-def _compound_observation(
-    records: list[dict],
-    operator_observation: Any,
-    session_text: str | None = None,
-) -> dict[str, Any]:
-    prior_transitions = [record for record in records if record.get("kind") == "state_transition"]
-    prior_outcomes: list[dict] = []
-    format_rejection: dict[str, Any] | None = None
-    for transition in reversed(prior_transitions):
-        if transition.get("status") in {"completed", "failed", "cancelled", "indeterminate"}:
-            if transition.get("failure_phase") == "response_validation" and format_rejection is None:
-                format_rejection = {
-                    "error": transition.get("error"),
-                    "response_preview": (transition.get("response_content") or "")[:200],
-                }
-                obs = transition.get("observation")
-                if isinstance(obs, dict) and obs.get("tool_outcomes"):
-                    prior_outcomes = obs["tool_outcomes"]
-                    break
-                continue
-            transition_id = transition.get("transition_id")
-            origin = next(
-                (
-                    record for record in reversed(records)
-                    if record.get("kind") == "state_transition"
-                    and record.get("transition_id") == transition_id
-                    and record.get("source") == "user"
-                ),
-                None,
-            )
-            if origin is not None:
-                observations = [
-                    record for record in records
-                    if record.get("kind") == "state_observation"
-                    and record.get("transition_id") == transition_id
-                ]
-                if observations and isinstance(observations[-1].get("observation"), dict):
-                    obs_dict = dict(observations[-1]["observation"])
-                    if format_rejection is not None:
-                        obs_dict["format_rejection"] = format_rejection
-                    return obs_dict
-            prior_outcomes = [
-                {
-                    key: value
-                    for key, value in record.items()
-                    if key not in {"kind", "transition_id"}
-                }
-                for record in records
-                if record.get("kind") == "state_tool_result"
-                and record.get("transition_id") == transition_id
-            ]
-            break
-
-    has_transcript = False
-    user_results: list[str] | None = None
-    identified = None
-
-    if session_text is not None:
-        try:
-            prefix, state_turn, suffix_turns = partition_state_transcript(session_text)
-        except Exception:
-            pass
-        else:
-            sections = _user_result_sections(suffix_turns)
-            user_results = [condense_inert_blocks(body) for _, body in sections if body]
-            identified = _identified_batch_observation(records, prefix, state_turn, sections)
-            has_transcript = True
-
-    if not has_transcript and isinstance(operator_observation, dict) and "user_results" in operator_observation:
-        user_results = operator_observation["user_results"]
-        has_transcript = True
-
-    if identified is not None:
-        outcomes, user_results = identified
-    elif user_results:
-        outcomes = _reconcile_tool_outcomes(prior_outcomes if not session_text else [], user_results)
-    elif has_transcript:
-        if isinstance(operator_observation, dict) and operator_observation.get("tool_outcomes"):
-            outcomes = operator_observation["tool_outcomes"]
-        else:
-            outcomes = []
-    elif isinstance(operator_observation, dict) and "tool_outcomes" in operator_observation:
-        outcomes = operator_observation["tool_outcomes"]
-    else:
-        outcomes = prior_outcomes
-
-    result = {
-        "operator_observation": _operator_observation(operator_observation),
-        "tool_outcomes": outcomes,
-    }
-    if identified is not None and user_results:
-        result["user_results"] = user_results
-    if format_rejection is not None:
-        result["format_rejection"] = format_rejection
-    user_inputs = _user_observation_inputs(operator_observation)
-    if user_inputs:
-        result["user_inputs"] = user_inputs
-    if isinstance(operator_observation, dict):
-        control_results = operator_observation.get("control_results")
-        if isinstance(control_results, list) and control_results:
-            result["control_results"] = control_results
-    return result
-
-
-def _sanitize_projected_tool_outcomes(tool_outcomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Strip internal tool execution payloads from projected tool outcomes."""
-    sanitized: list[dict[str, Any]] = []
-    for outcome in tool_outcomes:
-        outcome_copy = dict(outcome)
-        results = outcome_copy.get("result")
-        if isinstance(results, list):
-            clean_results = []
-            for node in results:
-                if isinstance(node, dict):
-                    clean_results.append({k: v for k, v in node.items() if k != "payload"})
-                else:
-                    clean_results.append(node)
-            outcome_copy["result"] = clean_results
-        elif isinstance(results, dict):
-            outcome_copy["result"] = {k: v for k, v in results.items() if k != "payload"}
-        sanitized.append(outcome_copy)
-    return sanitized
-
-
-def find_state_turn_index_by_label(turns: list[dict[str, Any]], label: str) -> int:
-    """Find the index of the state turn matching the label, or raise ValueError."""
-    clean_label = label.strip()
-    if clean_label.startswith("##"):
-        clean_label = clean_label.lstrip("#").strip()
-    if clean_label.upper().startswith("TOAS:"):
-        clean_label = clean_label[5:].strip()
-
-    target_role: str | None = None
-    role_prefix_match = re.match(r"^(STATE|STATE-DIFF)[ \t/]+(.*)$", clean_label, re.IGNORECASE)
-    if role_prefix_match:
-        target_role = role_prefix_match.group(1).lower()
-        clean_label = role_prefix_match.group(2).strip()
-
-    if clean_label.startswith("[[") and clean_label.endswith("]]"):
-        clean_label = clean_label[2:-2].strip()
-
-    target_num: int | None = None
-    target_handle = clean_label
-    if clean_label.isdigit():
-        target_num = int(clean_label)
-
-    for idx, turn in enumerate(turns):
-        role = turn.get("role")
-        if role not in {"state", "state-diff"}:
-            continue
-        if target_role is not None and role != target_role:
-            continue
-        parsed = parse_state_turn(turn)
-        if parsed.get("handle") == target_handle:
-            return idx
-        if target_num is not None and parsed.get("state_number") == target_num:
-            return idx
-
-    raise ValueError(f"state turn with label {label!r} not found in transcript")
-
-
-def _normalize_resolved_tools(
-    tools_val: Any,
-    base_tools: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    from ..tools import REGISTRY, tool_definitions
-
-    base = dict(base_tools or {})
-    proto_str = base.get("protocol") or "TOAS batch calls; validate and execute only on a later explicit step"
-
-    if isinstance(tools_val, list):
-        tools_val = {"available": tools_val, "protocol": proto_str}
-    if isinstance(tools_val, dict):
-        if "definitions" in tools_val or "available" in tools_val:
-            merged = {**base, **tools_val}
-            if "available" in tools_val and "definitions" not in tools_val:
-                avail = tools_val["available"]
-                filtered_registry = {k: v for k, v in REGISTRY.items() if k in avail}
-                defs = tool_definitions(filtered_registry)
-                for name in avail:
-                    if name not in defs:
-                        defs[name] = {"description": name, "required_args": [], "optional_args": []}
-                merged["definitions"] = defs
-                merged["available"] = sorted(avail)
-            elif "definitions" in tools_val and "available" not in tools_val:
-                merged["available"] = sorted(tools_val["definitions"].keys())
-            return merged
-        is_tool_map = bool(tools_val) and all(
-            isinstance(v, dict) and ("required_args" in v or "description" in v or "arg_types" in v or k in REGISTRY)
-            for k, v in tools_val.items()
-        )
-        if is_tool_map:
-            return {
-                **base,
-                "available": sorted(tools_val.keys()),
-                "definitions": copy.deepcopy(tools_val),
-                "protocol": proto_str,
-            }
-
-        return {**base, **tools_val}
-
-    return tools_val
-
-
-def resolve_state_turn_protocol(
-    target: Any = None,
-    turns: list[dict[str, Any]] | None = None,
-    *,
-    seen_refs: set[str] | None = None,
-) -> dict[str, Any]:
-    """Resolve a state turn protocol reference and any overlays into a concrete protocol dict."""
-    if target is None:
-        return default_protocol()
-
-    if isinstance(target, str):
-        target_clean = target.strip()
-        if target_clean.startswith("(ref:") and target_clean.endswith(")"):
-            target_clean = target_clean[5:-1].strip()
-        elif target_clean.startswith("ref:"):
-            target_clean = target_clean[4:].strip()
-
-        if target_clean in {"toas.state-step/1", "default"}:
-            return default_protocol()
-
-        template_candidate = target_clean[6:] if target_clean.startswith("state/") else target_clean
-        if template_candidate in list_state_templates():
-            tmpl = load_state_template(template_candidate)
-            proto = tmpl.get("protocol")
-            if proto is not None:
-                return resolve_state_turn_protocol(proto, turns=turns, seen_refs=seen_refs)
-
-        if turns is None:
-            raise ValueError(f"cannot resolve protocol reference {target!r} without transcript turns")
-
-        seen = set(seen_refs or ())
-        if target_clean in seen:
-            raise ValueError(f"circular protocol reference detected: {target_clean!r}")
-        seen.add(target_clean)
-
-        idx = find_state_turn_index_by_label(turns, target_clean)
-        ref_turn = turns[idx]
-        return resolve_state_turn_protocol(ref_turn, turns=turns, seen_refs=seen)
-
-    if isinstance(target, dict):
-        if "turn_type" in target or "role" in target or "marker" in target:
-            parsed = target if "turn_type" in target else parse_state_turn(target)
-            protocol = parsed.get("protocol")
-            resolved = resolve_state_turn_protocol(protocol, turns=turns, seen_refs=seen_refs)
-            if protocol is None:
-                if isinstance(parsed.get("instructions"), str):
-                    resolved["instructions"] = parsed["instructions"]
-            elif "instructions" in parsed and (not isinstance(protocol, dict) or "instructions" not in protocol):
-                resolved["instructions"] = parsed["instructions"]
-            return resolved
-
-        if "ref" in target:
-            ref_target = str(target["ref"]).strip()
-            try:
-                base = resolve_state_turn_protocol(ref_target, turns=turns, seen_refs=seen_refs)
-            except ValueError:
-                if ref_target.startswith("m_") or "*" in ref_target:
-                    base = default_protocol()
-                else:
-                    raise
-        else:
-            base = default_protocol()
-        result = copy.deepcopy(base)
-        if isinstance(target.get("instructions_ref"), str):
-            result["instructions"] = load_state_instructions(target["instructions_ref"])
-        if isinstance(target.get("instructions"), str):
-            result["instructions"] = target["instructions"]
-        if "schema" in target:
-            if isinstance(target["schema"], dict) and isinstance(result.get("schema"), dict):
-                result["schema"] = {**result["schema"], **target["schema"]}
-            else:
-                result["schema"] = target["schema"]
-        if "tools" in target:
-            result["tools"] = _normalize_resolved_tools(target["tools"], result.get("tools"))
-        for k, v in target.items():
-            if k not in {"ref", "instructions", "instructions_ref", "schema", "tools"}:
-                result[k] = v
-        return result
-
-    raise ValueError(f"invalid protocol specification: {target!r}")
-
-
-def build_state_step_packet(
-    *, events_path: str | Path, state: dict, observation: Any,
-    instructions: str | None = None,
-    protocol: dict[str, Any] | str | None = None,
-    session_text: str | None = None,
-    state_message_id: str | None = None,
-) -> dict[str, Any]:
-    """Build the shared state-only packet used by preview and inference."""
-    from ..tools_cluster.rendering import active_single_turn_ephemeral
-
-    with active_single_turn_ephemeral(True):
-        return _build_state_step_packet_impl(
-            events_path=events_path,
-            state=state,
-            observation=observation,
-            instructions=instructions,
-            protocol=protocol,
-            session_text=session_text,
-            state_message_id=state_message_id,
-        )
-
-
-def _scope_records_to_lineage(
-    records: list[dict[str, Any]],
-    *,
-    state_message_id: str | None,
-    turns: list[dict[str, Any]] | None,
-    state_index: int | None,
-    has_suffix_results: bool,
-) -> list[dict[str, Any]]:
-    resolved_head_id = state_message_id
-    if resolved_head_id is None and turns is not None and state_index is not None:
-        reconciliation = reconcile_state_lineage(
-            events=records, transcript_turns=turns, state_index=state_index,
-        )
-        resolved_head_id = reconciliation.state_message_id or reconciliation.anchored_head_id
-    if resolved_head_id is None:
-        return records
-
-    from ..graph import message_lineage
-
-    lineage = message_lineage(records, head_id=resolved_head_id)
-    lineage_msg_ids = {m["id"] for m in lineage if isinstance(m.get("id"), str)}
-    if not lineage_msg_ids:
-        return records
-    allowed_anchor_ids = lineage_msg_ids if has_suffix_results else (lineage_msg_ids - {resolved_head_id})
-    lineage_transition_ids = {
-        r["transition_id"]
-        for r in records
-        if r.get("kind") == "state_transition"
-        and r.get("message_id") in allowed_anchor_ids
-        and isinstance(r.get("transition_id"), str)
-    }
-    return [
-        r
-        for r in records
-        if ("role" in r and "content" in r and r.get("id") in lineage_msg_ids)
-        or r.get("transition_id") in lineage_transition_ids
-        or r.get("message_id") in allowed_anchor_ids
-        or r.get("related_to") in allowed_anchor_ids
-    ]
-
-
-def _build_state_step_packet_impl(
-    *, events_path: str | Path, state: dict, observation: Any,
-    instructions: str | None = None,
-    protocol: dict[str, Any] | str | None = None,
-    session_text: str | None = None,
-    state_message_id: str | None = None,
-) -> dict[str, Any]:
-    records = read_log(str(events_path))
-
-    turns: list[dict[str, Any]] | None = None
-    state_index: int | None = None
-    has_suffix_results = True
-    target_protocol: Any = protocol
-
-    if session_text:
-        from ..transcript import parse_transcript
-
-        try:
-            turns = parse_transcript(session_text)
-            prefix, state_turn, suffix_turns = partition_state_transcript(turns)
-            state_index = len(prefix)
-            has_suffix_results = bool(_user_result_sections(suffix_turns))
-            parsed_state = parse_state_turn(state_turn)
-            if target_protocol is None:
-                if "protocol" in parsed_state:
-                    target_protocol = parsed_state["protocol"]
-                elif "instructions" in parsed_state:
-                    target_protocol = {"instructions": parsed_state["instructions"]}
-        except Exception:
-            pass
-
-    scoped_records = _scope_records_to_lineage(
-        records,
-        state_message_id=state_message_id,
-        turns=turns,
-        state_index=state_index,
-        has_suffix_results=has_suffix_results,
-    )
-
-    protocol_turns = (
-        [
-            *turns,
-            *[
-                {**r, "marker": r.get("marker") or (r.get("metadata") or {}).get("marker")}
-                for r in scoped_records
-                if "role" in r and "content" in r
-            ],
-        ]
-        if turns is not None
-        else None
-    )
-    resolved_protocol = resolve_state_turn_protocol(target_protocol, turns=protocol_turns)
-    if instructions is not None:
-        resolved_protocol = copy.deepcopy(resolved_protocol)
-        resolved_protocol["instructions"] = instructions
-
-    compound = _compound_observation(scoped_records, observation, session_text=session_text)
-    state = _apply_captured_artifacts_from_records(scoped_records, state)
-    references = StateReferences.from_sources(events_path, scoped_records, session_text)
-    compound = references.expand(compound)
-    state = references.expand(state)
-
-    if isinstance(compound, dict) and "tool_outcomes" in compound:
-        compound = dict(compound)
-        compound["tool_outcomes"] = _sanitize_projected_tool_outcomes(compound["tool_outcomes"])
-
-    return {
-        "instructions": resolved_protocol["instructions"],
-        "schema": resolved_protocol["schema"],
-        "tools": resolved_protocol["tools"],
-        "state": state,
-        "observation": compound,
-    }
-
-
-_INFER_FROM_DIRECTIVE_RE = re.compile(r"(?m)^/infer-from\s+([^\s]+)\s*$")
-
-
-def parse_infer_from_directive(turns: list[dict[str, Any]]) -> tuple[str | None, list[dict[str, Any]]]:
-    """Inspect trailing user turns for /infer-from <label>, stripping directive from user prose."""
-    found_label: str | None = None
-    modified_turns: list[dict[str, Any]] = []
-
-    for turn in turns:
-        if turn.get("role") not in {"user", "control"} or not isinstance(turn.get("content"), str):
-            modified_turns.append(turn)
-            continue
-        content = turn["content"]
-        matches, new_content = _strip_directive_lines(content, _INFER_FROM_DIRECTIVE_RE)
-        if matches:
-            found_label = matches[0].group(1)
-            new_turn = dict(turn)
-            new_turn["content"] = new_content
-            modified_turns.append(new_turn)
-        else:
-            modified_turns.append(turn)
-
-    return found_label, modified_turns
-
-
-def build_multi_state_sequence_packet(
-    *,
-    events_path: str | Path,
-    state: dict[str, Any],
-    turns: list[dict[str, Any]],
-    start_index: int,
-    instructions: str | None = None,
-    protocol: dict[str, Any] | str | None = None,
-    session_text: str | None = None,
-) -> dict[str, Any]:
-    """Build model-facing sequence projection from start_index through the transcript frontier."""
-    from ..tools_cluster.rendering import active_single_turn_ephemeral
-
-    with active_single_turn_ephemeral(True):
-        return _build_multi_state_sequence_packet_impl(
-            events_path=events_path,
-            state=state,
-            turns=turns,
-            start_index=start_index,
-            instructions=instructions,
-            protocol=protocol,
-            session_text=session_text,
-        )
-
-
-def _build_multi_state_sequence_packet_impl(
-    *,
-    events_path: str | Path,
-    state: dict[str, Any],
-    turns: list[dict[str, Any]],
-    start_index: int,
-    instructions: str | None = None,
-    protocol: dict[str, Any] | str | None = None,
-    session_text: str | None = None,
-) -> dict[str, Any]:
-    state_index = next((index for index in range(len(turns) - 1, -1, -1)
-                        if turns[index].get("role") in {"state", "state-diff"}), None)
-    target_proto = turns[state_index] if protocol is None and state_index is not None else protocol
-
-    resolved_protocol = resolve_state_turn_protocol(target_proto, turns=turns)
-    if instructions is not None:
-        resolved_protocol = copy.deepcopy(resolved_protocol)
-        resolved_protocol["instructions"] = instructions
-
-    selected_turns = turns[start_index:]
-    system_instructions = resolved_protocol["instructions"]
-    tool_defs = resolved_protocol.get("tools", {}).get("definitions", [])
-    schema = resolved_protocol.get("schema", {})
-
-    schema_block = (
-        f"Return one JSON object matching schema:\n{json.dumps(schema, indent=2)}"
-        if schema != default_protocol()["schema"]
-        else (
-            "Return one JSON object with these fields:\n"
-            "- state_patch: an object containing changes to the current state. Use null to remove a key.\n"
-            "- tool_calls: an array of batch tool calls, each with tool_name and args matching tool argument definitions and type signatures. Use empty array when no tools are needed.\n"
-            "- outcome: optional; use continue or complete.\n"
-            "- report: optional; user-facing summary or direct answer to the user's goal."
-        )
-    )
-    tools_block = f"Available tools, argument definitions, and type signatures:\n{json.dumps(tool_defs, indent=2)}"
-
-    system_content = f"{system_instructions}\n\n{schema_block}\n\n{tools_block}"
-    messages: list[dict[str, str]] = [{"role": "system", "content": system_content}]
-
-    for turn in selected_turns:
-        role = turn.get("role")
-        content = str(turn.get("content", "")).strip()
-        if role in {"state", "state-diff"}:
-            marker = turn.get("marker")
-            if not marker:
-                parsed = parse_state_turn(turn)
-                snum = parsed.get("state_number", 1)
-                srole = "STATE-DIFF" if role == "state-diff" else "STATE"
-                marker = f"## TOAS:{srole}/{snum}"
-            rendered_state = f"{marker}\n\n{content}".strip()
-            messages.append({"role": "assistant", "content": rendered_state})
-        elif role in {"user", "control"}:
-            user_content = content
-            if not user_content:
-                user_content = "Advance state from the preceding context."
-            if messages and messages[-1]["role"] == "user":
-                messages[-1]["content"] += f"\n\n{user_content}"
-            else:
-                messages.append({"role": "user", "content": user_content})
-
-    records = read_log(str(events_path)) if Path(events_path).exists() else []
-    # Explicit sequence inference may reference results from the selected state itself.
-    records = _scope_records_to_lineage(
-        records, state_message_id=None, turns=turns, state_index=state_index, has_suffix_results=True,
-    )
-    references = StateReferences.from_sources(events_path, records, session_text)
-    state = references.expand(state)
-    messages = references.expand(messages)
-
-    return {
-        "instructions": system_instructions,
-        "schema": schema,
-        "tools": resolved_protocol.get("tools", {}),
-        "state": state,
-        "request_messages": messages,
-    }
-
-
-def _is_stale_pending(
-    pending: dict[str, Any],
-    records: list[dict[str, Any]],
-    *,
-    session_text: str | None = None,
-    pending_tool_calls: list[dict[str, Any]] | None = None,
-    infer_from: str | None = None,
-) -> bool:
-    """Return True if a pending transition is stale or overtaken by transcript state."""
-    if infer_from is not None or pending_tool_calls == []:
-        return True
-
-    pending_id = pending.get("transition_id")
-    pending_idx = next(
-        (
-            i
-            for i, r in enumerate(records)
-            if r.get("kind") == "state_transition" and r.get("transition_id") == pending_id
-        ),
-        -1,
-    )
-    if pending_idx >= 0:
-        has_later_seed = any(
-            r.get("kind") == "state_snapshot" and str(r.get("transition_id", "")).startswith("seed_")
-            for r in records[pending_idx + 1 :]
-        )
-        if has_later_seed:
-            return True
-
-    if session_text is not None:
-        if pending_tool_calls is not None:
-            return pending.get("tool_calls") != pending_tool_calls
-        try:
-            _prefix, active_turn, _suffix = partition_state_transcript(session_text)
-            parsed = parse_state_turn(active_turn)
-            return parsed.get("turn_type") == "state" and "pending_tools" not in parsed
-        except Exception:
-            return False
-
-    return False
-
-
-def preview_state_request(
-    *, events_path: str | Path, state: dict, observation: Any,
-    instructions: str | None = None,
-    protocol: dict[str, Any] | str | None = None,
-    session_text: str | None = None,
-    infer_from: str | None = None,
-    transcript_turns: list[dict[str, Any]] | None = None,
-    pending_tool_calls: list[dict[str, Any]] | None = None,
-    state_message_id: str | None = None,
-) -> dict[str, Any]:
-    """Return the request messages step would send, without generation or writes."""
-    from ..tools_cluster.rendering import active_single_turn_ephemeral
-
-    with active_single_turn_ephemeral(True):
-        return _preview_state_request_impl(
-            events_path=events_path,
-            state=state,
-            observation=observation,
-            instructions=instructions,
-            protocol=protocol,
-            session_text=session_text,
-            infer_from=infer_from,
-            transcript_turns=transcript_turns,
-            pending_tool_calls=pending_tool_calls,
-            state_message_id=state_message_id,
-        )
-
-
-def _preview_state_request_impl(
-    *, events_path: str | Path, state: dict, observation: Any,
-    instructions: str | None = None,
-    protocol: dict[str, Any] | str | None = None,
-    session_text: str | None = None,
-    infer_from: str | None = None,
-    transcript_turns: list[dict[str, Any]] | None = None,
-    pending_tool_calls: list[dict[str, Any]] | None = None,
-    state_message_id: str | None = None,
-) -> dict[str, Any]:
-    records = read_log(str(events_path))
-    transitions = [record for record in records if record.get("kind") == "state_transition"]
-    if transitions:
-        latest = transitions[-1]
-        if (
-            latest.get("outcome") == "complete"
-            and latest.get("status") == "completed"
-            and state == latest.get("state_after")
-        ):
-            term_res: dict[str, Any] = {"phase": "terminal", "status": "completed"}
-            if latest.get("report"):
-                term_res["report"] = _expand_report_references(
-                    latest["report"], records, Path(events_path)
-                )
-            return term_res
-    if infer_from is not None and transcript_turns:
-        start_idx = find_state_turn_index_by_label(transcript_turns, infer_from)
-        packet = build_multi_state_sequence_packet(
-            events_path=events_path,
-            state=state,
-            turns=transcript_turns,
-            start_index=start_idx,
-            instructions=instructions,
-            protocol=protocol,
-            session_text=session_text,
-        )
-        return {
-            "phase": "infer",
-            "request_messages": packet["request_messages"],
-        }
-    pending = _latest_pending(records)
-    if pending is not None and _is_stale_pending(
-        pending,
-        records,
-        session_text=session_text,
-        pending_tool_calls=pending_tool_calls,
-        infer_from=infer_from,
-    ):
-        pending = None
-    if pending is not None:
-        return {
-            "phase": "execute_batch",
-            "status": pending.get("status"),
-            "transition_id": pending.get("transition_id"),
-        }
-    if pending_tool_calls and infer_from is None:
-        return {
-            "phase": "execute_batch",
-            "status": "pending",
-            "transition_id": None,
-        }
-    packet = build_state_step_packet(
-        events_path=events_path, state=state, observation=observation,
-        instructions=instructions, protocol=protocol, session_text=session_text,
-        state_message_id=state_message_id,
-    )
-    return {
-        "phase": "infer",
-        "request_messages": [
-            {"role": "user", "content": json.dumps(packet, ensure_ascii=False)}
-        ],
-    }
+def state_records(events_path: str | Path) -> list[dict]:
+    return _state_step_records(str(events_path))
 
 
 _BATCH_HOOKS = BatchHooks(
@@ -2344,6 +367,7 @@ _INFER_HOOKS = InferenceHooks(
 )
 
 
+@with_ephemeral_turns
 def step_state(  # noqa: PLR0913
     *,
     events_path: str | Path,
@@ -2370,354 +394,46 @@ def step_state(  # noqa: PLR0913
     reopen_terminal: bool = False,
 ) -> dict[str, Any]:
     """Run one explicit phase: user consolidation, pending batch, or inference."""
-    from ..tools_cluster.rendering import active_single_turn_ephemeral
-
-    with active_single_turn_ephemeral(True):
-        return run_state_step(
-            StepContext(
-                path=str(events_path),
-                workspace_root=(
-                    Path(events_path).parent.parent
-                    if Path(events_path).parent.name == ".toas"
-                    else Path(events_path).parent
-                ),
-                inputs=StepInputs(
-                    events_path=events_path,
-                    state=state,
-                    observation=observation,
-                    instructions=instructions,
-                    protocol=protocol,
-                    session_text=session_text,
-                    user_turn_digest=user_turn_digest,
-                    state_message_id=state_message_id,
-                    infer_from=infer_from,
-                    transcript_turns=transcript_turns,
-                ),
-                batches=StepBatches(
-                    user_tool_calls=user_tool_calls,
-                    pending_tool_calls=pending_tool_calls,
-                    continue_on_error=continue_on_error,
-                    reopen_terminal=reopen_terminal,
-                    message_id=message_id,
-                ),
-                runners=StepRunners(
-                    generate=generate,
-                    execute_call=execute_call,
-                    execute_user_call=execute_user_call,
-                    resolve_infer_message_id=resolve_infer_message_id,
-                    on_delta=on_delta,
-                    on_reasoning_delta=on_reasoning_delta,
-                    on_prompt_progress=on_prompt_progress,
-                ),
-                batch_hooks=_BATCH_HOOKS,
-                infer_hooks=_INFER_HOOKS,
-            )
-        )
-
-
-def state_records(events_path: str | Path) -> list[dict]:
-    return _state_step_records(str(events_path))
-
-
-@dataclass
-class StateLineageReconciliation:
-    best_head_id: str | None
-    lineage: list[dict[str, Any]]
-    lcp: int
-    unmaterialized_turns: list[dict[str, Any]]
-    parent_id: str | None
-    anchored_head_id: str | None = None
-    state_message_id: str | None = None
-
-
-def _extract_explicit_state_anchor(turn: dict[str, Any]) -> tuple[str | None, bool]:
-    """Return (anchor_ref, is_explicit_anchor) if a state turn specifies protocol.anchor, an ID marker, or protocol.ref."""
-    marker = turn.get("marker")
-    if isinstance(marker, str) and (marker_match := re.search(r"\[(m_[a-z0-9*]+)\]", marker)):
-        return marker_match.group(1), True
-    try:
-        parsed = parse_state_turn(turn)
-    except ValueError:
-        return None, False
-    protocol = parsed.get("protocol")
-    if isinstance(protocol, dict):
-        if isinstance(protocol.get("anchor"), str) and protocol["anchor"].strip():
-            return protocol["anchor"].strip(), True
-        if isinstance(protocol.get("ref"), str) and protocol["ref"].strip():
-            ref = protocol["ref"].strip()
-            return ref, False
-    return None, False
-
-
-def _resolve_explicit_anchor_lineage(
-    *,
-    events: list[dict[str, Any]],
-    transcript_turns: list[dict[str, Any]],
-    state_index: int,
-    anchor_ref: str,
-    is_explicit_anchor: bool,
-) -> StateLineageReconciliation | None:
-    from ..graph import message_lineage, resolve_message_id_matches
-
-    matches = resolve_message_id_matches(events, anchor_ref)
-    if not matches:
-        if is_explicit_anchor:
-            raise ValueError(f"explicit state anchor {anchor_ref!r} not found in events")
-        return None
-    if len(matches) > 1:
-        raise ValueError(
-            f"ambiguous explicit state anchor {anchor_ref!r} ({', '.join(sorted(matches))})"
-        )
-    anchor_id = matches[0]
-    lineage = message_lineage(events, head_id=anchor_id)
-    target_turn = transcript_turns[state_index]
-    anchor_node = lineage[-1] if lineage else None
-    if (
-        anchor_node is not None
-        and anchor_node.get("role") == target_turn.get("role")
-        and anchor_node.get("content") == target_turn.get("content")
-    ):
-        return StateLineageReconciliation(
-            best_head_id=anchor_id,
-            lineage=lineage,
-            lcp=0,
-            unmaterialized_turns=[],
-            parent_id=anchor_node.get("parent"),
-            anchored_head_id=anchor_id,
-            state_message_id=anchor_id,
-        )
-    return StateLineageReconciliation(
-        best_head_id=anchor_id,
-        lineage=lineage,
-        lcp=0,
-        unmaterialized_turns=transcript_turns[: state_index + 1],
-        parent_id=anchor_id,
-        anchored_head_id=anchor_id,
-        state_message_id=None,
-    )
-
-
-def reconcile_state_lineage(
-    *,
-    events: list[dict[str, Any]],
-    transcript_turns: list[dict[str, Any]],
-    state_index: int,
-) -> StateLineageReconciliation:
-    """Reconcile parsed transcript turns against heads and message lineage."""
-    from ..graph import list_heads, message_lineage
-    from ..transcript import _lcp
-
-    candidates: list[str | None] = [None]
-    for head in list_heads(events):
-        head_id = head.get("id")
-        if isinstance(head_id, str) and head_id not in candidates:
-            candidates.append(head_id)
-
-    best_head: str | None = None
-    best_lcp = -1
-    best_len = -1
-    best_lineage: list[dict[str, Any]] = []
-
-    for head_id in candidates:
-        lineage = message_lineage(events, head_id=head_id)
-        log = [{"role": event["role"], "content": event["content"], "id": event.get("id")} for event in lineage]
-        lcp = _lcp(transcript_turns, log)
-        if lcp > best_lcp or (lcp == best_lcp and len(log) > best_len):
-            best_head = head_id
-            best_lcp = lcp
-            best_len = len(log)
-            best_lineage = lineage
-
-    effective_lcp = max(0, best_lcp)
-    if effective_lcp == 0 and 0 <= state_index < len(transcript_turns):
-        anchor_ref, is_explicit_anchor = _extract_explicit_state_anchor(transcript_turns[state_index])
-        if anchor_ref is not None:
-            anchored = _resolve_explicit_anchor_lineage(
-                events=events,
+    return run_state_step(
+        StepContext(
+            path=str(events_path),
+            workspace_root=(
+                Path(events_path).parent.parent
+                if Path(events_path).parent.name == ".toas"
+                else Path(events_path).parent
+            ),
+            inputs=StepInputs(
+                events_path=events_path,
+                state=state,
+                observation=observation,
+                instructions=instructions,
+                protocol=protocol,
+                session_text=session_text,
+                user_turn_digest=user_turn_digest,
+                state_message_id=state_message_id,
+                infer_from=infer_from,
                 transcript_turns=transcript_turns,
-                state_index=state_index,
-                anchor_ref=anchor_ref,
-                is_explicit_anchor=is_explicit_anchor,
-            )
-            if anchored is not None:
-                return anchored
-
-    if effective_lcp <= state_index:
-        unmaterialized = transcript_turns[effective_lcp : state_index + 1]
-        parent_id = best_lineage[effective_lcp - 1]["id"] if effective_lcp > 0 and effective_lcp - 1 < len(best_lineage) else None
-        state_message_id = None
-    else:
-        unmaterialized = []
-        parent_id = best_lineage[state_index]["id"] if state_index < len(best_lineage) else None
-        state_message_id = parent_id
-
-    return StateLineageReconciliation(
-        best_head_id=best_head,
-        lineage=best_lineage,
-        lcp=effective_lcp,
-        unmaterialized_turns=unmaterialized,
-        parent_id=parent_id,
-        state_message_id=state_message_id,
+            ),
+            batches=StepBatches(
+                user_tool_calls=user_tool_calls,
+                pending_tool_calls=pending_tool_calls,
+                continue_on_error=continue_on_error,
+                reopen_terminal=reopen_terminal,
+                message_id=message_id,
+            ),
+            runners=StepRunners(
+                generate=generate,
+                execute_call=execute_call,
+                execute_user_call=execute_user_call,
+                resolve_infer_message_id=resolve_infer_message_id,
+                on_delta=on_delta,
+                on_reasoning_delta=on_reasoning_delta,
+                on_prompt_progress=on_prompt_progress,
+            ),
+            batch_hooks=_BATCH_HOOKS,
+            infer_hooks=_INFER_HOOKS,
+        )
     )
-
-
-def materialize_state_turns(
-    *,
-    events_path: Path | str,
-    unmaterialized_turns: list[dict[str, Any]],
-    parent_id: str | None,
-) -> list[dict[str, Any]]:
-    """Persist unmaterialized state or surrounding turns as durable message events."""
-    from ..graph import write_message_events
-
-    if not unmaterialized_turns:
-        return []
-
-    to_persist = []
-    first = True
-    for turn in unmaterialized_turns:
-        node: dict[str, Any] = {
-            "role": turn.get("role", "state"),
-            "content": turn.get("content", ""),
-        }
-        if first:
-            node["parent"] = parent_id
-            first = False
-        metadata = dict(turn.get("metadata", {}))
-        if turn.get("marker"):
-            metadata["marker"] = turn["marker"]
-        if metadata:
-            node["metadata"] = metadata
-        to_persist.append(node)
-
-    return write_message_events(str(events_path), to_persist)
-
-
-def ensure_initial_state_snapshot(
-    events_path: Path, parsed_turn: dict[str, Any], message_id: str | None,
-) -> None:
-    if parsed_turn.get("state_number", 1) != 1 or not message_id:
-        return
-    state = parsed_turn["state"]
-    snapshots = [row for row in _state_step_records(str(events_path)) if row.get("kind") == "state_snapshot"]
-    if any(
-        row.get("message_id") == message_id
-        or (row.get("message_id") is None and row.get("state") == state)
-        for row in snapshots
-    ):
-        return
-    append_state_step_records(str(events_path), [{
-        "kind": "state_snapshot",
-        "transition_id": f"seed_{message_id}",
-        "state": state,
-        "message_id": message_id,
-    }])
-
-
-def close_state_episode(
-    *,
-    events_path: Path,
-    turns: list[dict[str, Any]],
-    state_index: int,
-    parsed_turn: dict[str, Any],
-    preview: bool,
-) -> str:
-    """Align the authored exit and reuse its handoff under the journal lock."""
-    from ..graph import journal_write_lock
-
-    with nullcontext() if preview else journal_write_lock(events_path):
-        events = read_log(str(events_path))
-        alignment = reconcile_state_lineage(
-            events=events, transcript_turns=turns, state_index=len(turns) - 1,
-        )
-        remaining = alignment.unmaterialized_turns
-        parent = alignment.parent_id
-        if not remaining:
-            for event in events:
-                if (
-                    event.get("parent") == parent
-                    and event.get("role") == "assistant"
-                    and message_channel(event) is None
-                    and isinstance(metadata := event.get("metadata"), dict)
-                    and metadata.get("state_episode_handoff") is True
-                ):
-                    return event["content"]
-
-        if parsed_turn["turn_type"] == "state":
-            current_state = parsed_turn["state"]
-        else:
-            snapshot = find_lineage_state_snapshot(
-                events_path=events_path, events=events, lineage=alignment.lineage[:min(state_index, alignment.lcp)],
-            )
-            if snapshot is None:
-                raise ValueError("state-diff turn has no earlier accepted state snapshot")
-            current_state = _merge_patch(snapshot["state"], parsed_turn["state_patch"])
-        summary = [
-            f"{label}: {current_state[key]}"
-            for key, label in (("goal", "Goal"), ("progress", "Progress"))
-            if current_state.get(key)
-        ]
-        report = parsed_turn.get("report")
-        handoff = str(report).strip() if report else "\n".join(summary)
-        handoff = handoff or "[State episode closed]"
-        if preview:
-            return handoff
-
-        if parsed_turn["turn_type"] == "state":
-            prefix_length = max(0, state_index + 1 - alignment.lcp)
-            if prefix_length:
-                prefix = materialize_state_turns(
-                    events_path=events_path, unmaterialized_turns=remaining[:prefix_length], parent_id=parent,
-                )
-                parent = message_id = prefix[-1]["id"]
-                remaining = remaining[prefix_length:]
-            else:
-                message_id = alignment.lineage[state_index]["id"]
-            ensure_initial_state_snapshot(events_path, parsed_turn, message_id)
-
-        materialize_state_turns(
-            events_path=events_path,
-            parent_id=parent,
-            unmaterialized_turns=[*remaining, {
-                "role": "assistant",
-                "content": handoff,
-                "metadata": {"state_episode_handoff": True},
-            }],
-        )
-        return handoff
-
-
-def find_lineage_state_snapshot(
-    *,
-    events_path: Path | str | None = None,
-    events: list[dict[str, Any]] | None = None,
-    lineage: list[dict[str, Any]] | None = None,
-) -> dict[str, Any] | None:
-    """Find the state snapshot corresponding to the active lineage branch, falling back to latest."""
-    from ..graph import read_log, state_step_records
-
-    all_events = events if events is not None else (read_log(str(events_path)) if events_path else [])
-    records = state_step_records(str(events_path)) if events_path and Path(events_path).exists() else [
-        e for e in all_events if e.get("kind") in {
-            "state_transition", "state_diff", "state_snapshot", "state_observation", "state_tool_request", "state_tool_result",
-            "state_projection_selection", "state_key_designation",
-        }
-    ]
-    snapshots = [r for r in records if r.get("kind") == "state_snapshot"]
-    if not snapshots:
-        return None
-
-    if lineage:
-        lineage_msg_ids = [
-            msg["id"] for msg in lineage
-            if isinstance(msg, dict) and msg.get("role") in {"state", "state-diff"} and "id" in msg
-        ]
-        for msg_id in reversed(lineage_msg_ids):
-            for snapshot in reversed(snapshots):
-                if snapshot.get("message_id") == msg_id:
-                    return snapshot
-
-    return snapshots[-1]
 
 
 execute_state_step = step_state
