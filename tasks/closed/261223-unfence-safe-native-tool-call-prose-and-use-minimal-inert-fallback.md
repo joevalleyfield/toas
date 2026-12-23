@@ -41,3 +41,4 @@ Emit accompanying model prose unfenced in project_native_tool_calls when transcr
 - Updated `tests/test_staged_call_views.py` and `tests/vim/flip_view.vim` and added `test_project_native_tool_calls_unfences_safe_prose_and_quarantines_risky_prose`.
 - Inspected rendered outputs for plain prose, flipped `python` view, and quarantined competing YAML prose.
 - Full `./scripts/check.sh` passed: 5,731 unit tests (100.00% coverage, 0 missed), 17 acceptance tests, Ruff, mypy, workboard invariants, and metrics ratchet (debt 341.92).
+- Follow-up: extended `extract_intention_tail()` in `src/toas/runtime/intention_outline.py` to recurse into bare ```` ```inert ```` and legacy `toas-output kind=native-text` prose fences before peeling them, and guarded `_is_markdown_fence()` with `not _is_tool_fence(fence)` so inert file-payload blocks (`markdown inert block_id=...`) are not misread as intention tails; re-verified with full `./scripts/check.sh` (5,731 passed, 100.00% coverage).

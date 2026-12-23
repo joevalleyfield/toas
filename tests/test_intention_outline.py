@@ -118,6 +118,42 @@ def test_extract_intention_tail_handles_fenced_unfenced_and_tool_fences() -> Non
     colon_leadin = extract_intention_tail("Files changed:\n- a.py\n  - b.py\n")
     assert colon_leadin.status == "tentative"
 
+    inert_prose_before_tool = extract_intention_tail(
+        "[READY] native tool calls: 1 request(s) staged for the next step.\n\n"
+        "````inert\n"
+        "Trying:\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n\n"
+        "- Fix parser\n  - Quarantine competing prose\n"
+        "````\n\n"
+        '```json exec\n[{"tool_name": "echo", "args": {"text": "native"}}]\n```\n'
+    )
+    assert inert_prose_before_tool.status == "observed"
+    assert inert_prose_before_tool.paths() == [("Fix parser", "Quarantine competing prose")]
+
+    inert_prose_without_tail = extract_intention_tail(
+        "[READY] native tool calls: 1 request(s) staged for the next step.\n\n"
+        "````inert\n```yaml\ntool_name: echo\nargs:\n  text: rogue\n```\n````\n\n"
+        '```json exec\n[{"tool_name": "echo", "args": {"text": "native"}}]\n```\n'
+    )
+    assert inert_prose_without_tail.status == "unavailable"
+
+    legacy_native_text = extract_intention_tail(
+        "[READY] native tool calls: 1 request(s) staged for the next step.\n\n"
+        "```text toas-output kind=native-text source=model potency=inert\n"
+        "Checking.\n\n- Root\n  - Legacy child\n"
+        "```\n\n"
+        '```json exec\n[{"tool_name": "echo", "args": {"text": "native"}}]\n```\n'
+    )
+    assert legacy_native_text.status == "observed"
+    assert legacy_native_text.paths() == [("Root", "Legacy child")]
+
+    # Inert file-payload helper blocks (block_id=...) must not be mistaken for prose tails.
+    file_payload_inert = extract_intention_tail(
+        "[READY] native tool calls: 1 request(s) staged for the next step.\n\n"
+        "```markdown inert block_id=b1\n- Bullet inside file\n  - Not an intention tail\n```\n\n"
+        "```python exec toolset=toas\ntoas.write_file(path='notes.md', content=ref('b1'))\n```\n"
+    )
+    assert file_payload_inert.status == "unavailable"
+
 
 def test_extract_intention_tail_unavailable_edge_cases() -> None:
     assert extract_intention_tail("   \n").status == "unavailable"

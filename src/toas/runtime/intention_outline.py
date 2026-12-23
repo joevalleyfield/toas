@@ -158,8 +158,15 @@ def _parse_bullet_tree(lines: list[str]) -> tuple[TailNode, ...] | None:
 
 
 def _is_markdown_fence(fence: MarkdownFence) -> bool:
+    if _is_tool_fence(fence):
+        return False
     head = fence.info_tokens[0].lower() if fence.info_tokens else ""
     return head in _MARKDOWN_FENCE_HEADS
+
+
+def _is_inert_prose_fence(fence: MarkdownFence) -> bool:
+    tokens = [tok.lower() for tok in fence.info_tokens]
+    return tokens == ["inert"] or ("toas-output" in tokens and "kind=native-text" in tokens)
 
 
 def _is_tool_fence(fence: MarkdownFence) -> bool:
@@ -215,7 +222,12 @@ def extract_intention_tail(content: str) -> ExtractedTail:
 
     prose_end = len(text)
     for block in trailing:
-        if _is_tool_fence(block):
+        if _is_inert_prose_fence(block):
+            nested = extract_intention_tail(block.body)
+            if nested.status != "unavailable":
+                return nested
+            prose_end = block.opening_offset
+        elif _is_tool_fence(block):
             prose_end = block.opening_offset
         else:
             break
