@@ -1086,7 +1086,7 @@ def test_sparse_native_lane_profiles_survive_layered_config_and_capture(tmp_path
 
 @pytest.mark.slow
 @pytest.mark.parametrize("stream", [False, True])
-def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(tmp_path, stream: bool) -> None:
+def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(tmp_path, monkeypatch, capsys, stream: bool) -> None:
     import json
     import os
     import subprocess
@@ -1198,7 +1198,7 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(tmp_path, strea
         env["NO_PROXY"] = "127.0.0.1,localhost"
         env["no_proxy"] = "127.0.0.1,localhost"
 
-        def run_step() -> str:
+        def run_step_subprocess() -> str:
             proc = subprocess.run(
                 [sys.executable, "-m", "toas", "step"],
                 cwd=tmp_path, env=env, capture_output=True, text=True, check=False,
@@ -1208,8 +1208,17 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(tmp_path, strea
 
         transcript = "## TOAS:USER\n\nTurn 1.\n"
         session.write_text(transcript, encoding="utf-8")
-        prev_out = run_step()
+        prev_out = run_step_subprocess()
         assert "chat-ok:m-plain" in prev_out
+
+        monkeypatch.chdir(tmp_path)
+        for key in list(os.environ):
+            if key.startswith("TOAS_LLM_"):
+                monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv("TOAS_RPC_MODE", "off")
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+        monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+        capsys.readouterr()
 
         for target, prompt, expected_out in [
             ("chat_mapped", "Turn 2.", "chat-ok:m-mapped"),
@@ -1220,7 +1229,8 @@ def test_thinking_budget_tokens_across_routes_fresh_cli_loopback(tmp_path, strea
             toml_path.write_text(toml_template.replace("__TARGET__", target), encoding="utf-8")
             transcript += f"\n{prev_out}\n## TOAS:USER\n\n{prompt}\n"
             session.write_text(transcript, encoding="utf-8")
-            prev_out = run_step()
+            cli.run_step()
+            prev_out = capsys.readouterr().out
             assert expected_out in prev_out
 
         assert len(captured_requests) == 5
