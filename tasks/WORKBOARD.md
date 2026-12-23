@@ -7,36 +7,28 @@
 
 ### Current focus — 2026-12-22
 
-- **OpenAI `/v1/responses` transport & opaque reasoning continuity (landed in `b132047a`).**
-  Added `"openai-responses"` (`OpenAIResponsesDriver`, `llm_responses_wire.py`)
-  under [261222-openai-responses-api-and-native-lane-dogfood](open/261222-openai-responses-api-and-native-lane-dogfood.md)
-  and [261214-model-input-reasoning-roundtrip](open/261214-model-input-reasoning-roundtrip.md):
-  flat Responses native
-  tool schemas, `reasoning.effort` / `max_output_tokens`, automatic
-  `reasoning.encrypted_content` capture (`storage.reasoning_retention` =
-  `full` | `presence` | `none`), SSE/non-streaming support, and correlated
-  `reasoning` + `function_call` + `function_call_output` `input` projection in
-  `project_native_tool_results` and `toas llm-input --envelope` (with text
-  fallback on transcript edits, mismatches, or cross-provider switches). Both
-  tasks remain open for their remaining seams (`thinking_budget_tokens` and
-  per-target native-lane config; cross-route plaintext reasoning transfer).
-- **Workspace scope survives handoff.** The
-  [workspace scope task](closed/261222-workspace-scope-survives-handoff.md)
-  is closed in `934dc843`. Ordinary and historical successors stage the
-  selected scope as editable absolute-root and mode declarations.
-- **Next focus:** Prioritize one of the two remaining native-lane dogfood seams
-  in [261222-openai-responses-api-and-native-lane-dogfood](open/261222-openai-responses-api-and-native-lane-dogfood.md)
-  (`thinking_budget_tokens` translation/suppression on OpenAI-compatible Chat
-  Completions endpoints, or per-endpoint/per-target native-lane configuration)
-  or the queued `/model select` acknowledgment check in
-  [260831-transcript-source-reference-operations](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch).
-  (Separate un-landed heads hold `uzkpnryx` `run_subprocess` cwd fix and
-  `psmyunqo` outline-vsplit WIP.)
+- **Route-specific native lanes (landed in `7ac6573b`).** The
+  [native-lane dogfood task](open/261222-openai-responses-api-and-native-lane-dogfood.md)
+  now supports sparse endpoint and target profiles for advertisement, ingress,
+  and editable call view. A fresh CLI selected a native route, staged and ran
+  Python `echo`, carried the correlated result and opaque Responses reasoning,
+  switched to a text-callable target, and switched back. Both streaming and
+  non-streaming paths passed with intact journal prefixes. Newly rendered
+  prompts follow the selected route; previously authored prompts remain editable.
+- **Next focus (decided cycle):** Resolve the remaining reported
+  `thinking` rejection on OpenAI-compatible Chat Completions routes. Establish
+  provider-specific translation or omission from actual request evidence and
+  preserve supported thinking controls on other routes. The retained
+  `/model select` acknowledgment in the
+  [source-reference parent](open/260831-transcript-source-reference-operations.md#thought-experiment-preserving-acknowledged-policy-across-a-branch)
+  remains queued. Cross-route plaintext reasoning remains a separate need.
 - **Release `0.0.11.0` is tagged locally.** The [release review](recurring/runs/2026-12-22-release-review-weekly-tagged-lane.md)
-  records full verification and 7.24% debt reduction. The tripwire remains
-  below threshold (`0d` since tag, `4` `feat`/`fix` commits and `3` closed
-  tasks since the tag before `b132047a`). Debt improved to `342.53` against the
-  next target `<= 333.14`.
+  records full verification and 7.24% debt reduction. Main is below the release
+  tripwire (five `feat`/`fix` commits and three closed tasks since the tag).
+  Debt is `342.38` against the next target `<= 333.14`.
+- **Separate Vim development line.** The default workspace contains the cwd fix
+  and outline/recovery commits through `df6168d9`, on a sibling history to main.
+  Their integration remains independent of native-lane work.
 
 ### Queue reading
 
