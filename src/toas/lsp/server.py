@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, BinaryIO
 
+from .code_actions import build_code_actions
 from .documents import (
     DocumentState,
     apply_incremental_change,
@@ -18,10 +19,10 @@ from .documents import (
     make_replace_run_body_edit,
 )
 from .framing import encode_lsp_message, read_lsp_message, uri_to_path
-from .host_bridge import HostBridge, SubprocessHostBridge
+from .host_bridge import HostBridge, SubprocessHostBridge, resolve_workdir_for_session
 from .progress import ProgressTracker
 
-_LSP_COMMANDS = ["toas.step", "toas.cancel"]
+_LSP_COMMANDS = ["toas.step", "toas.stepHere", "toas.cancel"]
 
 
 @dataclass(frozen=True)
@@ -141,6 +142,7 @@ class LspServer:
             "textDocument/didChange": self._on_did_change,
             "textDocument/didClose": self._on_did_close,
             "textDocument/documentSymbol": self._on_document_symbol,
+            "textDocument/codeAction": self._on_code_action,
             "workspace/executeCommand": self._on_execute_command,
             "shutdown": self._on_shutdown,
         }
@@ -197,6 +199,7 @@ class LspServer:
                         "textDocumentSync": {"openClose": True, "change": 2, "save": True},
                         "executeCommandProvider": {"commands": list(_LSP_COMMANDS)},
                         "documentSymbolProvider": True,
+                        "codeActionProvider": True,
                     },
                     "serverInfo": {"name": "toas-lsp", "version": "0.1"},
                 },
@@ -234,13 +237,32 @@ class LspServer:
         symbols = build_document_symbols(doc.text) if doc is not None else []
         await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": symbols})
 
+    async def _on_code_action(self, params: dict[str, Any], req_id: Any) -> None:
+        uri = str(params["textDocument"]["uri"])
+        doc = self._docs.get(uri)
+        if doc is None:
+            await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": []})
+            return
+        cursor_line_0 = int((params.get("range") or {}).get("start", {}).get("line", 0))
+        events_path = resolve_workdir_for_session(uri_to_path(uri)) / ".toas" / "events.jsonl"
+        actions = build_code_actions(
+            uri=uri, text=doc.text, version=doc.version, cursor_line_0=cursor_line_0, events_path=events_path
+        )
+        await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": actions})
+
     async def _on_execute_command(self, params: dict[str, Any], req_id: Any) -> None:
         command = str(params.get("command") or "")
         await self._rpc.send({"jsonrpc": "2.0", "id": req_id, "result": {"ok": True, "command": command}})
+        args = params.get("arguments")
         if command == "toas.step":
-            target_uri = self._resolve_target_uri(params.get("arguments"))
+            target_uri = self._resolve_target_uri(args)
             if target_uri is not None:
                 asyncio.create_task(self.start_step(target_uri))
+        elif command == "toas.stepHere":
+            target_uri = self._resolve_target_uri(args)
+            after_line = int(args[1]) if (isinstance(args, list) and len(args) >= 2 and isinstance(args[1], int)) else None
+            if target_uri is not None:
+                asyncio.create_task(self.start_step(target_uri, after_line=after_line))
         elif command == "toas.cancel":
             asyncio.create_task(self.cancel_active())
 
@@ -283,12 +305,15 @@ class LspServer:
             await asyncio.sleep(self._timing.retry_delay_s)
         return "failed"
 
-    async def start_step(self, uri: str) -> None:
-        """Start an async TOAS step for `uri` and stream output into its RUN region."""
+    async def start_step(self, uri: str, *, after_line: int | None = None) -> None:
+        """Start an async TOAS step for `uri` (optionally branching after `after_line`)."""
         doc = self._docs.get(uri)
         if doc is None or self._active_run is not None:
             return
-        resp = await self._host.start_step(session_path=uri_to_path(uri), session_text=doc.text)
+        session_text = doc.text
+        if after_line is not None:
+            session_text = "".join(doc.text.splitlines(keepends=True)[: after_line + 1])
+        resp = await self._host.start_step(session_path=uri_to_path(uri), session_text=session_text)
         run_id = str((resp.get("payload") or {}).get("run_id") or "")
         if not resp.get("ok") or not run_id:
             err = (resp.get("error") or {}).get("message") or "step_async failed"
@@ -296,7 +321,7 @@ class LspServer:
             return
         active = _ActiveRun(uri=uri, run_id=run_id)
         self._active_run = active
-        await self._apply_versioned_edit(uri, lambda text: make_append_run_edit(text, run_id))
+        await self._apply_versioned_edit(uri, lambda text: make_append_run_edit(text, run_id, after_line=after_line))
         active.task = asyncio.create_task(self._stream_run(active))
 
     async def cancel_active(self) -> None:

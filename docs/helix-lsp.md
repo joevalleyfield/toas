@@ -47,6 +47,17 @@ c = ":lsp-workspace-command toas.cancel"
 - **`<space>s` (`textDocument/documentSymbol`)**: Opens Helix's native symbol
   picker populated by `toas outline` to jump directly to any turn or intention
   tail.
+- **`<space>a` (`textDocument/codeAction`)**: Context-aware actions on the live
+  (even unsaved) buffer:
+  - At `ge` on a staged `USER` disallow frontier (`/run`, `/shell add ...`):
+    flips in-place between `grant-session`, `grant-workspace`, `edit`, `run`,
+    and `bounded`.
+  - At `ge` on a staged `ASSISTANT` tool turn: flips in-place between `python`,
+    `mixed`, `diff`, `json`, `yaml`, and `original`.
+  - Anywhere mid-transcript (above `ge`): **`TOAS: Step here`** (Helix
+    equivalent of Vim's `\S` / `ToasStepHere`) sends lines up to the cursor to
+    `toas host` and streams into a `## TOAS:RUN` region right above your
+    untouched tail.
 
 ## Concurrent Editing & Undo Ergonomics
 

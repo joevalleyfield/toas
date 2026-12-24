@@ -621,3 +621,140 @@ def test_progress_tracker_and_server_phase_reports(tmp_path: Path) -> None:
     assert any(v.get("message") == "awaiting first token (2s)" for v in progress_vals)
     assert any(v.get("percentage") == 50 and "prompt 50/100" in str(v.get("message")) for v in progress_vals)
     assert any(v.get("message") == "thinking... 4 chars" for v in progress_vals)
+
+
+def test_code_actions_flip_view_and_step_here(tmp_path: Path) -> None:
+    from toas.lsp.code_actions import build_code_actions
+
+    uri = (tmp_path / ".toas" / "session.md").as_uri()
+    assert build_code_actions(uri=uri, text="", version=1, cursor_line_0=0) == []
+
+    # Preamble before any turn header -> stepHere; malformed marker -> graceful stepHere
+    preamble = build_code_actions(uri=uri, text="note\n\n## TOAS:USER\n\nhi\n", version=1, cursor_line_0=0)
+    assert preamble[0]["command"]["command"] == "toas.stepHere"
+    malformed = build_code_actions(uri=uri, text="## TOAS:BADMARKER\n", version=1, cursor_line_0=0)
+    assert malformed[0]["command"]["command"] == "toas.stepHere"
+
+    # Plain prose assistant turn at tail -> fallback to stepHere
+    prose_doc = "## TOAS:USER\n\nhi\n\n## TOAS:ASSISTANT\n\njust prose\n"
+    prose_actions = build_code_actions(uri=uri, text=prose_doc, version=1, cursor_line_0=6)
+    assert len(prose_actions) == 1 and prose_actions[0]["command"]["command"] == "toas.stepHere"
+
+    # Disallow USER frontier at tail (`ge`) -> grant-session / grant-workspace flip actions at top
+    disallow_doc = (
+        "## TOAS:USER\n\ncheck git\n\n"
+        "## TOAS:ASSISTANT\n\n"
+        "```json exec\n"
+        '{"operation": "shell", "args": {"command": "git status"}}\n'
+        "```\n\n"
+        "## TOAS:USER\n\n"
+        "### RESULT [m_abc.p1.o1]\n"
+        "[ERROR] shell: tool shell disallows command: git\n\n"
+        "## TOAS:USER\n\n"
+        "/run\n\n"
+    )
+    disallow_lines = disallow_doc.splitlines()
+    disallow_actions = build_code_actions(
+        uri=uri, text=disallow_doc, version=3, cursor_line_0=len(disallow_lines) - 1
+    )
+    titles = [a["title"] for a in disallow_actions]
+    assert titles[0] == "TOAS: Flip view -> grant-session (next)"
+    assert any("grant-workspace" in t for t in titles)
+    # Apply the grant-session WorkspaceEdit directly onto the live buffer text
+    edit = disallow_actions[0]["edit"]["documentChanges"][0]["edits"][0]
+    flipped = apply_incremental_change(disallow_doc, {"range": edit["range"], "text": edit["newText"]})
+    assert "/shell add git\n/run\n" in flipped
+
+    # Staged ASSISTANT tool turn at tail (`ge`) vs mid-transcript (not at `ge`)
+    assistant_tool_doc = (
+        "## TOAS:USER\n\nread a file\n\n"
+        "## TOAS:ASSISTANT\n\n"
+        "```json exec\n"
+        '{"operation": "read_file", "args": {"path": "README.md"}}\n'
+        "```\n"
+    )
+    asst_tail = build_code_actions(
+        uri=uri, text=assistant_tool_doc, version=2, cursor_line_0=len(assistant_tool_doc.splitlines()) - 1
+    )
+    assert asst_tail[0]["title"].startswith("TOAS: Flip view -> python")
+    asst_with_tail = assistant_tool_doc + "\n## TOAS:USER\n\nlater note\n"
+    mid_actions = build_code_actions(uri=uri, text=asst_with_tail, version=2, cursor_line_0=6)
+    assert mid_actions[0]["command"]["command"] == "toas.stepHere"
+    assert any(a["title"].startswith("TOAS: Flip view -> python") for a in mid_actions[1:])
+
+
+def test_lsp_server_code_action_and_step_here_preserves_tail(tmp_path: Path) -> None:
+    uri = (tmp_path / ".toas" / "session.md").as_uri()
+    host = _FakeHost(
+        batches=[
+            [
+                {"payload": {"kind": "push_event", "event": {"seq": 1, "type": "llm_delta", "lane": "llm_answer", "payload": {"text": "Branched answer."}}}},
+                {"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}},
+            ]
+        ]
+    )
+    out = bytearray()
+    srv = LspServer(
+        host=host,
+        timing=LspTimingConfig(debounce_s=0.0, coalesce_s=0.0, retry_delay_s=0.005, max_edit_retries=2, poll_interval_s=0.01),
+        write_bytes=out.extend,
+        clock=lambda: 100.0,
+    )
+
+    def _reply(chunk: bytes) -> None:
+        out.extend(chunk)
+        for msg in _decode_frames(chunk):
+            if "id" in msg and "method" in msg:
+                if msg["method"] == "workspace/applyEdit":
+                    dc = msg["params"]["edit"]["documentChanges"][0]
+                    doc = srv._docs[dc["textDocument"]["uri"]]
+                    for ed in dc["edits"]:
+                        doc.text = apply_incremental_change(doc.text, {"range": ed["range"], "text": ed["newText"]})
+                    doc.version += 1
+                    asyncio.get_running_loop().create_task(
+                        srv.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"applied": True}})
+                    )
+                else:
+                    asyncio.get_running_loop().create_task(
+                        srv.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+                    )
+
+    srv._rpc._write_bytes = _reply
+
+    async def scenario() -> None:
+        # codeAction on unknown doc returns []
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "id": 1, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": uri}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}}}
+        )
+        initial = "## TOAS:USER\n\nBranch here.\n\n## TOAS:USER\n\nUntouched tail below.\n"
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": initial}}}
+        )
+        # Request codeAction at line 2 ("Branch here.")
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "id": 2, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": uri}, "range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}}}}
+        )
+        # Execute toas.stepHere at line 2
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "id": 3, "method": "workspace/executeCommand", "params": {"command": "toas.stepHere", "arguments": [uri, 2]}}
+        )
+        for _ in range(40):
+            await asyncio.sleep(0.01)
+            if srv._active_run is None and host.step_calls:
+                break
+        await srv.close()
+
+    asyncio.run(scenario())
+    frames = _decode_frames(bytes(out))
+    assert next(f for f in frames if f.get("id") == 1)["result"] == []
+    actions = next(f for f in frames if f.get("id") == 2)["result"]
+    assert actions[0]["command"]["command"] == "toas.stepHere"
+    assert actions[0]["command"]["arguments"] == [uri, 2]
+    # step_async received ONLY lines 0..2, NOT the tail!
+    assert host.step_calls[0]["session_text"] == "## TOAS:USER\n\nBranch here.\n"
+    # Final buffer has the branched assistant turn inserted ABOVE the untouched tail!
+    final_text = srv._docs[uri].text
+    assert "## TOAS:ASSISTANT\n\nBranched answer.\n" in final_text
+    assert "## TOAS:USER\n\nUntouched tail below.\n" in final_text
+    assert final_text.index("Branched answer.") < final_text.index("Untouched tail below.")
+    assert "TOAS:RUN" not in final_text

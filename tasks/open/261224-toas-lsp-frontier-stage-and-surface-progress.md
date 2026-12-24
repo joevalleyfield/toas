@@ -33,9 +33,8 @@ and code actions) once upstream pre-connect stage events land.
      short IDs, model/status badges without mutating the file).
    - `textDocument/hover` (`<space>k`) for turn provenance and durable
      reasoning inspection.
-   - `textDocument/codeAction` (`<space>a`) for in-place `toas flip-view`
-     (`diff`, `python`, `mixed`, `json`, `original`) using `body_start_line` /
-     `body_end_line`.
+   - *(Note: `textDocument/codeAction` for `toas flip-view` + `toas.stepHere`
+     was unblocked and split into `261224-toas-lsp-code-actions-step-here-and-flip-view`.)*
 
 ## Acceptance Criteria
 

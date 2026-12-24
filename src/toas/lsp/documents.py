@@ -51,9 +51,16 @@ def find_run_region(text: str, run_id: str) -> tuple[int, int] | None:
     return None
 
 
-def make_append_run_edit(text: str, run_id: str) -> dict[str, Any]:
-    """Build an LSP TextEdit that appends an empty RUN region at the end of `text`."""
-    end_line = len(text.splitlines())
+def make_append_run_edit(text: str, run_id: str, *, after_line: int | None = None) -> dict[str, Any]:
+    """Build an LSP TextEdit inserting an empty RUN region at EOF or after `after_line` (0-based)."""
+    lines = text.splitlines()
+    if after_line is not None and after_line < len(lines) - 1:
+        insert_line = max(0, after_line + 1)
+        return {
+            "range": {"start": {"line": insert_line, "character": 0}, "end": {"line": insert_line, "character": 0}},
+            "newText": f"\n## TOAS:RUN {run_id}\n## /TOAS:RUN {run_id}\n\n",
+        }
+    end_line = len(lines)
     prefix = ""
     if text and not text.endswith("\n"):
         prefix = "\n\n"

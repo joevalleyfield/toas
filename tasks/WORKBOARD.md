@@ -204,9 +204,9 @@ should return only with a current timing reproduction.
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261224-toas-lsp-transport-adapter]** Implement `toas lsp` stdio transport adapter
 - **[T261224-toas-lsp-stream-progress-phases]** Wire runtime stream progress phases into `toas lsp`
+- **[T261224-toas-lsp-code-actions-step-here-and-flip-view]** Add `textDocument/codeAction` (`toas.stepHere` and in-place `flip-view`) to `toas lsp`
 - **[T261224-preserve-run-selection-in-edits]** Preserve run selection in edits
 - **[T261224-preserve-bounded-run-recovery]** Preserve bounded /run recovery
-- **[T261224-native-lane-error-guidance-and-route-visibility]** Align native-lane error guidance and route visibility
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)
