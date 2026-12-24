@@ -7,22 +7,21 @@
 
 ### Current focus — 2026-12-24
 
-- **Recovery preserves the selected operations.**
-  [Run selection in edits](closed/261224-preserve-run-selection-in-edits.md)
-  fixes two ways a retry could change execution. A bounded edit now keeps
-  the original limits on its remaining references. A corrected read in a
-  multi-call JSON fence runs between the two shell writes exactly once.
-  Manual staging recovers the source selection even when displayed result
-  numbers span several plans.
-- **Editor progress.** The LSP adapter and stream phases shipped. The
-  [pre-connect stage events](open/261224-runtime-pre-connect-request-stage-events.md)
-  task owns the missing signal needed for accurate progress before connection.
-- **Next focus (decided this cycle).** Reconcile
-  [tool ingress](open/260803-tool-intent-ingress-separation.md) with the
-  actual native and text routes. Check whether a returned native call can
-  execute when the operator disables advertisement and whether the request
-  audit explains that decision. Use that evidence to settle the remaining
-  acceptance and fallback obligations.
+- **Pre-connect stage events shipped (`stream_subscribe` / `watch`).**
+  [Pre-connect stage events](closed/261224-runtime-pre-connect-request-stage-events.md)
+  emits ephemeral `syncing` and `llm_request_sending` events (with target
+  provider/model metadata) before `on_stream_open` fires `llm_start`, keeping
+  `llm_activity_seen` strictly post-open. This unblocks
+  [LSP frontier stage and surface progress](open/261224-toas-lsp-frontier-stage-and-surface-progress.md)
+  alongside the landed `textDocument/codeAction` (`toas.stepHere` and in-place
+  `flip-view`) support.
+- **Next focus (decided this cycle).** Either consume the new pre-connect
+  stage events in `toas lsp` (`$/progress` plus `inlayHint`/`hover` under
+  [LSP frontier stage and surface progress](open/261224-toas-lsp-frontier-stage-and-surface-progress.md))
+  or reconcile [tool ingress](open/260803-tool-intent-ingress-separation.md)
+  acceptance vs. advertisement (current runtime stages unsolicited
+  `response.tool_calls` under `lane = "none"`/`"text-callable"` and omits
+  `native_tool_advertisement` from `llm_call` when `lane` is unset).
 
 ### Queue reading
 
