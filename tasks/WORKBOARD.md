@@ -7,21 +7,18 @@
 
 ### Current focus — 2026-12-24
 
-- **Pre-connect stage events shipped (`stream_subscribe` / `watch`).**
-  [Pre-connect stage events](closed/261224-runtime-pre-connect-request-stage-events.md)
-  emits ephemeral `syncing` and `llm_request_sending` events (with target
-  provider/model metadata) before `on_stream_open` fires `llm_start`, keeping
-  `llm_activity_seen` strictly post-open. This unblocks
-  [LSP frontier stage and surface progress](open/261224-toas-lsp-frontier-stage-and-surface-progress.md)
-  alongside the landed `textDocument/codeAction` (`toas.stepHere` and in-place
-  `flip-view`) support.
-- **Next focus (decided this cycle).** Either consume the new pre-connect
-  stage events in `toas lsp` (`$/progress` plus `inlayHint`/`hover` under
-  [LSP frontier stage and surface progress](open/261224-toas-lsp-frontier-stage-and-surface-progress.md))
-  or reconcile [tool ingress](open/260803-tool-intent-ingress-separation.md)
-  acceptance vs. advertisement (current runtime stages unsolicited
-  `response.tool_calls` under `lane = "none"`/`"text-callable"` and omits
-  `native_tool_advertisement` from `llm_call` when `lane` is unset).
+- **Independent tool acceptance shipped.** [Conversation ingress](closed/261224-independent-tool-ingress.md)
+  lets operators observe proposals or select native or text actions independently
+  of advertisement. Verified adoption, explicit fallback, request provenance
+  and native result correlation. Gemini NONE now matches the request audit.
+- **Next focus (decided this cycle).** Resolve [captured live output](open/260803-tool-intent-ingress-separation.md#remaining-obligations).
+  With explicit live stdout and default acceptance, an unsolicited native call
+  after a text delta can branch the preceding user message on adoption.
+  Check terminal, redirected and editor output against the live display
+  contract. Preserve incremental feedback and one adoptable turn. Until then,
+  leave `TOAS_STREAM_STDOUT` unset for capture.
+- [LSP frontier progress](open/261224-toas-lsp-frontier-stage-and-surface-progress.md)
+  is ready for the editor trial following [pre-connect stage events](closed/261224-runtime-pre-connect-request-stage-events.md).
 
 ### Queue reading
 
