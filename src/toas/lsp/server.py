@@ -260,7 +260,7 @@ class LspServer:
                 asyncio.create_task(self.start_step(target_uri))
         elif command == "toas.stepHere":
             target_uri = self._resolve_target_uri(args)
-            after_line = int(args[1]) if (isinstance(args, list) and len(args) >= 2 and isinstance(args[1], int)) else None
+            after_line = args[1] if (isinstance(args, list) and len(args) >= 2 and isinstance(args[1], int)) else None
             if target_uri is not None:
                 asyncio.create_task(self.start_step(target_uri, after_line=after_line))
         elif command == "toas.cancel":
