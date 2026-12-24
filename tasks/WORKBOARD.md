@@ -7,20 +7,21 @@
 
 ### Current focus — 2026-12-24
 
-- **Bounded retries preserve the operator’s choice.**
-  [Bounded run recovery](closed/261224-preserve-bounded-run-recovery.md)
-  retains `--bounded` on every remaining reference. A corrected read previously
-  let the next shell command run outside the workspace. The same retry now
-  rejects that working directory. The [source-reference requirements](closed/260831-transcript-source-reference-operations.md)
-  are closed with the current authority rules and deferred extensions recorded.
+- **Native-lane error guidance and route visibility aligned.**
+  [Native-lane error guidance and route visibility](closed/261224-native-lane-error-guidance-and-route-visibility.md)
+  makes `repair_hint_for_error()` follow `get_active_tool_visibility()` (native
+  `call function ...` shapes on `native`, suppressed on `none`/hidden tools) and
+  propagates route-coupled `[llm.wire.native_lanes]` through `step_runtime`,
+  `channel_step`, `cli_state_step`, and `operator_api` channel inspection.
 - **Windows/MSYS verification remains pending.**
   [Windows paths in shell and workspace controls](open/261223-windows-paths-in-shell-and-workspace-add.md)
   need both native and Git Bash results on `windows-2022`. The current local
   revisions have no corresponding GitHub push runs.
 - **Next focus (decided this cycle).** Check Windows evidence when available.
-  Otherwise reconcile [tool ingress](open/260803-tool-intent-ingress-separation.md)
-  against shipped native and text lanes. Prioritize a real proposal whose
-  execution or result projection changes meaning across those lanes.
+  Otherwise continue reconciling [tool ingress](open/260803-tool-intent-ingress-separation.md)
+  against shipped native and text lanes (for example, independent
+  advertisement/acceptance controls or `/run` retry slicing parity for multi-op
+  `json exec`), or cut the next release review once the tripwire triggers.
 
 ### Queue reading
 
