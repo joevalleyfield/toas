@@ -102,6 +102,7 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
+  - 261224-native-lane-error-guidance-and-route-visibility Align native-lane error guidance and route visibility (related `261222-openai-responses-api-and-native-lane-dogfood`, `261220-separate-operator-llm-and-comms-views-for-staged-tool-calls`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -136,6 +137,7 @@ Neither dated vote is a literal current queue.
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261223-windows-paths-in-shell-and-workspace-add]** Windows paths in shell and workspace add
 - **[T261224-helix-and-multi-editor-lsp-transport-exploration]** > **Execution lane (out of band):** Reserved for a dedicated exploratory cycle > (e.g., scheduled Antigravity run). **Do not select or promote this ta...
+- **[T261224-native-lane-error-guidance-and-route-visibility]** Align native-lane error guidance and route visibility
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox

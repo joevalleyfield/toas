@@ -13,6 +13,9 @@ Completed child: `261118-native-tool-response-harvest` implements inbound native
 response preservation and projection into the existing editable TOAS frontier.
 Selected 2026-11-18 ahead of further alignment experiments. Outbound schema
 advertisement and native result round-tripping remain separate parent scope.
+Active follow-on (2026-12-24): `261224-native-lane-error-guidance-and-route-visibility`
+aligns invalid-argument repair hints and execution/channel visibility with global
+and route-coupled `[llm.wire.native_lanes]`.
 
 Separate native provider tool calling, TOAS text-callable alternatives, shared
 step/runtime semantics, and harness observation so any supported calling lane
