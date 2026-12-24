@@ -26,6 +26,8 @@ This is a requirements parent. It owns the canonical ingress boundary and the
 shared-path guardrails, not the implementation of every individual
 syntax or provider.
 
+Active child: [Independent tool ingress](261224-independent-tool-ingress.md) owns ordinary conversation acceptance and advertisement evidence.
+
 ## Motivation
 
 Native provider tool calling is the extreme happy path when a backend exposes
