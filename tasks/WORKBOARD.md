@@ -7,18 +7,23 @@
 
 ### Current focus — 2026-12-24
 
+- **Step option threading consolidated; 0.0.13.0 debt gate cleared.**
+  [Consolidate step option threading](closed/261224-consolidate-step-option-threading-across-operator-api-and-cli-session-commands.md)
+  replaced duplicate 27-argument step option bags across `operator_api.py` and
+  `cli_session_commands.py` with `StepRunOptions` in `runtime/step_options.py`,
+  removed the `_run_state_step` pass-through wrapper, and broke circular
+  state-step imports (`cli_state_input.py`), cutting repo debt from `319.58`
+  to `283.58` (below the `<= 308.73` next-release ceiling).
 - **Windows/MSYS path launch fixed locally; awaiting Windows CI.**
   [Windows paths in `/shell add` and `/workspace add`](open/261223-windows-paths-in-shell-and-workspace-add.md)
-  now share MSYS drive translation with bounded executable launch. A grant
-  for a Windows executable can be used with `/c/...` while the journal keeps
-  the submitted spelling. The installed CLI acceptance check covers grant
-  adoption, workspace replay after continuation, and execution. The macOS
-  case passed. Closure requires both native and Git Bash cases on Windows.
-- **Next queued focus (decided this cycle).** Check both Windows results when
-  available. While they are pending, look for a bounded design-metric
-  reduction in `cli_session_commands.py`, `step_runtime.py`, or
-  `operator_api.py` that removes duplicate behavior in an operator workflow.
-  The next release debt ceiling is `308.73`.
+  now share MSYS drive translation with bounded executable launch. Closure
+  requires both native and Git Bash cases of `test_windows_path_workflow.py` on
+  `windows-2022`.
+- **Next queued focus (decided this cycle).** Check both Windows CI results
+  when available to close or adjust `261223-windows-paths-in-shell-and-workspace-add`.
+  Next ready backlog check: audit remaining open items under
+  [transcript source reference operations](open/260831-transcript-source-reference-operations.md)
+  or any fresh operator/intake report.
 
 ### Queue reading
 
