@@ -9,14 +9,21 @@ from pathlib import Path
 from typing import Any
 
 from . import cli_state_projection as proj
+from .cli_state_input import (
+    PendingShellApprovalRequest,
+    approve_pending_shell_commands,
+    close_state_episode_handoff,
+    resolve_state_input_turns,
+)
 from .config import apply_overrides, config_from_discovered_paths
-from .graph import active_config_overrides
+from .graph import active_config_overrides, read_log
 from .operator_api import StepOutcome
 from .runtime import state_step as state_step_mod
 from .runtime import step_runtime as step_runtime_mod
 from .runtime.delegated_skill_worker import delegation_runtime_context
 from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
 from .runtime.policy_loader import resolve_executable_grant_policy
+from .runtime.presentation_edges import preview_request_display
 from .runtime.state_step import (
     ToolOutcomeError,
     _merge_patch,
@@ -36,6 +43,7 @@ from .runtime.state_step import (
     reconcile_state_lineage,
     write_state_key_designations,
 )
+from .runtime.step_context_runtime import build_runtime_context, resolve_runtime_generation_context
 from .runtime.step_options import (
     PreviewOptions,
     StateSessionFiles,
@@ -207,8 +215,6 @@ def _preview_unresolved_intent(part: _StatePartition, cleaned_input_turns: list[
 def _run_preview_phase(
     req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, *, directives: _StateDirectives, observation: Any,
 ) -> tuple[dict[str, Any] | None, Any, bool]:
-    from . import cli_session_commands as cli_mod
-
     unresolved = _preview_unresolved_intent(part, directives.cleaned_input_turns, resolved.events)
     if unresolved is not None:
         return None, unresolved, True
@@ -226,18 +232,16 @@ def _run_preview_phase(
         state_message_id=resolved.state_message_id,
     )
     if request.get("phase") != "infer":
-        print(cli_mod._preview_request_display(request, pretty=req.preview.preview_request_pretty))
+        print(preview_request_display(request, pretty=req.preview.preview_request_pretty))
         return request, None, True
     if req.preview.preview:
-        print(cli_mod._preview_request_display(request, pretty=req.preview.preview_request_pretty))
+        print(preview_request_display(request, pretty=req.preview.preview_request_pretty))
     return request, None, not req.preview.preview_response
 
 
 def _prepare_execution(
     req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, directives: _StateDirectives,
 ) -> tuple[_PreparedExecution | None, Any]:
-    from . import cli_session_commands as cli_mod
-
     transcript = req.files.normalized_transcript
     cleaned_inputs = directives.cleaned_input_turns
     cleaned_all = [*part.prefix_turns, part.state_turn, *(cleaned_inputs or [])]
@@ -253,12 +257,10 @@ def _prepare_execution(
         if done:
             return None, early_outcome
     elif cleaned_inputs:
-        transcript, cleaned_inputs, new_events, intent_resolved = cli_mod._resolve_state_input_turns(
-            deps=req.deps, events_path=req.files.events_path, session_path=req.files.session_path,
-            session_newline=req.files.session_newline, normalized_transcript=transcript,
-            prefix_turns=part.prefix_turns, state_turn=part.state_turn, input_turns=cleaned_inputs,
-            on_projection_nodes=req.callbacks.on_projection_nodes,
-            on_projection_delta=req.callbacks.on_projection_delta,
+        transcript, cleaned_inputs, new_events, intent_resolved = resolve_state_input_turns(
+            deps=req.deps,
+            files=StateSessionFiles(req.files.events_path, req.files.session_path, transcript, req.files.session_newline),
+            prefix_turns=part.prefix_turns, state_turn=part.state_turn, input_turns=cleaned_inputs, callbacks=req.callbacks,
         )
         if intent_resolved:
             return None, None
@@ -271,9 +273,7 @@ def _prepare_execution(
 def _build_runtime_env(
     req: StateStepRequest, part: _StatePartition, resolved: _ResolvedState, normalized_transcript: str,
 ) -> _StateRuntimeEnv:
-    from . import cli_session_commands as cli_mod
-
-    runtime_ctx = cli_mod._build_runtime_context(
+    runtime_ctx = build_runtime_context(
         events=resolved.events,
         normalized_transcript=normalized_transcript,
         session_path=req.files.session_path,
@@ -302,8 +302,6 @@ def _build_runtime_env(
 
 
 def _make_generate_fn(req: StateStepRequest, env: _StateRuntimeEnv) -> Callable[..., dict]:
-    from . import cli_session_commands as cli_mod
-
     generation_runner: Any = None
 
     def generate_state_packet(packet: dict, **kwargs: Any) -> dict:
@@ -314,7 +312,7 @@ def _make_generate_fn(req: StateStepRequest, env: _StateRuntimeEnv) -> Callable[
             except TypeError:
                 return req.generate_override(packet)
         if generation_runner is None:
-            _, _, generation_runner, _ = cli_mod._resolve_runtime_generation_context(
+            _, _, generation_runner, _ = resolve_runtime_generation_context(
                 deps=req.deps,
                 events_path=req.files.events_path,
                 events=env.events,
@@ -419,7 +417,6 @@ def _maybe_approve_pending(
     directives: _StateDirectives,
     env: _StateRuntimeEnv,
 ) -> tuple[_StateRuntimeEnv, Any]:
-    from . import cli_session_commands as cli_mod
     from . import step as step_mod
 
     if not (
@@ -431,29 +428,26 @@ def _maybe_approve_pending(
         and not req.preview.active
     ):
         return env, None
-    events, state_lineage, approval_grants = cli_mod._approve_pending_shell_commands(
-        events_path=req.files.events_path, events=env.events, approve_turn=directives.approve_turn,
-        pending_tools=part.parsed_turn.get("pending_tools"), state_lineage=env.state_lineage,
-        operator_config=env.operator_config, current_state_message_id=resolved.state_message_id,
-        resolve_allowed_fn=step_mod.resolve_effective_shell_allowed, pending_cmds_fn=pending_shell_commands,
+    events, state_lineage, approval_grants = approve_pending_shell_commands(
+        PendingShellApprovalRequest(
+            req.files.events_path, env.events, directives.approve_turn, part.parsed_turn.get("pending_tools"),
+            env.state_lineage, env.operator_config, resolved.state_message_id,
+            step_mod.resolve_effective_shell_allowed, pending_shell_commands,
+        )
     )
     return replace(env, events=events, state_lineage=state_lineage, approved=True), approval_grants
 
 
 def run_state_step(req: StateStepRequest, hints: StateTurnHints | None = None) -> Any:
     """Adapt a typed state transcript to the independent state-step runtime."""
-    from . import cli_session_commands as cli_mod
-
     part = _partition_and_parse(req.files.normalized_transcript, hints or StateTurnHints())
     if parse_done_directive(part.suffix_turns)[0]:
-        return cli_mod._close_state_episode_handoff(
-            events_path=req.files.events_path, normalized_transcript=req.files.normalized_transcript,
-            turns=part.turns, state_index=part.state_index, parsed_turn=part.parsed_turn,
-            preview=req.preview.active, on_projection_delta=req.callbacks.on_projection_delta,
+        return close_state_episode_handoff(
+            req, turns=part.turns, state_index=part.state_index, parsed_turn=part.parsed_turn,
         )
 
     resolved = _reconcile_and_resolve_state(
-        req.files.events_path, req.events, part, req.preview, read_log_fn=cli_mod.read_log,
+        req.files.events_path, req.events, part, req.preview, read_log_fn=read_log,
     )
     directive_sync, directives = _parse_directives(part, req.infer_from)
     if directive_sync:

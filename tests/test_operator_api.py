@@ -1201,6 +1201,60 @@ def test_step_bounded_halts_on_cancellation():
     assert outcome.turns_executed == 0
 
 
+def test_step_run_options_validates_kwargs_and_forwards_non_defaults():
+    from toas.runtime.step_options import (
+        PreviewOptions,
+        StepRunOptions,
+        StepTargetOptions,
+        StreamCallbacks,
+        StreamOptions,
+    )
+
+    assert StepRunOptions().to_run_step_kwargs() == {}
+
+    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus_flag'"):
+        step_once(bogus_flag=True, run_step_fn=lambda **_k: None)
+
+    with pytest.raises(TypeError, match="unexpected keyword argument 'command_error_feedback'"):
+        step_bounded(command_error_feedback="offline", run_step_fn=lambda **_k: None)
+
+    with pytest.raises(TypeError, match="unexpected keyword argument 'generate'"):
+        StepRunOptions.from_kwargs({"generate": lambda _m: {}}, generate_key="generate_override")
+
+    gen = lambda _m: {"role": "assistant", "content": "ok"}
+    marker_cb = lambda _m: None
+    base = StepRunOptions(
+        target=StepTargetOptions(session_path="a.md", infer_from="STATE/1"),
+        preview=PreviewOptions(preview=True),
+        callbacks=StreamCallbacks(on_marker_decorations=marker_cb),
+        stream=StreamOptions(stream_stdout_enabled=False),
+        generate=gen,
+        offline=True,
+    )
+    merged = StepRunOptions.from_kwargs(
+        {"session_path": "b.md", "preview_response": True},
+        base=base,
+    )
+    assert merged.target.session_path == "b.md"
+    assert merged.target.infer_from == "STATE/1"
+    assert merged.preview.preview is True
+    assert merged.preview.preview_response is True
+
+    seen: dict = {}
+    outcome = step_once(options=merged, run_step_fn=lambda **kw: seen.update(kw))
+    assert outcome == StepOutcome(completed=True)
+    assert seen == {
+        "session_path": "b.md",
+        "infer_from": "STATE/1",
+        "preview": True,
+        "preview_response": True,
+        "on_marker_decorations": marker_cb,
+        "stream_stdout_enabled": False,
+        "generate_override": gen,
+        "offline": True,
+    }
+
+
 def test_heads_lines_formats_selected_head(tmp_path):
     events_path = tmp_path / ".toas/events.jsonl"
     events_path.parent.mkdir(parents=True, exist_ok=True)

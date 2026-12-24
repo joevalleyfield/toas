@@ -2401,8 +2401,9 @@ def test_cartesian_state_projections_all_cells(tmp_path):
 def test_sync_directive_and_step_execution(tmp_path):
     from types import SimpleNamespace
 
-    from toas import cli_session_commands
+    from toas import cli_state_step
     from toas.runtime.state_step import parse_sync_directive, read_state_key_designations
+    from toas.runtime.step_options import StateSessionFiles, StateStepRequest, StateTurnHints
     from toas.transcript import parse_transcript
 
     # 1. parse_sync_directive
@@ -2419,7 +2420,7 @@ def test_sync_directive_and_step_execution(tmp_path):
     f2, c2 = parse_sync_directive(non_user_turns)
     assert f2 is False
 
-    # 2. execute sync via _run_state_step
+    # 2. execute sync via run_state_step
     events = tmp_path / "events.jsonl"
     events.touch()
     session = tmp_path / "session.md"
@@ -2431,16 +2432,17 @@ def test_sync_directive_and_step_execution(tmp_path):
     session.write_text(session_text)
     transcript_turns = parse_transcript(session_text)
 
-    cli_session_commands._run_state_step(
-        deps=SimpleNamespace(),
-        events_path=events,
-        session_path=session,
-        normalized_transcript=session_text,
-        session_newline="\n",
-        events=[],
-        turns=transcript_turns,
-        state_index=1,
-        parsed_turn={"turn_type": "state", "state": {"goal": "middle"}, "observation": None},
+    cli_state_step.run_state_step(
+        StateStepRequest(
+            deps=SimpleNamespace(),
+            files=StateSessionFiles(events, session, session_text, "\n"),
+            events=[],
+        ),
+        StateTurnHints(
+            turns=transcript_turns,
+            state_index=1,
+            parsed_turn={"turn_type": "state", "state": {"goal": "middle"}, "observation": None},
+        ),
     )
     # Check that keys were durably recorded without inference
     keys = read_state_key_designations(events)

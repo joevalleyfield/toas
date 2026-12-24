@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .graph import write_llm_call_record
 from .operator_api import StepOutcome
 from .runtime.rendering_edges import render_transcript_blocks
 from .runtime.result_nodes import make_result_node
@@ -164,8 +165,6 @@ def emit_preview_response(
     callbacks: StreamCallbacks,
     generate_fn: Callable[..., dict],
 ) -> StepOutcome:
-    from . import cli_session_commands as cli_mod
-
     packet = json.loads(request["request_messages"][0]["content"])
     answer = generate_fn(
         packet,
@@ -174,7 +173,7 @@ def emit_preview_response(
         on_prompt_progress=callbacks.on_llm_prompt_progress,
     )
     if isinstance(model_call := answer.get("_llm_call"), dict):
-        cli_mod.write_llm_call_record(str(events_path), **model_call)
+        write_llm_call_record(str(events_path), **model_call)
     content = answer.get("content")
     if isinstance(content, str):
         print(content, end="")

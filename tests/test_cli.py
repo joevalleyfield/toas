@@ -3269,17 +3269,10 @@ def test_run_step_local_resolves_surface_before_operator_step(monkeypatch, tmp_p
 
     cli._run_step(surface_id="docs")
 
-    assert calls == [
-        {
-            "stdin_mode": False,
-            "control": None,
-            "session_path": "docs.md",
-            "on_llm_answer_delta": None,
-            "on_llm_reasoning_delta": None,
-            "on_llm_prompt_progress": None,
-            "on_projection_delta": None,
-        }
-    ]
+    assert len(calls) == 1
+    assert calls[0]["options"].target.session_path == "docs.md"
+    assert calls[0]["options"].target.stdin_mode is False
+    assert calls[0]["options"].target.control is None
 
 
 def test_async_cli_wrappers_share_async_deps(monkeypatch):
@@ -4285,9 +4278,11 @@ def test_run_step_local_interaction_trace_includes_downstream_boundary_transitio
     Path('.toas').mkdir(parents=True, exist_ok=True)
     session_path = Path('.toas/session.md')
 
+    import toas.runtime.step_result_runtime as srr
+
     cmod = importlib.import_module('toas.cli_session_commands')
     real_ctx = cmod._build_runtime_context
-    real_kwargs = cmod._build_step_kwargs
+    real_kwargs = srr.build_step_kwargs
     real_build = sr._build_new_transcript_nodes
 
     trace = []
@@ -4304,13 +4299,14 @@ def test_run_step_local_interaction_trace_includes_downstream_boundary_transitio
         })
         return ctx
 
-    def wrapped_kwargs(*, deps, runtime_ctx, operator_config, config_sources, generation_fn):
+    def wrapped_kwargs(*, deps, runtime_ctx, operator_config, config_sources, generation_fn, **kwargs):
         kw = real_kwargs(
             deps=deps,
             runtime_ctx=runtime_ctx,
             operator_config=operator_config,
             config_sources=config_sources,
             generation_fn=generation_fn,
+            **kwargs,
         )
         trace.append({
             'phase': 'kwargs',
@@ -4338,7 +4334,7 @@ def test_run_step_local_interaction_trace_includes_downstream_boundary_transitio
         return bind_index, lcp_index, nodes, divergence_parent, diagnostics
 
     monkeypatch.setattr(cmod, '_build_runtime_context', wrapped_ctx)
-    monkeypatch.setattr(cmod, '_build_step_kwargs', wrapped_kwargs)
+    monkeypatch.setattr(cmod, 'build_step_kwargs', wrapped_kwargs)
     monkeypatch.setattr(sr, '_build_new_transcript_nodes', wrapped_build)
     monkeypatch.setattr(cli, '_rpc_stdout', lambda _op: False)
     monkeypatch.setattr(sgr, 'generate_assistant_message', lambda *_args, **_kwargs: {'role': 'assistant', 'content': 'GEN'})
@@ -4431,15 +4427,17 @@ def test_run_step_local_end_to_end_control_sequence_trace_dump_for_interaction_f
     Path('.toas').mkdir(parents=True, exist_ok=True)
     session_path = Path('.toas/session.md')
 
+    import toas.runtime.step_result_runtime as srr
+
     cmod = importlib.import_module('toas.cli_session_commands')
     real_ctx = cmod._build_runtime_context
-    real_kwargs = cmod._build_step_kwargs
+    real_kwargs = srr.build_step_kwargs
     real_build = sr._build_new_transcript_nodes
 
     trace = []
 
-    def wrapped_ctx(*, events, normalized_transcript):
-        ctx = real_ctx(events=events, normalized_transcript=normalized_transcript)
+    def wrapped_ctx(*, events, normalized_transcript, **kwargs):
+        ctx = real_ctx(events=events, normalized_transcript=normalized_transcript, **kwargs)
         trace.append({
             'phase': 'ctx',
             'head_id': ctx.get('head_id'),
@@ -4450,13 +4448,14 @@ def test_run_step_local_end_to_end_control_sequence_trace_dump_for_interaction_f
         })
         return ctx
 
-    def wrapped_kwargs(*, deps, runtime_ctx, operator_config, config_sources, generation_fn):
+    def wrapped_kwargs(*, deps, runtime_ctx, operator_config, config_sources, generation_fn, **kwargs):
         kw = real_kwargs(
             deps=deps,
             runtime_ctx=runtime_ctx,
             operator_config=operator_config,
             config_sources=config_sources,
             generation_fn=generation_fn,
+            **kwargs,
         )
         trace.append({
             'phase': 'kwargs',
@@ -4771,10 +4770,11 @@ def test_internal_run_step_maps_preview_flags_to_operator(monkeypatch):
     calls = []
     monkeypatch.setattr(cli, "run_operator_step_once", lambda **kwargs: calls.append(kwargs))
     cli._run_step(preview=True, preview_request_pretty=True, preview_response=True)
-    assert calls == [{"stdin_mode": False, "control": None, "session_path": None,
-                      "on_llm_answer_delta": None, "on_llm_reasoning_delta": None,
-                      "on_llm_prompt_progress": None, "on_projection_delta": None,
-                      "preview": True, "preview_request_pretty": True, "preview_response": True}]
+    assert len(calls) == 1
+    opts = calls[0]["options"]
+    assert opts.preview.preview is True
+    assert opts.preview.preview_request_pretty is True
+    assert opts.preview.preview_response is True
 
 
 def test_run_step_rpc_prints(monkeypatch):
@@ -4788,7 +4788,7 @@ def test_run_step_with_max_turns_calls_bounded(monkeypatch):
     calls = []
     monkeypatch.setattr(cli, "run_operator_step_bounded", lambda **kwargs: calls.append(kwargs))
     cli._run_step(max_turns=3)
-    assert calls[0]["max_turns"] == 3
+    assert calls[0]["options"].max_turns == 3
 
 
 def test_offline_step_dispatches_to_local_bounded_runner(monkeypatch):
@@ -4801,8 +4801,8 @@ def test_offline_step_dispatches_to_local_bounded_runner(monkeypatch):
     monkeypatch.setattr(cli, "run_operator_step_bounded", run_bounded)
     monkeypatch.setattr(sys, "argv", ["toas", "step", "3", "--offline"])
     cli.main()
-    assert calls[0]["max_turns"] == 3
-    assert calls[0]["offline"] is True
+    assert calls[0]["options"].max_turns == 3
+    assert calls[0]["options"].offline is True
 
 
 def test_run_step_with_max_turns_forwards_to_rpc(monkeypatch):

@@ -5,15 +5,22 @@ from unittest.mock import patch
 
 import pytest
 
-from toas import cli_session_commands
+from toas import cli_session_commands, cli_state_input, cli_state_projection, cli_state_step
 from toas.config import OperatorConfig
 from toas.graph import append_state_step_records, read_log
+from toas.runtime.presentation_edges import preview_request_display
 from toas.runtime.result_nodes import make_result_node
 from toas.runtime.state_step import (
     parse_state_turn,
     partition_state_transcript,
     render_state_template,
     render_state_turn,
+)
+from toas.runtime.step_options import (
+    PreviewOptions,
+    StateSessionFiles,
+    StateStepRequest,
+    StateTurnHints,
 )
 from toas.transcript import render_transcript
 
@@ -63,8 +70,8 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -82,10 +89,17 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
         return {"content": '{"state_patch":{},"tool_calls":[]}'}
 
     config = OperatorConfig()
+    gen_ctx_patch = lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {})
+    monkeypatch.setattr(cli_state_step, "resolve_runtime_generation_context", gen_ctx_patch)
+    monkeypatch.setattr(cli_state_input, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
-        lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {}),
+        cli_state_input,
+        "build_runtime_context",
+        lambda **_kwargs: {
+            "command_cwd": str(tmp_path),
+            "workspace_mode": "strict",
+            "workspace_roots": [str(tmp_path)],
+        },
     )
 
     from toas import step as step_mod
@@ -106,9 +120,9 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
     assert '"phase": "infer"' in capsys.readouterr().out
     with monkeypatch.context() as m:
         m.setattr(
-            cli_session_commands,
-            "_resolve_state_input_turns",
-            lambda **kwargs: (kwargs["normalized_transcript"], kwargs["input_turns"], [], True),
+            cli_state_step,
+            "resolve_state_input_turns",
+            lambda **kwargs: (kwargs["files"].normalized_transcript, kwargs["input_turns"], [], True),
         )
         cli_session_commands.run_step(session_path=str(session))
         capsys.readouterr()
@@ -162,10 +176,10 @@ def test_regular_step_routes_typed_state_turn_through_state_runtime(monkeypatch,
     message_roles = [record["role"] for record in records if "role" in record]
     assert "state" in message_roles
     assert packets[-1]["observation"]["tool_outcomes"][0]["status"] == "completed"
-    monkeypatch.setattr(cli_session_commands, "write_llm_call_record", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli_state_projection, "write_llm_call_record", lambda *_a, **_k: None)
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (
             config,
             {},
@@ -202,8 +216,8 @@ def test_state_step_cli_truncated_tool_result_in_transcript_takes_precedence(
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -221,10 +235,17 @@ def test_state_step_cli_truncated_tool_result_in_transcript_takes_precedence(
         return {"content": '{"state_patch":{},"tool_calls":[]}'}
 
     config = OperatorConfig()
+    gen_ctx_patch = lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {})
+    monkeypatch.setattr(cli_state_step, "resolve_runtime_generation_context", gen_ctx_patch)
+    monkeypatch.setattr(cli_state_input, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
-        lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {}),
+        cli_state_input,
+        "build_runtime_context",
+        lambda **_kwargs: {
+            "command_cwd": str(tmp_path),
+            "workspace_mode": "strict",
+            "workspace_roots": [str(tmp_path)],
+        },
     )
 
     # Step 1: infer
@@ -285,8 +306,8 @@ def test_state_step_cli_deleted_tool_result_in_transcript_is_not_resurrected(
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -305,8 +326,8 @@ def test_state_step_cli_deleted_tool_result_in_transcript_is_not_resurrected(
 
     config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {}),
     )
 
@@ -349,15 +370,15 @@ def test_user_turn_after_state_is_inferred_directly_when_frontier_is_non_executa
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(cli_session_commands, "_build_step_cli_deps", lambda: deps)
-    monkeypatch.setattr(cli_session_commands, "read_log", lambda _path: [])
+    monkeypatch.setattr(cli_state_step, "read_log", lambda _path: [])
     monkeypatch.setattr(
         cli_session_commands,
         "_prepare_session_transcript",
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -372,15 +393,15 @@ def test_user_turn_after_state_is_inferred_directly_when_frontier_is_non_executa
 
     config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {}),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_state_input_turns",
+        cli_state_step,
+        "resolve_state_input_turns",
         lambda **kwargs: (
-            kwargs["normalized_transcript"],
+            kwargs["files"].normalized_transcript,
             kwargs.get("input_turns", []),
             [],
             False,
@@ -435,8 +456,8 @@ def test_latest_control_intent_uses_normal_frontier_and_embeds_result(
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_input,
+        "build_runtime_context",
         lambda **_kwargs: {
             "head_id": None,
             "lineage": [],
@@ -448,20 +469,17 @@ def test_latest_control_intent_uses_normal_frontier_and_embeds_result(
         },
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_input,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (object(), {}, SimpleNamespace(generate=lambda _messages: None), {}),
     )
     monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: True)
-    monkeypatch.setattr(cli_session_commands, "_persist_step_outputs", lambda **_kwargs: None)
+    monkeypatch.setattr(cli_state_input, "persist_step_outputs", lambda *_args, **_kwargs: "")
 
     updated, resolved_input_turns, _events, intent_resolved = (
-        cli_session_commands._resolve_state_input_turns(
+        cli_state_input.resolve_state_input_turns(
             deps=deps,
-            events_path=events_path,
-            session_path=session,
-            session_newline="\n",
-            normalized_transcript=transcript,
+            files=StateSessionFiles(events_path, session, transcript, "\n"),
         )
     )
 
@@ -499,8 +517,8 @@ def test_resolved_user_intent_does_not_reexecute_on_subsequent_step(monkeypatch,
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_input,
+        "build_runtime_context",
         lambda **_kwargs: {
             "head_id": None,
             "lineage": [],
@@ -511,18 +529,15 @@ def test_resolved_user_intent_does_not_reexecute_on_subsequent_step(monkeypatch,
         },
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_input,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (OperatorConfig(), {}, SimpleNamespace(generate=lambda _messages: None), {}),
     )
 
     updated, resolved_input_turns, _events, intent_resolved = (
-        cli_session_commands._resolve_state_input_turns(
+        cli_state_input.resolve_state_input_turns(
             deps=deps,
-            events_path=events_path,
-            session_path=session,
-            session_newline="\n",
-            normalized_transcript=transcript,
+            files=StateSessionFiles(events_path, session, transcript, "\n"),
         )
     )
 
@@ -543,18 +558,18 @@ def test_plain_user_observation_does_not_enter_conversation_step_runtime(monkeyp
     session.write_text(transcript)
     config = object()
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_input,
+        "build_runtime_context",
         lambda **_kwargs: {"head_id": None, "lineage": [], "log": []},
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_input,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (config, {}, SimpleNamespace(generate=lambda _messages: None), {}),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_step_kwargs",
+        cli_state_input,
+        "build_step_kwargs",
         lambda **_kwargs: {},
     )
     monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: False)
@@ -564,12 +579,9 @@ def test_plain_user_observation_does_not_enter_conversation_step_runtime(monkeyp
 
     deps = SimpleNamespace(step_fn=unexpected_conversation_step)
     _updated, _resolved_inputs, _events, intent_resolved = (
-        cli_session_commands._resolve_state_input_turns(
+        cli_state_input.resolve_state_input_turns(
             deps=deps,
-            events_path=events_path,
-            session_path=session,
-            session_newline="\n",
-            normalized_transcript=transcript,
+            files=StateSessionFiles(events_path, session, transcript, "\n"),
         )
     )
 
@@ -609,8 +621,8 @@ def test_state_diff_step_executes_pending_plan_through_existing_capability_adapt
     )
     deps = SimpleNamespace(apply_newline_style=lambda text, _newline: text)
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -618,8 +630,8 @@ def test_state_diff_step_executes_pending_plan_through_existing_capability_adapt
         },
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: pytest.fail("pending batch execution must not resolve model credentials"),
     )
     from toas import step as step_mod
@@ -632,13 +644,17 @@ def test_state_diff_step_executes_pending_plan_through_existing_capability_adapt
         "_execute_plan",
         lambda plan, **kwargs: calls.append((plan, kwargs)) or [{"payload": payload}],
     )
-    cli_session_commands._run_state_step(
-        deps=deps,
-        events_path=events_path,
-        session_path=session,
-        normalized_transcript="## TOAS:STATE-DIFF/1\n\n```yaml\nstate_patch:\n  progress:\n    - read\nobservation: run\n```\n",
-        session_newline="\n",
-        events=[],
+    cli_state_step.run_state_step(
+        StateStepRequest(
+            deps=deps,
+            files=StateSessionFiles(
+                events_path,
+                session,
+                "## TOAS:STATE-DIFF/1\n\n```yaml\nstate_patch:\n  progress:\n    - read\nobservation: run\n```\n",
+                "\n",
+            ),
+            events=[],
+        )
     )
     assert calls[0][0] == [{"tool_name": "echo", "args": {"text": "go"}}]
     assert calls[0][1]["shell_allowed_commands"] == ("echo",)
@@ -648,13 +664,17 @@ def test_state_diff_step_executes_pending_plan_through_existing_capability_adapt
 def test_state_diff_requires_a_prior_accepted_snapshot(tmp_path):
     events_path = tmp_path / "events.jsonl"
     with pytest.raises(ValueError, match="no earlier accepted state snapshot"):
-        cli_session_commands._run_state_step(
-            deps=SimpleNamespace(),
-            events_path=events_path,
-            session_path=tmp_path / "session.md",
-            normalized_transcript="## TOAS:STATE-DIFF/1\n\n```yaml\nstate_patch: {}\n```\n",
-            session_newline="\n",
-            events=[],
+        cli_state_step.run_state_step(
+            StateStepRequest(
+                deps=SimpleNamespace(),
+                files=StateSessionFiles(
+                    events_path,
+                    tmp_path / "session.md",
+                    "## TOAS:STATE-DIFF/1\n\n```yaml\nstate_patch: {}\n```\n",
+                    "\n",
+                ),
+                events=[],
+            )
         )
 
 
@@ -698,15 +718,15 @@ def test_state_step_progresses_ordinal_and_preserves_unfolding_history(monkeypat
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(cli_session_commands, "_build_step_cli_deps", lambda: deps)
-    monkeypatch.setattr(cli_session_commands, "read_log", lambda _path: read_log(str(events_path)))
+    monkeypatch.setattr(cli_state_step, "read_log", lambda _path: read_log(str(events_path)))
     monkeypatch.setattr(
         cli_session_commands,
         "_prepare_session_transcript",
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -738,10 +758,17 @@ def test_state_step_progresses_ordinal_and_preserves_unfolding_history(monkeypat
         }
 
     config = OperatorConfig()
+    gen_ctx_patch = lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {})
+    monkeypatch.setattr(cli_state_step, "resolve_runtime_generation_context", gen_ctx_patch)
+    monkeypatch.setattr(cli_state_input, "resolve_runtime_generation_context", gen_ctx_patch)
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
-        lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {}),
+        cli_state_input,
+        "build_runtime_context",
+        lambda **_kwargs: {
+            "command_cwd": str(tmp_path),
+            "workspace_mode": "strict",
+            "workspace_roots": [str(tmp_path)],
+        },
     )
 
     from toas import step as step_mod
@@ -816,8 +843,8 @@ def test_state_step_materializes_state_turns_and_participates_in_heads_and_proje
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -837,8 +864,8 @@ def test_state_step_materializes_state_turns_and_participates_in_heads_and_proje
 
     config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {}),
     )
 
@@ -950,8 +977,8 @@ def test_state_diff_resolves_base_snapshot_from_branch_lineage(monkeypatch, tmp_
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -967,8 +994,8 @@ def test_state_diff_resolves_base_snapshot_from_branch_lineage(monkeypatch, tmp_
 
     config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {}),
     )
 
@@ -1001,8 +1028,8 @@ def test_state_branching_from_prior_state_creates_dag_branch_without_mutation(
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -1022,8 +1049,8 @@ def test_state_branching_from_prior_state_creates_dag_branch_without_mutation(
 
     config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=generate), {}),
     )
 
@@ -1083,8 +1110,8 @@ def test_state_step_cli_renders_failed_tool_with_name_and_detail(monkeypatch, tm
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -1093,8 +1120,8 @@ def test_state_step_cli_renders_failed_tool_with_name_and_detail(monkeypatch, tm
     )
     config = SimpleNamespace(shell=SimpleNamespace(assistant_timeout_s=5))
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (
             config,
             {},
@@ -1146,8 +1173,8 @@ def test_state_step_cli_renders_partial_success_with_failure_lines(monkeypatch, 
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -1161,8 +1188,8 @@ def test_state_step_cli_renders_partial_success_with_failure_lines(monkeypatch, 
     bad_py.write_text("def syntax_err(\n", encoding="utf-8")
 
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (
             config,
             {},
@@ -1200,20 +1227,18 @@ def test_state_input_resolution_no_inputs_and_callable_without_results(monkeypat
     events = tmp_path / "events.jsonl"
     events.touch()
     deps = SimpleNamespace(step_fn=lambda *_args, **_kwargs: ([], []))
-    empty = cli_session_commands._resolve_state_input_turns(
+    files = StateSessionFiles(events, tmp_path / "session.md", "## TOAS:STATE/1\n\nstate: {}\n", "\n")
+    empty = cli_state_input.resolve_state_input_turns(
         deps=deps,
-        events_path=events,
-        session_path=tmp_path / "session.md",
-        session_newline="\n",
-        normalized_transcript="## TOAS:STATE/1\n\nstate: {}\n",
+        files=files,
         prefix_turns=[],
         state_turn={},
         input_turns=[],
     )
     assert empty[1:] == ([], [], False)
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_input,
+        "build_runtime_context",
         lambda **_kwargs: {
             "events": [],
             "log": [],
@@ -1222,20 +1247,17 @@ def test_state_input_resolution_no_inputs_and_callable_without_results(monkeypat
         },
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_input,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (object(), {}, object(), {}),
     )
-    monkeypatch.setattr(cli_session_commands, "_build_step_kwargs", lambda **_kwargs: {})
+    monkeypatch.setattr(cli_state_input, "build_step_kwargs", lambda **_kwargs: {})
     from toas.runtime import step_runtime
 
     monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: True)
-    resolved = cli_session_commands._resolve_state_input_turns(
+    resolved = cli_state_input.resolve_state_input_turns(
         deps=deps,
-        events_path=events,
-        session_path=tmp_path / "session.md",
-        session_newline="\n",
-        normalized_transcript="## TOAS:STATE/1\n\nstate: {}\n",
+        files=files,
         prefix_turns=[],
         state_turn={},
         input_turns=[{"role": "user", "content": "read the file"}],
@@ -1255,8 +1277,8 @@ def test_state_cli_execute_batch_without_result_nodes_uses_status_fallback(
     transcript = "## TOAS:STATE/1\n\nstate: {goal: inspect}"
     turns = parse_transcript(transcript)
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -1275,16 +1297,13 @@ def test_state_cli_execute_batch_without_result_nodes_uses_status_fallback(
             "status": "completed",
         },
     )
-    cli_session_commands._run_state_step(
-        deps=SimpleNamespace(),
-        events_path=events,
-        session_path=tmp_path / "session.md",
-        normalized_transcript=transcript,
-        session_newline="\n",
-        events=[],
-        turns=turns,
-        state_index=0,
-        parsed_turn=parse_state_turn(turns[0]),
+    cli_state_step.run_state_step(
+        StateStepRequest(
+            deps=SimpleNamespace(),
+            files=StateSessionFiles(events, tmp_path / "session.md", transcript, "\n"),
+            events=[],
+        ),
+        StateTurnHints(turns=turns, state_index=0, parsed_turn=parse_state_turn(turns[0])),
     )
     assert "[COMPLETED] batch execution completed" in capsys.readouterr().out
 
@@ -1444,17 +1463,14 @@ def test_state_preview_skips_result_turns_and_refuses_unresolved_intent(
         {"role": "user", "content": "$ echo maybe"},
     ]
     monkeypatch.setattr(step_runtime, "_frontier_has_callable_intent", lambda **_kwargs: True)
-    cli_session_commands._run_state_step(
-        deps=SimpleNamespace(),
-        events_path=tmp_path / "events.jsonl",
-        session_path=tmp_path / "session.md",
-        normalized_transcript="",
-        session_newline="\n",
-        events=[],
-        turns=turns,
-        state_index=0,
-        parsed_turn={"turn_type": "state", "state": {}, "observation": None},
-        preview=True,
+    cli_state_step.run_state_step(
+        StateStepRequest(
+            deps=SimpleNamespace(),
+            files=StateSessionFiles(tmp_path / "events.jsonl", tmp_path / "session.md", "", "\n"),
+            events=[],
+            preview=PreviewOptions(preview=True),
+        ),
+        StateTurnHints(turns=turns, state_index=0, parsed_turn={"turn_type": "state", "state": {}, "observation": None}),
     )
     assert '"phase": "resolve_user_intent"' in capsys.readouterr().out
 
@@ -1649,8 +1665,8 @@ def test_state_user_command_durable_lineage_and_subsequent_inference(monkeypatch
 
         config = OperatorConfig()
         with patch.object(
-            cli_session_commands,
-            "_resolve_runtime_generation_context",
+            cli_state_step,
+            "resolve_runtime_generation_context",
             return_value=(config, {}, MockRunner(), {}),
         ):
             cli_session_commands.run_step(session_path=str(session))
@@ -1754,8 +1770,8 @@ def test_state_turn_tools_outside_frontier_do_not_execute(monkeypatch, tmp_path,
             return {"content": json.dumps({"state_patch": {"step": "done"}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         cli.run_step(session_path=str(session))
@@ -1802,8 +1818,8 @@ def test_state_turn_run_command_parity(monkeypatch, tmp_path, capsys, python_com
             return {"content": json.dumps({"state_patch": {"observed": True}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         cli.run_step(session_path=str(session))
@@ -1834,8 +1850,8 @@ def test_state_turn_branching_seeds_snapshot_and_isolates_diff(monkeypatch, tmp_
 
     runner = SimpleNamespace(generate_state_packet=generate)
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, runner, {}),
     ):
         # Step 1 on Branch A: infers STATE/2
@@ -1851,8 +1867,8 @@ def test_state_turn_branching_seeds_snapshot_and_isolates_diff(monkeypatch, tmp_
     # Now simulate user editing session.md back to an alternative STATE/1:
     session.write_text("## TOAS:STATE/1\n\nstate:\n  goal: branch-B\n  val: 100\n")
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, runner, {}),
     ):
         # Step 2 on Branch B: infers STATE/2 from branch-B base
@@ -1890,8 +1906,8 @@ def test_state_turn_branching_seeds_snapshot_and_isolates_diff(monkeypatch, tmp_
         return {"content": json.dumps({"state_patch": {}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(
             OperatorConfig(),
             {},
@@ -1939,8 +1955,8 @@ def test_state_proposal_overtake_and_cancellation(monkeypatch, tmp_path, capsys)
             return {"content": json.dumps({"state_patch": {"cancelled": True}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         cli.run_step(session_path=str(session))
@@ -1982,8 +1998,8 @@ def test_state_intermediate_user_turn_edit_branches_dag(monkeypatch, tmp_path, c
             return {"content": json.dumps({"state_patch": {"step": "next"}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         # Step 1: establish initial lineage
@@ -2014,8 +2030,8 @@ def test_state_intermediate_user_turn_edit_branches_dag(monkeypatch, tmp_path, c
             return {"content": json.dumps({"state_patch": {"branch": "B"}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunnerB(), {}),
     ):
         cli_session_commands.run_step(session_path=str(session), on_projection_delta=deltas.append)
@@ -2047,11 +2063,11 @@ def test_preview_request_display_unpacks_stringified_json_payload():
             }
         ],
     }
-    raw = cli_session_commands._preview_request_display(request, pretty=False)
+    raw = preview_request_display(request, pretty=False)
     raw_obj = json.loads(raw)
     assert isinstance(raw_obj["request_messages"][0]["content"], str)
     assert "line one\\nline two" in raw_obj["request_messages"][0]["content"]
-    pretty = cli_session_commands._preview_request_display(request, pretty=True)
+    pretty = preview_request_display(request, pretty=True)
     pretty_obj = json.loads(pretty)
     content = pretty_obj["request_messages"][0]["content"]
     assert isinstance(content, dict)
@@ -2060,7 +2076,7 @@ def test_preview_request_display_unpacks_stringified_json_payload():
     assert content["state"] == {"step": 1}
     assert content["observation"]["tool_outcomes"][0]["output"] == "raw"
 
-    not_json = cli_session_commands._preview_request_display(
+    not_json = preview_request_display(
         {"request_messages": [{"role": "user", "content": "{not-json"}]},
         pretty=True,
     )
@@ -2089,8 +2105,8 @@ def test_state_infer_from_parses_directive_and_projects_sequence(monkeypatch, tm
             return {"content": json.dumps({"state_patch": {"step": 3, "rethought": True}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         # Preview request to verify message sequence
@@ -2140,8 +2156,8 @@ def test_state_infer_from_pretty_preview_request_preserves_sequence(monkeypatch,
             return {"content": json.dumps({"state_patch": {"step": 3}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         cli.run_step(session_path=str(session), preview_request=True, preview_request_pretty=True, infer_from="1")
@@ -2170,8 +2186,8 @@ def test_state_infer_from_cli_option_parity(monkeypatch, tmp_path, capsys):
             return {"content": json.dumps({"state_patch": {"step": 3}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         # Test preview with --infer-from 1 (integer label matching STATE/1)
@@ -2202,8 +2218,8 @@ def test_state_infer_from_advances_frontier_and_single_step_lifetime(monkeypatch
             return {"content": json.dumps({"state_patch": {"count": val}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         deltas = []
@@ -2240,8 +2256,8 @@ def test_state_infer_from_overtakes_earlier_pending_proposal(monkeypatch, tmp_pa
             return {"content": json.dumps({"state_patch": {"step": 3}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         deltas = []
@@ -2479,15 +2495,15 @@ def test_run_step_state_mode_streams_and_replaces_with_canonical_turn(monkeypatc
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(cli_session_commands, "_build_step_cli_deps", lambda: deps)
-    monkeypatch.setattr(cli_session_commands, "read_log", lambda _path: [])
+    monkeypatch.setattr(cli_state_step, "read_log", lambda _path: [])
     monkeypatch.setattr(
         cli_session_commands,
         "_prepare_session_transcript",
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -2531,8 +2547,8 @@ def test_run_step_state_mode_streams_and_replaces_with_canonical_turn(monkeypatc
     )
 
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (config, {}, generation_runner, {}),
     )
 
@@ -2584,15 +2600,15 @@ def test_run_step_state_mode_generate_override_and_preview_response(monkeypatch,
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(cli_session_commands, "_build_step_cli_deps", lambda: deps)
-    monkeypatch.setattr(cli_session_commands, "read_log", lambda _path: [])
+    monkeypatch.setattr(cli_state_step, "read_log", lambda _path: [])
     monkeypatch.setattr(
         cli_session_commands,
         "_prepare_session_transcript",
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -2656,15 +2672,15 @@ def test_run_step_state_mode_invalid_response_projects_diagnostic_and_preserves_
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(cli_session_commands, "_build_step_cli_deps", lambda: deps)
-    monkeypatch.setattr(cli_session_commands, "read_log", lambda _path: [])
+    monkeypatch.setattr(cli_state_step, "read_log", lambda _path: [])
     monkeypatch.setattr(
         cli_session_commands,
         "_prepare_session_transcript",
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -2730,15 +2746,15 @@ def test_run_step_state_mode_invalid_response_prints_diagnostic_when_no_projecti
         apply_newline_style=lambda text, _newline: text,
     )
     monkeypatch.setattr(cli_session_commands, "_build_step_cli_deps", lambda: deps)
-    monkeypatch.setattr(cli_session_commands, "read_log", lambda _path: [])
+    monkeypatch.setattr(cli_state_step, "read_log", lambda _path: [])
     monkeypatch.setattr(
         cli_session_commands,
         "_prepare_session_transcript",
         lambda **_kwargs: (session, session.read_text(), session.read_text(), "\n"),
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_build_runtime_context",
+        cli_state_step,
+        "build_runtime_context",
         lambda **_kwargs: {
             "command_cwd": str(tmp_path),
             "workspace_mode": "strict",
@@ -2965,8 +2981,8 @@ def test_state_step_infers_turn_referencing_named_handle(tmp_path, monkeypatch):
         session_file=session,
     )
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (config, {}, SimpleNamespace(generate_state_packet=_gen), {}),
     )
 
@@ -3041,8 +3057,8 @@ def test_state_pending_transition_from_earlier_turn_does_not_execute_on_reseeded
             }
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         cli.run_step(session_path=str(session))
@@ -3099,8 +3115,8 @@ def test_state_pending_transition_cancelled_when_pending_tools_deleted_by_operat
             return {"content": json.dumps({"state_patch": {"done": True}, "tool_calls": []})}
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         cli.run_step(session_path=str(session))
@@ -3177,8 +3193,8 @@ def test_cli_state_step_renders_report_and_terminal_message(monkeypatch, tmp_pat
             }
 
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         cli.run_step(session_path=str(session))
@@ -3190,8 +3206,8 @@ def test_cli_state_step_renders_report_and_terminal_message(monkeypatch, tmp_pat
     # Append the rendered state turn to session file and step again on terminal state
     session.write_text(session.read_text() + "\n\n" + out.strip() + "\n")
     with patch.object(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         return_value=(OperatorConfig(), {}, MockRunner(), {}),
     ):
         cli.run_step(session_path=str(session))
@@ -3509,8 +3525,8 @@ def test_state_inference_persists_adopted_results_on_the_submitted_lineage(
         return {"content": '{"state_patch":{"status":"checked"},"tool_calls":[]}'}
 
     monkeypatch.setattr(
-        cli_session_commands,
-        "_resolve_runtime_generation_context",
+        cli_state_step,
+        "resolve_runtime_generation_context",
         lambda **_kwargs: (
             OperatorConfig(), {}, SimpleNamespace(generate_state_packet=generate), {},
         ),

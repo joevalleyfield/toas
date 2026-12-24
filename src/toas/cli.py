@@ -1,6 +1,8 @@
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from . import cli_commands, cli_session_files
 from . import daemon as daemon_lifecycle
@@ -62,6 +64,7 @@ from .runtime.rpc_payload_edges import (
 from .runtime.session_file_edges import (
     read_text_preserve_newlines as read_runtime_text_preserve_newlines,
 )
+from .runtime.step_options import StepRunOptions
 from .step import render_session_help_full
 
 SESSION_PATH = Path("session.md")
@@ -187,48 +190,21 @@ def _make_async_deps():
 @cli_tool_progress()
 def _run_step(
     *,
-    max_turns: int | None = None,
-    offline: bool = False,
-    stdin_mode: bool = False,
-    preview: bool = False,
+    options: StepRunOptions | None = None,
     preview_request: bool = False,
-    preview_request_pretty: bool = False,
-    preview_response: bool = False,
-    control: str | None = None,
-    session_path: str | None = None,
     surface_id: str | None = None,
-    on_llm_answer_delta=None,
-    on_llm_reasoning_delta=None,
-    on_llm_prompt_progress=None,
-    on_projection_delta=None,
-    infer_from: str | None = None,
+    **kwargs: Any,
 ):
+    resolved = StepRunOptions.from_kwargs(kwargs, base=options)
+    session_path = resolved.target.session_path
     if session_path is not None and surface_id is not None:
         raise SystemExit("step accepts only one of session_path or surface_id")
     if surface_id is not None:
-        session_path = _session_path_for_surface_id(surface_id)
-    kwargs = {
-        "stdin_mode": stdin_mode,
-        "control": control,
-        "session_path": session_path,
-        "on_llm_answer_delta": on_llm_answer_delta,
-        "on_llm_reasoning_delta": on_llm_reasoning_delta,
-        "on_llm_prompt_progress": on_llm_prompt_progress,
-        "on_projection_delta": on_projection_delta,
-    }
-    if max_turns is not None:
-        kwargs["max_turns"] = max_turns
-    if infer_from is not None:
-        kwargs["infer_from"] = infer_from
-    if preview or preview_request:
-        kwargs["preview"] = True
-    if preview_request_pretty:
-        kwargs["preview_request_pretty"] = True
-    if preview_response:
-        kwargs["preview_response"] = True
-    if offline:
-        kwargs["offline"] = True
-    return (run_operator_step_bounded if max_turns is not None and max_turns > 1 else run_operator_step_once)(**kwargs)
+        resolved = replace(resolved, target=replace(resolved.target, session_path=_session_path_for_surface_id(surface_id)))
+    if preview_request:
+        resolved = replace(resolved, preview=replace(resolved.preview, preview=True))
+    runner = run_operator_step_bounded if resolved.max_turns is not None and resolved.max_turns > 1 else run_operator_step_once
+    return runner(options=resolved)
 
 
 def run_step(

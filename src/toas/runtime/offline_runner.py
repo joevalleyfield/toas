@@ -28,6 +28,7 @@ from .offline_replay_edges import reconstruct_paused_transcript
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .request_ops import resolve_events_path, resolve_session_path
 from .session_file_edges import read_text_preserve_newlines
+from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
 
 _CONTEXT_TURNS, _CONTEXT_CHAR_LIMIT = 3, 500
 _DEFAULT_MAX_TURNS, _DEFAULT_NOTIFY_TIMEOUT_S, _NOTIFY_DETAIL_LIMIT = 8, 10.0, 200
@@ -370,10 +371,12 @@ def run_offline(*, session_path: Path, events_path: Path, options: OfflineRunOpt
     with journal_write_lock(session):
         _ensure_session_unblocked(events_file, session, now=(opts.clock or time.time)())
         before = read_text_preserve_newlines(session)
-        outcome = step_bounded(
-            max_turns=opts.max_turns, offline=True, pause_on_grant_denial=True, session_path=str(session), session_text=before,
-            generate=opts.generate, is_cancelled=opts.is_cancelled, stream_stdout_enabled=False, on_projection_delta=lambda _delta: None,
+        step_opts = StepRunOptions(
+            target=StepTargetOptions(session_path=str(session), session_text=before),
+            callbacks=StreamCallbacks(on_projection_delta=lambda _delta: None), stream=StreamOptions(stream_stdout_enabled=False),
+            generate=opts.generate, offline=True, max_turns=opts.max_turns, pause_on_grant_denial=True,
         )
+        outcome = step_bounded(options=step_opts, is_cancelled=opts.is_cancelled)
         if outcome.rendered_text:
             _append_transcript(session, before, outcome.rendered_text)
         classification = classify_layer3_block(outcome)

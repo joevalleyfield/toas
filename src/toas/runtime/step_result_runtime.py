@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import inspect
 import shlex
+import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ..operator_api import StepError
@@ -14,7 +16,7 @@ from .executable_grants import ExecutableGrantDenial
 from .policy import SHELL_DECLARATION_PREFIX, session_shell_grant_edit
 from .settled_claims import append_claim_deltas
 from .step_generation_runtime import StepCliDeps
-from .step_options import feeds_back_tool_errors
+from .step_options import StepPersistRequest, StepRunOptions, feeds_back_tool_errors
 
 _DURABLE_SIDE_EFFECT_KEYS = {
     "command_context",
@@ -208,6 +210,85 @@ def persist_step_outputs_runtime(  # noqa: PLR0913
         ],
         needs_trailing_newline=bool(stream_state["enabled"] and stream_state["emitted"] and not stream_state["ends_with_newline"]),
     )
+
+
+def build_step_kwargs(
+    *,
+    deps: StepCliDeps,
+    runtime_ctx: dict[str, Any],
+    operator_config: Any,
+    config_sources: Any,
+    generation_fn: Any,
+    options: StepRunOptions | None = None,
+) -> dict[str, Any]:
+    """Assemble keyword arguments accepted by ``deps.step_fn`` from runtime context and options."""
+    params = inspect.signature(deps.step_fn).parameters
+    opts = options or StepRunOptions()
+    candidates: dict[str, Any] = {
+        "command_cwd": runtime_ctx.get("command_cwd"),
+        "previous_command_cwd": runtime_ctx.get("previous_command_cwd"),
+        "workspace_mode": runtime_ctx.get("workspace_mode"),
+        "workspace_roots": runtime_ctx.get("workspace_roots"),
+        "config": operator_config,
+        "file_config": runtime_ctx.get("file_config"),
+        "config_sources": config_sources,
+        "events": runtime_ctx.get("events"),
+        "bind_index": runtime_ctx.get("bind_index"),
+        "session_path": runtime_ctx.get("session_path"),
+    }
+    step_kwargs: dict[str, Any] = {"generate": generation_fn}
+    for name, value in candidates.items():
+        if name in params:
+            step_kwargs[name] = value
+    if "events_path" in params:
+        step_kwargs["events_path"] = runtime_ctx.get("events_path") or deps.resolve_events_path()
+    if opts.preview.active and "preview" in params:
+        step_kwargs["preview"] = True
+    if opts.stream.stream_stdout_enabled is not None and "stream_stdout_enabled" in params:
+        step_kwargs["stream_stdout_enabled"] = opts.stream.stream_stdout_enabled
+    if opts.callbacks.on_marker_decorations is not None and "on_marker_decorations" in params:
+        step_kwargs["on_marker_decorations"] = opts.callbacks.on_marker_decorations
+    return step_kwargs
+
+
+def persist_step_outputs(req: StepPersistRequest) -> str:
+    """Persist step outputs to durable history and emit rendered projection output."""
+    persistence = persist_step_outputs_runtime(
+        events_path=req.files.events_path,
+        deps=req.deps,
+        session_path=req.files.session_path,
+        session_newline=req.files.session_newline,
+        normalized_transcript=req.files.normalized_transcript,
+        materialized_head_id=req.materialized_head_id,
+        materialized_lineage=req.materialized_lineage,
+        operator_config=req.operator_config,
+        append_set=req.outputs.append_set,
+        stdout_set=req.outputs.stdout_set,
+        stream_state=req.outputs.stream_state,
+        injected_control_command=req.injected_control_command,
+        writeback_transcript=req.writeback_transcript,
+        bind_parent=req.bind_parent,
+    )
+    callbacks = req.outputs.callbacks
+    if callbacks.on_projection_nodes is not None:
+        callbacks.on_projection_nodes(persistence.projection_nodes)
+    if persistence.needs_trailing_newline:
+        if callbacks.on_projection_delta is not None:
+            callbacks.on_projection_delta("\n")
+        else:
+            print()
+    rendered = req.deps.render_output_with_newline_style(
+        rendered=req.deps.render_blocks(persistence.projection_nodes),
+        newline="\n",
+        apply_newline_style_fn=req.deps.apply_newline_style,
+    )
+    if callbacks.on_projection_delta is not None:
+        if rendered:
+            callbacks.on_projection_delta(rendered)
+    else:
+        req.deps.print_blocks_with_newline(persistence.projection_nodes, "\n")
+        sys.stdout.flush()
+    return rendered
 
 
 def _result_failure_info(node: dict) -> tuple[bool, str | None, bool, bool]:

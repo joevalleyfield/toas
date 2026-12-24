@@ -1137,7 +1137,7 @@ def test_merge_nested_dicts_recurses():
 
 
 def test_build_step_kwargs_threads_durable_events_when_step_accepts_them():
-    import toas.cli_session_commands as mod
+    from toas.runtime.step_result_runtime import build_step_kwargs
 
     durable_events = [{"kind": "shell_scope_grant", "payload": {"scope": "session", "action": "add", "grant": "jj"}}]
 
@@ -1156,7 +1156,7 @@ def test_build_step_kwargs_threads_durable_events_when_step_accepts_them():
     ):
         return (transcript, log, generate, command_cwd, previous_command_cwd, workspace_mode, workspace_roots, config, config_sources, events)
 
-    kwargs = mod._build_step_kwargs(
+    kwargs = build_step_kwargs(
         deps=SimpleNamespace(step_fn=fake_step),
         runtime_ctx={
             "command_cwd": ".",
@@ -1174,7 +1174,8 @@ def test_build_step_kwargs_threads_durable_events_when_step_accepts_them():
 
 
 def test_build_step_kwargs_threads_explicit_stream_stdout_when_step_accepts_it():
-    import toas.cli_session_commands as mod
+    from toas.runtime.step_options import StepRunOptions, StreamOptions
+    from toas.runtime.step_result_runtime import build_step_kwargs
 
     def fake_step(
         transcript,
@@ -1185,25 +1186,25 @@ def test_build_step_kwargs_threads_explicit_stream_stdout_when_step_accepts_it()
     ):
         return (transcript, log, generate, stream_stdout_enabled)
 
-    kwargs = mod._build_step_kwargs(
+    kwargs = build_step_kwargs(
         deps=SimpleNamespace(step_fn=fake_step),
         runtime_ctx={"events": []},
         operator_config=OperatorConfig(),
         config_sources={},
         generation_fn=lambda _working: None,
-        stream_stdout_enabled=False,
+        options=StepRunOptions(stream=StreamOptions(stream_stdout_enabled=False)),
     )
 
     assert kwargs["stream_stdout_enabled"] is False
 
 
 def test_build_step_kwargs_does_not_pass_injected_control():
-    import toas.cli_session_commands as mod
+    from toas.runtime.step_result_runtime import build_step_kwargs
 
     def fake_step(transcript, log, *, generate=None, **kwargs):
         return (transcript, log, generate)
 
-    kwargs = mod._build_step_kwargs(
+    kwargs = build_step_kwargs(
         deps=SimpleNamespace(step_fn=fake_step),
         runtime_ctx={"events": [], "injected_control": True},
         operator_config=OperatorConfig(),
@@ -1558,7 +1559,7 @@ def test_generation_runner_execute_with_retry_transient_sleeps_and_retries(monke
     monkeypatch.setattr("toas.runtime.step_generation_runtime.time.sleep", lambda s: sleeps.append(s))
     monkeypatch.setattr(sgr, "classify_generation_error", lambda exc: TransientGenerationError("tmp"))
     monkeypatch.setattr(sgr, "model_name", lambda _s: "m")
-    monkeypatch.setattr("toas.cli_session_commands.write_llm_call_record", lambda *_a, **_k: None)
+    monkeypatch.setattr(sgr, "write_llm_call_record", lambda *_a, **_k: None)
     calls = {"n": 0}
 
     def _call(_plan):
@@ -1600,7 +1601,7 @@ def test_generation_runner_execute_with_retry_error_context_includes_transport(m
     )
     monkeypatch.setattr(sgr, "classify_generation_error", lambda exc: PermanentGenerationError("perm"))
     monkeypatch.setattr(sgr, "model_name", lambda _s: "m")
-    monkeypatch.setattr("toas.cli_session_commands.write_llm_call_record", lambda *_a, **_k: None)
+    monkeypatch.setattr(sgr, "write_llm_call_record", lambda *_a, **_k: None)
     monkeypatch.setattr(runner, "_call_model_once", lambda _plan: (_ for _ in ()).throw(RuntimeError("boom")))
     plan = type(
         "Plan",
@@ -1947,12 +1948,13 @@ def test_run_step_stdin_injection_adds_newline_separator(monkeypatch, tmp_path):
     import io
 
     import toas.cli_session_commands as mod
+    import toas.runtime.step_context_runtime as scr
 
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".toas").mkdir()
     (tmp_path / ".toas" / "events.jsonl").write_text("", encoding="utf-8")
     (tmp_path / ".toas" / "session.md").write_text("## TOAS:USER\n\nexisting-without-trailing-newline", encoding="utf-8")
-    monkeypatch.setattr(mod.sys, "stdin", io.StringIO("## TOAS:USER\n\ninjected\n"))
+    monkeypatch.setattr(scr.sys, "stdin", io.StringIO("## TOAS:USER\n\ninjected\n"))
 
     captured: dict[str, str] = {}
 
@@ -2131,13 +2133,19 @@ def test_derive_best_prefix_head_id(monkeypatch):
 
 
 def test_persist_step_outputs_trailing_newline(monkeypatch):
-    import toas.cli_session_commands as mod
-    
+    import toas.runtime.step_result_runtime as srr
+    from toas.runtime.step_options import (
+        StateSessionFiles,
+        StepOutputs,
+        StepPersistRequest,
+        StreamCallbacks,
+    )
+
     class DummyPersistence:
         needs_trailing_newline = True
         projection_nodes = [{"content": "hello"}]
 
-    monkeypatch.setattr(mod, "persist_step_outputs_runtime", lambda **kwargs: DummyPersistence())
+    monkeypatch.setattr(srr, "persist_step_outputs_runtime", lambda **kwargs: DummyPersistence())
 
     deltas = []
     def on_delta(text):
@@ -2149,21 +2157,17 @@ def test_persist_step_outputs_trailing_newline(monkeypatch):
         render_output_with_newline_style=lambda rendered, newline, apply_newline_style_fn: "rendered",
     )
 
-    mod._persist_step_outputs(
-        deps=deps,
-        events_path=Path("dummy"),
-        session_path=Path("dummy"),
-        session_newline="\n",
-        normalized_transcript="dummy",
-        materialized_head_id="n1",
-        materialized_lineage=[],
-        operator_config=None,
-        append_set=[],
-        stdout_set=[],
-        stream_state={},
-        on_projection_delta=on_delta,
+    srr.persist_step_outputs(
+        StepPersistRequest(
+            deps=deps,
+            files=StateSessionFiles(Path("dummy"), Path("dummy"), "dummy", "\n"),
+            outputs=StepOutputs([], [], {}, StreamCallbacks(on_projection_delta=on_delta)),
+            operator_config=None,
+            materialized_head_id="n1",
+            materialized_lineage=[],
+        )
     )
-    
+
     assert deltas == ["\n", "rendered"]
 
 

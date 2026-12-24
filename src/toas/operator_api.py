@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -51,14 +51,13 @@ from .runtime.diff_ancestry_view_edges import build_ancestry_lines, build_diff_l
 from .runtime.executable_grants import ExecutableGrantDenial
 from .runtime.history_view_edges import build_heads_row_input
 from .runtime.model_invocation_contracts import (
-    GenerationCompletion,
     TerminalGenerationFailure,
     project_model_input_envelope,
 )
 from .runtime.policy import PolicyResolver, transcript_shell_policy_events
 from .runtime.policy_edges import settings_for_runtime
 from .runtime.presentation_edges import format_heads_row, format_recent_event_row
-from .runtime.step_options import bounded_turn_feedback
+from .runtime.step_options import StepRunOptions, bounded_turn_feedback
 from .tools_cluster.event_graph import (
     ConsequenceProjection,
     Graph,
@@ -221,100 +220,20 @@ class SurfaceCommandOutcome:
 
 def step_once(
     *,
-    offline: bool = False,
-    generate: Callable[[list[dict]], dict] | None = None,
-    preview: bool = False,
-    preview_request_pretty: bool = False,
-    preview_response: bool = False,
-    stdin_mode: bool = False,
-    control: str | None = None,
-    session_path: str | None = None,
-    session_text: str | None = None,
-    max_turns: int | None = None,
-    pause_on_grant_denial: bool = False,
-    command_error_feedback: str | None = None,
-    stream_stdout_enabled: bool | None = None,
-    stream_thinking_enabled: bool | None = None,
-    stream_prompt_progress_enabled: bool | None = None,
-    llm_stream_mode: str | None = None,
-    debug_prompt_progress_enabled: bool | None = None,
-    debug_prompt_progress_file: str | None = None,
-    on_llm_answer_delta: Callable[[str], None] | None = None,
-    on_llm_reasoning_delta: Callable[[str], None] | None = None,
-    on_llm_prompt_progress: Callable[[object], None] | None = None,
-    on_llm_stream_open: Callable[[Callable[[], None]], None] | None = None,
-    on_llm_completion: Callable[[GenerationCompletion], None] | None = None,
-    on_projection_nodes: Callable[[list[dict]], None] | None = None,
-    on_projection_delta: Callable[[str], None] | None = None,
-    on_marker_decorations: Callable[[list[dict]], None] | None = None,
-    infer_from: str | None = None,
+    options: StepRunOptions | None = None,
     run_step_fn: Callable[..., Any] | None = None,
+    **kwargs: Any,
 ) -> StepOutcome:
     """Run one local operator step using CLI-equivalent semantics."""
+    resolved = StepRunOptions.from_kwargs(kwargs, base=options)
     if run_step_fn is None:
         from .cli_session_commands import run_step as run_step_fn
     assert run_step_fn is not None
 
-    kwargs: dict[str, Any] = {}
-    if generate is not None:
-        kwargs["generate_override"] = generate
-    if preview:
-        kwargs["preview"] = True
-    if preview_request_pretty:
-        kwargs["preview_request_pretty"] = True
-    if preview_response:
-        kwargs["preview_response"] = True
-    if stdin_mode:
-        kwargs["stdin_mode"] = True
-    if control is not None:
-        kwargs["control"] = control
-    if session_path is not None:
-        kwargs["session_path"] = session_path
-    if session_text is not None:
-        kwargs["session_text"] = session_text
-    if max_turns is not None:
-        kwargs["max_turns"] = max_turns
-    if pause_on_grant_denial:
-        kwargs["pause_on_grant_denial"] = True
-    if offline:
-        kwargs["offline"] = True
-    if command_error_feedback is not None:
-        kwargs["command_error_feedback"] = command_error_feedback
-    if stream_stdout_enabled is not None:
-        kwargs["stream_stdout_enabled"] = stream_stdout_enabled
-    if stream_thinking_enabled is not None:
-        kwargs["stream_thinking_enabled"] = stream_thinking_enabled
-    if stream_prompt_progress_enabled is not None:
-        kwargs["stream_prompt_progress_enabled"] = stream_prompt_progress_enabled
-    if llm_stream_mode is not None:
-        kwargs["llm_stream_mode"] = llm_stream_mode
-    if debug_prompt_progress_enabled is not None:
-        kwargs["debug_prompt_progress_enabled"] = debug_prompt_progress_enabled
-    if debug_prompt_progress_file is not None:
-        kwargs["debug_prompt_progress_file"] = debug_prompt_progress_file
-    if on_llm_answer_delta is not None:
-        kwargs["on_llm_answer_delta"] = on_llm_answer_delta
-    if on_llm_reasoning_delta is not None:
-        kwargs["on_llm_reasoning_delta"] = on_llm_reasoning_delta
-    if on_llm_prompt_progress is not None:
-        kwargs["on_llm_prompt_progress"] = on_llm_prompt_progress
-    if on_llm_stream_open is not None:
-        kwargs["on_llm_stream_open"] = on_llm_stream_open
-    if on_llm_completion is not None:
-        kwargs["on_llm_completion"] = on_llm_completion
-    if on_projection_nodes is not None:
-        kwargs["on_projection_nodes"] = on_projection_nodes
-    if on_projection_delta is not None:
-        kwargs["on_projection_delta"] = on_projection_delta
-    if on_marker_decorations is not None:
-        kwargs["on_marker_decorations"] = on_marker_decorations
-    if infer_from is not None:
-        kwargs["infer_from"] = infer_from
-
     try:
-        result = run_step_fn(**kwargs)
+        result = run_step_fn(**resolved.to_run_step_kwargs())
     except TerminalGenerationFailure as exc:
-        if not offline:
+        if not resolved.offline:
             raise
         return StepOutcome(
             completed=False, quiescent=False, stop_reason="generation_error",
@@ -327,58 +246,25 @@ def step_once(
 
 def step_bounded(
     *,
-    offline: bool = False,
-    max_turns: int | None = None,
-    pause_on_grant_denial: bool = False,
+    options: StepRunOptions | None = None,
     is_cancelled: Callable[[], bool] | None = None,
-    generate: Callable[[list[dict]], dict] | None = None,
-    preview: bool = False,
-    preview_request_pretty: bool = False,
-    preview_response: bool = False,
-    stdin_mode: bool = False,
-    control: str | None = None,
-    session_path: str | None = None,
-    session_text: str | None = None,
-    stream_stdout_enabled: bool | None = None,
-    stream_thinking_enabled: bool | None = None,
-    stream_prompt_progress_enabled: bool | None = None,
-    llm_stream_mode: str | None = None,
-    debug_prompt_progress_enabled: bool | None = None,
-    debug_prompt_progress_file: str | None = None,
-    on_llm_answer_delta: Callable[[str], None] | None = None,
-    on_llm_reasoning_delta: Callable[[str], None] | None = None,
-    on_llm_prompt_progress: Callable[[object], None] | None = None,
-    on_llm_stream_open: Callable[[Callable[[], None]], None] | None = None,
-    on_llm_completion: Callable[[GenerationCompletion], None] | None = None,
-    on_projection_nodes: Callable[[list[dict]], None] | None = None,
-    on_projection_delta: Callable[[str], None] | None = None,
-    on_marker_decorations: Callable[[list[dict]], None] | None = None,
-    infer_from: str | None = None,
     run_step_fn: Callable[..., Any] | None = None,
+    **kwargs: Any,
 ) -> StepOutcome:
     """Advance up to max_turns steps, optionally pausing at an executable grant denial."""
+    resolved = StepRunOptions.from_kwargs(kwargs, base=options, allow_command_error_feedback=False)
+    max_turns = resolved.max_turns
     if max_turns is not None and max_turns <= 0:
         max_turns = 1
+        resolved = replace(resolved, max_turns=1)
 
     turns_executed = 0
     last_outcome = StepOutcome(completed=True, quiescent=True, turns_executed=0)
 
     if max_turns is None and is_cancelled is None:
-        return step_once(
-            offline=offline, generate=generate, preview=preview, preview_request_pretty=preview_request_pretty,
-            preview_response=preview_response, stdin_mode=stdin_mode, control=control, session_path=session_path,
-            session_text=session_text, max_turns=max_turns, pause_on_grant_denial=pause_on_grant_denial,
-            stream_stdout_enabled=stream_stdout_enabled, stream_thinking_enabled=stream_thinking_enabled,
-            stream_prompt_progress_enabled=stream_prompt_progress_enabled, llm_stream_mode=llm_stream_mode,
-            debug_prompt_progress_enabled=debug_prompt_progress_enabled, debug_prompt_progress_file=debug_prompt_progress_file,
-            on_llm_answer_delta=on_llm_answer_delta, on_llm_reasoning_delta=on_llm_reasoning_delta,
-            on_llm_prompt_progress=on_llm_prompt_progress, on_llm_stream_open=on_llm_stream_open,
-            on_llm_completion=on_llm_completion, on_projection_nodes=on_projection_nodes,
-            on_projection_delta=on_projection_delta, on_marker_decorations=on_marker_decorations,
-            infer_from=infer_from, run_step_fn=run_step_fn,
-        )
+        return step_once(options=replace(resolved, command_error_feedback=None), run_step_fn=run_step_fn)
 
-    current_session_text = session_text
+    current_session_text = resolved.target.session_text
     rendered_parts: list[str] = []
 
     effective_limit = max_turns if max_turns is not None else 1
@@ -394,39 +280,20 @@ def step_bounded(
                 transcript=current_session_text,
             )
 
-        current_control = control if turns_executed == 0 else None
-        current_stdin = stdin_mode if turns_executed == 0 else False
-
-        outcome = step_once(
-            offline=offline,
-            generate=generate,
-            preview=preview,
-            preview_request_pretty=preview_request_pretty,
-            preview_response=preview_response,
-            stdin_mode=current_stdin,
-            control=current_control,
-            session_path=session_path,
-            session_text=current_session_text,
+        turn_options = replace(
+            resolved,
+            target=replace(
+                resolved.target,
+                control=resolved.target.control if turns_executed == 0 else None,
+                stdin_mode=resolved.target.stdin_mode if turns_executed == 0 else False,
+                session_text=current_session_text,
+            ),
             max_turns=1,
-            pause_on_grant_denial=pause_on_grant_denial,
-            command_error_feedback=bounded_turn_feedback(offline=offline, turns_executed=turns_executed, effective_limit=effective_limit),
-            stream_stdout_enabled=stream_stdout_enabled,
-            stream_thinking_enabled=stream_thinking_enabled,
-            stream_prompt_progress_enabled=stream_prompt_progress_enabled,
-            llm_stream_mode=llm_stream_mode,
-            debug_prompt_progress_enabled=debug_prompt_progress_enabled,
-            debug_prompt_progress_file=debug_prompt_progress_file,
-            on_llm_answer_delta=on_llm_answer_delta,
-            on_llm_reasoning_delta=on_llm_reasoning_delta,
-            on_llm_prompt_progress=on_llm_prompt_progress,
-            on_llm_stream_open=on_llm_stream_open,
-            on_llm_completion=on_llm_completion,
-            on_projection_nodes=on_projection_nodes,
-            on_projection_delta=on_projection_delta,
-            on_marker_decorations=on_marker_decorations,
-            infer_from=infer_from,
-            run_step_fn=run_step_fn,
+            command_error_feedback=bounded_turn_feedback(
+                offline=resolved.offline, turns_executed=turns_executed, effective_limit=effective_limit,
+            ),
         )
+        outcome = step_once(options=turn_options, run_step_fn=run_step_fn)
         turns_executed += 1
         last_outcome = outcome
         if outcome.rendered_text:

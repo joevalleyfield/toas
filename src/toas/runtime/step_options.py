@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -65,6 +65,7 @@ class StreamCallbacks:
     on_llm_prompt_progress: Callable[[object], None] | None = None
     on_llm_stream_open: Callable[[Callable[[], None]], None] | None = None
     on_llm_completion: Callable[[GenerationCompletion], None] | None = None
+    on_marker_decorations: Callable[[list[dict]], None] | None = None
 
     def apply_to_runner(self, runner: Any) -> None:
         runner.on_llm_answer_delta = self.on_llm_answer_delta
@@ -143,3 +144,128 @@ class StateStepRequest:
     stream: StreamOptions = StreamOptions()
     generate_override: Callable[..., Any] | None = None
     infer_from: str | None = None
+
+
+@dataclass(frozen=True)
+class StepTargetOptions:
+    """Transcript target, input, and branch-inference controls."""
+
+    stdin_mode: bool = False
+    control: str | None = None
+    session_path: str | None = None
+    session_text: str | None = None
+    infer_from: str | None = None
+
+
+_STEP_OPTION_SPECS: tuple[tuple[str, str | None, str | None, str, Any], ...] = (
+    ("stdin_mode", None, "target", "stdin_mode", False),
+    ("control", None, "target", "control", None),
+    ("session_path", None, "target", "session_path", None),
+    ("session_text", None, "target", "session_text", None),
+    ("infer_from", None, "target", "infer_from", None),
+    ("preview", None, "preview", "preview", False),
+    ("preview_request_pretty", None, "preview", "preview_request_pretty", False),
+    ("preview_response", None, "preview", "preview_response", False),
+    ("on_projection_nodes", None, "callbacks", "on_projection_nodes", None),
+    ("on_projection_delta", None, "callbacks", "on_projection_delta", None),
+    ("on_llm_answer_delta", None, "callbacks", "on_llm_answer_delta", None),
+    ("on_llm_reasoning_delta", None, "callbacks", "on_llm_reasoning_delta", None),
+    ("on_llm_prompt_progress", None, "callbacks", "on_llm_prompt_progress", None),
+    ("on_llm_stream_open", None, "callbacks", "on_llm_stream_open", None),
+    ("on_llm_completion", None, "callbacks", "on_llm_completion", None),
+    ("on_marker_decorations", None, "callbacks", "on_marker_decorations", None),
+    ("stream_stdout_enabled", None, "stream", "stream_stdout_enabled", None),
+    ("stream_thinking_enabled", None, "stream", "stream_thinking_enabled", None),
+    ("stream_prompt_progress_enabled", None, "stream", "stream_prompt_progress_enabled", None),
+    ("llm_stream_mode", None, "stream", "llm_stream_mode", None),
+    ("debug_prompt_progress_enabled", None, "stream", "debug_prompt_progress_enabled", None),
+    ("debug_prompt_progress_file", None, "stream", "debug_prompt_progress_file", None),
+    ("generate", "generate_override", None, "generate", None),
+    ("offline", None, None, "offline", False),
+    ("max_turns", None, None, "max_turns", None),
+    ("pause_on_grant_denial", None, None, "pause_on_grant_denial", False),
+    ("command_error_feedback", None, None, "command_error_feedback", None),
+)
+
+_API_OPTION_MAP: dict[str, tuple[str | None, str]] = {
+    api_key: (group_attr, field_name)
+    for api_key, _rs_key, group_attr, field_name, _default in _STEP_OPTION_SPECS
+}
+_RUN_STEP_OPTION_MAP: dict[str, tuple[str | None, str]] = {
+    (rs_key or api_key): (group_attr, field_name)
+    for api_key, rs_key, group_attr, field_name, _default in _STEP_OPTION_SPECS
+}
+
+
+@dataclass(frozen=True)
+class StepRunOptions:
+    """Grouped invocation options shared across operator_api and CLI step entrypoints."""
+
+    target: StepTargetOptions = StepTargetOptions()
+    preview: PreviewOptions = PreviewOptions()
+    callbacks: StreamCallbacks = StreamCallbacks()
+    stream: StreamOptions = StreamOptions()
+    generate: Callable[[list[dict]], dict] | None = None
+    offline: bool = False
+    max_turns: int | None = None
+    pause_on_grant_denial: bool = False
+    command_error_feedback: str | None = None
+
+    @classmethod
+    def from_kwargs(
+        cls,
+        kwargs: dict[str, Any],
+        *,
+        base: StepRunOptions | None = None,
+        generate_key: str = "generate",
+        allow_command_error_feedback: bool = True,
+    ) -> StepRunOptions:
+        opts = base or cls()
+        if not kwargs:
+            return opts
+        allowed = _RUN_STEP_OPTION_MAP if generate_key == "generate_override" else _API_OPTION_MAP
+        grouped: dict[str | None, dict[str, Any]] = {}
+        for key, value in kwargs.items():
+            if key not in allowed or (not allow_command_error_feedback and key == "command_error_feedback"):
+                raise TypeError(f"got an unexpected keyword argument {key!r}")
+            group_attr, field_name = allowed[key]
+            grouped.setdefault(group_attr, {})[field_name] = value
+        top_updates = dict(grouped.pop(None, {}))
+        for group_attr, updates in grouped.items():
+            assert group_attr is not None
+            top_updates[group_attr] = replace(getattr(opts, group_attr), **updates)
+        return replace(opts, **top_updates)
+
+    def to_run_step_kwargs(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for api_key, rs_key, group_attr, field_name, default in _STEP_OPTION_SPECS:
+            container = self if group_attr is None else getattr(self, group_attr)
+            value = getattr(container, field_name)
+            if value != default:
+                out[rs_key or api_key] = value
+        return out
+
+
+@dataclass(frozen=True)
+class StepOutputs:
+    """Consequence payloads and callbacks produced by a single step execution."""
+
+    append_set: list[dict]
+    stdout_set: list[dict]
+    stream_state: dict[str, object]
+    callbacks: StreamCallbacks = StreamCallbacks()
+
+
+@dataclass(frozen=True)
+class StepPersistRequest:
+    """Grouped parameters for persisting and emitting step outputs."""
+
+    deps: Any
+    files: StateSessionFiles
+    outputs: StepOutputs
+    operator_config: Any
+    materialized_head_id: Any = None
+    materialized_lineage: list[dict] = field(default_factory=list)
+    injected_control_command: str | None = None
+    writeback_transcript: str | None = None
+    bind_parent: str | None = None

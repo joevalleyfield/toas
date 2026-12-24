@@ -9,7 +9,7 @@ import time
 import traceback
 import uuid
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ from .async_activity_store_api import (
 from .async_lifecycle_envelope_adapter import add_lifecycle_envelope
 from .model_invocation_contracts import GenerationCompletion
 from .shell_time_limit import ShellRunCancelled, active_shell_run
+from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
 from .tool_stream_context import tool_stream_emitter
 
 logger = logging.getLogger(__name__)
@@ -498,16 +499,15 @@ def _run_in_process_worker(
 def _dispatch_runtime_step(
     options: AsyncStepStartOptions,
     run: AsyncRun,
-    **kwargs: Any,
+    step_options: StepRunOptions,
 ) -> Any:
     api = importlib.import_module("toas.operator_api")
     if hasattr(api, "step_bounded"):
         return api.step_bounded(
-            max_turns=options.max_turns,
+            options=replace(step_options, max_turns=options.max_turns),
             is_cancelled=lambda: run.cancel_requested,
-            **kwargs,
         )
-    return api.step_once(**kwargs)
+    return api.step_once(options=step_options)
 
 
 def start_async_step(
@@ -640,24 +640,20 @@ def start_async_step(
             ),
             "write_run_event_fn": write_run_event_fn,
             "runtime_step_fn": lambda: _dispatch_runtime_step(
-                options=options,
-                run=run,
-                session_path=options.requested_session_path,
-                session_text=options.session_text,
-                on_llm_answer_delta=_on_llm_answer_delta,
-                on_llm_reasoning_delta=_on_llm_reasoning_delta if options.thinking_enabled else None,
-                on_llm_prompt_progress=_on_llm_prompt_progress if options.prompt_progress_enabled else None,
-                on_llm_stream_open=_on_llm_stream_open,
-                on_llm_completion=_on_llm_completion,
-                on_projection_nodes=_on_projection_nodes,
-                on_projection_delta=_on_projection_delta,
-                on_marker_decorations=_on_marker_decorations,
-                stream_stdout_enabled=options.stream_enabled,
-                stream_thinking_enabled=options.thinking_enabled,
-                stream_prompt_progress_enabled=options.prompt_progress_enabled,
-                llm_stream_mode="enabled",
-                debug_prompt_progress_enabled=options.debug_prompt_progress_enabled,
-                debug_prompt_progress_file=options.debug_prompt_progress_file,
+                options=options, run=run,
+                step_options=StepRunOptions(
+                    target=StepTargetOptions(session_path=options.requested_session_path, session_text=options.session_text),
+                    callbacks=StreamCallbacks(
+                        _on_projection_nodes, _on_projection_delta, _on_llm_answer_delta,
+                        _on_llm_reasoning_delta if options.thinking_enabled else None,
+                        _on_llm_prompt_progress if options.prompt_progress_enabled else None,
+                        _on_llm_stream_open, _on_llm_completion, _on_marker_decorations,
+                    ),
+                    stream=StreamOptions(
+                        options.stream_enabled, options.thinking_enabled, options.prompt_progress_enabled,
+                        "enabled", options.debug_prompt_progress_enabled, options.debug_prompt_progress_file,
+                    ),
+                ),
             ),
             "process_state_lock": threading.Lock(),
         }

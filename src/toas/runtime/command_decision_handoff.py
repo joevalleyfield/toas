@@ -16,6 +16,7 @@ from .executable_grants import ExecutableGrantPolicy, ExecutionRequest
 from .operator_command_registry import OperatorCommandDescriptor
 from .rendering_edges import apply_newline_style, detect_newline_style
 from .session_file_edges import read_text_preserve_newlines
+from .step_options import StepRunOptions, StepTargetOptions, StreamCallbacks, StreamOptions
 
 if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
@@ -47,13 +48,14 @@ def start_command_decision(*, session: Path, max_turns: int) -> StepOutcome:
         if turns and _pause_marker_from_turn(turns[-1]):
             raise ValueError("transcript is awaiting a command decision; publish or adopt its reply")
         outcome = step_bounded(
-            max_turns=max_turns,
-            offline=True,
-            pause_on_grant_denial=True,
-            session_path=str(session),
-            session_text=before,
-            stream_stdout_enabled=False,
-            on_projection_delta=lambda _delta: None,
+            options=StepRunOptions(
+                target=StepTargetOptions(session_path=str(session), session_text=before),
+                callbacks=StreamCallbacks(on_projection_delta=lambda _delta: None),
+                stream=StreamOptions(stream_stdout_enabled=False),
+                offline=True,
+                max_turns=max_turns,
+                pause_on_grant_denial=True,
+            ),
         )
         if outcome.rendered_text:
             addition = outcome.rendered_text

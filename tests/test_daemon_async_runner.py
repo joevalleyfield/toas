@@ -447,10 +447,10 @@ def test_start_async_step_callback_path_emits_reasoning_answer_and_prompt_progre
 
     cli_mod = types.SimpleNamespace()
 
-    def _step_once(**kwargs):
-        kwargs["on_llm_prompt_progress"](types.SimpleNamespace(total=2, processed=1, cache=0, time_ms=3))
-        kwargs["on_llm_reasoning_delta"]("think-1")
-        kwargs["on_llm_answer_delta"]("answer-1")
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_llm_prompt_progress(types.SimpleNamespace(total=2, processed=1, cache=0, time_ms=3))
+        options.callbacks.on_llm_reasoning_delta("think-1")
+        options.callbacks.on_llm_answer_delta("answer-1")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -515,8 +515,8 @@ def test_start_async_step_projection_callback_emits_internal_seed_projection(mon
     cli_mod = types.SimpleNamespace()
     seed_projection = "## TOAS:SYSTEM\n\nbootstrap\n\n## TOAS:USER\n\n"
 
-    def _step_once(**kwargs):
-        kwargs["on_projection_delta"](seed_projection)
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_projection_delta(seed_projection)
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -579,13 +579,13 @@ def test_start_async_step_does_not_finalize_while_projection_callback_is_pending
 
     projection_text = "## TOAS:USER\n\n## RESULT\n\n[OK] shell: exit=0\nstdout:\n3 sample.txt\n\n"
 
-    def _step_once(**kwargs):
+    def _step_once(*, options, **_kwargs):
         # Model the real ordering: the durable result exists before rendering
         # invokes the runtime projection callback.
         result_persisted.set()
         projection_ready.set()
         assert release_projection.wait(timeout=2)
-        kwargs["on_projection_delta"](projection_text)
+        options.callbacks.on_projection_delta(projection_text)
 
     cli_mod = types.SimpleNamespace(step_once=_step_once)
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -693,7 +693,7 @@ def test_watch_timeouts_do_not_terminalize_run_stalled_after_tool_result_persist
 
     projection_text = "## TOAS:USER\n\n## RESULT\n\n[OK] shell: exit=0\nstdout:\nhi mom\n\n"
 
-    def _step_once(**kwargs):
+    def _step_once(*, options, **_kwargs):
         assert emit_tool_progress_text("hi mom\n") is True
         assert emit_tool_done(operation="shell", ok=True) is True
         real_graph.append_nodes(
@@ -708,7 +708,7 @@ def test_watch_timeouts_do_not_terminalize_run_stalled_after_tool_result_persist
         )
         persistence_stalled.set()
         assert release_persistence.wait(timeout=2)
-        kwargs["on_projection_delta"](projection_text)
+        options.callbacks.on_projection_delta(projection_text)
 
     cli_mod = types.SimpleNamespace(step_once=_step_once)
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -915,11 +915,11 @@ def test_start_async_step_projection_callback_recovers_reasoning_only_answer(mon
 
     cli_mod = types.SimpleNamespace()
 
-    def _step_once(**kwargs):
-        kwargs["on_llm_reasoning_delta"]("thinking only")
-        kwargs["on_llm_completion"](_completion("thinking only", reasoning="thinking only", origin="reasoning_fallback"))
-        kwargs["on_projection_nodes"]([{"role": "assistant", "content": "thinking only"}])
-        kwargs["on_projection_delta"]("## TOAS:ASSISTANT\n\nthinking only\n")
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_llm_reasoning_delta("thinking only")
+        options.callbacks.on_llm_completion(_completion("thinking only", reasoning="thinking only", origin="reasoning_fallback"))
+        options.callbacks.on_projection_nodes([{"role": "assistant", "content": "thinking only"}])
+        options.callbacks.on_projection_delta("## TOAS:ASSISTANT\n\nthinking only\n")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -992,9 +992,9 @@ def test_start_async_step_projection_callback_preserves_tool_result_with_assista
     )
     markers = [{"role": "user", "marker": "## TOAS:USER [alpha *012abcd]", "content": "$ pwd"}]
 
-    def _step_once(**kwargs):
-        kwargs["on_marker_decorations"](markers)
-        kwargs["on_projection_delta"](projection)
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_marker_decorations(markers)
+        options.callbacks.on_projection_delta(projection)
 
     cli_mod = types.SimpleNamespace(step_once=_step_once)
 
@@ -1052,17 +1052,17 @@ def test_start_async_step_projection_callback_recovers_reasoning_answer_before_p
 
     cli_mod = types.SimpleNamespace()
 
-    def _step_once(**kwargs):
-        kwargs["on_llm_reasoning_delta"]("I will inspect the cwd.\n$ pwd")
-        kwargs["on_llm_completion"](
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_llm_reasoning_delta("I will inspect the cwd.\n$ pwd")
+        options.callbacks.on_llm_completion(
             _completion(
                 "I will inspect the cwd.\n$ pwd",
                 reasoning="I will inspect the cwd.\n$ pwd",
                 origin="reasoning_fallback",
             )
         )
-        kwargs["on_projection_nodes"]([{"role": "user", "content": "$ pwd"}])
-        kwargs["on_projection_delta"]("## TOAS:USER\n\n$ pwd\n")
+        options.callbacks.on_projection_nodes([{"role": "user", "content": "$ pwd"}])
+        options.callbacks.on_projection_delta("## TOAS:USER\n\n$ pwd\n")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -1128,11 +1128,11 @@ def test_start_async_step_projection_callback_returns_when_recovery_consumes_all
 
     cli_mod = types.SimpleNamespace()
 
-    def _step_once(**kwargs):
-        kwargs["on_llm_reasoning_delta"]("thinking only")
-        kwargs["on_llm_completion"](_completion("thinking only", reasoning="thinking only", origin="reasoning_fallback"))
-        kwargs["on_projection_nodes"]([{"role": "assistant", "content": "thinking only"}])
-        kwargs["on_projection_delta"]("## TOAS:ASSISTANT\n\nthinking only\n")
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_llm_reasoning_delta("thinking only")
+        options.callbacks.on_llm_completion(_completion("thinking only", reasoning="thinking only", origin="reasoning_fallback"))
+        options.callbacks.on_projection_nodes([{"role": "assistant", "content": "thinking only"}])
+        options.callbacks.on_projection_delta("## TOAS:ASSISTANT\n\nthinking only\n")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -1196,10 +1196,10 @@ def test_start_async_step_projection_callback_hidden_command_only_reasoning_pres
 
     cli_mod = types.SimpleNamespace()
 
-    def _step_once(**kwargs):
-        kwargs["on_llm_completion"](_completion("$ pwd", reasoning="$ pwd", origin="reasoning_fallback"))
-        kwargs["on_projection_nodes"]([{"role": "user", "content": "$ pwd"}])
-        kwargs["on_projection_delta"]("## TOAS:USER\n\n$ pwd\n")
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_llm_completion(_completion("$ pwd", reasoning="$ pwd", origin="reasoning_fallback"))
+        options.callbacks.on_projection_nodes([{"role": "user", "content": "$ pwd"}])
+        options.callbacks.on_projection_delta("## TOAS:USER\n\n$ pwd\n")
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -1270,11 +1270,11 @@ def test_start_async_step_projection_callback_emits_canonical_answer_projection(
 
     import types
 
-    def _step_once(**kwargs):
-        kwargs["on_llm_answer_delta"]("answer")
-        kwargs["on_llm_completion"](_completion("answer"))
-        kwargs["on_projection_nodes"]([{"role": "assistant", "content": "answer"}])
-        kwargs["on_projection_delta"]("## TOAS:ASSISTANT\n\nanswer\n")
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_llm_answer_delta("answer")
+        options.callbacks.on_llm_completion(_completion("answer"))
+        options.callbacks.on_projection_nodes([{"role": "assistant", "content": "answer"}])
+        options.callbacks.on_projection_delta("## TOAS:ASSISTANT\n\nanswer\n")
 
     cli_mod = types.SimpleNamespace(step_once=_step_once)
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -1337,10 +1337,10 @@ def test_start_async_step_projection_emits_canonical_projection_on_projection_la
     cli_mod = types.SimpleNamespace()
     assistant_projection = "## TOAS:ASSISTANT\n\n```yaml\noperation: pwd\n```\n\n"
 
-    def _step_once(**kwargs):
-        kwargs["on_llm_answer_delta"]("```yaml\noperation: pwd\n```")
-        kwargs["on_projection_nodes"]([{"role": "assistant", "projection_replaces_answer": True}])
-        kwargs["on_projection_delta"](assistant_projection)
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_llm_answer_delta("```yaml\noperation: pwd\n```")
+        options.callbacks.on_projection_nodes([{"role": "assistant", "projection_replaces_answer": True}])
+        options.callbacks.on_projection_delta(assistant_projection)
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {})
@@ -1635,14 +1635,14 @@ def test_start_async_step_threads_stream_policy_without_stream_env_mutation(monk
         write_run_event_fn=lambda *_args: None,
     )
 
-    assert seen["stream_stdout_enabled"] is False
-    assert seen["stream_thinking_enabled"] is False
-    assert seen["stream_prompt_progress_enabled"] is False
-    assert seen["llm_stream_mode"] == "enabled"
-    assert seen["debug_prompt_progress_enabled"] is True
-    assert seen["debug_prompt_progress_file"] == str(tmp_path / "progress-debug.log")
-    assert seen["on_llm_reasoning_delta"] is None
-    assert seen["on_llm_prompt_progress"] is None
+    assert seen["options"].stream.stream_stdout_enabled is False
+    assert seen["options"].stream.stream_thinking_enabled is False
+    assert seen["options"].stream.stream_prompt_progress_enabled is False
+    assert seen["options"].stream.llm_stream_mode == "enabled"
+    assert seen["options"].stream.debug_prompt_progress_enabled is True
+    assert seen["options"].stream.debug_prompt_progress_file == str(tmp_path / "progress-debug.log")
+    assert seen["options"].callbacks.on_llm_reasoning_delta is None
+    assert seen["options"].callbacks.on_llm_prompt_progress is None
     assert dar.os.environ.get("TOAS_STREAM_STDOUT") == "1"
     assert dar.os.environ.get("TOAS_STREAM_THINKING") == "1"
     assert dar.os.environ.get("TOAS_STREAM_PROMPT_PROGRESS") == "1"
@@ -1835,8 +1835,8 @@ def test_integration_cancel_with_llm_like_standin_keeps_partial_answer(monkeypat
 
     cli_mod = types.SimpleNamespace()
 
-    def _step_once(**kwargs):
-        kwargs["on_llm_answer_delta"]("partial-1")
+    def _step_once(*, options, **_kwargs):
+        options.callbacks.on_llm_answer_delta("partial-1")
         run = created["run"]
         if late_failure:
             assert store.cancel_async_step({"run_id": run.run_id})["status"] == "cancelling"
@@ -2245,28 +2245,28 @@ def test_async_step_runtime_worker_additional_coverage(monkeypatch, tmp_path):
 
     cli_mod = types.SimpleNamespace()
 
-    def _step_once(**kwargs):
+    def _step_once(*, options, **_kwargs):
         # dict progress
-        kwargs["on_llm_prompt_progress"]({"processed": 1, "total": 2, "cache": 3, "time_ms": 4})
+        options.callbacks.on_llm_prompt_progress({"processed": 1, "total": 2, "cache": 3, "time_ms": 4})
         # empty/no payload progress
-        kwargs["on_llm_prompt_progress"]({})
+        options.callbacks.on_llm_prompt_progress({})
         # empty llm answer delta
-        kwargs["on_llm_answer_delta"]("")
-        kwargs["on_llm_answer_delta"](None)
+        options.callbacks.on_llm_answer_delta("")
+        options.callbacks.on_llm_answer_delta(None)
         # empty llm reasoning delta
-        kwargs["on_llm_reasoning_delta"]("")
-        kwargs["on_llm_reasoning_delta"](None)
+        options.callbacks.on_llm_reasoning_delta("")
+        options.callbacks.on_llm_reasoning_delta(None)
         # empty projection delta
-        kwargs["on_projection_delta"]("")
-        kwargs["on_projection_delta"](None)
+        options.callbacks.on_projection_delta("")
+        options.callbacks.on_projection_delta(None)
 
         # terminal_event_emitted delta triggers
         run_obj = created["run"]
         run_obj.terminal_event_emitted = True
-        kwargs["on_llm_stream_open"](lambda: None)
-        kwargs["on_llm_answer_delta"]("ignored delta")
-        kwargs["on_llm_reasoning_delta"]("ignored reasoning")
-        kwargs["on_llm_prompt_progress"]({"processed": 1})
+        options.callbacks.on_llm_stream_open(lambda: None)
+        options.callbacks.on_llm_answer_delta("ignored delta")
+        options.callbacks.on_llm_reasoning_delta("ignored reasoning")
+        options.callbacks.on_llm_prompt_progress({"processed": 1})
 
     cli_mod.step_once = _step_once
     step_mod = types.SimpleNamespace(resolve_effective_env_modifiers=lambda _v: {}, resolve_effective_shell_stream_stdout_with_source=lambda _c, _e: (True, "mock"))
