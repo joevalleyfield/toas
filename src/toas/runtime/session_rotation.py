@@ -26,6 +26,7 @@ from ..graph import (
 from ..graph_message_edges import POLICY_OVERLAY_END, POLICY_OVERLAY_START
 from ..prompts import PromptRenderOptions, load_prompt_ref
 from ..transcript import extract_transcript_title, parse_transcript, render_transcript
+from .operator_command_parse import split_operator_command
 from .operator_command_workspace import workspace_grant_commands
 from .operator_config_endpoint_ops import (
     endpoint_override_commands,
@@ -474,15 +475,10 @@ def _render_successor_replay(*, seed: str, inputs: dict, newline: str) -> str:
             for line in node["content"].splitlines()
         }
         for cmd in grant_commands:
-            parts = shlex.split(cmd)
-            if len(parts) >= 3 and parts[0] == "/shell" and parts[1] == "add":
-                pending = [g for g in parts[2:] if g not in existing_added]
-                if pending:
-                    needed.append(shlex.join(["/shell", "add", *pending]))
-            elif len(parts) >= 3 and parts[0] == "/shell" and parts[1] == "remove":
-                pending = [g for g in parts[2:] if g not in existing_removed]
-                if pending:
-                    needed.append(shlex.join(["/shell", "remove", *pending]))
+            parts = split_operator_command(cmd.removeprefix("/"))
+            if len(parts) >= 3 and parts[0] == "shell" and parts[1] in {"add", "remove"}:
+                if pending := [g for g in parts[2:] if g not in (existing_added if parts[1] == "add" else existing_removed)]:
+                    needed.append(shlex.join(["/shell", parts[1], *pending]))
             elif cmd not in existing_lines:
                 needed.append(cmd)
     if inputs["exclude_tail"]:

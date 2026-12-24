@@ -46,6 +46,7 @@ from .runtime.step_options import (
     tool_error_feedback_scope,
 )
 from .runtime.step_result_runtime import classify_step_error, persist_step_outputs_runtime
+from .shell_grants import shell_command_allowed
 from .tools_cluster.rendering import active_single_turn_ephemeral, collect_result_spill_telemetry
 from .transcript import (
     extract_transcript_title,
@@ -641,18 +642,15 @@ def _approve_pending_shell_commands(
 
     requested = pending_cmds_fn(pending_tools)
     allowed = set(resolve_allowed_fn(state_lineage, operator_config, events))
-    missing = tuple(cmd for cmd in requested if cmd not in allowed)
+    missing = tuple(
+        cmd for cmd in requested
+        if cmd not in allowed and (cmd.startswith("glob:") or not shell_command_allowed(cmd, allowed))
+    )
     if not missing:
         return events, state_lineage, missing
     materialized = write_message_events(
         str(events_path),
-        [
-            {
-                "role": approve_turn.get("role", "control"),
-                "content": str(approve_turn.get("content", "/approve")),
-                "parent": current_state_message_id,
-            }
-        ],
+        [{"role": approve_turn.get("role", "control"), "content": str(approve_turn.get("content", "/approve")), "parent": current_state_message_id}],
     )
     approve_node = materialized[-1]
     write_policy_override_record(

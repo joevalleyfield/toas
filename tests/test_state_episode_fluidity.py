@@ -438,8 +438,31 @@ def test_pending_shell_commands_wraps_non_exact_tokens_as_glob():
         [
             {"tool_name": "shell", "args": {"argv": ["./scripts/check.sh"]}},
             {"tool_name": "shell", "args": {"argv": ["./my scripts/check.sh"]}},
+            {"tool_name": "shell", "args": {"argv": [r"C:\Program Files (x86)\CMake\bin\cmake.exe"]}},
         ]
-    ) == ("./scripts/check.sh", "glob:./my scripts/check.sh")
+    ) == ("./scripts/check.sh", "glob:./my scripts/check.sh", r"C:\Program Files (x86)\CMake\bin\cmake.exe")
+
+
+def test_approve_pending_shell_commands_recognizes_normalized_windows_grant(tmp_path, monkeypatch):
+    from toas import cli_session_commands
+    from toas.config import OperatorConfig, ShellPolicy
+
+    events_path = tmp_path / "events.jsonl"
+    events_path.write_text("", encoding="utf-8")
+    events, lineage, missing = cli_session_commands._approve_pending_shell_commands(
+        events_path=events_path,
+        events=[],
+        approve_turn={"role": "control", "content": "/approve"},
+        pending_tools=[{"tool_name": "shell", "args": {"argv": ["C:/Program Files/CMake/bin/cmake.exe", "--version"]}}],
+        state_lineage=[],
+        operator_config=OperatorConfig(shell=ShellPolicy(allowed_commands=(r"C:\Program Files\CMake\bin\cmake.exe",))),
+        current_state_message_id=None,
+        resolve_allowed_fn=lambda _l, cfg, _e: tuple(cfg.shell.allowed_commands),
+        pending_cmds_fn=lambda _p: ("C:/Program Files/CMake/bin/cmake.exe",),
+    )
+    assert missing == ()
+    assert events == []
+    assert lineage == []
 
 
 def test_approve_directive_noop_when_already_allowed(tmp_path, monkeypatch):

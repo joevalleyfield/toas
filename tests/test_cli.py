@@ -5275,6 +5275,35 @@ def test_session_shell_declaration_requires_adoption_and_survives_branch_edit(mo
     assert sum(event.get("kind") == "llm_call" for event in events) == 1
 
 
+def test_windows_path_shell_add_adoption_matches_across_spellings(monkeypatch, capsys, fake_shell_subprocess):
+    import toas.runtime.operator_command_parse as parse_mod
+
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    monkeypatch.setattr(parse_mod, "_WINDOWS", True)
+    session = Path(".toas/session.md")
+    cmake_win = r"C:\Program Files (x86)\CMake\bin\cmake.exe"
+    session.write_text(f'## TOAS:USER\n\n/shell add "{cmake_win}"\n', encoding="utf-8")
+    cli.run_step()
+    ack = capsys.readouterr().out
+    assert f"Shell policy: add '{cmake_win}'" in ack
+
+    adopted = f'## TOAS:USER\n\n/shell add "{cmake_win}"\n\n{ack}\n## TOAS:USER\n\n/shell list\n'
+    session.write_text(adopted, encoding="utf-8")
+    cli.run_step()
+    listed = capsys.readouterr().out
+    assert f"- {cmake_win} (source: session)" in listed
+
+    session.write_text(
+        adopted
+        + '\n## TOAS:ASSISTANT\n\n```yaml\n- operation: shell\n  arguments: {argv: ["/c/Program Files (x86)/CMake/bin/cmake.exe", "--version"]}\n```\n',
+        encoding="utf-8",
+    )
+    cli.run_step()
+    executed = capsys.readouterr().out
+    fake_shell_subprocess.assert_called_once()
+    assert "[OK] exec" in executed
+
+
 def test_session_shell_declarations_reduce_in_transcript_order(monkeypatch, capsys):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     session = Path(".toas/session.md")

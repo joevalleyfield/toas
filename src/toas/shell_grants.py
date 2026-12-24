@@ -3,15 +3,42 @@ from __future__ import annotations
 import fnmatch
 import re
 import shlex
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .runtime.executable_grants import ExecutableGrantDecision, ExecutableGrantPolicy, Matcher
 
-_EXACT_RE = re.compile(r"^(?:[A-Za-z]:[\\/])?[A-Za-z0-9._+/\\-]+$")
+_WINDOWS = sys.platform == "win32"
+_WIN_PATH_BODY = r"[A-Za-z0-9._+~ ()/\\-]*"
+_GRANT_TOKEN_RE = re.compile(
+    rf"^(?:[A-Za-z]:[\\/]{_WIN_PATH_BODY}|(?:\\\\|//)[^\\/:*?\"<>|\r\n ]+[\\/]{_WIN_PATH_BODY}|/[A-Za-z]/{_WIN_PATH_BODY}|[A-Za-z0-9._+/\\-]+)$"
+)
 _EXACT_SPECIAL = frozenset({"[", "[["})
-_PREFIX_RE = re.compile(r"^(?:[A-Za-z]:[\\/])?[A-Za-z0-9._+/\\-]+$")
 _ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
+_DRIVE_PATH_RE = re.compile(r"^([A-Za-z]):([\\/].*)$")
+_UNC_PATH_RE = re.compile(r"^(?:\\\\|//)([^\\/]+)([\\/].*)$")
+_MSYS_PATH_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
+
+
+def _is_windows_path_token(value: str) -> bool:
+    return bool(_DRIVE_PATH_RE.match(value) or _UNC_PATH_RE.match(value) or (_WINDOWS and "\\" in value))
+
+
+def _canonicalize_windows_token(value: str) -> str:
+    if match := _DRIVE_PATH_RE.match(value):
+        drive, rest = match.groups()
+        body = re.sub(r"/+", "/", rest.replace("\\", "/"))
+        return f"{drive.lower()}:{body}".casefold()
+    if match := _UNC_PATH_RE.match(value):
+        server, rest = match.groups()
+        body = re.sub(r"/+", "/", rest.replace("\\", "/"))
+        return f"//{server}{body}".casefold()
+    if match := _MSYS_PATH_RE.match(value):
+        drive, rest = match.groups()
+        body = re.sub(r"/+", "/", (rest or "").replace("\\", "/")).lstrip("/")
+        return f"{drive.lower()}:/{body}".casefold()
+    return re.sub(r"/+", "/", value.replace("\\", "/")).casefold()
 
 
 @dataclass(frozen=True)
@@ -42,7 +69,7 @@ class ShellGrantParser:
         if not text.startswith("prefix:"):
             return None
         pattern = text[len("prefix:") :].strip()
-        if not pattern or not _PREFIX_RE.fullmatch(pattern):
+        if not pattern or not _GRANT_TOKEN_RE.fullmatch(pattern):
             raise ValueError("invalid prefix grant; expected prefix:<token>")
         return ShellGrant(raw=f"prefix:{pattern}", kind="prefix", pattern=pattern)
 
@@ -57,8 +84,8 @@ class ShellGrantParser:
 
     @staticmethod
     def _parse_exact(text: str) -> ShellGrant:
-        if text not in _EXACT_SPECIAL and not _EXACT_RE.fullmatch(text):
-            raise ValueError("invalid exact grant; expected [A-Za-z0-9._+/-]+ or shell test token ([ or [[)")
+        if text not in _EXACT_SPECIAL and not _GRANT_TOKEN_RE.fullmatch(text):
+            raise ValueError("invalid exact grant; expected command token, path, or shell test token ([ or [[)")
         return ShellGrant(raw=text, kind="exact", pattern=text)
 
 
@@ -326,11 +353,15 @@ def shell_command_decision(
 
         def matcher(argv: Sequence[str], grant=grant):
             candidate = argv[0]
+            pattern = grant.pattern
+            if _WINDOWS or _is_windows_path_token(candidate) or _is_windows_path_token(pattern):
+                candidate = _canonicalize_windows_token(candidate)
+                pattern = _canonicalize_windows_token(pattern)
             if grant.kind == "exact":
-                return True if candidate == grant.pattern else None
+                return True if candidate == pattern else None
             if grant.kind == "prefix":
-                return True if candidate.startswith(grant.pattern) else None
-            return True if fnmatch.fnmatchcase(candidate, grant.pattern) else None
+                return True if candidate.startswith(pattern) else None
+            return True if fnmatch.fnmatchcase(candidate, pattern) else None
 
         matchers.append(matcher)
     return ExecutableGrantPolicy(

@@ -14,10 +14,24 @@ def split_operator_command(command: str) -> list[str]:
     On Windows, path controls use backslashes literally and quotes for spaces.
     Other controls and POSIX hosts retain the existing shell-like escaping.
     """
-    words = command.split(None, 2)
-    path_control = words[:1] == ["cd"] or words[:2] in (
-        ["workspace", "add"], ["workspace", "remove"],
-        ["config", "load"], ["config", "save"],
+    words = command.split(None, 3)
+    path_control = (
+        words[:1] == ["cd"]
+        or words[:2] in (
+            ["workspace", "add"],
+            ["workspace", "remove"],
+            ["config", "load"],
+            ["config", "save"],
+            ["shell", "add"],
+            ["shell", "remove"],
+            ["shell", "unset"],
+            ["shell", "allow"],
+            ["shell", "deny"],
+        )
+        or words[:3] in (
+            ["shell", "config", "add"],
+            ["shell", "config", "remove"],
+        )
     )
     if not _WINDOWS or not path_control:
         return shlex.split(command)

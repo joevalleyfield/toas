@@ -192,11 +192,71 @@ def test_shell_tokens_and_segmenter_strip_posix_line_continuations():
 def test_shell_grants_accept_windows_drive_and_backslash_paths():
     win_py = r"D:\a\toas\toas\.venv\Scripts\python.exe"
     win_fwd = "C:/Python312/python.exe"
+    cmake_win = r"C:\Program Files\CMake\bin\cmake.exe"
+    cmake_fwd = "C:/Program Files/CMake/bin/cmake.exe"
+    cmake_msys = "/c/Program Files/CMake/bin/cmake.exe"
+    make_x86 = r"C:\Program Files (x86)\GnuWin32\bin\make.exe"
+    make_msys = "/c/Program Files (x86)/GnuWin32/bin/make.exe"
+    unc_tool = r"\\server\share\Program Files\tool.exe"
+    unc_fwd = "//server/share/Program Files/tool.exe"
+    short_tool = r"C:\Users\RUNNER~1\AppData\Local\Temp\tool.exe"
+
     assert shell_command_allowed(win_py, [win_py]) is True
     assert shell_command_allowed(win_fwd, [win_fwd]) is True
     assert shell_command_allowed(win_py, ["prefix:D:\\a\\toas\\"]) is True
-    with pytest.raises(ValueError, match="invalid exact grant"):
-        normalize_shell_grants(("foo:bar",))
+    assert shell_command_allowed(cmake_fwd, [cmake_win]) is True
+    assert shell_command_allowed(cmake_msys, [cmake_win]) is True
+    assert shell_command_allowed(cmake_win, [cmake_msys]) is True
+    assert shell_command_allowed(make_msys, [make_x86]) is True
+    assert shell_command_allowed(cmake_msys.lower(), [r"prefix:C:\Program Files\CMake\\"]) is True
+    assert shell_command_allowed(cmake_win, ["prefix:/c/Program Files/"]) is True
+    assert shell_command_allowed(cmake_msys, [r"glob:C:\Program Files*\cmake.exe"]) is True
+    assert shell_command_allowed(cmake_win, ["glob:/c/Program Files/*/cmake.exe"]) is True
+    assert shell_command_allowed(unc_fwd, [unc_tool]) is True
+    assert shell_command_allowed(short_tool, [short_tool]) is True
+    assert shell_command_allowed(r"C:\Program Files (x86)\Tool\tool.exe", ["prefix:C:\\Program Files\\"]) is False
+    assert shell_command_allowed("/c/Program Files/Tool/tool.exe", [r"C:\Program Files\Tool\other.exe"]) is False
+
+    # Preserve strict validation for non-path tokens, POSIX space paths, colons, and metacharacters.
+    for bad in (
+        "foo:bar",
+        r"C:\foo:bar",
+        "foo(bar)",
+        "./my scripts/check.sh",
+        "/opt/my dir/tool",
+        r"C:\Program Files\foo;bar",
+        r"C:\Program Files\foo|bar",
+        r"C:\Program Files\foo&bar",
+        r"C:\Program Files\$(id)",
+        "C:\\Program Files\\foo`id`",
+    ):
+        with pytest.raises(ValueError, match="invalid exact grant"):
+            normalize_shell_grants((bad,))
+
+    # Preserve POSIX case-sensitivity on POSIX hosts while normalizing relative backslashes on Windows.
+    assert shell_command_allowed("/c/my/tool", ["/c/my/tool"]) is True
+    assert shell_command_allowed("/c/MY/TOOL", ["/c/my/tool"]) is False
+    assert shell_command_allowed("/c/my/tool", ["glob:/c/*"]) is True
+    assert shell_command_allowed("./SCRIPTS/check.sh", ["./scripts/check.sh"]) is False
+
+
+def test_shell_grants_windows_relative_backslash_and_segmenter(monkeypatch):
+    import toas.shell_grants as shell_grants
+
+    segmenter = ShellScriptCommandSegmenter()
+    assert segmenter(r'"C:\Program Files (x86)\GnuWin32\bin\make.exe" all') == [
+        r"C:\Program Files (x86)\GnuWin32\bin\make.exe"
+    ]
+    assert segmenter(r'"/c/Program Files/CMake/bin/cmake.exe" --version') == [
+        "/c/Program Files/CMake/bin/cmake.exe"
+    ]
+    assert shell_command_allowed(
+        segmenter(r'"C:\Program Files (x86)\GnuWin32\bin\make.exe" all')[0],
+        ["/c/Program Files (x86)/GnuWin32/bin/make.exe"],
+    ) is True
+
+    monkeypatch.setattr(shell_grants, "_WINDOWS", True)
+    assert shell_command_allowed(r".\scripts\check.bat", ["./scripts/check.bat"]) is True
 
 
 @pytest.mark.parametrize(

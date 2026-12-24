@@ -248,3 +248,27 @@ def test_resolve_backend_startup():
     )
     res_diff = resolver.resolve_backend_startup(config_diff, Path("/default/cwd"))
     assert res.fingerprint != res_diff.fingerprint
+
+
+def test_shell_declaration_events_preserve_windows_paths(monkeypatch):
+    from toas.runtime import operator_command_parse as parse_mod
+    from toas.runtime.policy import shell_declaration_events
+
+    expected_cmake = r"C:\Program Files (x86)\CMake\bin\cmake.exe"
+    expected_msys = r"C:\msys64\ucrt64\bin\make.exe"
+    monkeypatch.setattr(parse_mod, "_WINDOWS", True)
+    events = shell_declaration_events(
+        {
+            "role": "control",
+            "content": (
+                f"Shell policy: add '{expected_cmake}'\n"
+                f'Shell policy: add "{expected_cmake}"\n'
+                f"Shell policy: add {expected_msys}\n"
+            ),
+        }
+    )
+    assert [e["payload"]["value"] for e in events] == [
+        (expected_cmake,),
+        (expected_cmake,),
+        (expected_msys,),
+    ]

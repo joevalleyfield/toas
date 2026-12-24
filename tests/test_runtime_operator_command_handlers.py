@@ -2987,6 +2987,29 @@ def test_prompt_workspace_helper_env_shell_and_workspace(tmp_path, monkeypatch):
     assert _resolve_workspace_arg("x", context=context) == (tmp_path / "x").resolve()
 
 
+def test_workspace_and_cd_resolve_msys_paths_on_windows(tmp_path, monkeypatch):
+    import sys
+
+    from toas.runtime import operator_command_workspace as ws_mod
+    from toas.runtime.operator_command_workspace import _resolve_cd_target
+
+    context = _ctx(command_cwd=str(tmp_path))
+    if sys.platform == "win32":  # pragma: no cover - exercised on Windows CI
+        drive_root = Path(f"{tmp_path.drive}\\")
+        assert _resolve_workspace_arg(f"/{tmp_path.drive[0].lower()}/", context=context) == drive_root.resolve()
+        msys_tmp = f"/{tmp_path.drive[0].lower()}/{tmp_path.relative_to(tmp_path.anchor).as_posix()}"
+        assert _resolve_workspace_arg(msys_tmp, context=context) == tmp_path.resolve()
+        assert _resolve_cd_target(msys_tmp, context=context) == tmp_path.resolve()
+    else:
+        win_dir = tmp_path / r"C:\Program Files\My Repo"
+        win_dir.mkdir(parents=True)
+        monkeypatch.setattr(ws_mod, "_WINDOWS", True)
+        assert _resolve_workspace_arg("/c/Program Files/My Repo", context=context) == win_dir.resolve()
+        assert _resolve_cd_target("/c/Program Files/My Repo", context=context) == win_dir.resolve()
+        monkeypatch.setattr(ws_mod, "_WINDOWS", False)
+        assert _resolve_workspace_arg("/c/Program Files/My Repo", context=context) == Path("/c/Program Files/My Repo").resolve()
+
+
 def test_extract_replay_helper_branches(monkeypatch):
     import toas.step as step_mod
 

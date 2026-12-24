@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shlex
 from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +11,7 @@ from ..config import OperatorConfig
 from ..llm import Settings
 from ..secrets import resolve_secret
 from ..shell_grants import normalize_shell_grants, parse_shell_grant
+from .operator_command_parse import split_operator_command
 
 SHELL_DECLARATION_PREFIX = "Shell policy: "
 SHELL_GRANT_ACTIONS = {"add", "remove", "unset", "reset"}
@@ -38,7 +38,7 @@ def _parse_shell_declaration(line: str) -> dict | None:
     if not line.startswith(SHELL_DECLARATION_PREFIX):
         return None
     try:
-        action, *tokens = shlex.split(line.removeprefix(SHELL_DECLARATION_PREFIX))
+        _, action, *tokens = split_operator_command(f"shell {line.removeprefix(SHELL_DECLARATION_PREFIX)}")
         if action not in SHELL_GRANT_ACTIONS or (action == "reset") == bool(tokens):
             return None
         grants = tuple(parse_shell_grant(token).raw for token in tokens)

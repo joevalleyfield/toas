@@ -1192,6 +1192,27 @@ def test_render_successor_replay_supports_custom_grant_commands():
     assert any(n.get("role") == "control" and n.get("content") == "Shell policy: reset" for n in nodes)
 
 
+def test_render_successor_replay_preserves_windows_shell_grants(monkeypatch):
+    import shlex
+
+    from toas.runtime import operator_command_parse as parse_mod
+    from toas.runtime.policy import shell_declaration_events
+
+    monkeypatch.setattr(parse_mod, "_WINDOWS", True)
+    win_grant = r"C:\Program Files (x86)\CMake\bin\cmake.exe"
+    inputs = {
+        "replay_nodes": [{"role": "assistant", "content": "handoff"}],
+        "handoff_index": 0,
+        "grant_commands": [shlex.join(["/shell", "add", win_grant])],
+        "exclude_tail": True,
+    }
+    rendered = _render_successor_replay(seed="seed", inputs=inputs, newline="\n")
+    nodes = parse_transcript(rendered)
+    decl_nodes = [n for n in nodes if n.get("role") == "control" and "Shell policy:" in n.get("content", "")]
+    assert len(decl_nodes) == 1
+    assert shell_declaration_events(decl_nodes[0])[0]["payload"]["value"] == (win_grant,)
+
+
 def test_continue_session_end_to_end_allows_stepped_assistant_command(tmp_path, fake_shell_subprocess, monkeypatch):
     from toas import cli
 

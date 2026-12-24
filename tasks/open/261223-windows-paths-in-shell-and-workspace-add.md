@@ -28,11 +28,11 @@ Desired property: an operator on native Windows or msysgit can copy-paste an abs
 
 ## In Scope
 
-- [ ] Include `/shell` mutation controls (`add`, `remove`, `unset`, `allow`, `deny`, `config add|remove`) in Windows literal-backslash control tokenization (`operator_command_parse.py`) without breaking POSIX escaping or `--scope` flag parsing.
-- [ ] Allow valid Windows path characters (spaces, parentheses) in path-shaped exact/prefix shell grants (`shell_grants.py`) while keeping non-path token validation tight and preserving transcript/handoff round-tripping (`shlex.join` / replay).
-- [ ] Define and implement Windows/MSYS path normalization for shell grant matching (and double-quoted command segmentation) so `C:\...`, `C:/...`, and `/c/...` resolve consistently on Windows.
-- [ ] Support MSYS `/c/...` drive-path translation in `/workspace add` / `/workspace remove` (and `/cd` if sharing the same resolver) on Win32 Python.
-- [ ] Update operator help/docs if the canonical spelling or examples need clarification, and add cross-platform unit tests covering native Windows and MSYS spellings.
+- [x] Include `/shell` mutation controls (`add`, `remove`, `unset`, `allow`, `deny`, `config add|remove`) in Windows literal-backslash control tokenization (`operator_command_parse.py`) without breaking POSIX escaping or `--scope` flag parsing.
+- [x] Allow valid Windows path characters (spaces, parentheses) in path-shaped exact/prefix shell grants (`shell_grants.py`) while keeping non-path token validation tight and preserving transcript/handoff round-tripping (`shlex.join` / replay).
+- [x] Define and implement Windows/MSYS path normalization for shell grant matching (and double-quoted command segmentation) so `C:\...`, `C:/...`, and `/c/...` resolve consistently on Windows.
+- [x] Support MSYS `/c/...` drive-path translation in `/workspace add` / `/workspace remove` (and `/cd` if sharing the same resolver) on Win32 Python.
+- [x] Update operator help/docs if the canonical spelling or examples need clarification, and add cross-platform unit tests covering native Windows and MSYS spellings.
 
 ## Out of Scope
 
@@ -45,3 +45,14 @@ Desired property: an operator on native Windows or msysgit can copy-paste an abs
 2. A granted Windows executable path matches whether the model invokes it with `C:/...`, `C:\...`, or (under msysgit) `/c/...`, and survives session handoff/replay without corrupting the declaration.
 3. On Win32 Python, `/workspace add` accepts `C:\...`, `C:/...`, quoted paths with spaces, and MSYS `/c/...` paths (resolving to the real Windows directory).
 4. Cross-platform tests (including Windows-path unit tests runnable on POSIX and CI `windows-2022`) pass with 100% coverage and clean `./scripts/check.sh`.
+
+## Implementation Progress & Verification Gate
+
+- Implemented on macOS (local host verification + stubbed Windows-path / MSYS-path tests + live `toas step` inspection):
+  - `src/toas/runtime/operator_command_parse.py`: `split_operator_command` now preserves literal backslashes on Windows for `/shell add|remove|unset|allow|deny` and `/shell config add|remove`.
+  - `src/toas/runtime/policy.py` & `src/toas/runtime/session_rotation.py`: `_parse_shell_declaration` (`Shell policy: ...`) and `_render_successor_replay` route through `split_operator_command` so unquoted/double-quoted/single-quoted Windows grants round-trip cleanly across adoption and session handoff/replay.
+  - `src/toas/shell_grants.py`: `_GRANT_TOKEN_RE` permits spaces, parentheses, and `~` in Windows drive (`C:\...`, `C:/...`), UNC (`\\server\share\...`), and MSYS (`/c/...`) paths while rejecting non-path space/paren tokens, POSIX space paths, colons, and shell metacharacters; `shell_command_decision` normalizes slash direction, MSYS `/c/...` drives, UNC prefixes, and Windows casefolding across `exact`, `prefix:`, and `glob:` grants without altering POSIX semantics on macOS/Linux.
+  - `src/toas/cli_session_commands.py`: `_approve_pending_shell_commands` checks `shell_command_allowed` so `/approve` recognizes already-granted executables across Windows/MSYS spellings.
+  - `src/toas/runtime/operator_command_workspace.py`: `_resolve_workspace_arg` and `_resolve_cd_target` share `_resolve_path_against_cwd` with MSYS `/c/...` -> `C:\...` normalization on Win32.
+  - `docs/capabilities.md`: documented Windows/MSYS path support for `/shell`, `Shell policy:`, `/workspace`, and `/cd`.
+- **Remaining closure gate**: Keep in `tasks/open/` until `windows-2022` CI (and MSYS / Git Bash verification) passes on a real Windows host.

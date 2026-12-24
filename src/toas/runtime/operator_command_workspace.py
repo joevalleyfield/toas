@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -103,14 +104,32 @@ class _WorkspaceContext(Protocol):
     def workspace_roots(self) -> list[str]: ...
 
 
+_WINDOWS = sys.platform == "win32"
+_MSYS_DRIVE_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
+
+
+def _normalize_platform_path(raw_path: str) -> str:
+    if _WINDOWS:
+        match = _MSYS_DRIVE_RE.match(raw_path)
+        if match:
+            drive = match.group(1).upper()
+            rest = (match.group(2) or "").replace("/", "\\")
+            return f"{drive}:\\{rest}"
+    return raw_path
+
+
+def _resolve_path_against_cwd(raw_path: str, *, command_cwd: str) -> Path:
+    base = Path(command_cwd).expanduser().resolve()
+    candidate = Path(_normalize_platform_path(raw_path)).expanduser()
+    return candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
+
+
 def _resolve_cd_target(raw_target: str, *, context: _WorkspaceContext) -> Path:
     if raw_target == "-":
         if context.previous_command_cwd is None:
             raise ValueError("no previous command cwd")
         return Path(context.previous_command_cwd).expanduser().resolve()
-    base = Path(context.command_cwd).expanduser().resolve()
-    candidate = Path(raw_target).expanduser()
-    return candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
+    return _resolve_path_against_cwd(raw_target, command_cwd=context.command_cwd)
 
 
 def _guard_workspace_target(target: Path, raw_target: str, *, context: _WorkspaceContext) -> None:
@@ -153,9 +172,7 @@ def handle_cd_command(
 
 
 def _resolve_workspace_arg(path_arg: str, *, context: _WorkspaceContext) -> Path:
-    base = Path(context.command_cwd).expanduser().resolve()
-    candidate = Path(path_arg).expanduser()
-    return candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
+    return _resolve_path_against_cwd(path_arg, command_cwd=context.command_cwd)
 
 
 def _workspace_update(args: list[str], *, context: _WorkspaceContext) -> tuple[str, list[str]]:
