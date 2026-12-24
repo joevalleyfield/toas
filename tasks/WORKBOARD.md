@@ -7,23 +7,20 @@
 
 ### Current focus — 2026-12-24
 
-- **Step option threading consolidated; 0.0.13.0 debt gate cleared.**
-  [Consolidate step option threading](closed/261224-consolidate-step-option-threading-across-operator-api-and-cli-session-commands.md)
-  replaced duplicate 27-argument step option bags across `operator_api.py` and
-  `cli_session_commands.py` with `StepRunOptions` in `runtime/step_options.py`,
-  removed the `_run_state_step` pass-through wrapper, and broke circular
-  state-step imports (`cli_state_input.py`), cutting repo debt from `319.58`
-  to `283.58` (below the `<= 308.73` next-release ceiling).
-- **Windows/MSYS path launch fixed locally; awaiting Windows CI.**
-  [Windows paths in `/shell add` and `/workspace add`](open/261223-windows-paths-in-shell-and-workspace-add.md)
-  now share MSYS drive translation with bounded executable launch. Closure
-  requires both native and Git Bash cases of `test_windows_path_workflow.py` on
-  `windows-2022`.
-- **Next queued focus (decided this cycle).** Check both Windows CI results
-  when available to close or adjust `261223-windows-paths-in-shell-and-workspace-add`.
-  Next ready backlog check: audit remaining open items under
-  [transcript source reference operations](open/260831-transcript-source-reference-operations.md)
-  or any fresh operator/intake report.
+- **Bounded retries preserve the operator’s choice.**
+  [Bounded run recovery](closed/261224-preserve-bounded-run-recovery.md)
+  retains `--bounded` on every remaining reference. A corrected read previously
+  let the next shell command run outside the workspace. The same retry now
+  rejects that working directory. The [source-reference requirements](closed/260831-transcript-source-reference-operations.md)
+  are closed with the current authority rules and deferred extensions recorded.
+- **Windows/MSYS verification remains pending.**
+  [Windows paths in shell and workspace controls](open/261223-windows-paths-in-shell-and-workspace-add.md)
+  need both native and Git Bash results on `windows-2022`. The current local
+  revisions have no corresponding GitHub push runs.
+- **Next focus (decided this cycle).** Check Windows evidence when available.
+  Otherwise reconcile [tool ingress](open/260803-tool-intent-ingress-separation.md)
+  against shipped native and text lanes. Prioritize a real proposal whose
+  execution or result projection changes meaning across those lanes.
 
 ### Queue reading
 
@@ -105,7 +102,6 @@ Neither dated vote is a literal current queue.
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
-  - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -137,7 +133,6 @@ Neither dated vote is a literal current queue.
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading...
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
-- **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261223-windows-paths-in-shell-and-workspace-add]** Windows paths in shell and workspace add
 <!-- WORKBOARD:NOW:END -->

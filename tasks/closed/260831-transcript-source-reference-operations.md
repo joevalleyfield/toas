@@ -3,7 +3,7 @@ FKA:
 AKA: run and stage; assistant source references; local transcript reach-back; plan adoption operations
 Legacy index:
 
-keywords: runtime, projection, decomp, inception, correctness, usability, transcript, frontier, provenance, authority
+keywords: runtime, projection, decomp, historical, correctness, usability, transcript, frontier, provenance, authority
 
 Parent: `260803-tool-intent-ingress-separation`
 Related: `260803-language-exec-fenced-block-lane`; `260803-first-failure-plan-recovery`; `260831-verbatim-staged-plan-restaging`; `260627-history-affordances-semantic-restaging`; `260830-exec-grant-policy-matchers`
@@ -20,6 +20,43 @@ and without turning continuation into hidden runtime state.
 The temporary conversational hooks are `run` and `stage`; they are not adopted
 product names. The task owns the underlying source-reference model and only
 later chooses compact operator spelling.
+
+## Closure — 2026-12-24
+
+The local source-reference contract is complete. The [capabilities guide](../../docs/capabilities.md)
+describes current syntax. The [authority decision below](#user-adoption-and-authority-2026-12-05)
+governs plain user and control references. The early design sketches and
+implementation notes below record historical alternatives.
+
+- The latest assistant proposal supplies the ordered plan and operation
+  coordinates. Quiet staging emits a reference for later submission.
+  [Operation shorthand](260907-source-reference-operation-shorthand.md)
+  and [mixed proposal parity](261221-mixed-proposal-recovery-and-extract-parity.md)
+  cover the shared selection model and extraction.
+- [Mixed-turn recovery](261221-mixed-user-reference-turn-recovery.md)
+  preserves pending actions. [Selected-plan recovery](261222-bound-source-reference-recovery.md)
+  keeps exact scope across retries. [Retry materialization](260901-retry-materialization-adapters.md)
+  and [timeout recovery](260903-user-lane-timeout-recovery.md) cover the
+  editable failed operation.
+- The [explicit bounded option](261223-disallow-frontier-run-and-flipview-ergonomics.md)
+  authorizes commands for one run within assistant workspace and timeout
+  limits. [Bounded recovery](261224-preserve-bounded-run-recovery.md)
+  preserves this choice on each remaining reference. The editable failed
+  operation is a separate user action. Plain references explicitly identify
+  user shell authority.
+- The shell declaration rule below and [model selection replay](261223-acknowledged-model-selection-replay.md)
+  settle the retained acknowledgment question.
+
+Fresh CLI steps on 52230c7e verified both plain and bounded selections for
+a single plan and a cross-plan tail. After two corrected reads the prefix
+appeared once. The bounded shell ran inside the workspace and rejected
+the parent cwd. Plain runs used user authority. Only the explicit tail
+included the optional second plan. The transcript and journal prefixes
+were preserved in every step.
+
+Decided (cycle) to defer finite ranges, contextual aliases, configurable
+recovery disposition and verbose staging pending a concrete operator need.
+The current workflow supports editing through extraction and view changes.
 
 ## Confirmed design truth
 
@@ -131,7 +168,7 @@ unacknowledged policy command stays pending and inert.
 
 The operator settled the session shell-grant rule below. The separate model
 selection continuity gap is closed by
-[`261223-acknowledged-model-selection-replay`](../closed/261223-acknowledged-model-selection-replay.md).
+[`261223-acknowledged-model-selection-replay`](261223-acknowledged-model-selection-replay.md).
 
 #### Session grant replay (2026-12-02)
 
@@ -244,7 +281,7 @@ bootstrap prompt and first `/shell list` agreed on the adopted grant.
 `scripts/check.sh` passed 4,318 tests, with nine skips, 100.00% statement
 coverage, 17 acceptance scenarios, Ruff, and mypy.
 
-## Design sketch
+## Historical design sketch
 
 Use `P` only as explanatory notation for an assistant turn's ordered candidate
 sequence and `P.n` for a selected member/span. Candidate concrete operations
@@ -348,7 +385,7 @@ older path happened to enumerate.
 - loud (`--verbose`): projects source as editable user working text, possibly
   with a chosen serializer or other declared projection shape.
 
-## Recovery relationship
+## Historical recovery proposal
 
 On first failure of an assistant's automatically executed sequence, the
 runtime may create an editable user retry for the failed action and retain the
@@ -393,7 +430,7 @@ the remaining part of that selected source range. There is no distinct
   identity before local transcript examples require them.
 - Broad redesign of all failure/recovery behavior in this task.
 
-## Implemented first slice
+## Historical first slice
 
 - Added local `/run` and `/stage` operator commands for the latest prior
   assistant message.
@@ -409,60 +446,6 @@ the remaining part of that selected source range. There is no distinct
 - The implementation intentionally leaves verbose materialization, finite
   cross-plan ranges, aliases, and generated recovery disposition deferred.
 
-## Elaboration questions
+## Release Note
 
-- Should operation coordinates also allow negative tail indexing (`o-1`), or
-  should only plans use it initially?
-- How should contextual aliases such as `failed` and `tail` expand when their
-  selected suffix crosses plan/fence boundaries?
-- What configuration surface should select generated recovery's `run` or
-  quiet-`stage` disposition?
-- How should failure of a later bounded `/run P.n` reference project its retry
-  without confusing it with the deliberately user-materialized original-plan
-  failure form?
-
-## Exit evidence
-
-This requirements parent is ready to split once representative transcript
-fixtures establish:
-
-- local reference selection and source-coordinate rules;
-- ordered interaction with grants/configuration/YAML;
-- first-failure and repeated-edit recovery behavior; and
-- a clear distinction between quiet staging and explicit materialization.
-
-The first implementation slice may limit its grammar to local `run` selectors
-(`run`, `pN`, `pN.oM`, and open tails including resolved negative indices) and
-quiet staging. Verbose materialization projection shapes, finite cross-plan
-ranges, and contextual aliases may follow without changing the candidate-space
-or recovery model.
-
-Follow-on implementation tasks should own one bounded seam each and preserve
-the original source/projection/authority distinctions above.
-
-## Follow-on disposition
-
-- `260901-source-reference-recovery-integration` is the one ready next slice:
-  real transcript fixtures, mixed source-order integration, and identical
-  recovery for reached references.
-- Loud `stage --verbose` materialization remains intentionally deferred until
-  its projection shape is useful enough to decide. It does not yet merit a
-  separate implementation task.
-- `260901-retry-materialization-adapters` follows the completed YAML recovery
-  slice with a representation-neutral source-preserving adapter boundary. It
-  covers executable language fences and other source forms only where their
-  visible timeout/constraint syntax is already established.
-- `260903-user-lane-timeout-recovery` is the next behavioral hardening slice:
-  it separates unbounded direct-user execution and terminal user failures from
-  bounded assistant-source `/run` recovery, while requiring recovery to retain
-  the closest available source notation.
-- `261221-mixed-proposal-recovery-and-extract-parity` reconciles mixed
-  assistant-proposal recovery, `python exec toolset=...` / non-timeout fence
-  `/run` recovery, and `/extract` source-order parity with `/stage` and `/run`.
-- `261221-mixed-user-reference-turn-recovery` preserves unattempted trailing
-  user/control turn operations when `/run` fails in a mixed turn.
-- `261222-bound-source-reference-recovery` keeps repeated recovery within the
-  original explicit plan selection. `261222-lossless-shell-candidate-projection`
-  preserves typed execution controls during extraction and automatic staging.
-  Both are closed; the [extraction/execution boundary map](../closed/260907-extraction-execution-boundary.md)
-  records the configuration dispositions and actual operator path.
+none

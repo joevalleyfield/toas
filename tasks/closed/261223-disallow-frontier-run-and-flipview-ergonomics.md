@@ -38,7 +38,7 @@ When an assistant `bash exec` fence hit `shell.allowed_commands`, TOAS reported 
 
 ## References
 
-- [260831-transcript-source-reference-operations.md](../open/260831-transcript-source-reference-operations.md)
+- [260831-transcript-source-reference-operations.md](260831-transcript-source-reference-operations.md)
 - [2026-08-29-user-mediated-action-roundtrip.md](../../docs/notes/2026-08-29-user-mediated-action-roundtrip.md)
 - [2026-08-29-authority-capability-policy-matrix.md](../../docs/notes/2026-08-29-authority-capability-policy-matrix.md)
 
