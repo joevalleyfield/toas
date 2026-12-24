@@ -57,6 +57,7 @@ jobs:
           if [ -d "/c/Program Files/Git/usr/bin" ]; then
             echo 'C:\Program Files\Git\usr\bin' >> "$GITHUB_PATH"
           fi
+          echo "TOAS_ACCEPTANCE_MSYS_BASH=$(cygpath -am /bin/bash.exe)" >> "$GITHUB_ENV"
 
       - name: Setup Vim
         uses: rhysd/action-setup-vim@v1

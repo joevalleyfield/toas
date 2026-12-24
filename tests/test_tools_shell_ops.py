@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import ntpath
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -137,6 +139,19 @@ def test_resolve_executable_preserves_explicit_paths_and_unresolved_names(monkey
     monkeypatch.setattr("toas.runtime.environment_policy.shutil.which", lambda name, path=None: None)
     assert resolve_executable("./tool", env={}) == "./tool"
     assert resolve_executable("missing", env={}) == "missing"
+
+
+@pytest.mark.parametrize(("platform", "expected"), [
+    ("win32", r"C:\Program Files (x86)\probe.exe"),
+    ("linux", "/c/Program Files (x86)/probe.exe"),
+])
+def test_resolve_executable_translates_msys_drive_only_on_windows(monkeypatch, platform, expected):
+    from toas.runtime import environment_policy
+
+    if platform == "win32":
+        monkeypatch.setattr(environment_policy, "os", SimpleNamespace(path=ntpath))
+    monkeypatch.setattr(environment_policy, "sys", SimpleNamespace(platform=platform))
+    assert resolve_executable("/c/Program Files (x86)/probe.exe", env={}) == expected
 
 
 def test_apply_environment_policy_prefers_exact_binding_and_supports_replace(monkeypatch):

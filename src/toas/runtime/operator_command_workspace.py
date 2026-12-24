@@ -14,6 +14,7 @@ from ..graph import active_workspace_scope
 from ..tools_cluster.rendering import render_fenced_output
 from .operator_command_parse import split_operator_command
 from .operator_command_registry import OperatorCommandDescriptor
+from .platform_paths import msys_drive_to_windows
 
 if TYPE_CHECKING:
     from .operator_command_context import OperatorCommandContext
@@ -105,22 +106,11 @@ class _WorkspaceContext(Protocol):
 
 
 _WINDOWS = sys.platform == "win32"
-_MSYS_DRIVE_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
-
-
-def _normalize_platform_path(raw_path: str) -> str:
-    if _WINDOWS:
-        match = _MSYS_DRIVE_RE.match(raw_path)
-        if match:
-            drive = match.group(1).upper()
-            rest = (match.group(2) or "").replace("/", "\\")
-            return f"{drive}:\\{rest}"
-    return raw_path
 
 
 def _resolve_path_against_cwd(raw_path: str, *, command_cwd: str) -> Path:
     base = Path(command_cwd).expanduser().resolve()
-    candidate = Path(_normalize_platform_path(raw_path)).expanduser()
+    candidate = Path(msys_drive_to_windows(raw_path) if _WINDOWS else raw_path).expanduser()
     return candidate.resolve() if candidate.is_absolute() else (base / candidate).resolve()
 
 

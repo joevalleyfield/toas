@@ -8,6 +8,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
+from .platform_paths import msys_drive_to_windows
+
 
 @dataclass(frozen=True)
 class EnvironmentProfile:
@@ -103,6 +105,8 @@ def current_stream_stdout() -> bool:
 
 def resolve_executable(argv0: str, *, env: dict[str, str], cwd: Path | None = None) -> str:
     """Resolve the outer executable using the effective PATH and child cwd."""
+    if sys.platform == "win32":
+        argv0 = msys_drive_to_windows(argv0)
     if not argv0 or os.path.dirname(argv0):
         return str(cwd / argv0) if argv0 and cwd is not None else argv0
     if cwd is None:

@@ -356,6 +356,9 @@ Shell grant policy:
 - Layers apply from built-in defaults, packaged baseline defaults (`asset:defaults.toml`), and opt-in packaged endpoint provider profiles (`asset:provider_profiles.toml:<name>`) through global, user, workspace, session, and
   transient policy.
 - Windows and MSYS paths (`C:\...`, `C:/...`, `/c/...`, and UNC `\\server\share\...`, quoted when containing spaces or parentheses such as `"C:\Program Files (x86)\...\tool.exe"`) are parsed with literal backslashes on Windows in `/shell` / `Shell policy:` / `/workspace` / `/cd` controls, and match across backslash, forward-slash, and MSYS drive spellings.
+- On Windows, bounded `shell` argv can launch a granted executable spelled as
+  `/c/...`. TOAS converts the executable path for the native process launch
+  and records the submitted argv in the journal.
 
 ### Branch-local model selection
 
