@@ -29,6 +29,8 @@ Tag/version mapping:
 - there is no separate tag alias or prefix by default
 - the git tag is the canonical published release identifier
 - the tag name must exactly match the release version string
+- non-release archival tags under `archive/*` are excluded from release
+  discovery, validation, tripwire, and burn-down tag lookups
 
 Examples:
 

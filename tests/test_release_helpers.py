@@ -478,3 +478,41 @@ def test_release_tripwire_accepts_repo_root(tmp_path: Path) -> None:
     assert result["last_tag"] == "0.0.0.0"
     assert result["due"] is False
     assert result["burndown"] is None
+
+
+def test_archive_tags_are_excluded_from_release_discovery_validation_and_tripwire(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo = _init_repo(tmp_path)
+    _write_release_notes(repo, "0.0.1.0")
+    _write_review_record(
+        repo,
+        "2026-12-17",
+        (
+            "# Release Review Weekly Tagged Lane: 2026-12-17\n\n"
+            "Outcome: `cut`\n"
+            "Candidate version: `0.0.1.0`\n"
+            "Git tag: `0.0.1.0`\n"
+            "Release notes: `docs/releases/0.0.1.0.md`\n"
+        ),
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feat: cut 0.0.1.0")
+    _git(repo, "tag", "0.0.1.0")
+    _git(repo, "commit", "--allow-empty", "-m", "chore: post-release snapshot")
+    _git(repo, "tag", "-a", "archive/push-mlpszprtmspr", "-m", "archive snapshot")
+
+    assert validate_release.discover_release_versions(repo) == ["0.0.1.0"]
+    reports = validate_release.validate_all_releases(repo_root=repo, require_tag=True)
+    assert [r.version for r in reports] == ["0.0.1.0"]
+    assert all(r.ok for r in reports)
+
+    rc = validate_release.main(["--repo-root", str(repo), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert payload["version"] == "0.0.1.0"
+    assert payload["ok"] is True
+
+    tripwire = release_tripwire.evaluate_tripwire(repo_root=repo)
+    assert tripwire["last_tag"] == "0.0.1.0"

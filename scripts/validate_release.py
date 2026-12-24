@@ -28,6 +28,7 @@ import tomllib
 from setuptools_scm import get_version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+NON_RELEASE_TAG_PREFIXES = ("archive/",)
 RELEASE_VERSION_RE = re.compile(
     r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-r[1-9]\d*)?$"
 )
@@ -70,6 +71,11 @@ def is_valid_release_version(version: str) -> bool:
     return bool(RELEASE_VERSION_RE.match(version))
 
 
+def is_non_release_tag(tag: str) -> bool:
+    """Return True for non-release archival tags excluded from release checks."""
+    return tag.startswith(NON_RELEASE_TAG_PREFIXES)
+
+
 def _git_tags(repo_root: Path) -> list[str]:
     output = subprocess.check_output(
         ["git", "tag", "--sort=creatordate"],
@@ -77,6 +83,11 @@ def _git_tags(repo_root: Path) -> list[str]:
         text=True,
     )
     return [line.strip() for line in output.splitlines() if line.strip()]
+
+
+def list_release_tags(repo_root: Path = REPO_ROOT) -> list[str]:
+    """Return git tags ordered by creatordate, excluding non-release ``archive/*`` tags."""
+    return [tag for tag in _git_tags(repo_root) if not is_non_release_tag(tag)]
 
 
 def read_package_version(repo_root: Path) -> tuple[str | None, str | None]:
@@ -261,7 +272,7 @@ def validate_release(
                 f"{msg} (independent by default; pass --require-package-version-match to enforce)"
             )
 
-    tag_set = tags if tags is not None else set(_git_tags(repo_root))
+    tag_set = tags if tags is not None else set(list_release_tags(repo_root))
     tag_present = version in tag_set
     if f"v{version}" in tag_set:
         errors.append(
@@ -296,8 +307,8 @@ def validate_release(
 
 
 def discover_release_versions(repo_root: Path = REPO_ROOT) -> list[str]:
-    """Return all release versions seen in git tags or ``docs/releases/*.md``."""
-    tags = _git_tags(repo_root)
+    """Return all release versions seen in release git tags or ``docs/releases/*.md``."""
+    tags = list_release_tags(repo_root)
     releases_dir = repo_root / "docs" / "releases"
     note_stems = (
         sorted(p.stem for p in releases_dir.glob("*.md") if p.name != "README.md")
@@ -317,8 +328,8 @@ def validate_all_releases(
     require_tag: bool = True,
     require_package_version_match: bool = False,
 ) -> list[ReleaseValidationReport]:
-    """Validate every git tag and release-note file in the repository."""
-    tag_set = set(_git_tags(repo_root))
+    """Validate every release git tag and release-note file in the repository."""
+    tag_set = set(list_release_tags(repo_root))
     versions = discover_release_versions(repo_root)
     package_version_result = read_package_version(repo_root)
     return [
@@ -413,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
             print("\n\n".join(_format_report(r) for r in reports))
         return 0 if all_ok else 1
 
-    tags = _git_tags(repo_root)
+    tags = list_release_tags(repo_root)
     version = args.version
     require_tag = args.require_tag
     if version is None:

@@ -159,7 +159,11 @@ def latest_release_tag() -> str | None:
     )
     if proc.returncode != 0:
         return None
-    tags = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    tags = [
+        line.strip()
+        for line in proc.stdout.splitlines()
+        if line.strip() and not line.strip().startswith("archive/")
+    ]
     return tags[-1] if tags else None
 
 

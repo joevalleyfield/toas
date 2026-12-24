@@ -24,6 +24,7 @@ from check_metrics import (  # noqa: E402
     _load_baseline,
     evaluate_release_burndown,
 )
+from validate_release import list_release_tags  # noqa: E402
 
 REPO_ROOT = SCRIPT_DIR.parent
 DAYS_THRESHOLD = 7
@@ -44,7 +45,7 @@ def evaluate_tripwire(
     closed_threshold: int = CLOSED_TASKS_THRESHOLD,
     repo_root: Path = REPO_ROOT,
 ) -> dict[str, object]:
-    tags = [t for t in _git("tag", "--sort=creatordate", repo_root=repo_root).splitlines() if t]
+    tags = list_release_tags(repo_root)
     if not tags:
         return {
             "due": True,

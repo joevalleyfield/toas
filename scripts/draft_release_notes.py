@@ -36,7 +36,11 @@ def _git(*args: str) -> str:
 
 
 def _latest_tag() -> str | None:
-    tags = [t for t in _git("tag", "--sort=creatordate").splitlines() if t]
+    tags = [
+        t
+        for t in _git("tag", "--sort=creatordate").splitlines()
+        if t and not t.startswith("archive/")
+    ]
     return tags[-1] if tags else None
 
 

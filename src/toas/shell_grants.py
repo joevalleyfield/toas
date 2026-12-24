@@ -21,10 +21,6 @@ _UNC_PATH_RE = re.compile(r"^(?:\\\\|//)([^\\/]+)([\\/].*)$")
 _MSYS_PATH_RE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
 
 
-def _is_windows_path_token(value: str) -> bool:
-    return bool(_DRIVE_PATH_RE.match(value) or _UNC_PATH_RE.match(value) or (_WINDOWS and "\\" in value))
-
-
 def _canonicalize_windows_token(value: str) -> str:
     if match := _DRIVE_PATH_RE.match(value):
         drive, rest = match.groups()
@@ -354,7 +350,9 @@ def shell_command_decision(
         def matcher(argv: Sequence[str], grant=grant):
             candidate = argv[0]
             pattern = grant.pattern
-            if _WINDOWS or _is_windows_path_token(candidate) or _is_windows_path_token(pattern):
+            if _WINDOWS or any(
+                _DRIVE_PATH_RE.match(t) or _UNC_PATH_RE.match(t) for t in (candidate, pattern)
+            ):
                 candidate = _canonicalize_windows_token(candidate)
                 pattern = _canonicalize_windows_token(pattern)
             if grant.kind == "exact":
