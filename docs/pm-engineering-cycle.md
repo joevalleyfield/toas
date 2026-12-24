@@ -2,7 +2,10 @@
 
 Run one cycle from the TOAS checkout. Act as PM, then delegate the selected
 issue to one engineering subagent. Wait for its result, triage and consolidate
-the output into the primary line, and report the outcome.
+the output into the primary line, and report the outcome. Keep all substantive
+PM–Engineer correspondence operator-readable in plaintext outside the
+repository; never rely on opaque or host-encrypted inter-agent channels as the
+sole record of a handoff or reply.
 
 ## PM
 
@@ -16,7 +19,8 @@ ships.
 
 ### Do
 
-Read AGENTS.md and the [task workflow](../tasks/README.md). Check local
+Read AGENTS.md, the [task workflow](../tasks/README.md), and the installed
+`project-manager` role skill when present. Check local
 intake for operator direction. Run
 `uv run python scripts/release_tripwire.py` to check whether a release review
 is due (7+ days with >= 1 `feat`/`fix` commit, or >= 20 closed tasks since the
@@ -124,7 +128,19 @@ appended forever in `tasks/open/`).
 
 ### Return
 
-Spawn one engineering subagent. Give it the operator outcome, why it matters
+Before spawning the engineering subagent, record the complete handoff brief
+verbatim in the plaintext correspondence channel defined by the installed
+`project-manager` role skill (or another operator-readable, machine-local
+plaintext journal outside the repository). Do not send substantive assignment
+details exclusively through an opaque or host-encrypted inter-agent channel;
+if the host channel is opaque, pass only the project root, cycle identifier,
+and correspondence record reference. If no plaintext correspondence channel is
+readable and writable by both roles, pause the handoff and report the blocker
+to the operator.
+
+Spawn one engineering subagent and instruct it to read the installed
+`engineer` role skill (when present) and the recorded plaintext handoff entry
+before acting. Give it the operator outcome, why it matters
 now, the baseline revision, relevant task and evidence links, strategic
 constraints, authorized write scope, and the expected acceptance evidence.
 For an implementable outcome, authorize delivery, verification, and task
@@ -140,7 +156,8 @@ task closure where feasible.
 
 ### Do
 
-Check the claim against current behavior, existing tasks, and recent changes.
+Read the installed `engineer` role skill (when present) and the full plaintext
+handoff record before acting. Check the claim against current behavior, existing tasks, and recent changes.
 Use the owning task or open one if warranted. Establish the current behavior
 and deliver the outcome in the same handoff. When an investigation clears
 the path within the brief, continue through implementation and verification.
@@ -168,7 +185,9 @@ the exact blocker and next action if progress stops there.
 
 ### Return
 
-Return the outcome, task path and status, local commit IDs, verification
+Record any substantive clarifications, findings, blockers, and the completion
+report verbatim in the same plaintext correspondence channel before returning,
+so the operator can audit the full exchange. Return the outcome, task path and status, local commit IDs, verification
 evidence, and any remaining decision or blocker. If implementation was
 unwarranted or blocked, state what the investigation established. Give the PM
 the smallest reproduction and point to any larger captures in scratch for
