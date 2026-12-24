@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from ..tools import REGISTRY
+from .executable_grants import ExecutableGrantPolicy
 from .fence_activation import classify_fence_activation
 from .frontier_resolution import extract_plan_source
 from .intent_arbitration_edges import select_user_intent_candidates
@@ -21,7 +22,7 @@ from .toolset_fence_lanes import (
 from .xml_tool_call_lanes import extract_malformed_xml_fence_repairs
 
 _SELECTOR_RE = re.compile(r"^p(?P<plan>-?[1-9][0-9]*)(?:\.o(?P<operation>-?[1-9][0-9]*))?(?P<tail>\.\.)?$")
-_USAGE = "usage: /run|/stage [pN|pN..|pN.oM|pN.oM..|oM|oM..]"
+_USAGE = "usage: /run [pN|pN..|pN.oM|pN.oM..|oM|oM..] [--bounded] | /stage [pN|pN..|pN.oM|pN.oM..|oM|oM..]"
 _OPERATION_SELECTOR_RE = re.compile(r"^o(?P<operation>-?[1-9][0-9]*)(?P<tail>\.\.)?$")
 
 
@@ -278,7 +279,9 @@ def _materialize_retry_projection(
     return retry_yaml, retry_content, reason
 
 
-def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, context: OperatorCommandContext) -> list[dict]:
+def _run(
+    *, selections: list[SourceSelection], provenance: dict, step_mod, context: OperatorCommandContext, bounded: bool = False,
+) -> list[dict]:
     plan = [call for selection in selections for call in selection.plan]
     batch_continue_on_error = any(selection.continue_on_error for selection in selections)
     env_modifiers = step_mod.resolve_effective_env_modifiers(context.working)
@@ -290,17 +293,21 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
         "stream_stdout_enabled": step_mod.resolve_effective_shell_stream_stdout(context.config, env_modifiers),
     }
 
-    def execute_bounded(calls):
+    def execute_bounded(calls, *, allow_all_commands: bool = False):
+        extra = {"executable_grant_policy": ExecutableGrantPolicy(default=True)} if allow_all_commands else {}
         return step_mod._execute_plan(
             calls,
             origin_role="assistant",
             assistant_timeout_s=context.config.shell.assistant_timeout_s,
             shell_allowed_commands=step_mod.resolve_effective_shell_allowed(context.working, context.config, context.events),
             continue_on_error=batch_continue_on_error,
+            **extra,
             **run_context,
         )
 
-    if context.frontier_role in {"user", "control"} and any(call.get("tool_name") in {"exec", "shell", "shell_script"} for call in plan):
+    if bounded:
+        nodes = execute_bounded(plan, allow_all_commands=True)
+    elif context.frontier_role in {"user", "control"} and any(call.get("tool_name") in {"exec", "shell", "shell_script"} for call in plan):
         nodes = step_mod._execute_plan_user_context(
             plan,
             origin_role="user",
@@ -316,15 +323,7 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
     from .step_runtime import _append_plan_recovery_consequence
 
     retry_yaml, retry_content, reason = _materialize_retry_projection(
-        selections=selections,
-        plan=plan,
-        nodes=nodes,
-        assistant_timeout_s=context.config.shell.assistant_timeout_s,
-    )
-    retry_note = (
-        f"Timeout could not be safely materialized: {reason}. "
-        "Copy only the failed operation into an executable block and set its timeout explicitly before stepping."
-        if reason is not None else None
+        selections=selections, plan=plan, nodes=nodes, assistant_timeout_s=context.config.shell.assistant_timeout_s,
     )
     _append_plan_recovery_consequence(
         consequences=nodes,
@@ -335,7 +334,11 @@ def _run(*, selections: list[SourceSelection], provenance: dict, step_mod, conte
         recovery=RecoveryRenderOptions(
             retry_source=retry_yaml,
             retry_content=retry_content,
-            retry_note=retry_note,
+            retry_note=(
+                f"Timeout could not be safely materialized: {reason}. "
+                "Copy only the failed operation into an executable block and set its timeout explicitly before stepping."
+                if reason is not None else None
+            ),
             remainder_reference=_tail_reference(selections=selections, results=nodes),
             recovery_provenance={"source_reference": provenance},
         ),
@@ -412,6 +415,19 @@ def _tail_reference(*, selections: list[SourceSelection], results: list[dict]) -
     return "\n".join(f"/run {selector}" for selector in selectors) or None
 
 
+def _split_run_flags(args: list[str], *, command: str) -> tuple[list[str], bool]:
+    bounded = False
+    selector_args: list[str] = []
+    for arg in args:
+        if arg == "--bounded":
+            if command != "run" or bounded:
+                raise ValueError(_USAGE)
+            bounded = True
+        else:
+            selector_args.append(arg)
+    return selector_args, bounded
+
+
 def handle_source_reference_commands(
     command: str,
     args: list[str],
@@ -421,8 +437,11 @@ def handle_source_reference_commands(
 ) -> list[dict] | None:
     if command not in {"run", "stage"}:
         return None
-    selections, provenance = resolve_source_selections(step_mod=step_mod, context=context, args=args, command=command)
+    selector_args, bounded = _split_run_flags(args, command=command)
+    selections, provenance = resolve_source_selections(
+        step_mod=step_mod, context=context, args=selector_args, command=command,
+    )
     provenance = {**provenance, "operation": command, "selectors": [selection.selector for selection in selections]}
     if command == "stage":
         return _stage(selections, provenance)
-    return _run(selections=selections, provenance=provenance, step_mod=step_mod, context=context)
+    return _run(selections=selections, provenance=provenance, step_mod=step_mod, context=context, bounded=bounded)

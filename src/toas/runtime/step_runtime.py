@@ -23,6 +23,7 @@ from ..tools_cluster.rendering import active_spill_policy, active_tool_visibilit
 from ..transcript import _lcp, _normalize_anchor_index, _normalize_bind_index
 from .action_plan import ActionPlan
 from .delegated_skill_worker import delegation_runtime_context
+from .disallow_frontier_views import build_compact_disallow_frontier
 from .environment_policy import active_provenance_env
 from .executable_grants import ExecutionSessionContext
 from .frontier_resolution import (
@@ -1013,18 +1014,15 @@ def _handle_plan_frontier(
         and env.step_mod._assistant_results_include_shell_block(results)
     )
     recovery_staged = False
-    if (
-        (bool(plan_call.following_candidates) and authorization_denied)
-        or not assistant_shell_authorization
-        or (bash_denial and env.config.extraction.shell_staging == "auto")
-    ):
+    if bash_denial and frontier["role"] == "assistant" and env.config.extraction.shell_staging == "auto":
+        consequences.append(build_compact_disallow_frontier(
+            plan_index=plan_call.plan_index, has_following=bool(plan_call.following_candidates),
+        ))
+        recovery_staged = True
+    elif (bool(plan_call.following_candidates) and authorization_denied) or not assistant_shell_authorization:
         recovery_staged = _append_plan_recovery_consequence(
-            consequences=consequences,
-            plan=plan,
-            results=results,
-            frontier_content=frontier_content,
-            allow_failure_recovery=frontier["role"] != "user",
-            plan_call=plan_call,
+            consequences=consequences, plan=plan, results=results, frontier_content=frontier_content,
+            allow_failure_recovery=frontier["role"] != "user", plan_call=plan_call,
         )
     if not recovery_staged and not (feeds_back_tool_errors() and failed_index is not None and not authorization_denied):
         repair_frontier = _build_plan_repair_frontier(results=results, plan_size=len(plan))

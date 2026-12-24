@@ -201,13 +201,13 @@ def validate_shell_script_args(
         segment_commands = list(segmentation.commands)
         if not segment_commands:
             raise RuntimeError("invalid arguments for tool shell_script: could not parse command segments from script")
-        blocked = next(
-            (cmd for cmd in segment_commands if not shell_command_decision(cmd, effective_shell_allowed).allowed),
-            None,
-        )
-        if blocked is not None:
+        blocked = list(dict.fromkeys(
+            cmd for cmd in segment_commands if not shell_command_decision(cmd, effective_shell_allowed).allowed
+        ))
+        if blocked:
+            label = "command" if len(blocked) == 1 else "commands"
             raise RuntimeError(
-                f"tool shell_script disallows command: {blocked} "
+                f"tool shell_script disallows {label}: {', '.join(blocked)} "
                 "(override needed; stage in user context to run unbounded)"
             )
 

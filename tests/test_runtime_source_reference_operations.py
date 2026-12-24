@@ -718,6 +718,53 @@ def test_run_on_unexecuted_malformed_xml_fence_points_to_extract():
         )
 
 
+def test_run_bounded_preserves_assistant_bounds_and_rejects_invalid_flag_usage():
+    seen: list[dict] = []
+
+    class BoundedStep(_Step):
+        @staticmethod
+        def _select_assistant_plan_candidates(**_kwargs):
+            return [{"kind": "plan", "value": [{"tool_name": "shell_script", "args": {"script": "chezmoi status"}}]}]
+
+        @staticmethod
+        def _execute_plan(plan, **kwargs):
+            seen.append({"plan": plan, **kwargs})
+            return [{"role": "result", "content": "[OK] shell_script: exit=0", "payload": {"tool_name": "shell_script", "ok": True, "exit_code": 0}}]
+
+    out = handle_source_reference_commands(
+        "run",
+        ["--bounded"],
+        step_mod=BoundedStep,
+        context=_ctx([{"role": "assistant", "content": "source"}, {"role": "user", "content": "/run --bounded"}]),
+    )
+    assert len(out) == 1
+    assert seen[0]["origin_role"] == "assistant"
+    assert seen[0]["executable_grant_policy"].default is True
+
+    out_sel = handle_source_reference_commands(
+        "run",
+        ["p1", "--bounded"],
+        step_mod=BoundedStep,
+        context=_ctx([{"role": "assistant", "content": "source"}, {"role": "user", "content": "/run p1 --bounded"}]),
+    )
+    assert len(out_sel) == 1
+
+    with pytest.raises(ValueError, match="usage: /run"):
+        handle_source_reference_commands(
+            "stage",
+            ["--bounded"],
+            step_mod=BoundedStep,
+            context=_ctx([{"role": "assistant", "content": "source"}, {"role": "user", "content": "/stage --bounded"}]),
+        )
+    with pytest.raises(ValueError, match="usage: /run"):
+        handle_source_reference_commands(
+            "run",
+            ["--bounded", "--bounded"],
+            step_mod=BoundedStep,
+            context=_ctx([{"role": "assistant", "content": "source"}, {"role": "user", "content": "/run --bounded --bounded"}]),
+        )
+
+
 @pytest.mark.parametrize(
     ("body", "expect_timeout", "expected_snippet"),
     [

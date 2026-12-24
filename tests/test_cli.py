@@ -5590,46 +5590,42 @@ def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypa
     first_events = _events_without_message_timestamps(journal)
     assert marker.read_text(encoding="utf-8") == "prefix\n"
     assert session.read_text(encoding="utf-8") == authored
-    assert rendered.count("Retry failed operation") == 1
-    assert fence in rendered
-    assert ("Remaining forward plan" in rendered) == has_suffix
+    expected_staged = "/run p2.." if has_suffix else "/run p2"
+    assert f"## TOAS:USER\n\n{expected_staged}\n" in rendered
     assert [event["payload"]["ok"] for event in first_events if event.get("kind") == "tool_result"] == [True, False]
 
+    from toas.runtime.staged_call_views import run_flip_view_cli
+
+    expanded = run_flip_view_cli(["edit", "--stdin"], stdin_text=authored + "\n" + rendered)
+    assert fence.strip() in expanded
+    assert ("\n\n/run p3" in expanded) == has_suffix
     retry_script = body.replace("denied_probe_one", "echo retry >> ../order.txt")
-    retry = authored + "\n" + rendered.replace(fence, fence.replace(body, retry_script))
+    edited_turn = expanded.replace(body, retry_script)
+    retry = authored + "\n" + rendered.replace(f"## TOAS:USER\n\n{expected_staged}", f"## TOAS:USER\n\n{edited_turn}")
     session.write_text(retry, encoding="utf-8")
     before_retry = journal.read_bytes()
     cli.run_step()
     activated = capsys.readouterr().out
-    assert marker.read_text(encoding="utf-8") == "prefix\nretry\n"
+    assert marker.read_text(encoding="utf-8") == ("prefix\nretry\nsuffix\n" if has_suffix else "prefix\nretry\n")
     assert "captured" in activated
     assert "```yaml staged" not in activated
-    assert ("script: echo suffix >> order.txt" in activated) == has_suffix
     assert session.read_text(encoding="utf-8") == retry
     after_retry = journal.read_bytes()
     assert after_retry.startswith(before_retry)
     retry_events = [json.loads(line) for line in after_retry[len(before_retry):].splitlines()]
-    [request] = [event for event in retry_events if event.get("kind") == "tool_request"]
-    [result] = [event for event in retry_events if event.get("kind") == "tool_result"]
+    requests = [event for event in retry_events if event.get("kind") == "tool_request"]
+    results = [event for event in retry_events if event.get("kind") == "tool_result"]
     [retry_message] = [event for event in retry_events if retry_script in event.get("content", "")]
-    assert request["related_to"] == result["related_to"] == retry_message["id"]
-    assert request["payload"][0]["args"] == {
+    assert requests[0]["related_to"] == results[0]["related_to"] == retry_message["id"]
+    assert requests[0]["payload"][0]["args"] == {
         "script": retry_script, "cwd": "retry dir", "timeout_s": 7,
     }
 
-    if has_suffix:
-        adopted = retry + activated
-        session.write_text(adopted, encoding="utf-8")
-        before_suffix = journal.read_bytes()
-        cli.run_step()
-        assert "[OK] exec" in capsys.readouterr().out
-        assert marker.read_text(encoding="utf-8") == "prefix\nretry\nsuffix\n"
-        assert session.read_text(encoding="utf-8") == adopted
-        assert journal.read_bytes().startswith(before_suffix)
-
     final_events = _events_without_message_timestamps(journal)
     outcomes = [event["payload"]["ok"] for event in final_events if event.get("kind") == "tool_result"]
-    assert outcomes == ([True, False, True, True] if has_suffix else [True, False, True])
+    assert outcomes == [True, False, True]
+    if has_suffix:
+        assert [event["payload"]["ok"] for event in final_events if event.get("kind") == "command_result"] == [True]
     assert not any(event.get("kind") == "llm_call" for event in final_events)
 
 
@@ -5637,25 +5633,30 @@ def test_assistant_bash_grant_denial_stages_suffix_until_retry_succeeds(monkeypa
     ("source", "expected_arg"),
     [
         ("```bash write path=probe.sh exec\ndenied_probe_one\n```", {"path": "probe.sh"}),
-        ("```bash exec ref=reference.sh\n```", {"script": "denied_probe_one"}),
+        ("```bash exec ref=reference.sh\n```", None),
+        ("```bash exec ref=ok_ref.sh cwd=missing_dir\n```", {"cwd": "missing_dir", "script": "echo ok"}),
         (
             "```text block_id=ib_probe\nretained input\n```\n\n"
             "```bash exec stdin=ib_probe\ndenied_probe_one\n```",
-            {"input": "retained input", "script": "denied_probe_one"},
+            None,
         ),
     ],
 )
 def test_assistant_bash_denial_retries_only_the_executable_operation(monkeypatch, capsys, source, expected_arg):
     monkeypatch.setenv("TOAS_RPC_MODE", "off")
     Path("reference.sh").write_text("denied_probe_one\n", encoding="utf-8")
+    Path("ok_ref.sh").write_text("echo ok\n", encoding="utf-8")
     session = Path(".toas/session.md")
     session.write_text(f"## TOAS:ASSISTANT\n\n{source}\n", encoding="utf-8")
     cli.run_step()
     rendered = capsys.readouterr().out
-    [retry] = extract_yaml_blocks(rendered)
-    assert yaml.safe_load(retry) == [
-        {"tool_name": "shell_script", "args": expected_arg},
-    ]
+    if expected_arg is None:
+        assert "## TOAS:USER\n\n/run\n" in rendered
+    else:
+        [retry] = extract_yaml_blocks(rendered)
+        assert yaml.safe_load(retry) == [
+            {"tool_name": "shell_script", "args": expected_arg},
+        ]
 
 
 @pytest.mark.parametrize("destination", [

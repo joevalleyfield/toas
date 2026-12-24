@@ -371,6 +371,12 @@ def test_validate_shell_script_args_happy_and_errors(tmp_path):
             workspace_path_fn=lambda p: Path(p),
             effective_shell_allowed={"echo"},
         )
+    with pytest.raises(RuntimeError, match="tool shell_script disallows commands: chezmoi, jq "):
+        validate_shell_script_args(
+            {"script": "echo hi\nchezmoi status\njq .\nchezmoi diff", "cwd": str(tmp_path)},
+            workspace_path_fn=lambda p: Path(p),
+            effective_shell_allowed={"echo"},
+        )
     allowed_script, _cwd, _timeout, _env = validate_shell_script_args(
         {"script": "FOO=bar echo hi", "cwd": str(tmp_path)},
         workspace_path_fn=lambda p: Path(p),

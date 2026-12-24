@@ -18,6 +18,7 @@ from ..graph_integrity_edges import _VIRTUAL_ROOT_SENTINEL_ID
 from ..graph_message_edges import message_events
 from ..tools_cluster.registry import SPILL_CONTROLS
 from ..transcript import parse_transcript_document
+from .disallow_frontier_views import flip_disallow_turn_content, resolve_disallow_context
 from .fence_activation import classify_fence_activation
 from .intention_outline import _scan_turn_header_lines
 from .markdown_fence import MarkdownFence, scan_markdown_fences, sized_backtick_fence
@@ -388,8 +389,11 @@ def _select_target_turn_index(
         for idx, msg in enumerate(turns):
             start = header_lines[idx]
             end = header_lines[idx + 1] - 1 if idx + 1 < len(header_lines) else total_lines
-            if start <= cursor_line <= end and msg.get("role") == "assistant":
-                return idx
+            if start <= cursor_line <= end:
+                if msg.get("role") == "assistant" or resolve_disallow_context(turns, idx) is not None:
+                    return idx
+    if turns and resolve_disallow_context(turns, len(turns) - 1) is not None:
+        return len(turns) - 1
     for idx in range(len(turns) - 1, -1, -1):
         if turns[idx].get("role") == "assistant":
             return idx
@@ -459,6 +463,16 @@ def _load_flip_transcript(opts: _FlipViewCliOptions, stdin_text: str | None) -> 
     return target.read_text(encoding="utf-8", errors="replace")
 
 
+def _flip_turn_at_index(
+    turns: list[dict[str, Any]], turn_idx: int, *, target_view: str | None, events: list[dict[str, Any]],
+) -> FlipViewResult:
+    disallow_ctx = resolve_disallow_context(turns, turn_idx)
+    if disallow_ctx is not None:
+        chosen, prev, content = flip_disallow_turn_content(str(turns[turn_idx]["content"]), target_view=target_view, context=disallow_ctx)
+        return FlipViewResult(view=chosen, previous_view=prev, content=content)
+    return flip_staged_turn_content(str(turns[turn_idx]["content"]), target_view=target_view, working=turns, events=events, target_index=turn_idx)
+
+
 def run_flip_view_cli(args: list[str], *, stdin_text: str | None = None) -> str:
     """Execute ``toas flip-view`` and return formatted text or JSON."""
     opts = _parse_flip_view_argv(args)
@@ -470,20 +484,11 @@ def run_flip_view_cli(args: list[str], *, stdin_text: str | None = None) -> str:
     header_lines = _scan_turn_header_lines(text)
     turn_idx = _select_target_turn_index(turns, header_lines, max(1, len(lines)), cursor_line=opts.cursor_line)
     body_start, body_end = _turn_body_line_range(lines, header_lines, turn_idx)
-    result = flip_staged_turn_content(
-        str(turns[turn_idx]["content"]), target_view=opts.view, working=turns, events=events, target_index=turn_idx,
-    )
+    result = _flip_turn_at_index(turns, turn_idx, target_view=opts.view, events=events)
     if opts.as_json:
-        return json.dumps(
-            {
-                "view": result.view,
-                "previous_view": result.previous_view,
-                "content": result.content,
-                "warnings": list(result.warnings),
-                "turn_index": turn_idx + 1,
-                "body_start_line": body_start,
-                "body_end_line": body_end,
-            },
-            indent=2,
-        )
+        return json.dumps({
+            "view": result.view, "previous_view": result.previous_view, "content": result.content,
+            "warnings": list(result.warnings), "turn_index": turn_idx + 1,
+            "body_start_line": body_start, "body_end_line": body_end,
+        }, indent=2)
     return f"{format_view_warnings(result.warnings)}\n\n{result.content}" if result.warnings else result.content

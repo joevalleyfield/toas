@@ -586,3 +586,125 @@ def test_project_native_tool_calls_unfences_safe_prose_and_quarantines_risky_pro
     flipped_hist = flip_staged_turn_content(historical, target_view="python")
     assert "kind=native-text" in flipped_hist.content
     assert "Legacy prose." in flipped_hist.content
+
+
+def test_flip_view_cycles_user_disallow_frontier_and_preserves_assistant_turns():
+    fence = "```bash exec sections=xtrace\nchezmoi status\njq .\n```"
+    base = (
+        f"## TOAS:ASSISTANT [delta]\n\nInspecting.\n\n{fence}\n\n"
+        "## TOAS:USER\n\n"
+        "### RESULT [delta.p1.o1 ERROR shell_script]\n\n"
+        "[ERROR] shell_script: tool shell_script disallows commands: chezmoi, jq "
+        "(override needed; stage in user context to run unbounded)\n\n"
+        "## TOAS:USER\n\n"
+    )
+
+    # Full default cycle: run -> grant-session -> grant-workspace -> edit -> run
+    t_run = base + "/run\n"
+    p1 = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=t_run))
+    assert (p1["previous_view"], p1["view"]) == ("run", "grant-session")
+    assert p1["content"] == "/shell add chezmoi jq\n/run"
+
+    t_gs = base + p1["content"] + "\n"
+    p2 = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=t_gs))
+    assert (p2["previous_view"], p2["view"]) == ("grant-session", "grant-workspace")
+    assert p2["content"] == "/shell add chezmoi jq --scope workspace\n/run"
+
+    t_gw = base + p2["content"] + "\n"
+    p3 = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=t_gw))
+    assert (p3["previous_view"], p3["view"]) == ("grant-workspace", "edit")
+    assert p3["content"] == fence
+
+    t_edit = base + p3["content"] + "\n"
+    p4 = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=t_edit))
+    assert (p4["previous_view"], p4["view"]) == ("edit", "run")
+    assert p4["content"] == "/run"
+
+    # Legacy verbatim "Retry failed operation" turn is detected as edit and flips to run.
+    legacy = base + f"Retry failed operation (edit directly, then step):\n\n{fence}\n"
+    p_legacy = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=legacy))
+    assert (p_legacy["previous_view"], p_legacy["view"], p_legacy["content"]) == ("edit", "run", "/run")
+
+    # Named bounded view (off the default cycle); cycling from bounded returns to run.
+    p_bounded = json.loads(run_flip_view_cli(["bounded", "--stdin", "--json"], stdin_text=t_run))
+    assert (p_bounded["previous_view"], p_bounded["view"], p_bounded["content"]) == ("run", "bounded", "/run --bounded")
+    p_after_bounded = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=base + p_bounded["content"] + "\n"))
+    assert (p_after_bounded["previous_view"], p_after_bounded["view"], p_after_bounded["content"]) == ("bounded", "run", "/run")
+
+    # Cursor on the assistant turn still flips assistant call views; cursor on user frontier flips disallow views.
+    assistant_flip = json.loads(run_flip_view_cli(["--stdin", "--json", "--line", "3"], stdin_text=t_run))
+    assert assistant_flip["turn_index"] == 1
+    user_flip = json.loads(run_flip_view_cli(["--stdin", "--json", "--line", str(len(t_run.splitlines()))], stdin_text=t_run))
+    assert user_flip["turn_index"] == 3 and user_flip["view"] == "grant-session"
+
+    # Unsupported view name on disallow frontier raises clearly.
+    with pytest.raises(ValueError, match="unsupported view"):
+        run_flip_view_cli(["bogus", "--stdin"], stdin_text=t_run)
+
+
+def test_flip_view_disallow_frontier_multi_plan_and_edge_cases():
+    # Multi-plan with following plans (p2.. -> edit includes /run p3..).
+    multi = (
+        "## TOAS:ASSISTANT [delta]\n\n"
+        "```bash exec\necho one\n```\n\n"
+        "```bash exec\nchezmoi status\n```\n\n"
+        "```bash exec\necho three\n```\n\n"
+        "```bash exec\necho four\n```\n\n"
+        "## TOAS:USER\n\n"
+        "### RESULT [delta.p2.o1 ERROR shell_script]\n\n"
+        "[ERROR] shell_script: tool shell_script disallows command: chezmoi (override needed)\n\n"
+        "## TOAS:USER\n\n"
+        "Retry failed operation (edit directly, then step):\n\n"
+        "```bash exec\nchezmoi status\n```\n"
+    )
+    as_run = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=multi))
+    assert as_run["content"] == "/run p2.."
+    as_edit = run_flip_view_cli(["edit", "--stdin"], stdin_text=multi.rsplit("Retry", 1)[0] + "/run p2..\n")
+    assert as_edit == "```bash exec\nchezmoi status\n```\n\n/run p3.."
+
+    # Non-disallow user turns (unrelated result, non-assistant predecessor, or assistant without plans) fall back cleanly.
+    non_disallow = (
+        "## TOAS:ASSISTANT\n\n```bash exec\necho ok\n```\n\n"
+        "## TOAS:USER\n\n### RESULT [a.p1.o1 OK shell_script]\n\n[OK] shell_script: exit=0\n\n"
+        "## TOAS:USER\n\n/run --bad-flag\n"
+    )
+    fallback = json.loads(run_flip_view_cli(["--stdin", "--json"], stdin_text=non_disallow))
+    assert fallback["turn_index"] == 1
+
+    # Disallow following non-plan assistant or user-only turns doesn't trigger disallow context.
+    from toas.runtime.disallow_frontier_views import _parse_run_line, resolve_disallow_context
+
+    assert _parse_run_line("not a run") is None
+    assert _parse_run_line("/runner") is None
+    assert _parse_run_line("/run p1 extra") is None
+    assert resolve_disallow_context([{"role": "user", "content": "/run"}], 0) is None
+    assert resolve_disallow_context(
+        [
+            {"role": "user", "content": "hi"},
+            {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
+            {"role": "user", "content": "### RESULT [x]"},
+        ],
+        2,
+    ) is None
+    assert resolve_disallow_context(
+        [
+            {"role": "user", "content": "hi"},
+            {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
+            {"role": "user", "content": "/run"},
+        ],
+        2,
+    ) is None
+    assert resolve_disallow_context(
+        [
+            {"role": "assistant", "content": "just prose"},
+            {"role": "result", "content": "tool shell_script disallows command: chezmoi"},
+            {"role": "user", "content": "/run"},
+        ],
+        2,
+    ) is None
+
+    # Non-fence candidate (e.g. missing fence offset) raises clearly in _render_candidate_edit.
+    from toas.runtime.disallow_frontier_views import _render_candidate_edit
+
+    with pytest.raises(ValueError, match="unable to expand blocked operation"):
+        _render_candidate_edit("no fence here", [{"position": 0, "value": []}], selector="p1")
