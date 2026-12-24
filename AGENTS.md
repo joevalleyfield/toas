@@ -316,8 +316,8 @@ to bypass callers or shuffle lines around:
 
 ### Cross-Platform Surfaces (Windows and msysgit)
 
-CI runs the full 100% coverage suite on `ubuntu-24.04`, `macos-15`, and
-`windows-2022`. Treat Windows as two distinct surfaces rather than one, and
+CI runs the full 100% coverage suite on `ubuntu-latest`, `macos-latest`, and
+`windows-latest`. Treat Windows as two distinct surfaces rather than one, and
 think through both explicitly whenever code or tests touch paths, line endings,
 subprocesses, Vim, or environment variables:
 
@@ -327,7 +327,7 @@ subprocesses, Vim, or environment variables:
   is a primary supported workflow (see `tests/vim/README.md`). MSYS tools emit
   POSIX paths (`/c/...`, `/tmp/...`) and `MINGW*`/`MSYS*` `uname` output, and
   JSON/channel payloads do not receive MSYS argv path conversion. Note that
-  `windows-2022` CI runs the `pytest` Vim suite against native Windows Vim and
+  `windows-latest` CI runs the `pytest` Vim suite against native Windows Vim and
   only a single MSYS Vim smoke, so green CI alone does not prove MSYS
   interoperability.
 

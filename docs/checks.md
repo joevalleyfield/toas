@@ -99,12 +99,14 @@ scripts/ci_mimic.sh --no-tags      # simulate a shallow checkout without git tag
 Hosted CI is implemented in `.github/workflows/ci.yml` and runs on pull requests
 and pushes to primary/working branches:
 
-- **Runners**: the "big three" platforms — `ubuntu-24.04`, `windows-2022`, and
-  `macos-15`.
-- **Runtime and Caching Strategy**: Python 3.12 via `actions/setup-python@v5`,
-  `astral-sh/setup-uv@v5` with caching, deterministic lockfile installation via
-  `uv sync --locked`, prebuilt Jujutsu (`jj`) via `taiki-e/install-action@v2`,
-  and native Vim with channel/job support via `rhysd/action-setup-vim@v1`.
+- **Runners**: the "big three" platforms — `ubuntu-latest`, `windows-latest`, and
+  `macos-latest`.
+- **Runtime and Caching Strategy**: Node 24-native actions pinned by commit SHA
+  (kept current via `.github/dependabot.yml`), Python 3.12 via
+  `actions/setup-python`, `astral-sh/setup-uv` with caching, deterministic
+  lockfile installation via `uv sync --locked`, prebuilt Jujutsu (`jj`) via
+  `taiki-e/install-action`, and native Vim with channel/job support via
+  `rhysd/action-setup-vim`.
 - **Mirrored Checks**: all four gated routine checks run in discrete steps
   matching `scripts/check.sh` (`uv run pytest` with 100% statement coverage,
   `uv run pytest tests/acceptance -m acceptance --no-cov -q`, `uv run ruff check src tests`,
