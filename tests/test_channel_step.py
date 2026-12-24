@@ -1077,3 +1077,63 @@ def test_open_channel_promotes_staged_user_plan_without_inference(tmp_path, monk
     _write_session(tmp_path, promoted.transcript)
     executed = cli_session_commands.run_step(generate_override=fail_generate)
     assert "[OK] echo: later" in (executed.rendered_text or "")
+
+
+def test_open_help_channel_honors_route_coupled_native_lanes_and_error_guidance(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    events_path = tmp_path / ".toas" / "events.jsonl"
+    config_file = tmp_path / ".toas" / "config.toml"
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    config_file.write_text(
+        '[llm]\n'
+        'target = "native_help"\n'
+        '[llm.endpoints.local]\n'
+        'base_url = "http://127.0.0.1:8080/v1"\n'
+        'provider = "openai"\n'
+        'models = ["qwen-help"]\n'
+        '[llm.targets.native_help]\n'
+        'endpoint = "local"\n'
+        'model = "qwen-help"\n'
+        '[llm.wire.native_lanes.targets.native_help]\n'
+        'lane = "native"\n'
+        'native_tools = ["read_file"]\n',
+        encoding="utf-8",
+    )
+    _write_session(tmp_path, "## TOAS:CHANNEL help\n\nHow do I turn on prompt streaming?\n")
+
+    inspected = llm_input_messages(events_path=events_path, inspect_active_channel=True).messages
+    assert "operation: capability_help" not in inspected[0]["content"]
+
+    seen_calls: list[tuple[list[dict], dict | None]] = []
+
+    def _fake_generate(messages, **kwargs):
+        seen_calls.append((messages, kwargs.get("extra_body")))
+        return {"role": "assistant", "content": "Use runtime.prompt_progress_mode."}
+
+    monkeypatch.setattr("toas.runtime.step_generation_runtime.generate_assistant_message", _fake_generate)
+    outcome = cli_session_commands.run_step()
+    capsys.readouterr()
+    assert outcome.completed is True
+    assert len(seen_calls) == 1
+    msgs, extra_body = seen_calls[0]
+    assert "operation: capability_help" not in msgs[0]["content"]
+    assert [t["function"]["name"] for t in (extra_body or {}).get("tools", [])] == ["capability_help"]
+
+    # Invalid capability_help inside the help channel renders native guidance, never YAML.
+    _write_session(
+        tmp_path,
+        "## TOAS:CHANNEL help\n\n"
+        "How do I turn on prompt streaming?\n\n"
+        "### TOAS:USER\n\n"
+        "```yaml\n"
+        "- operation: capability_help\n"
+        "  arguments:\n"
+        "    topic: \"\"\n"
+        "```\n",
+    )
+    err_outcome = cli_session_commands.run_step(generate_override=lambda _m: (_ for _ in ()).throw(AssertionError("no infer")))
+    capsys.readouterr()
+    assert err_outcome.completed is True
+    assert err_outcome.rendered_text is not None
+    assert 'call function capability_help with arguments {"topic": "core"}' in err_outcome.rendered_text
+    assert "- operation:" not in err_outcome.rendered_text

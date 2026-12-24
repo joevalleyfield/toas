@@ -5003,3 +5003,86 @@ def test_standalone_python_toolset_recovery_plan_promotes_in_user_turn(staged_to
     stage = f"```python {staged_token} toolset=toas\ntoas.echo(text='later')\n```"
     _, out = step("## TOAS:USER\n\n" + stage + "\n", [])
     assert out == [{"role": "user", "content": stage.replace(staged_token, "exec"), "provenance": {"source": "adopted"}}]
+
+
+def test_step_invalid_arg_repair_hints_respect_lane_and_route_native_lanes():
+    from toas.config import (
+        CapabilityAdvertisementPolicy,
+        EndpointCatalogEntry,
+        LLMPolicy,
+        LLMWirePolicy,
+        OperatorConfig,
+        TargetCatalogEntry,
+    )
+
+    invalid_read = "## TOAS:USER\n```yaml\n- operation: read_file\n  arguments: {}\n```\n"
+    invalid_patch = "## TOAS:USER\n```yaml\n- operation: apply_patch\n  arguments:\n    patch: bad\n```\n"
+
+    # Global native lane: emits native function shape for visible tool, suppresses gated tool, emits zero YAML.
+    native_cfg = OperatorConfig(capability_advertisement=CapabilityAdvertisementPolicy(lane="native", native_tools=("read_file", "echo")))
+    _, out_read = step(invalid_read, [], config=native_cfg)
+    assert 'call function read_file with arguments {"path": "<value>"}' in out_read[0]["content"]
+    assert "- operation:" not in out_read[0]["content"]
+
+    _, out_gated = step(invalid_patch, [], config=native_cfg)
+    assert "next valid shape:" not in out_gated[0]["content"]
+    assert "- operation:" not in out_gated[0]["content"]
+
+    # Global lane="none": suppresses repair hint.
+    _, out_none = step(invalid_read, [], config=OperatorConfig(capability_advertisement=CapabilityAdvertisementPolicy(lane="none")))
+    assert "next valid shape:" not in out_none[0]["content"]
+    assert "- operation:" not in out_none[0]["content"]
+
+    # Route-coupled [llm.wire.native_lanes] on endpoint & target applies to both user and assistant frontier execution.
+    route_cfg = OperatorConfig(
+        llm=LLMPolicy(
+            endpoints=(EndpointCatalogEntry(id="local", base_url="http://127.0.0.1:8080/v1"),),
+            targets=(TargetCatalogEntry(id="coder", endpoint="local", model="qwen-coder"),),
+            wire=LLMWirePolicy(
+                native_lanes={
+                    "endpoints": {"local": {"lane": "native", "native_tools": ("read_file",)}},
+                    "targets": {"coder": {"lane": "native", "native_tools": ("read_file", "exec")}},
+                },
+            ),
+        ),
+    )
+    endpoint_log = [{"id": "n1", "role": "user", "content": "/endpoint local"}]
+    _, out_ep_unknown = step("## TOAS:USER\n/endpoint local\n\n## TOAS:USER\n```yaml\n- operation: Read\n  arguments: {}\n```\n", endpoint_log, config=route_cfg)
+    assert "available tools: read_file" in out_ep_unknown[0]["content"]
+    assert "exec" not in out_ep_unknown[0]["content"]
+    assert 'call function read_file with arguments {"path": "<value>"}' in out_ep_unknown[0]["content"]
+    assert "- operation:" not in out_ep_unknown[0]["content"]
+
+    target_cfg = OperatorConfig(
+        llm=LLMPolicy(
+            target="coder",
+            endpoints=route_cfg.llm.endpoints,
+            targets=route_cfg.llm.targets,
+            wire=route_cfg.llm.wire,
+        ),
+    )
+    _, out_ast_invalid = step(
+        "## TOAS:USER\nhi\n\n## TOAS:ASSISTANT\n```yaml\n- operation: shell\n  arguments:\n    argv: bad\n```\n",
+        [{"id": "n1", "role": "user", "content": "hi"}],
+        config=target_cfg,
+    )
+    assert 'call function exec with arguments {"argv": ["pwd"]}' in out_ast_invalid[0]["content"]
+    assert "- operation:" not in out_ast_invalid[0]["content"]
+
+    # Mixed-turn policy overlay updating llm.target re-resolves route native_lanes for subsequent tool calls.
+    _, out_overlay = step(
+        "## TOAS:USER\n<!-- TOAS:POLICY -->\n/config set llm.target coder\n<!-- /TOAS:POLICY -->\n```yaml\n- operation: read_file\n  arguments: {}\n```\n",
+        [],
+        config=route_cfg,
+    )
+    assert any(
+        node.get("role") == "result" and 'call function read_file with arguments {"path": "<value>"}' in node["content"]
+        for node in out_overlay
+    )
+
+    # Unavailable target in non-LLM local step falls back without raising.
+    missing_target_cfg = OperatorConfig(
+        llm=LLMPolicy(target="missing-target", endpoints=route_cfg.llm.endpoints, targets=route_cfg.llm.targets, wire=route_cfg.llm.wire),
+    )
+    _, out_missing = step("## TOAS:USER\n```yaml\n- operation: echo\n  arguments:\n    text: ok\n```\n", [], config=missing_target_cfg)
+    assert out_missing[0]["content"] == "[OK] echo: ok"

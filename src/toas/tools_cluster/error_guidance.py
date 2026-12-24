@@ -16,6 +16,7 @@ class ToolVisibilityScope:
 
     visible_tools: tuple[str, ...]
     lane: str = "text-callable"
+    hidden_tools: tuple[str, ...] = ()
 
 
 _ACTIVE_TOOL_VISIBILITY: ContextVar[ToolVisibilityScope | None] = ContextVar(
@@ -93,31 +94,36 @@ _DEFAULT_TYPE_EXAMPLES: dict[str, Any] = {
     "dict[str, Any]": {},
 }
 
-_STATIC_REPAIR_HINTS: tuple[tuple[frozenset[str], tuple[str, ...], str], ...] = (
+_STATIC_REPAIR_HINTS: tuple[tuple[frozenset[str], tuple[str, ...], str, dict[str, Any]], ...] = (
     (
         frozenset({"exec", "shell"}),
         ("argv must be a non-empty list[str]", "must be a string or scalar"),
         "- operation: {tool_name}\n  arguments:\n    argv: [\"pwd\"]",
+        {"argv": ["pwd"]},
     ),
     (
         frozenset({"exec", "shell"}),
         ("cwd must be a string",),
         "- operation: {tool_name}\n  arguments:\n    argv: [\"pwd\"]\n    cwd: \".\"",
+        {"argv": ["pwd"], "cwd": "."},
     ),
     (
         frozenset({"shell_script"}),
         ("script must be a non-empty string",),
         "- operation: shell_script\n  arguments:\n    script: |\n      pwd\n      ls -la",
+        {"script": "pwd\nls -la"},
     ),
     (
         frozenset({"capability_help"}),
         ("topic must be a non-empty string",),
         "- operation: capability_help\n  arguments:\n    topic: core",
+        {"topic": "core"},
     ),
     (
         frozenset({"apply_patch"}),
         ("patch must be a non-empty string", "patch must start with"),
         "- operation: apply_patch\n  arguments:\n    patch: |\n      *** Begin Patch\n      *** Update File: path/to/file.txt\n      @@\n      -old\n      +new\n      *** End Patch",
+        {"patch": "*** Begin Patch\n*** Update File: path/to/file.txt\n@@\n-old\n+new\n*** End Patch"},
     ),
 )
 
@@ -146,7 +152,11 @@ def active_tool_visibility(
         from ..capability_prompts import resolve_effective_tool_visibility
 
         resolved = resolve_effective_tool_visibility(capability)
-        scope = ToolVisibilityScope(visible_tools=resolved.tools, lane=resolved.lane)
+        scope = ToolVisibilityScope(
+            visible_tools=resolved.tools,
+            lane=resolved.lane,
+            hidden_tools=tuple(capability.hidden_tools),
+        )
     else:
         tools = (
             get_active_tool_visibility().visible_tools
@@ -190,8 +200,7 @@ def _format_yaml_value(value: Any) -> str:
     return json.dumps(value)
 
 
-def _format_example_call(tool_name: str, *, lane: str) -> str:
-    args = _example_args_for_tool(tool_name)
+def _format_call_shape(tool_name: str, args: dict[str, Any], *, lane: str) -> str:
     if lane == "native":
         return f"call function {tool_name} with arguments {json.dumps(args)}"
     if not args:
@@ -206,10 +215,32 @@ def _format_example_call(tool_name: str, *, lane: str) -> str:
     return "\n".join(lines)
 
 
+def _format_example_call(tool_name: str, *, lane: str) -> str:
+    return _format_call_shape(tool_name, _example_args_for_tool(tool_name), lane=lane)
+
+
+def _resolve_repair_tool_name(tool_name: str, scope: ToolVisibilityScope) -> str | None:
+    if scope.lane == "none" or not scope.visible_tools:
+        return None
+    from .registry import _TOOL_ALIASES
+
+    canonical = _TOOL_ALIASES.get(tool_name, tool_name)
+    if canonical in scope.hidden_tools or tool_name in scope.hidden_tools:
+        return None
+    if scope.lane == "native":
+        visible = set(scope.visible_tools)
+        if tool_name in visible:
+            return tool_name
+        if canonical in visible:
+            return canonical
+        return None
+    return tool_name
+
+
 def unknown_tool_guidance(*, tool_name: str, detail: str) -> str | None:
     """Return actionable recovery guidance for unknown-tool errors within active visibility."""
     scope = get_active_tool_visibility()
-    if not scope.visible_tools:
+    if scope.lane == "none" or not scope.visible_tools:
         return None
     requested = detail[len("unknown tool:"):].strip() or tool_name
     suggestions = _suggest_visible_tools(requested, scope.visible_tools)
@@ -231,14 +262,20 @@ def unknown_tool_guidance(*, tool_name: str, detail: str) -> str | None:
 
 
 def repair_hint_for_error(*, tool_name: str, detail: str) -> str | None:
-    """Return a YAML repair hint for malformed arguments on known tools."""
+    """Return a lane-appropriate repair hint for malformed arguments on visible known tools."""
+    scope = get_active_tool_visibility()
+    effective_tool = _resolve_repair_tool_name(tool_name, scope)
+    if effective_tool is None:
+        return None
     missing_match = re.search(r"missing (.+)$", detail)
     if detail.startswith("invalid arguments for tool ") and missing_match is not None:
         missing = [part.strip() for part in missing_match.group(1).split(",") if part.strip()]
         if missing:
-            args_lines = [f"    {name}: <value>" for name in missing]
-            return "\n".join([f"- operation: {tool_name}", "  arguments:", *args_lines])
-    for tools, needles, template in _STATIC_REPAIR_HINTS:
+            args = dict.fromkeys(missing, "<value>")
+            return _format_call_shape(effective_tool, args, lane=scope.lane)
+    for tools, needles, yaml_template, native_args in _STATIC_REPAIR_HINTS:
         if tool_name in tools and any(needle in detail for needle in needles):
-            return template.format(tool_name=tool_name)
+            if scope.lane == "native":
+                return _format_call_shape(effective_tool, native_args, lane="native")
+            return yaml_template.format(tool_name=effective_tool)
     return None

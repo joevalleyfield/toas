@@ -54,6 +54,7 @@ from .runtime.model_invocation_contracts import (
     TerminalGenerationFailure,
     project_model_input_envelope,
 )
+from .runtime.model_targets import resolve_branch_native_lane
 from .runtime.policy import PolicyResolver, transcript_shell_policy_events
 from .runtime.policy_edges import settings_for_runtime
 from .runtime.presentation_edges import format_heads_row, format_recent_event_row
@@ -464,58 +465,49 @@ def transcript_text(
     return TranscriptOutcome(text=raw_text)
 
 
-def _active_channel_input_turns(events: list[dict], *, workdir: Path) -> list[dict] | None:
+def _lineage_branch_config(events: list[dict], *, workdir: Path, head_id: str | None):
+    working = message_lineage(events, head_id=head_id)
+    ids = {str(m["id"]) for m in working if isinstance(m.get("id"), str)} or None
+    overrides = active_config_overrides(events, head_id=head_id, lineage_ids=ids)
+    return working, overrides, apply_overrides(config_from_discovered_paths(workdir=workdir), overrides)
+
+
+def _active_channel_input_turns(events: list[dict], *, workdir: Path, head_id: str | None = None) -> list[dict] | None:
     try:
         text = (workdir / _resolve_session_path(events, workdir=workdir)).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
-
     try:
         document = parse_transcript_document(text)
     except TranscriptChannelError:
         raise
     except ValueError:
-        # Keep the historical view available while editing malformed main turns.
         return None
-    channel = document.active_channel
-    if channel is None:
+    if (channel := document.active_channel) is None:
         return None
-    return build_channel_projection(document, channel).request_turns
+    working, _, config = _lineage_branch_config(events, workdir=workdir, head_id=head_id)
+    effective = resolve_branch_native_lane(config, working=working, events=events)
+    return build_channel_projection(document, channel, tool_lane=effective.capability_advertisement.lane).request_turns
 
 
 def llm_input_messages(
-    *,
-    events_path: Path,
-    head_id: str | None = None,
-    source_tokens: list[str] | None = None,
-    envelope: bool = False,
-    inspect_active_channel: bool = False,
+    *, events_path: Path, head_id: str | None = None, source_tokens: list[str] | None = None,
+    envelope: bool = False, inspect_active_channel: bool = False,
 ) -> LLMInputOutcome:
-    events, selected = _projection_events_and_head(
-        events_path,
-        source_tokens=source_tokens,
-        head_id=head_id,
-    )
+    events, selected = _projection_events_and_head(events_path, source_tokens=source_tokens, head_id=head_id)
     workdir = events_path.parent.parent if events_path.parent.name == ".toas" else events_path.parent
     if inspect_active_channel and head_id is None and source_tokens is None:
-        channel_turns = _active_channel_input_turns(events, workdir=workdir)
-        if channel_turns is not None:
+        if (channel_turns := _active_channel_input_turns(events, workdir=workdir, head_id=selected)) is not None:
             if not envelope:
                 return LLMInputOutcome(messages=project_llm_input_from_messages(channel_turns))
-            packet = build_context_packet(
-                working=channel_turns, project_messages_fn=project_llm_input_from_messages,
-            )
+            packet = build_context_packet(working=channel_turns, project_messages_fn=project_llm_input_from_messages)
             return LLMInputOutcome(messages=shape_messages_for_packet(packet))
     if not envelope:
         return LLMInputOutcome(messages=project_llm_input(events, head_id=selected))
     # Envelope view mirrors live generation: core projection plus packet shaping.
     # Transport re-rendering (e.g. single_user_blob) is not a message-content
     # change and is intentionally not reflected here.
-    working = message_lineage(events, head_id=selected)
-    session_overrides = active_config_overrides(
-        events, head_id=selected, lineage_ids={str(m["id"]) for m in working if isinstance(m.get("id"), str)} or None,
-    )
-    config = apply_overrides(config_from_discovered_paths(workdir=workdir), session_overrides)
+    working, session_overrides, config = _lineage_branch_config(events, workdir=workdir, head_id=selected)
     base_settings, settings_sources = settings_for_runtime(config, session_overrides=session_overrides)
     return LLMInputOutcome(messages=project_model_input_envelope(
         working=working, events=events, operator_config=config, base_settings=base_settings,

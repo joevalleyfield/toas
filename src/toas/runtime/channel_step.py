@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,7 @@ from ..transcript import (
     _lcp,
     render_transcript,
 )
+from .model_targets import resolve_branch_native_lane
 from .shell_runtime import active_shell_runtime
 from .step_context_runtime import resolve_runtime_generation_context, workspace_scope_for_transcript
 from .step_generation_runtime import GenerationRunner, StepCliDeps
@@ -315,7 +316,7 @@ def _try_channel_frontier_intents(
     from . import step_runtime
 
     step_mod = importlib.import_module("toas.step")
-    config = context.generation_runner.operator_config
+    config = resolve_branch_native_lane(context.generation_runner.operator_config, working=context.main_lineage, events=request.events)
     frontier = dict(projection.authored_turns[-1])
     intents = step_runtime._collect_frontier_intents(
         step_mod=step_mod, frontier=frontier, working=projection.authored_turns,
@@ -334,16 +335,13 @@ def _try_channel_frontier_intents(
         config=config, generate=None, execute=None, events=request.events,
         config_sources=context.config_sources, stream_stdout_enabled=intents.stream_stdout_enabled,
     )
+    config = (
+        replace(config, capability_advertisement=replace(config.capability_advertisement, native_tools=projection.native_tools, hidden_tools=()))
+        if config.capability_advertisement.lane == "native"
+        else config
+    )
     consequences: list[dict] = []
-    with (
-        active_shell_runtime(config.runtime.shell_runtime),
-        active_spill_policy(config.spill),
-        active_tool_visibility(
-            visible_tools=projection.native_tools if config.capability_advertisement.lane == "native" else None,
-            lane="native" if config.capability_advertisement.lane == "native" else None,
-            capability=None if config.capability_advertisement.lane == "native" else config.capability_advertisement,
-        ),
-    ):
+    with active_shell_runtime(config.runtime.shell_runtime), active_spill_policy(config.spill), active_tool_visibility(capability=config.capability_advertisement):
         step_runtime._route_frontier_consequence_path(
             step_runtime.FrontierRunEnv(
                 step_mod=step_mod, events=request.events, working=projection.authored_turns,
@@ -418,9 +416,8 @@ def run_channel_step(
 
     channel = request.document.active_channel
     assert channel is not None
-    projection = build_channel_projection(
-        request.document, channel, tool_lane=context.generation_runner.operator_config.capability_advertisement.lane,
-    )
+    effective_config = resolve_branch_native_lane(context.generation_runner.operator_config, working=context.main_lineage, events=request.events)
+    projection = build_channel_projection(request.document, channel, tool_lane=effective_config.capability_advertisement.lane)
     append_anchor = resolve_channel_append_parent(
         request.events, channel_id=projection.channel_id, kind=projection.kind,
         authored_turns=projection.authored_turns, events_path=request.events_path, explicit_id=projection.explicit_id,

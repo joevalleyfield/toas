@@ -3727,3 +3727,49 @@ def test_state_mixed_batch_preserves_alignment_across_stdout_journal_and_wire_pa
             for other in specs:
                 if other["index"] != idx:
                     assert other["token"] not in content
+
+
+def test_state_step_input_turn_honors_route_coupled_native_lane_error_guidance(tmp_path, monkeypatch, capsys):
+    from toas import cli_session_commands
+
+    monkeypatch.chdir(tmp_path)
+    events_dir = tmp_path / ".toas"
+    events_dir.mkdir()
+    (events_dir / "events.jsonl").touch()
+    (events_dir / "config.toml").write_text(
+        '[llm]\n'
+        'target = "native_state"\n'
+        '[llm.endpoints.local]\n'
+        'base_url = "http://127.0.0.1:8080/v1"\n'
+        'provider = "openai"\n'
+        'models = ["qwen-state"]\n'
+        '[llm.targets.native_state]\n'
+        'endpoint = "local"\n'
+        'model = "qwen-state"\n'
+        '[llm.wire.native_lanes.targets.native_state]\n'
+        'lane = "native"\n'
+        'native_tools = ["read_file"]\n',
+        encoding="utf-8",
+    )
+    session = events_dir / "session.md"
+    session.write_text(
+        "## TOAS:STATE/1\n\n"
+        "```yaml\n"
+        "state:\n"
+        "  goal: test native error guidance\n"
+        "```\n\n"
+        "## TOAS:USER\n\n"
+        "```yaml\n"
+        "- operation: read_file\n"
+        "  arguments: {}\n"
+        "```\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    cli_session_commands.run_step(
+        session_path=str(session),
+        generate_override=lambda _packet: (_ for _ in ()).throw(AssertionError("should not infer")),
+    )
+    out = capsys.readouterr().out
+    assert 'call function read_file with arguments {"path": "<value>"}' in out
+    assert "- operation: read_file" not in out

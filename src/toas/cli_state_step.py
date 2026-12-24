@@ -22,6 +22,7 @@ from .runtime import state_step as state_step_mod
 from .runtime import step_runtime as step_runtime_mod
 from .runtime.delegated_skill_worker import delegation_runtime_context
 from .runtime.executable_grants import ExecutableGrantPolicy, ExecutionSessionContext
+from .runtime.model_targets import resolve_branch_native_lane
 from .runtime.policy_loader import resolve_executable_grant_policy
 from .runtime.presentation_edges import preview_request_display
 from .runtime.state_step import (
@@ -339,9 +340,12 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
             if env.approved
             else resolve_executable_grant_policy(workspace_root=Path.cwd(), config=env.operator_config)
         )
+        effective_config = resolve_branch_native_lane(
+            env.operator_config, working=env.state_lineage, events=env.events,
+        )
         with (
             active_spill_policy(env.operator_config.spill),
-            active_tool_visibility(capability=env.operator_config.capability_advertisement),
+            active_tool_visibility(capability=effective_config.capability_advertisement),
             active_shell_sections_policy(
                 env.operator_config.shell.user_sections,
                 env.operator_config.shell.assistant_sections,

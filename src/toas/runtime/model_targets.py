@@ -276,11 +276,17 @@ def resolve_branch_model_selection(*, working: list[dict], events: list[dict], c
     return replace(config, llm=replace(config.llm, target=selected or "")), selected or None
 
 
-def resolve_branch_native_lane(config: OperatorConfig, *, working: list[dict], events: list[dict]) -> OperatorConfig:
-    """Render prompts against the same branch-visible selection as model requests."""
+def resolve_route_native_lane_for_config(config: OperatorConfig, *, working: list[dict]) -> OperatorConfig:
+    """Resolve route-coupled native lane from already-resolved config.llm.target or transcript /endpoint."""
     from ..step import resolve_selected_endpoint
 
-    config, target_id = resolve_branch_model_selection(working=working, events=events, config=config)
+    target_id = config.llm.target or None
     target = resolve_model_target(config, target_id) if target_id else None
-    endpoint_id = target.endpoint if target is not None else resolve_selected_endpoint(working)
+    endpoint_id = (target.endpoint.strip() or None) if target is not None else resolve_selected_endpoint(working)
     return resolve_route_native_lane(config, endpoint_id=endpoint_id, target_id=target_id)[0]
+
+
+def resolve_branch_native_lane(config: OperatorConfig, *, working: list[dict], events: list[dict]) -> OperatorConfig:
+    """Render prompts against the same branch-visible selection as model requests."""
+    config, _ = resolve_branch_model_selection(working=working, events=events, config=config)
+    return resolve_route_native_lane_for_config(config, working=working)

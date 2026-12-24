@@ -32,7 +32,7 @@ from .frontier_resolution import (
     render_promoted_staged_plan,
 )
 from .intent_arbitration_edges import select_user_intent_candidates
-from .model_targets import resolve_branch_model_selection
+from .model_targets import resolve_branch_native_lane, resolve_route_native_lane_for_config
 from .operator_command_parse import split_operator_command
 from .operator_command_registry import get_default_operator_command_registry
 from .operator_command_workspace import reduce_workspace_scope
@@ -798,12 +798,8 @@ def _execute_frontier_consequences(
         stream_stdout_enabled=stream_stdout_enabled,
     )
     from .shell_runtime import active_shell_runtime
-    with (
-        active_shell_runtime(env.config.runtime.shell_runtime), active_spill_policy(env.config.spill),
-        active_tool_visibility(capability=env.config.capability_advertisement),
-        delegation_runtime_context(operator_config=env.config, working=env.working, events=env.events),
-        active_claim_branch(working=env.working, events=env.events),
-    ):
+    route_config = resolve_branch_native_lane(env.config, working=env.working, events=env.events)
+    with active_shell_runtime(env.config.runtime.shell_runtime), active_spill_policy(env.config.spill), active_tool_visibility(capability=route_config.capability_advertisement), delegation_runtime_context(operator_config=env.config, working=env.working, events=env.events), active_claim_branch(working=env.working, events=env.events):
         should_return_early = _route_frontier_consequence_path(
             env, frontier=frontier, consequences=consequences, intents=intents, preview=preview,
         )
@@ -1257,7 +1253,7 @@ def _handle_user_or_control_frontier(
                 if node.get("context_update") or node.get("workspace_update"):
                     env = replace(env, workspace=env.workspace.with_updates(context_update=node.get("context_update"), workspace_update=node.get("workspace_update")))
                 if (node.get("_executed_intent") or {}).get("policy_overlay"):
-                    env = replace(env, config=apply_emitted_config_updates(env.config, node))
+                    env = replace(env, config=resolve_route_native_lane_for_config(apply_emitted_config_updates(env.config, node), working=env.working))
     else:
         if intents.staged_plan and not any(_is_failed_frontier_result(node) for node in consequences):
             consequences.append({
@@ -1464,7 +1460,7 @@ def run_step(  # noqa: PLR0913
         workspace_roots=workspace_roots,
         events=durable_events,
     )
-    config, _ = resolve_branch_model_selection(working=handoff.working_for_frontier, events=durable_events, config=branch_config if is_rewrite or branch_config_present else config)
+    config = resolve_branch_native_lane(branch_config if is_rewrite or branch_config_present else config, working=handoff.working_for_frontier, events=durable_events)
     if is_rewrite and branch_source_ids:
         # Keep command inspection and execution on the same reconstructed branch.
         durable_events = [

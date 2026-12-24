@@ -47,3 +47,15 @@ Reconciling `260803-tool-intent-ingress-separation` against shipped native and t
 2. Under `lane = "none"` (or empty `native_tools = []`), invalid-argument errors do not emit `- operation:` or function-call syntax coaching.
 3. Under `[llm.wire.native_lanes]` setting `lane = "native"` on the active branch target/endpoint, `## TOAS:CHANNEL help` advertises native `capability_help` instead of `_CHANNEL_YAML_HELP_AD`.
 4. Existing `text-callable` repair hints and `shape_result_content` contracts remain intact, and full `./scripts/check.sh` passes at 100.00% coverage without metric regressions.
+
+## Closure
+
+- Updated `repair_hint_for_error()` in `src/toas/tools_cluster/error_guidance.py` to honor `get_active_tool_visibility()`: suppresses repair hints when `scope.lane == "none"`, `not scope.visible_tools`, or the tool (or its `_TOOL_ALIASES` target) is hidden/gated out of `scope.visible_tools` under `native`; emits native `call function <tool> with arguments <json>` shapes for both `missing <args>` and `_STATIC_REPAIR_HINTS` (normalizing `shell` -> `exec` when `exec` is visible on `native`); and preserves existing `text-callable` YAML outputs verbatim.
+- Extracted `resolve_route_native_lane_for_config` in `src/toas/runtime/model_targets.py` and wired branch-level route-coupled `[llm.wire.native_lanes]` resolution (`resolve_branch_native_lane` / `resolve_route_native_lane_for_config`) into `src/toas/runtime/step_runtime.py` (`run_step`, `_execute_frontier_consequences`, and `_handle_user_or_control_frontier` `policy_overlay` updates), `src/toas/runtime/channel_step.py` (`run_channel_step` and `_try_channel_frontier_intents`, preserving channel-scoped `projection.native_tools` across user-frontier execution), `src/toas/cli_state_step.py` (`_make_execute_call_fn`), and `src/toas/operator_api.py` (`_active_channel_input_turns`).
+- Added unit and integration tests in `tests/test_tools_rendering.py`, `tests/test_step.py`, `tests/test_channel_step.py`, and `tests/test_cli_session_commands_state_step.py`.
+- Fresh-process CLI verification on `/private/tmp/toas-native-lane-verify` (`toas step` on invalid `read_file`, `toas step` on unknown `Read`, and `toas step --preview-request-pretty` on `## TOAS:CHANNEL help`) confirmed native function-call repair shapes, route-filtered `available tools: read_file, exec`, zero `- operation:` YAML leakage, and omitted `_CHANNEL_YAML_HELP_AD`.
+- Full gate `env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost ./scripts/check.sh` passed: 5810 passed, 9 skipped, 100.00% coverage (`38029` stmts, `0` miss), 18 acceptance passed (1 skipped), `ruff`, `mypy` (244 source files), `sync_workboard.py --check`, and `check_metrics.py` (with `scripts/metrics_baseline.json` ratcheted down by 2 line-count ceilings).
+
+## Release Note
+
+Invalid-argument repair hints and inline channel tool advertisements now follow the active branch's effective lane—including route-coupled `[llm.wire.native_lanes]`—so native-lane sessions emit native function-call repair shapes, gate hints to visible tools, and never coach `- operation:` YAML syntax.

@@ -2166,3 +2166,88 @@ def test_shape_result_content_unknown_tool_visibility_and_lane_variants():
         assert 'hint: call capability_help ({"topic": "core"}) for tool schemas' in native_help
         assert 'call function capability_help with arguments {"topic": "core"}' in native_help
 
+
+@pytest.mark.parametrize(
+    ("result", "expected_snippet"),
+    [
+        (
+            {"tool_name": "read_file", "ok": False, "error": "invalid arguments for tool read_file: missing path"},
+            'call function read_file with arguments {"path": "<value>"}',
+        ),
+        (
+            {
+                "tool_name": "replace_block",
+                "ok": False,
+                "error": "invalid arguments for tool replace_block: missing path, search_block, replacement_block",
+            },
+            'call function replace_block with arguments {"path": "<value>", "search_block": "<value>", "replacement_block": "<value>"}',
+        ),
+        (
+            {"tool_name": "exec", "ok": False, "summary": "invalid", "error": "invalid arguments for tool exec: argv must be a non-empty list[str]"},
+            'call function exec with arguments {"argv": ["pwd"]}',
+        ),
+        (
+            {"tool_name": "shell", "ok": False, "summary": "invalid", "error": "invalid arguments for tool shell: argv must be a non-empty list[str]"},
+            'call function exec with arguments {"argv": ["pwd"]}',
+        ),
+        (
+            {"tool_name": "exec", "ok": False, "summary": "invalid", "error": "invalid arguments for tool exec: cwd must be a string"},
+            'call function exec with arguments {"argv": ["pwd"], "cwd": "."}',
+        ),
+        (
+            {"tool_name": "shell_script", "ok": False, "summary": "invalid", "error": "invalid arguments for tool shell_script: script must be a non-empty string"},
+            'call function shell_script with arguments {"script": "pwd\\nls -la"}',
+        ),
+        (
+            {"tool_name": "capability_help", "ok": False, "error": "invalid arguments for tool capability_help: topic must be a non-empty string"},
+            'call function capability_help with arguments {"topic": "core"}',
+        ),
+        (
+            {"tool_name": "apply_patch", "ok": False, "error": "invalid arguments for tool apply_patch: patch must start with '*** Begin Patch'"},
+            'call function apply_patch with arguments {"patch": "*** Begin Patch\\n*** Update File: path/to/file.txt\\n@@\\n-old\\n+new\\n*** End Patch"}',
+        ),
+    ],
+)
+def test_shape_result_content_repair_hints_native_lane(result, expected_snippet):
+    rendered = shape_result_content(
+        result,
+        lane="native",
+        visible_tools=("read_file", "replace_block", "exec", "shell_script", "capability_help", "apply_patch"),
+    )
+    assert "next valid shape:" in rendered
+    assert expected_snippet in rendered
+    assert "- operation:" not in rendered
+
+
+def test_shape_result_content_repair_hints_suppress_none_and_hidden_tools():
+    from toas.config import CapabilityAdvertisementPolicy
+
+    missing_read = {"tool_name": "read_file", "ok": False, "error": "invalid arguments for tool read_file: missing path"}
+    invalid_patch = {"tool_name": "apply_patch", "ok": False, "error": "invalid arguments for tool apply_patch: patch must be a non-empty string"}
+    invalid_shell = {
+        "tool_name": "shell",
+        "ok": False,
+        "summary": "invalid",
+        "error": "invalid arguments for tool shell: argv must be a non-empty list[str]",
+    }
+
+    # lane="none" or empty visible_tools suppresses repair hints completely.
+    with active_tool_visibility(capability=CapabilityAdvertisementPolicy(lane="none")):
+        assert "next valid shape:" not in shape_result_content(missing_read)
+        assert "next valid shape:" not in shape_result_content(invalid_patch)
+    with active_tool_visibility(capability=CapabilityAdvertisementPolicy(lane="native", native_tools=())):
+        assert "next valid shape:" not in shape_result_content(missing_read)
+        assert "next valid shape:" not in shape_result_content(invalid_shell)
+
+    # native lane gates repair hints to visible_tools (never leaks unadvertised tools).
+    with active_tool_visibility(capability=CapabilityAdvertisementPolicy(lane="native", native_tools=("read_file",))):
+        assert 'call function read_file with arguments {"path": "<value>"}' in shape_result_content(missing_read)
+        assert "next valid shape:" not in shape_result_content(invalid_patch)
+        assert "next valid shape:" not in shape_result_content(invalid_shell)
+
+    # text-callable suppresses repair hints for explicitly hidden_tools while preserving visible YAML hints.
+    with active_tool_visibility(capability=CapabilityAdvertisementPolicy(profile="core", hidden_tools=("apply_patch", "exec"))):
+        assert "next valid shape:" not in shape_result_content(invalid_patch)
+        assert "next valid shape:" not in shape_result_content(invalid_shell)
+        assert "- operation: read_file" in shape_result_content(missing_read)
+
