@@ -400,7 +400,7 @@
     "src/toas/skills/discovery.py:discover_skills:R1260": 15,
     "src/toas/skills/runtime.py:handle_skills_commands:R0914": 19,
     "src/toas/skills/specialization.py:specialize_skill:R0914": 23,
-    "src/toas/step.py:<module>:C0302": 995,
+    "src/toas/step.py:<module>:C0302": 990,
     "src/toas/step.py:_execute_operator_command:R0913": 14,
     "src/toas/step.py:_execute_plan:R0913": 13,
     "src/toas/step.py:_execute_plan_for_frontier:R0913": 9,

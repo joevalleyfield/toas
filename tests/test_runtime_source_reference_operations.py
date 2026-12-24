@@ -163,7 +163,7 @@ def test_operation_relative_selector_implies_first_plan(command, selector, run_s
         assert out[0]["source_reference"]["selectors"] == run_selectors
 
 
-def test_failed_run_projects_direct_retry_and_bounded_reference_tail():
+def test_failed_run_projects_direct_retry_and_user_reference_tail():
     class FailingStep(_Step):
         @staticmethod
         def _execute_plan(plan, **_kwargs):
@@ -197,7 +197,7 @@ def test_failed_run_projects_direct_retry_and_bounded_reference_tail():
     recovery = out[-1]
     assert recovery["role"] == "user"
     assert "timeout_s:" not in recovery["content"]
-    assert "Remaining referenced assistant source (bounded):\n\n/run p2.o2.." in recovery["content"]
+    assert "Remaining referenced assistant source (user shell authority):\n\n/run p2.o2.." in recovery["content"]
     assert recovery["provenance"]["source"] == "adopted"
     assert recovery["provenance"]["source_reference"]["selectors"] == ["p1..", "p2.."]
     assert recovery["recovery_transition"] == "frontier"
@@ -662,7 +662,7 @@ def test_real_dispatch_keeps_inert_blocks_out_of_coordinates_and_recovers_tail()
     )
     assert out[-1]["role"] == "user"
     assert "timeout_s:" not in out[-1]["content"]
-    assert out[-1]["content"].endswith("Remaining referenced assistant source (bounded):\n\n/run p1.o2")
+    assert out[-1]["content"].endswith("Remaining referenced assistant source (user shell authority):\n\n/run p1.o2")
 
 
 def test_empty_candidate_plan_is_not_selectable():
@@ -809,7 +809,7 @@ def test_run_python_toolset_preserves_fence_injects_timeout_and_carries_ref_bloc
     assert expected_snippet in recovery
     assert "```yaml" not in recovery
     assert "Timeout could not be safely materialized" not in recovery
-    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o2.." in recovery
+    assert "Remaining referenced assistant source (user shell authority):\n\n/run p1.o2.." in recovery
     if "ref('b1')" in body:
         assert "```python inert block_id=b1\nraise SystemExit(1)\n```" in recovery
         # Retry turn is directly steppable without ref target errors.

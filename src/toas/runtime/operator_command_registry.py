@@ -195,14 +195,18 @@ def _register_builtin_descriptors(registry: OperatorCommandRegistry) -> None:
         _handle_help_command,
     )
     from .settled_claims import CLAIM_USAGE, handle_claim_command
-    from .source_reference_operations import handle_source_reference_commands
+    from .source_reference_operations import (
+        RUN_USAGE,
+        STAGE_USAGE,
+        handle_source_reference_commands,
+    )
 
     core_descriptors = (
         OperatorCommandDescriptor("claim", "Pin, correct, promote, or retire a branch claim", CLAIM_USAGE, "context", handle_claim_command),
         OperatorCommandDescriptor("config", "Inspect or update operator configuration", _CONFIG_USAGE, "configuration", lambda args, context, step_mod: _handle_config_command(args, step_mod=step_mod, context=context), source="command.config", fenced=True, help_handler=lambda context, step_mod: step_mod.render_help_config()),
         OperatorCommandDescriptor("help", "Display session help or topic documentation", "usage: /help [topic]", "help", lambda args, context, step_mod: _handle_help_command(args, step_mod=step_mod, context=context), source="command.help", fenced=True),
-        OperatorCommandDescriptor("run", "Execute selected assistant plan or operations", "usage: /run [pN|pN..|pN.oM|pN.oM..|oM|oM..]", "execution", lambda args, context, step_mod: handle_source_reference_commands("run", args, step_mod=step_mod, context=context)),
-        OperatorCommandDescriptor("stage", "Stage selected assistant plan as next user message", "usage: /stage [pN|pN..|pN.oM|pN.oM..|oM|oM..]", "execution", lambda args, context, step_mod: handle_source_reference_commands("stage", args, step_mod=step_mod, context=context)),
+        OperatorCommandDescriptor("run", "Execute selected assistant plan or operations", f"usage: {RUN_USAGE}", "execution", lambda args, context, step_mod: handle_source_reference_commands("run", args, step_mod=step_mod, context=context)),
+        OperatorCommandDescriptor("stage", "Stage selected assistant plan as next user message", f"usage: {STAGE_USAGE}", "execution", lambda args, context, step_mod: handle_source_reference_commands("stage", args, step_mod=step_mod, context=context)),
         OperatorCommandDescriptor("skills", "List available agent skills", "usage: /skills", "skills", lambda args, context, step_mod: handle_skills_commands("skills", args, step_mod=step_mod, context=context)),
         OperatorCommandDescriptor("skill", "Inspect or activate a skill", "usage: /skill <name>", "skills", lambda args, context, step_mod: handle_skills_commands("skill", args, step_mod=step_mod, context=context)),
         OperatorCommandDescriptor("specialize", "Specialize a skill for current workspace", "usage: /specialize <name>", "skills", lambda args, context, step_mod: handle_skills_commands("specialize", args, step_mod=step_mod, context=context)),

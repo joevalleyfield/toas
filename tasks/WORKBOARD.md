@@ -106,7 +106,6 @@ Neither dated vote is a literal current queue.
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
 - 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
   - 260831-transcript-source-reference-operations Transcript-Native Assistant Source Reference Operations (related `260803-language-exec-fenced-block-lane`, `260803-first-failure-plan-recovery`, `260831-verbatim-staged-plan-restaging`, `260627-history-affordances-semantic-restaging`, `260830-exec-grant-policy-matchers`)
-    - 261224-preserve-bounded-run-recovery Preserve bounded /run recovery (related `261223-disallow-frontier-run-and-flipview-ergonomics`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -141,7 +140,6 @@ Neither dated vote is a literal current queue.
 - **[T260831-transcript-source-reference-operations]** Transcript-Native Assistant Source Reference Operations
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
 - **[T261223-windows-paths-in-shell-and-workspace-add]** Windows paths in shell and workspace add
-- **[T261224-preserve-bounded-run-recovery]** Preserve bounded /run recovery
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -206,11 +204,11 @@ should return only with a current timing reproduction.
 *Generated recent-task sample, not a complete completion ledger.*
 
 <!-- WORKBOARD:CLOSED:START -->
+- **[T261224-preserve-bounded-run-recovery]** Preserve bounded /run recovery
 - **[T261224-exclude-jj-push-bookmarks-from-ci-push-triggers]** Exclude jj push-* bookmarks from CI push triggers
 - **[T261224-consolidate-step-option-threading-across-operator-api-and-cli-session-commands]** Consolidate step option threading across operator_api and cli_session_commands
 - **[T261223-yaml-staged-transcript-supremacy]** Promote staged YAML consistently in USER turns
 - **[T261223-unfence-safe-native-tool-call-prose-and-use-minimal-inert-fallback]** Unfence safe native tool-call prose and use minimal inert fallback
-- **[T261223-support-vimr-in-toas-edit-and-toas-new-edit]** Support VimR in toas edit and toas new --edit
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

@@ -3829,7 +3829,7 @@ def test_mixed_user_and_control_run_failure_preserves_trailing_ops_and_overlays(
     assert "/shell add ruby" not in retry_content
     assert "text: ref-ok" not in retry_content
     assert "path: miss1.txt" in retry_content
-    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o3\n" in retry_content
+    assert "Remaining referenced assistant source (user shell authority):\n\n/run p1.o3\n" in retry_content
     assert "<!-- /TOAS:POLICY -->\n/shell remove ruby\n$ echo trailing-shell" in retry_content
 
     # Edit first failed operation and step; second operation in /run fails and still preserves trailing ops.

@@ -160,7 +160,7 @@ def render_plan_recovery(
         rendered_retry = f"```yaml\n{retry_yaml}\n```"
     sections = [rendered_retry]
     if remainder_reference is not None:
-        sections.extend(["Remaining referenced assistant source (bounded):", remainder_reference])
+        sections.append(remainder_reference)
     elif remainder:
         remainder_yaml = (
             remainder_source if remainder_source is not None else yaml.safe_dump(remainder, sort_keys=False)

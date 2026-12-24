@@ -145,7 +145,10 @@ Session command surfaces include:
   calls. `/run pN.oM` selects one operation. Adding `..` selects the rest of
   the assistant proposal, including later plans. If a selected plan fails,
   its editable retry uses exact operation references for its remaining
-  operations so other plans stay unselected.
+  operations so other plans stay unselected. Use `/run pN --bounded` to
+  authorize commands for this run while keeping assistant workspace and
+  timeout limits. The editable retry is user-authored. Each remaining
+  reference retains `--bounded` when selected, including after another failure.
 - `/replay [--dry-run] [--index <n>] [--force]`
 - `/replay --resume|--approve|--skip|--cancel <queue_id>` for queued multi-op continuation
 

@@ -22,7 +22,9 @@ from .toolset_fence_lanes import (
 from .xml_tool_call_lanes import extract_malformed_xml_fence_repairs
 
 _SELECTOR_RE = re.compile(r"^p(?P<plan>-?[1-9][0-9]*)(?:\.o(?P<operation>-?[1-9][0-9]*))?(?P<tail>\.\.)?$")
-_USAGE = "usage: /run [pN|pN..|pN.oM|pN.oM..|oM|oM..] [--bounded] | /stage [pN|pN..|pN.oM|pN.oM..|oM|oM..]"
+RUN_USAGE = "/run [pN|pN..|pN.oM|pN.oM..|oM|oM..] [--bounded]"
+STAGE_USAGE = "/stage [pN|pN..|pN.oM|pN.oM..|oM|oM..]"
+_USAGE = f"usage: {RUN_USAGE} | {STAGE_USAGE}"
 _OPERATION_SELECTOR_RE = re.compile(r"^o(?P<operation>-?[1-9][0-9]*)(?P<tail>\.\.)?$")
 
 
@@ -339,7 +341,7 @@ def _run(
                 "Copy only the failed operation into an executable block and set its timeout explicitly before stepping."
                 if reason is not None else None
             ),
-            remainder_reference=_tail_reference(selections=selections, results=nodes),
+            remainder_reference=_tail_reference(selections=selections, results=nodes, bounded=bounded),
             recovery_provenance={"source_reference": provenance},
         ),
     )
@@ -407,12 +409,17 @@ def _selected_form_for_index(*, selections: list[SourceSelection], index: int) -
     return None
 
 
-def _tail_reference(*, selections: list[SourceSelection], results: list[dict]) -> str | None:
+def _tail_reference(*, selections: list[SourceSelection], results: list[dict], bounded: bool) -> str | None:
     failed_index = _failed_index(results)
     if failed_index is None or _completed_shell_failure(results[failed_index]):
         return None
     selectors = _tail_selectors_for_failure(selections=selections, failed_index=failed_index)
-    return "\n".join(f"/run {selector}" for selector in selectors) or None
+    if not selectors:
+        return None
+    authority = "bounded" if bounded else "user shell authority"
+    flag = " --bounded" if bounded else ""
+    commands = "\n".join(f"/run {selector}{flag}" for selector in selectors)
+    return f"Remaining referenced assistant source ({authority}):\n\n{commands}"
 
 
 def _split_run_flags(args: list[str], *, command: str) -> tuple[list[str], bool]:

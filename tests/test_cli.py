@@ -5047,7 +5047,7 @@ def test_mixed_user_and_control_run_recovery_resumes_end_to_end(monkeypatch, tmp
     assert len(staged) == 1
     assert staged[0]["payload"]["role"] == "user"
     rebuilt = project_transcript(events)
-    assert "Remaining referenced assistant source (bounded):\n\n/run p1.o3\n" in rebuilt
+    assert "Remaining referenced assistant source (user shell authority):\n\n/run p1.o3\n" in rebuilt
     assert "/shell remove ruby" in rebuilt
     assert "text: user-tail" in rebuilt
     assert "$ echo shell-after" in rebuilt
@@ -5175,6 +5175,40 @@ def test_selected_run_retry_never_widens_to_later_plan(monkeypatch, tmp_path, ca
     assert run_requests == [["p1"], ["p1.o3"], ["p1.o4"]]
     results = [event["payload"]["content"] for event in events if event.get("kind") == "command_result"]
     assert results.count("[OK] echo: prefix-once") == results.count("[OK] echo: selected-tail") == 1
+
+
+def test_bounded_run_retry_preserves_workspace_limit_across_repeated_failures(monkeypatch, tmp_path, capsys, fake_shell_subprocess):
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    session = Path(".toas/session.md")
+    journal = Path(".toas/events.jsonl")
+    session.write_text(
+        "## TOAS:ASSISTANT\n\n"
+        "```yaml\n"
+        "- tool_name: read_file\n  args: {path: missing1.txt}\n"
+        "- tool_name: read_file\n  args: {path: missing2.txt}\n"
+        "- tool_name: shell_script\n  args: {script: echo tail, cwd: '..'}\n"
+        "```\n\n## TOAS:USER\n\n/run p1 --bounded\n",
+        encoding="utf-8",
+    )
+    for index in (1, 2):
+        cli.run_step()
+        retry = capsys.readouterr().out
+        assert "[ERROR] read_file:" in retry and f"missing{index}.txt" in retry
+        assert "/run p1.o3 --bounded\n" in retry
+        if index == 1:
+            assert "Remaining referenced assistant source (bounded):" in retry
+            assert "/run p1.o2 --bounded\n" in retry
+        (tmp_path / "found.txt").write_text("fixed", encoding="utf-8")
+        with session.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + retry.replace(f"missing{index}.txt", "found.txt"))
+
+    prefix = journal.read_bytes()
+    submitted = session.read_bytes()
+    cli.run_step()
+    assert "disallows cwd outside workspace" in capsys.readouterr().out
+    fake_shell_subprocess.assert_not_called()
+    assert journal.read_bytes().startswith(prefix)
+    assert session.read_bytes() == submitted
 
 
 def test_mixed_step_preserves_projected_results_and_edits_in_llm_input(
