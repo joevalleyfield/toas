@@ -81,6 +81,12 @@ def merge_user_agents(base: dict[str, str], incoming: object) -> dict[str, str]:
 
 
 @dataclass(frozen=True)
+class ReasoningRoundtripDestination:
+    base_url: str
+    model: str
+
+
+@dataclass(frozen=True)
 class LLMWirePolicy:
     effort_mappings: EffortMappings = field(default_factory=dict)
     continuation: LLMContinuationPolicy = field(default_factory=LLMContinuationPolicy)
@@ -88,6 +94,22 @@ class LLMWirePolicy:
     user_agent: str = ""
     user_agents: dict[str, str] = field(default_factory=dict)
     native_lanes: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    reasoning_roundtrip_destinations: tuple[ReasoningRoundtripDestination, ...] = ()
+
+
+def validate_reasoning_destinations(raw: object) -> tuple[ReasoningRoundtripDestination, ...]:
+    scope = "llm.wire.reasoning_roundtrip_destinations"
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError(f"{scope}: expected a list of destination tables")
+    destinations = []
+    for item in raw:
+        if not isinstance(item, dict) or item.keys() != {"base_url", "model"}:
+            raise ValueError(f"{scope}: each destination requires base_url and model")
+        url, model = item["base_url"], item["model"]
+        if not isinstance(url, str) or not url.strip().rstrip("/") or not isinstance(model, str) or not model.strip():
+            raise ValueError(f"{scope}: base_url and model must be nonempty strings")
+        destinations.append(ReasoningRoundtripDestination(url.strip().rstrip("/"), model.strip()))
+    return tuple(destinations)
 
 
 @dataclass(frozen=True)

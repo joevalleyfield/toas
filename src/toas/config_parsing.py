@@ -8,7 +8,7 @@ from .generation_effort import EFFORT_VALUES
 from .shell_grants import normalize_shell_grants
 
 ADVERTISEMENT_LANES = ("text-callable", "native", "none")
-REASONING_ROUNDTRIP_MODES = ("off", "same_route")
+REASONING_ROUNDTRIP_MODES = ("off", "same_route", "cross_route")
 SETTLED_CLAIMS_MODES = ("off", "operator", "all")
 
 _CHOICE_MAP: dict[str, tuple[str, ...]] = {
@@ -442,6 +442,7 @@ def parse_config_value(
         "llm.wire.effort_mappings",
         "llm.wire.continuation.carriers",
         "llm.wire.user_agents", "llm.wire.native_lanes",
+        "llm.wire.reasoning_roundtrip_destinations",
         "backend.managed_local",
         "spill.profiles",
     }:

@@ -34,6 +34,9 @@ api_key_source = "env"
 api_key_ref = "TOAS_LLM_API_KEY"
 reasoning_roundtrip = "off"
 
+[llm.wire]
+reasoning_roundtrip_destinations = []
+
 [llm.wire.continuation]
 strategy = "off"
 

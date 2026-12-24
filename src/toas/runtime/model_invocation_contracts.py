@@ -38,7 +38,7 @@ from .model_targets import (
     resolve_target_invocation,
 )
 from .native_tool_results import project_native_tool_results
-from .reasoning_roundtrip import resolve_same_route_reasoning_by_message_id
+from .reasoning_roundtrip import resolve_reasoning_by_message_id
 from .settled_claims import project_settled_claims
 
 
@@ -328,11 +328,10 @@ def _project_invocation_messages(
     project_kwargs: dict[str, object] = {}
     if operator_config.session.model_turn_ids != "off":
         project_kwargs["model_turn_ids"] = operator_config.session.model_turn_ids
-    if operator_config.llm.reasoning_roundtrip == "same_route":
-        if reasoning_by_id := resolve_same_route_reasoning_by_message_id(
-            working=working, events=events, settings=selected_settings,
-        ):
-            project_kwargs["reasoning_by_id"] = reasoning_by_id
+    if reasoning_by_id := resolve_reasoning_by_message_id(
+        working=working, events=events, settings=selected_settings, policy=operator_config.llm,
+    ):
+        project_kwargs["reasoning_by_id"] = reasoning_by_id
     if project_kwargs:
         projection = partial(projection, **project_kwargs)
     if advertised_names and selected_settings.llm_provider in {"openai", "openai-responses", "gemini-rest"}:

@@ -1,14 +1,14 @@
 from __future__ import annotations
 
+from ..config_llm import LLMPolicy
 from ..llm import Settings, model_name
 
 
-def _eligible_same_route_reasoning(
+def _eligible_reasoning(
     payload: dict,
     *,
-    norm_url: str,
-    norm_protocol: str,
-    norm_model: str,
+    destination: tuple[str, str, str],
+    allow_cross_route: bool,
 ) -> str | None:
     if payload.get("error") is not None or payload.get("error_class") is not None:
         return None
@@ -18,33 +18,35 @@ def _eligible_same_route_reasoning(
     rec_url = payload.get("endpoint_base_url")
     rec_protocol = payload.get("api_protocol")
     rec_model = payload.get("requested_model")
-    if not (
-        isinstance(rec_url, str)
-        and isinstance(rec_protocol, str)
-        and isinstance(rec_model, str)
-        and rec_url.strip().rstrip("/") == norm_url
-        and rec_protocol.strip().lower() == norm_protocol
-        and rec_model.strip() == norm_model
-    ):
+    if not (isinstance(rec_url, str) and isinstance(rec_protocol, str) and isinstance(rec_model, str)):
+        return None
+    recorded_route = (rec_url.strip().rstrip("/"), rec_protocol.strip().lower(), rec_model.strip())
+    if not all(recorded_route) or (recorded_route != destination and not allow_cross_route):
         return None
     response = payload.get("response")
     reasoning = response.get("reasoning_content") if isinstance(response, dict) else None
     return reasoning if isinstance(reasoning, str) and reasoning.strip() else None
 
 
-def resolve_same_route_reasoning_by_message_id(
+def resolve_reasoning_by_message_id(
     *,
     working: list[dict],
     events: list[dict],
     settings: Settings,
+    policy: LLMPolicy,
 ) -> dict[str, str]:
     """Return eligible structured reasoning_content keyed by canonical assistant message ID."""
+    if policy.reasoning_roundtrip not in {"same_route", "cross_route"}:
+        return {}
     norm_url = settings.llm_base_url.strip().rstrip("/")
-    norm_protocol = settings.llm_provider.strip().lower()
     norm_model = model_name(settings).strip()
     # Only the chat-message transport of the OpenAI driver serializes reasoning_content.
-    if norm_protocol != "openai" or settings.llm_transport_mode != "chat_messages" or not norm_url or not norm_model:
+    if settings.llm_provider.strip().lower() != "openai" or settings.llm_transport_mode != "chat_messages" or not norm_url or not norm_model:
         return {}
+    allow_cross_route = policy.reasoning_roundtrip == "cross_route" and any(
+        (entry.base_url, entry.model) == (norm_url, norm_model)
+        for entry in policy.wire.reasoning_roundtrip_destinations
+    )
     assistant_ids = {
         msg["id"]
         for msg in working
@@ -65,12 +67,7 @@ def resolve_same_route_reasoning_by_message_id(
     for mid, payloads in calls_by_id.items():
         if len(payloads) != 1:
             continue
-        reasoning = _eligible_same_route_reasoning(
-            payloads[0],
-            norm_url=norm_url,
-            norm_protocol=norm_protocol,
-            norm_model=norm_model,
-        )
+        reasoning = _eligible_reasoning(payloads[0], destination=(norm_url, "openai", norm_model), allow_cross_route=allow_cross_route)
         if reasoning is not None:
             out[mid] = reasoning
     return out

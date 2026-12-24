@@ -22,7 +22,7 @@ Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `
 | **1. Generation** | Should the model deliberate, and how hard? | `generation.thinking_mode`, `thinking_budget_tokens`, `effort` | Scalar slice shipped; dialect mapping & effort measurement tracked in `261213-per-endpoint-generation-knob-mapping` and `261213-effort-behavioral-effect-unmeasured`. |
 | **2. Live Display** | Watch thinking arrive live? | `runtime.thinking_stream_mode`, `## TOAS:THINKING` skip region | Works; purely ephemeral (`durable=False`). |
 | **3. Journal Retention & Retrieval** | What durable artifact is stored in `events.jsonl`, and how is it read back? | `storage.reasoning_retention` (`none` \| `presence` \| `full`, default `full`) + `toas reasoning [ref]` | Shipped independently of trace depth. Retrieval labels reasoning-only fallback origin. |
-| **4. Model-Input Roundtrip** | Hand prior reasoning back on later requests? | `llm.reasoning_roundtrip = "off"` (default) \| `"same_route"` | Explicit same-route plaintext roundtrip shipped for eligible ordinary assistant turns on OpenAI-compatible chat-message transport. Inline `<think>` blocks are stripped. Operator-reviewed handoff reduction is verified; cross-route transfer and opaque items are open in the roundtrip child. |
+| **4. Model-Input Roundtrip** | Hand prior reasoning back on later requests? | `llm.reasoning_roundtrip` (`off`, `same_route`, `cross_route`) and `llm.wire.reasoning_roundtrip_destinations` | Shipped for eligible turns on OpenAI Chat Completions `chat_messages`. Cross-route replay requires explicit receiving URL and model consent. Operator-reviewed distillation and opaque Responses tool-batch continuity are verified in the roundtrip child. |
 
 ### Key Invariants
 
@@ -35,13 +35,13 @@ Grounded in `docs/notes/2026-12-12-reasoning-retention-state-of-things.md` and `
 text parts as reasoning rather than assistant answer content in JSON and SSE.
 The envelope and actual wire agree on where plaintext reasoning is supported
 (OpenAI-compatible `chat_messages`). Retention and retrieval continue to work
-independently on Gemini REST and single-user blob transport. See the verified
-transport-fidelity slice in the roundtrip child.
+independently on Gemini REST and single-user blob transport. The transport
+checks are exercised in `tests/test_reasoning_roundtrip.py`.
 
 ## Child Sequence
 
 1. `261214-journal-reasoning-retention-and-retrieval` — Axis 3: independent inline journal retention (default `full`) + `toas reasoning [ref]` retrieval across hot and rotated journals.
-2. `261214-model-input-reasoning-roundtrip` — Axis 4: explicit plaintext roundtrip or reduction first, with opaque-item pass-through deferred until an endpoint requires it.
+2. `261214-model-input-reasoning-roundtrip` — Axis 4: closed with same-route and authorized cross-route plaintext replay, operator-reviewed handoff distillation, and opaque Responses tool-batch continuity.
 3. Existing Axis 1 follow-ons: `261213-per-endpoint-generation-knob-mapping`, `261213-effort-behavioral-effect-unmeasured`.
 
 ## Acceptance Criteria

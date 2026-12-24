@@ -589,12 +589,14 @@ LLM-input projection guardrails:
   - assistant `<think>...</think>` content is stripped
   - adjacent user turns are coalesced
 - `toas llm-input --envelope` mirrors live generation's packet/system shaping,
-  `session.model_turn_ids`, and `llm.reasoning_roundtrip = "same_route"`.
-  On `openai` Chat Completions `chat_messages` transport, roundtrip carries structured
-  `reasoning_content` from a single completed ordinary answer call matching the
-  resolved endpoint URL, protocol, and requested model. Authored/edited turns,
-  fallback output, absent reasoning, route mismatches, and missing or ambiguous
-  attribution are excluded. On `openai-responses` `chat_messages` transport,
+  `session.model_turn_ids`, and `llm.reasoning_roundtrip`.
+  On `openai` Chat Completions `chat_messages` transport, `same_route` carries
+  structured `reasoning_content` from a single completed ordinary answer call
+  matching the resolved endpoint URL, protocol, and requested model.
+  `cross_route` also carries eligible reasoning from another route when the
+  receiving URL and model are explicitly listed. Authored or edited turns,
+  fallback output, absent reasoning, and missing or ambiguous attribution are
+  excluded. `off` is the default. On `openai-responses` `chat_messages` transport,
   faithfully adopted native tool-call batches project Responses `input` items
   carrying correlated opaque `reasoning` items (when retained under
   `storage.reasoning_retention = "full"`), `function_call`, and `function_call_output`
@@ -603,6 +605,31 @@ LLM-input projection guardrails:
   request. Journal retention and `toas reasoning` retrieval remain independent. The CLI inspects the current workspace. When calling
   the operator API with an explicit journal path, workspace configuration and
   active-channel transcript lookup follow that journal’s workspace.
+
+#### Carry plaintext reasoning to a different model route
+
+Add each receiving URL and exact requested model ID to `toas.toml`. Only add
+routes you trust with retained reasoning and have verified accept
+`reasoning_content` on OpenAI Chat Completions `chat_messages`.
+
+```toml
+[llm]
+reasoning_roundtrip = "cross_route"
+
+[llm.wire]
+reasoning_roundtrip_destinations = [
+  { base_url = "http://localhost:8081/v1", model = "Qwen 4 A3B Q8_K_XL" },
+]
+```
+
+Step `/model select TARGET` and adopt the selection. Add your follow-up and run
+`toas step --preview-request-pretty` to see the selected model and which prior
+assistant turns will carry reasoning. Run `toas step` to send that request.
+`toas llm-input <follow-up-id> --envelope` shows the same projection from the
+recorded follow-up turn. Consent follows the resolved URL and model ID. A different
+URL or model needs its own entry. The highest-precedence destination list
+replaces earlier lists, and `[]` clears it. To pause all plaintext replay,
+set `llm.reasoning_roundtrip = "off"`.
 
 ## Inspection, Provenance, And Scale Aids
 
