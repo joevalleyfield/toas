@@ -1,24 +1,24 @@
 # TOAS Workboard
 
 > **Status:** Active Development
-> **Last Sync:** 2026-12-23
+> **Last Sync:** 2026-12-24
 
 ## 0. Manual Triage
 
-### Current focus — 2026-12-23
+### Current focus — 2026-12-24
 
-- **Windows/MSYS paths in `/shell` and `/workspace` (implemented on macOS; awaiting Windows CI).**
+- **Windows/MSYS path launch fixed locally; awaiting Windows CI.**
   [Windows paths in `/shell add` and `/workspace add`](open/261223-windows-paths-in-shell-and-workspace-add.md)
-  landed literal-backslash control parsing (`/shell` mutations, `Shell policy:`,
-  and successor replay), Windows/MSYS/UNC grant validation and normalization
-  (including spaces, parentheses, `~`, casefolding, and `/approve` dedup),
-  and Win32 MSYS `/c/...` resolution in `/workspace` and `/cd` (`lwtztylt`).
-  Remains open pending real `windows-2022` CI and MSYS host verification.
-- **Next queued focus.** Complete `windows-2022` / MSYS verification for
-  [261223-windows-paths-in-shell-and-workspace-add](open/261223-windows-paths-in-shell-and-workspace-add.md),
-  and schedule a bounded decomposition slice on the top design-metric debt files
-  (`cli_session_commands.py`, `step_runtime.py`, `operator_api.py`) to meet
-  the 3.4% burn-down gate (`<= 308.73`) before the next release tag.
+  now share MSYS drive translation with bounded executable launch. A grant
+  for a Windows executable can be used with `/c/...` while the journal keeps
+  the submitted spelling. The installed CLI acceptance check covers grant
+  adoption, workspace replay after continuation, and execution. The macOS
+  case passed. Closure requires both native and Git Bash cases on Windows.
+- **Next queued focus (decided this cycle).** Check both Windows results when
+  available. While they are pending, look for a bounded design-metric
+  reduction in `cli_session_commands.py`, `step_runtime.py`, or
+  `operator_api.py` that removes duplicate behavior in an operator workflow.
+  The next release debt ceiling is `308.73`.
 
 ### Queue reading
 
