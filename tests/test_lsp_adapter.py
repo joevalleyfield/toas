@@ -1,0 +1,532 @@
+from __future__ import annotations
+
+import asyncio
+import io
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toas import cli_dispatch
+from toas.cli_usage import get_subcommand_help
+from toas.lsp import LspServer, LspTimingConfig, run_lsp_cli
+from toas.lsp.documents import (
+    apply_incremental_change,
+    build_document_symbols,
+    find_run_region,
+    make_append_run_edit,
+    make_finalize_run_edit,
+    make_replace_run_body_edit,
+)
+from toas.lsp.framing import encode_lsp_message, read_lsp_message, uri_to_path
+from toas.lsp.host_bridge import SubprocessHostBridge, resolve_workdir_for_session
+from toas.lsp.server import parse_lsp_argv
+
+
+def _decode_frames(raw: bytes) -> list[dict[str, Any]]:
+    stream = io.BytesIO(raw)
+    frames: list[dict[str, Any]] = []
+    while True:
+        msg = read_lsp_message(stream)
+        if msg is None:
+            break
+        frames.append(msg)
+    return frames
+
+
+class _FakeHost:
+    def __init__(
+        self,
+        *,
+        step_resp: dict[str, Any] | None = None,
+        batches: list[list[dict[str, Any]]] | None = None,
+    ) -> None:
+        self.step_resp = step_resp if step_resp is not None else {"ok": True, "payload": {"run_id": "run_1"}}
+        self.batches = list(batches or [])
+        self.step_calls: list[dict[str, Any]] = []
+        self.sub_calls: list[dict[str, Any]] = []
+        self.cancel_calls: list[dict[str, Any]] = []
+        self.closed = False
+
+    async def start_step(self, *, session_path: Path, session_text: str) -> dict[str, Any]:
+        self.step_calls.append({"session_path": session_path, "session_text": session_text})
+        return self.step_resp
+
+    async def subscribe(
+        self,
+        *,
+        run_id: str,
+        since_seq: int,
+        timeout_s: float,
+        request_id: str,
+    ) -> asyncio.Queue[dict[str, Any]]:
+        self.sub_calls.append({"run_id": run_id, "since_seq": since_seq, "timeout_s": timeout_s, "request_id": request_id})
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        if self.batches:
+            for item in self.batches.pop(0):
+                queue.put_nowait(item)
+        return queue
+
+    async def cancel(self, *, run_id: str, session_path: Path) -> dict[str, Any]:
+        self.cancel_calls.append({"run_id": run_id, "session_path": session_path})
+        return {"ok": True, "payload": {"run_id": run_id, "status": "cancelling"}}
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def test_framing_roundtrip_and_edge_cases() -> None:
+    msg = {"jsonrpc": "2.0", "id": 1, "method": "initialize"}
+    raw = encode_lsp_message(msg)
+    assert read_lsp_message(io.BytesIO(raw)) == msg
+    assert read_lsp_message(io.BytesIO(b"")) is None
+    assert read_lsp_message(io.BytesIO(b"X-Other: 1\r\n\r\n")) is None
+    assert read_lsp_message(io.BytesIO(b"Content-Length: 50\r\n\r\n{}")) is None
+    bad = b"Content-Length: 2\r\n\r\n[]"
+    with pytest.raises(ValueError, match="JSON object"):
+        read_lsp_message(io.BytesIO(bad))
+
+
+def test_uri_to_path_variants() -> None:
+    assert uri_to_path("file:///tmp/my%20session.md").name == "my session.md"
+    assert uri_to_path("relative/session.md") == Path("relative/session.md")
+    unc = uri_to_path("file://fileserver/share/session.md")
+    assert "session.md" in str(unc)
+
+
+def test_document_helpers_and_outline_symbols() -> None:
+    assert apply_incremental_change("abc", {"text": "xyz"}) == "xyz"
+    edited = apply_incremental_change(
+        "hello\nworld\n",
+        {"range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 5}}, "text": "toas"},
+    )
+    assert edited == "hello\ntoas\n"
+    clamped = apply_incremental_change(
+        "one\n",
+        {"range": {"start": {"line": 9, "character": 0}, "end": {"line": 9, "character": 0}}, "text": "two\n"},
+    )
+    assert clamped == "one\ntwo\n"
+
+    text = "## TOAS:USER\n\nHi\n\n## TOAS:RUN r1\nbody\n## /TOAS:RUN r1\n"
+    assert find_run_region(text, "r1") == (4, 6)
+    assert find_run_region(text, "r2") is None
+
+    assert make_append_run_edit("no-nl", "r1")["newText"].startswith("\n\n## TOAS:RUN r1\n")
+    assert make_append_run_edit("one-nl\n", "r1")["newText"].startswith("\n## TOAS:RUN r1\n")
+    assert make_append_run_edit("two-nl\n\n", "r1")["newText"].startswith("## TOAS:RUN r1\n")
+
+    rep = make_replace_run_body_edit(text, "r1", "new body")
+    assert rep is not None and rep["newText"] == "new body\n"
+    assert make_replace_run_body_edit(text, "missing", "x") is None
+
+    fin = make_finalize_run_edit(text, "r1", "## TOAS:ASSISTANT\n\ndone")
+    assert fin is not None and fin["newText"] == "## TOAS:ASSISTANT\n\ndone\n"
+    assert make_finalize_run_edit(text, "missing", "x") is None
+
+    symbols = build_document_symbols("## TOAS:USER\n\nFirst\n\n## TOAS:ASSISTANT\n\nSecond\n")
+    assert len(symbols) == 2
+    assert "USER" in symbols[0]["name"]
+    assert build_document_symbols("") == []
+
+
+def test_resolve_workdir_and_subprocess_host_bridge(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    nested = tmp_path / ".toas" / "session.md"
+    assert resolve_workdir_for_session(nested) == tmp_path.resolve()
+    standalone = tmp_path / "notes.md"
+    assert resolve_workdir_for_session(standalone) == tmp_path.resolve()
+
+    async def scenario() -> None:
+        bridge = SubprocessHostBridge(request_timeout_s=2.0)
+        with pytest.raises(RuntimeError, match="not connected"):
+            await bridge.subscribe(run_id="r1", since_seq=0, timeout_s=1.0, request_id="sub-1")
+
+        spawn_count = 0
+
+        class _FakeProc:
+            returncode: int | None = None
+            terminated = False
+
+            def terminate(self) -> None:
+                self.terminated = True
+                self.returncode = 0
+
+            async def wait(self) -> int:
+                return 0
+
+        class _FakeClient:
+            def __init__(self, _proc: Any, *, request_timeout_s: float) -> None:
+                self.request_timeout_s = request_timeout_s
+                self.requests: list[tuple[str, dict[str, Any]]] = []
+                self.closed = False
+
+            async def request(self, op: str, payload: dict[str, Any], *, request_id: str) -> dict[str, Any]:
+                self.requests.append((op, payload))
+                return {"ok": True, "payload": {"run_id": "r1"}, "request_id": request_id}
+
+            async def request_stream(
+                self,
+                op: str,
+                payload: dict[str, Any],
+                *,
+                request_id: str,
+            ) -> asyncio.Queue[dict[str, Any]]:
+                self.requests.append((op, payload))
+                return asyncio.Queue()
+
+            async def close(self) -> None:
+                self.closed = True
+
+        fake_proc = _FakeProc()
+
+        async def _fake_exec(*_args: Any, **_kwargs: Any) -> _FakeProc:
+            nonlocal spawn_count
+            spawn_count += 1
+            return fake_proc
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
+        monkeypatch.setattr("toas.lsp.host_bridge.AsyncHostClient", _FakeClient)
+
+        resp = await bridge.start_step(session_path=nested, session_text="## TOAS:USER\n\nhi\n")
+        assert resp["ok"] is True
+        q = await bridge.subscribe(run_id="r1", since_seq=0, timeout_s=1.0, request_id="sub-1")
+        assert isinstance(q, asyncio.Queue)
+        cancel_resp = await bridge.cancel(run_id="r1", session_path=nested)
+        assert cancel_resp["ok"] is True
+        assert spawn_count == 1
+        await bridge.close()
+        assert fake_proc.terminated is True
+
+    asyncio.run(scenario())
+
+
+def test_lsp_server_lifecycle_stream_debounce_retry_and_symbols(tmp_path: Path) -> None:
+    session_path = tmp_path / ".toas" / "session.md"
+    uri = session_path.as_uri()
+    now = [10.0]
+
+    def fake_clock() -> float:
+        return now[0]
+
+    batches = [
+        [
+            {"payload": {"kind": "push_ack", "run_id": "run_1"}},
+            {"payload": {"kind": "push_event", "event": {"seq": 1, "type": "llm_delta", "lane": "llm_answer", "payload": {"text": "Hel"}}}},
+            {"payload": {"kind": "push_complete", "complete": False, "reason": "idle_timeout", "observer": {"last_seq": 1}}},
+        ],
+        [
+            {"payload": {"kind": "push_event", "event": {"seq": 2, "type": "llm_delta", "lane": "llm_answer", "payload": {"text": "lo!"}}}},
+            {"payload": {"kind": "push_event", "event": {"seq": 3, "type": "projection_delta", "lane": "projection", "payload": {"text": "\n## TOAS:ASSISTANT\n\nHello!\n"}}}},
+            {"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}},
+        ],
+    ]
+    host = _FakeHost(batches=batches)
+    out = bytearray()
+    edit_attempts = {"count": 0}
+    server = LspServer(
+        host=host,
+        timing=LspTimingConfig(debounce_s=0.3, coalesce_s=0.05, retry_delay_s=0.005, max_edit_retries=3, poll_interval_s=0.01),
+        write_bytes=out.extend,
+        clock=fake_clock,
+    )
+
+    def _auto_reply_client(chunk: bytes) -> None:
+        out.extend(chunk)
+        for msg in _decode_frames(chunk):
+            if "id" in msg and "method" in msg:
+                method = msg["method"]
+                if method == "window/workDoneProgress/create":
+                    asyncio.get_running_loop().create_task(
+                        server.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+                    )
+                elif method == "workspace/applyEdit":
+                    edit_attempts["count"] += 1
+                    # Simulate one version-conflict rejection on the 2nd edit to exercise retry
+                    if edit_attempts["count"] == 2:
+                        asyncio.get_running_loop().create_task(
+                            server.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"applied": False}})
+                        )
+                        continue
+                    doc_change = msg["params"]["edit"]["documentChanges"][0]
+                    target_uri = doc_change["textDocument"]["uri"]
+                    doc = server._docs[target_uri]
+                    for edit in doc_change["edits"]:
+                        doc.text = apply_incremental_change(doc.text, {"range": edit["range"], "text": edit["newText"]})
+                    doc.version += 1
+                    asyncio.get_running_loop().create_task(
+                        server.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"applied": True}})
+                    )
+
+    server._rpc._write_bytes = _auto_reply_client
+
+    async def scenario() -> None:
+        assert await server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        assert await server.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\nHi\n"}}}
+        )
+        # didChange sets last_change_ts = 10.0 so debounce holds while now == 10.1
+        assert await server.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": "## TOAS:USER\n\nHi there\n"}]}}
+        )
+        now[0] = 10.1
+        assert await server.handle_message(
+            {"jsonrpc": "2.0", "id": 2, "method": "workspace/executeCommand", "params": {"command": "toas.step", "arguments": [uri]}}
+        )
+        # Advance clock past debounce so pending deltas flush, then wait for stream task
+        for _ in range(30):
+            await asyncio.sleep(0.01)
+            now[0] += 0.1
+            if server._active_run is None and host.sub_calls:
+                break
+        assert "## TOAS:ASSISTANT\n\nHello!\n" in server._docs[uri].text
+        assert "TOAS:RUN" not in server._docs[uri].text
+        assert len(host.sub_calls) == 2
+        assert host.sub_calls[1]["since_seq"] == 1
+
+        # Second step using Helix's empty arguments=[] (falls back to _last_uri) with delayed live flush + coalesce
+        q_live: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+        async def _sub_live(**_kwargs: Any) -> asyncio.Queue[dict[str, Any]]:
+            return q_live
+
+        host.subscribe = _sub_live  # type: ignore[method-assign]
+        now[0] = 50.0
+        assert await server.handle_message(
+            {"jsonrpc": "2.0", "id": 20, "method": "workspace/executeCommand", "params": {"command": "toas.step", "arguments": []}}
+        )
+        # Let poll timeout fire once while not dirty, then emit two deltas within coalesce_s
+        await asyncio.sleep(0.03)
+        q_live.put_nowait({"payload": {"kind": "push_event", "event": {"seq": 1, "type": "llm_delta", "lane": "llm_answer", "payload": {"text": "A"}}}})
+        await asyncio.sleep(0.02)
+        q_live.put_nowait({"payload": {"kind": "push_event", "event": {"seq": 2, "type": "llm_delta", "lane": "llm_answer", "payload": {"text": "B"}}}})
+        await asyncio.sleep(0.02)
+        q_live.put_nowait({"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}})
+        for _ in range(30):
+            await asyncio.sleep(0.01)
+            if server._active_run is None:
+                break
+        assert "## TOAS:ASSISTANT\n\nAB\n" in server._docs[uri].text
+
+        # documentSymbol now sees USER + ASSISTANT
+        assert await server.handle_message(
+            {"jsonrpc": "2.0", "id": 3, "method": "textDocument/documentSymbol", "params": {"textDocument": {"uri": uri}}}
+        )
+        # Unknown request returns null result; unknown didChange creates doc; didClose clears last_uri
+        assert await server.handle_message({"jsonrpc": "2.0", "id": 4, "method": "custom/ping", "params": {}})
+        other_uri = (tmp_path / "other.md").as_uri()
+        assert await server.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": other_uri, "version": 1}, "contentChanges": [{"text": "x"}]}}
+        )
+        assert await server.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didClose", "params": {"textDocument": {"uri": other_uri}}}
+        )
+        assert await server.handle_message({"jsonrpc": "2.0", "id": 5, "method": "shutdown", "params": {}})
+        assert await server.handle_message({"jsonrpc": "2.0", "method": "exit"}) is False
+        assert host.closed is True
+
+    asyncio.run(scenario())
+    frames = _decode_frames(bytes(out))
+    sym_reply = next(f for f in frames if f.get("id") == 3)
+    assert len(sym_reply["result"]) == 3
+    ping_reply = next(f for f in frames if f.get("id") == 4)
+    assert ping_reply["result"] is None
+
+
+def test_lsp_server_error_cancel_damaged_markers_and_timeouts(tmp_path: Path) -> None:
+    uri = (tmp_path / "session.md").as_uri()
+
+    async def scenario() -> None:
+        # 1) step_async failure notifies window/showMessage
+        out_err = bytearray()
+        fail_host = _FakeHost(step_resp={"ok": False, "error": {"message": "backend down"}})
+        srv_err = LspServer(host=fail_host, write_bytes=out_err.extend)
+        await srv_err.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\nhi\n"}}}
+        )
+        await srv_err.start_step(uri)
+        await srv_err.start_step("file:///missing.md")
+        await srv_err.cancel_active()
+        msgs = _decode_frames(bytes(out_err))
+        assert any(m.get("method") == "window/showMessage" and "backend down" in m["params"]["message"] for m in msgs)
+
+        # 2) Request timeout + damaged markers + fallback formatting + incomplete reason + cancel
+        out2 = bytearray()
+        batches2 = [
+            [
+                {"payload": {"kind": "push_event", "event": {"seq": 1, "type": "llm_delta", "lane": "llm_answer", "payload": {"text": "partial"}}}},
+                {"payload": {"kind": "push_complete", "complete": False, "reason": "upstream_error"}},
+            ]
+        ]
+        host2 = _FakeHost(batches=batches2)
+        srv2 = LspServer(
+            host=host2,
+            timing=LspTimingConfig(debounce_s=0.0, coalesce_s=0.0, retry_delay_s=0.005, max_edit_retries=2, request_timeout_s=0.02, poll_interval_s=0.01),
+            write_bytes=out2.extend,
+            clock=lambda: 100.0,
+        )
+        await srv2.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\nhi\n"}}}
+        )
+        # No client replies -> request() times out and returns None -> _apply_versioned_edit exhausts retries ("failed")
+        await srv2.start_step(uri)
+        # Second start_step while active is a no-op
+        await srv2.start_step(uri)
+        # Two-stage cancel via executeCommand
+        await srv2.handle_message({"jsonrpc": "2.0", "id": 9, "method": "workspace/executeCommand", "params": {"command": "toas.cancel"}})
+        await srv2.handle_message({"jsonrpc": "2.0", "id": 10, "method": "workspace/executeCommand", "params": {"command": "toas.cancel"}})
+        await asyncio.sleep(0.15)
+        assert len(host2.cancel_calls) == 2
+        await srv2.close()
+
+        # 3) Damaged markers mid-stream: RUN block missing when flush runs -> damaged_markers=True
+        out3 = bytearray()
+        host3 = _FakeHost(
+            batches=[
+                [
+                    {"payload": {"kind": "push_event", "event": {"seq": 1, "type": "llm_delta", "lane": "llm_answer", "payload": {"text": "chunk"}}}},
+                    {"payload": {"kind": "push_complete", "complete": True, "status": "failed", "error": "boom"}},
+                ]
+            ]
+        )
+        srv3 = LspServer(
+            host=host3,
+            timing=LspTimingConfig(debounce_s=0.0, coalesce_s=0.0, retry_delay_s=0.005, max_edit_retries=2, request_timeout_s=0.5, poll_interval_s=0.01),
+            write_bytes=out3.extend,
+            clock=lambda: 100.0,
+        )
+
+        def _reply_ok_no_insert(chunk: bytes) -> None:
+            out3.extend(chunk)
+            for msg in _decode_frames(chunk):
+                if "id" in msg and "method" in msg:
+                    result: Any = {"applied": True} if msg["method"] == "workspace/applyEdit" else None
+                    asyncio.get_running_loop().create_task(
+                        srv3.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": result})
+                    )
+
+        srv3._rpc._write_bytes = _reply_ok_no_insert
+        await srv3.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\nhi\n"}}}
+        )
+        # Because _reply_ok_no_insert does not insert the RUN markers into doc.text, flush detects missing_anchor
+        await srv3.start_step(uri)
+        await asyncio.sleep(0.08)
+        msgs3 = _decode_frames(bytes(out3))
+        assert any(
+            m.get("method") == "$/progress" and "damaged" in str(m.get("params", {}).get("value", {}).get("message", ""))
+            for m in msgs3
+        )
+        await srv3.close()
+
+        # 4) Closing a document mid-stream causes flush and finalize to return cleanly without crashing
+        q_close: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        host4 = _FakeHost()
+
+        async def _sub_close(**_kwargs: Any) -> asyncio.Queue[dict[str, Any]]:
+            return q_close
+
+        host4.subscribe = _sub_close  # type: ignore[method-assign]
+        srv4 = LspServer(
+            host=host4,
+            timing=LspTimingConfig(debounce_s=0.0, coalesce_s=0.0, retry_delay_s=0.005, max_edit_retries=2, request_timeout_s=0.05, poll_interval_s=0.01),
+            write_bytes=lambda _: None,
+            clock=lambda: 100.0,
+        )
+        await srv4.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\nhi\n"}}}
+        )
+        await srv4.start_step(uri)
+        await srv4.handle_message({"jsonrpc": "2.0", "method": "textDocument/didClose", "params": {"textDocument": {"uri": uri}}})
+        q_close.put_nowait({"payload": {"kind": "push_event", "event": {"seq": 1, "type": "llm_delta", "lane": "llm_answer", "payload": {"text": "late"}}}})
+        q_close.put_nowait({"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}})
+        await asyncio.sleep(0.08)
+        await srv4.close()
+
+    asyncio.run(scenario())
+
+
+def test_lsp_server_run_stdio_and_close_active_task(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    uri = (tmp_path / "session.md").as_uri()
+    # Build a framed stdin stream: initialize -> didOpen -> exit (uses default stdout writer)
+    payload = (
+        encode_lsp_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        + encode_lsp_message({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": ""}}})
+        + encode_lsp_message({"jsonrpc": "2.0", "method": "exit"})
+    )
+    fake_stdout_buf = io.BytesIO()
+
+    class _FakeStdout:
+        buffer = fake_stdout_buf
+
+    monkeypatch.setattr("toas.lsp.server.sys.stdout", _FakeStdout())
+    host = _FakeHost()
+    server = LspServer(host=host)
+    asyncio.run(server.run_stdio(io.BytesIO(payload)))
+    frames = _decode_frames(fake_stdout_buf.getvalue())
+    assert frames[0]["id"] == 1
+    assert host.closed is True
+
+    # Also test EOF termination and closing an active infinite stream task
+    async def eof_and_cancel_task() -> None:
+        h2 = _FakeHost(batches=[[]])  # empty queue blocks until cancelled
+        s2 = LspServer(host=h2, timing=LspTimingConfig(poll_interval_s=0.05, request_timeout_s=0.01), write_bytes=lambda _: None)
+        await s2.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\nhi\n"}}}
+        )
+        await s2.start_step(uri)
+        await asyncio.sleep(0.02)
+        await s2.run_stdio(io.BytesIO(b""))
+        assert h2.closed is True
+
+    asyncio.run(eof_and_cancel_task())
+
+
+def test_format_final_block_branches() -> None:
+    from toas.lsp.server import _format_final_block, _StreamBuffer
+
+    assert _format_final_block(_StreamBuffer("r", "u", answer="hi", terminal=("succeeded", ""))) == "## TOAS:ASSISTANT\n\nhi\n"
+    assert _format_final_block(_StreamBuffer("r", "u", answer="", terminal=("succeeded", ""))) == ""
+    assert _format_final_block(_StreamBuffer("r", "u", answer="part", terminal=("cancelled", ""))) == "## TOAS:ASSISTANT\n\npart\n\n[cancelled]\n"
+    assert _format_final_block(_StreamBuffer("r", "u", answer="", terminal=("failed", "oops"))) == "## TOAS:ASSISTANT\n\n[error: oops]\n"
+
+
+def test_parse_lsp_argv_and_cli_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = parse_lsp_argv(["--debounce-ms", "400", "--coalesce-ms", "50"])
+    assert cfg.debounce_s == 0.4
+    assert cfg.coalesce_s == 0.05
+
+    with pytest.raises(ValueError, match="missing value"):
+        parse_lsp_argv(["--debounce-ms"])
+    with pytest.raises(ValueError, match="must be >= 0"):
+        parse_lsp_argv(["--coalesce-ms", "-1"])
+    with pytest.raises(ValueError, match="unknown lsp option"):
+        parse_lsp_argv(["--nope"])
+
+    assert get_subcommand_help("lsp") is not None
+    assert "toas lsp" in (get_subcommand_help("lsp") or "")
+
+    called: list[list[str]] = []
+
+    def _fake_run(argv: list[str]) -> None:
+        called.append(argv)
+
+    monkeypatch.setattr("toas.lsp.run_lsp_cli", _fake_run)
+    deps = cli_dispatch.DispatchDeps(**{f: (lambda *_a, **_k: None) for f in cli_dispatch.DispatchDeps.__dataclass_fields__})
+    cli_dispatch.dispatch_main(["lsp", "--debounce-ms", "200"], deps=deps)
+    assert called == [["--debounce-ms", "200"]]
+
+    def _raise_val(_argv: list[str]) -> None:
+        raise ValueError("bad arg")
+
+    monkeypatch.setattr("toas.lsp.run_lsp_cli", _raise_val)
+    with pytest.raises(SystemExit, match="bad arg"):
+        cli_dispatch.dispatch_main(["lsp", "--bad"], deps=deps)
+
+    # Exercise run_lsp_cli wiring with mocked run_stdio
+    ran_cfg: list[LspTimingConfig] = []
+
+    async def _fake_run_stdio(self: LspServer, stdin: Any = None) -> None:
+        ran_cfg.append(self._timing)
+
+    monkeypatch.setattr(LspServer, "run_stdio", _fake_run_stdio)
+    run_lsp_cli(["--debounce-ms", "123"])
+    assert ran_cfg[0].debounce_s == 0.123

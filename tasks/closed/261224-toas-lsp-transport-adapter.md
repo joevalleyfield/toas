@@ -65,15 +65,25 @@ empirical PTY verification in `hx 25.07.1` confirmed:
 
 ## Acceptance Criteria
 
-- [ ] `toas lsp` runs over stdio and speaks standard LSP (`initialize`,
+- [x] `toas lsp` runs over stdio and speaks standard LSP (`initialize`,
       `didOpen`, `didChange`, `didClose`, `documentSymbol`,
       `workspace/executeCommand`, `shutdown`, `exit`).
-- [ ] `toas.step` streams live output into `## TOAS:RUN <run_id>` with
+- [x] `toas.step` streams live output into `## TOAS:RUN <run_id>` with
       `didChange`-debounced coalescing, versioned `TextDocumentEdit` retries,
       `$/progress` updates, fail-closed damaged-marker handling, and canonical
       final-turn projection on completion.
-- [ ] `toas.cancel` supports two-stage cancel (graceful then forced).
-- [ ] `textDocument/documentSymbol` projects `build_transcript_outline()`.
-- [ ] Helix setup guide documented in `docs/helix-lsp.md`.
-- [ ] Full `./scripts/check.sh` passes (100% coverage, ruff, mypy, workboard,
+- [x] `toas.cancel` supports two-stage cancel (graceful then forced).
+- [x] `textDocument/documentSymbol` projects `build_transcript_outline()`.
+- [x] Helix setup guide documented in `docs/helix-lsp.md`.
+- [x] Full `./scripts/check.sh` passes (100% coverage, ruff, mypy, workboard,
       pylint metrics) and live `hx` end-to-end run verified.
+
+## Verification Summary (2026-12-24)
+
+- `./scripts/check.sh`: 5,820 passed, 9 skipped; 100.00% coverage (38,518/38,518
+  statements across 245 files); 18 acceptance tests passed; Ruff, mypy (249
+  source files), workboard invariants, and Pylint design-metric ratchet passed.
+- Live `hx 25.07.1` PTY end-to-end check against `python -m toas lsp` +
+  `toas host serve --stdio-json` + local stand-in OpenAI SSE server verified
+  both full streaming finalization (`## TOAS:ASSISTANT`) and two-stage
+  `<space>c` cancel (`[cancelled]`).

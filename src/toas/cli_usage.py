@@ -222,6 +222,11 @@ FLIP_VIEW_USAGE = (
     "[--session <path> | --stdin] [--events <path>] [--line <N>] [--json]\n"
     "flip a staged tool-call assistant turn between views or restore its durable original view"
 )
+LSP_USAGE = (
+    "usage: toas lsp [--debounce-ms <N>] [--coalesce-ms <N>]\n"
+    "serve a stdio Language Server Protocol adapter over `toas host` for Helix and other LSP editors\n"
+    "supports workspace commands `toas.step` and `toas.cancel`, `$/progress`, and `documentSymbol`"
+)
 
 _SUBCOMMAND_HELP: dict[str, str] = {
     "step": STEP_HELP,
@@ -257,6 +262,7 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     "offline": OFFLINE_USAGE,
     "outline": OUTLINE_USAGE,
     "flip-view": FLIP_VIEW_USAGE,
+    "lsp": LSP_USAGE,
 }
 
 
