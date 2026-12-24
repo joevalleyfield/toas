@@ -137,6 +137,8 @@ Neither dated vote is a literal current queue.
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
+- **[T261224-runtime-pre-connect-request-stage-events]** Emit pre-connect request-lifecycle stage events on `stream_subscribe`
+- **[T261224-toas-lsp-frontier-stage-and-surface-progress]** `toas lsp` support for pre-connect stage events and rich runtime surface constructs
 <!-- WORKBOARD:NOW:END -->
 
 ## 2. Task Inbox
@@ -202,10 +204,10 @@ should return only with a current timing reproduction.
 
 <!-- WORKBOARD:CLOSED:START -->
 - **[T261224-toas-lsp-transport-adapter]** Implement `toas lsp` stdio transport adapter
+- **[T261224-toas-lsp-stream-progress-phases]** Wire runtime stream progress phases into `toas lsp`
 - **[T261224-preserve-bounded-run-recovery]** Preserve bounded /run recovery
 - **[T261224-native-lane-error-guidance-and-route-visibility]** Align native-lane error guidance and route visibility
 - **[T261224-helix-and-multi-editor-lsp-transport-exploration]** > **Execution lane (out of band):** Reserved for a dedicated exploratory cycle > (e.g., scheduled Antigravity run). **Do not select or promote this ta...
-- **[T261224-exclude-jj-push-bookmarks-from-ci-push-triggers]** Exclude jj push-* bookmarks from CI push triggers
 <!-- WORKBOARD:CLOSED:END -->
 
 ### Impact Notes (Manual)

@@ -530,3 +530,94 @@ def test_parse_lsp_argv_and_cli_dispatch(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(LspServer, "run_stdio", _fake_run_stdio)
     run_lsp_cli(["--debounce-ms", "123"])
     assert ran_cfg[0].debounce_s == 0.123
+
+
+def test_progress_tracker_and_server_phase_reports(tmp_path: Path) -> None:
+    from toas.lsp.progress import ProgressTracker
+
+    tracker = ProgressTracker()
+    assert tracker.tick_ttft(1.0) is None
+    assert tracker.on_event({"type": "llm_start", "payload": {}}, answer_chars=0, now=10.0) == (
+        "connected - awaiting first token",
+        None,
+    )
+    assert tracker.tick_ttft(10.5) is None
+    assert tracker.tick_ttft(12.2) == ("awaiting first token (2s)", None)
+    assert tracker.tick_ttft(12.8) is None
+    assert tracker.on_event({"type": "prompt_progress", "payload": {"processed": 50, "total": 0}}, answer_chars=0, now=13.0) is None
+    assert tracker.on_event(
+        {"type": "prompt_progress", "payload": {"processed": 640, "total": 1000, "cache": 200}},
+        answer_chars=0,
+        now=13.1,
+    ) == ("prompt 640/1000 (cache 200)", 64)
+    assert tracker.on_event({"type": "llm_reasoning", "payload": {"text": ""}}, answer_chars=0, now=13.2) is None
+    assert tracker.on_event({"type": "llm_reasoning", "payload": {"text": "hmm"}}, answer_chars=0, now=13.3) == (
+        "thinking... 3 chars",
+        None,
+    )
+    assert tracker.on_event({"type": "tool_start", "payload": {"operation": "shell"}}, answer_chars=0, now=13.4) == (
+        "tool: shell...",
+        None,
+    )
+    assert tracker.on_event({"type": "tool_progress", "payload": {"stage": "result_block"}}, answer_chars=0, now=13.5) == (
+        "tool: collecting result...",
+        None,
+    )
+    assert tracker.on_event({"type": "tool_progress", "payload": {"text": "out"}}, answer_chars=0, now=13.6) == (
+        "running tool...",
+        None,
+    )
+    assert tracker.on_event({"type": "tool_done", "payload": {"operation": "shell", "ok": False}}, answer_chars=0, now=13.7) == (
+        "tool: shell error",
+        None,
+    )
+    assert tracker.on_event({"type": "unknown_ev", "payload": {}}, answer_chars=0, now=13.8) is None
+
+    # End-to-end through LspServer: llm_start -> TTFT tick -> prompt_progress -> reasoning -> answer -> complete
+    uri = (tmp_path / "session.md").as_uri()
+    now = [100.0]
+    q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    host = _FakeHost()
+
+    async def _sub(**_kwargs: Any) -> asyncio.Queue[dict[str, Any]]:
+        return q
+
+    host.subscribe = _sub  # type: ignore[method-assign]
+    out = bytearray()
+    srv = LspServer(
+        host=host,
+        timing=LspTimingConfig(debounce_s=0.0, coalesce_s=0.0, retry_delay_s=0.005, max_edit_retries=2, request_timeout_s=0.2, poll_interval_s=0.01),
+        write_bytes=out.extend,
+        clock=lambda: now[0],
+    )
+
+    def _reply(chunk: bytes) -> None:
+        out.extend(chunk)
+        for msg in _decode_frames(chunk):
+            if "id" in msg and "method" in msg:
+                res: Any = {"applied": True} if msg["method"] == "workspace/applyEdit" else None
+                asyncio.get_running_loop().create_task(srv.handle_message({"jsonrpc": "2.0", "id": msg["id"], "result": res}))
+
+    srv._rpc._write_bytes = _reply
+
+    async def scenario() -> None:
+        await srv.handle_message(
+            {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "version": 1, "text": "## TOAS:USER\n\nhi\n"}}}
+        )
+        await srv.start_step(uri)
+        q.put_nowait({"payload": {"kind": "push_event", "event": {"seq": 1, "type": "llm_start", "lane": "llm_answer", "payload": {}}}})
+        await asyncio.sleep(0.02)
+        now[0] = 102.5
+        await asyncio.sleep(0.03)
+        q.put_nowait({"payload": {"kind": "push_event", "event": {"seq": 2, "type": "prompt_progress", "lane": "llm_prompt_progress", "payload": {"processed": 50, "total": 100}}}})
+        q.put_nowait({"payload": {"kind": "push_event", "event": {"seq": 3, "type": "llm_reasoning", "lane": "llm_reasoning", "payload": {"text": "plan"}}}})
+        q.put_nowait({"payload": {"kind": "push_complete", "complete": True, "status": "succeeded"}})
+        await asyncio.sleep(0.05)
+        await srv.close()
+
+    asyncio.run(scenario())
+    progress_vals = [f["params"]["value"] for f in _decode_frames(bytes(out)) if f.get("method") == "$/progress"]
+    assert any(v.get("message") == "connected - awaiting first token" for v in progress_vals)
+    assert any(v.get("message") == "awaiting first token (2s)" for v in progress_vals)
+    assert any(v.get("percentage") == 50 and "prompt 50/100" in str(v.get("message")) for v in progress_vals)
+    assert any(v.get("message") == "thinking... 4 chars" for v in progress_vals)

@@ -19,6 +19,7 @@ from .documents import (
 )
 from .framing import encode_lsp_message, read_lsp_message, uri_to_path
 from .host_bridge import HostBridge, SubprocessHostBridge
+from .progress import ProgressTracker
 
 _LSP_COMMANDS = ["toas.step", "toas.cancel"]
 
@@ -319,17 +320,21 @@ class LspServer:
                 self._active_run = None
 
     async def _consume_stream(self, buf: _StreamBuffer) -> None:
+        progress = ProgressTracker()
         queue = await self._open_subscription(buf)
         while True:
             try:
                 frame = await asyncio.wait_for(queue.get(), timeout=self._timing.poll_interval_s)
             except TimeoutError:
                 await self._flush_run_body(buf)
+                ttft = progress.tick_ttft(self._clock())
+                if ttft is not None:
+                    await self._send_progress(buf.token, kind="report", message=ttft[0], percentage=ttft[1])
                 continue
             payload = frame.get("payload") or {}
             kind = payload.get("kind")
             if kind == "push_event":
-                await self._handle_push_event(buf, payload.get("event") or {})
+                await self._handle_push_event(buf, payload.get("event") or {}, progress)
             elif kind == "push_complete":
                 if await self._handle_push_complete(buf, payload):
                     return
@@ -344,7 +349,12 @@ class LspServer:
             request_id=req_id,
         )
 
-    async def _handle_push_event(self, buf: _StreamBuffer, event: dict[str, Any]) -> None:
+    async def _handle_push_event(
+        self,
+        buf: _StreamBuffer,
+        event: dict[str, Any],
+        progress: ProgressTracker,
+    ) -> None:
         seq = event.get("seq")
         if isinstance(seq, int):
             buf.since_seq = max(buf.since_seq, seq)
@@ -355,12 +365,19 @@ class LspServer:
             if isinstance(chunk, str) and chunk:
                 buf.answer += chunk
                 buf.dirty = True
-                await self._send_progress(buf.token, kind="report", message=f"{len(buf.answer)} chars")
+                update = progress.on_event(event, answer_chars=len(buf.answer), now=self._clock())
+                if update is not None:
+                    await self._send_progress(buf.token, kind="report", message=update[0], percentage=update[1])
                 await self._flush_run_body(buf)
-        elif ev_type == "projection_delta":
+            return
+        if ev_type == "projection_delta":
             chunk = ev_payload.get("text")
             if isinstance(chunk, str) and chunk:
                 buf.projected += chunk
+            return
+        update = progress.on_event(event, answer_chars=len(buf.answer), now=self._clock())
+        if update is not None:
+            await self._send_progress(buf.token, kind="report", message=update[0], percentage=update[1])
 
     async def _handle_push_complete(self, buf: _StreamBuffer, payload: dict[str, Any]) -> bool:
         if payload.get("complete") is True:
@@ -415,12 +432,15 @@ class LspServer:
         kind: str,
         message: str = "",
         title: str = "",
+        percentage: int | None = None,
     ) -> None:
         value: dict[str, Any] = {"kind": kind}
         if title:
             value["title"] = title
         if message:
             value["message"] = message
+        if percentage is not None:
+            value["percentage"] = percentage
         await self._rpc.notify("$/progress", {"token": token, "value": value})
 
 
