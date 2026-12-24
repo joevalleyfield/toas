@@ -81,18 +81,21 @@ def normalize_gemini_base_url(raw_base_url: str) -> str:
     return base_url
 
 
+def gemini_tool_fields(extra_body: dict[str, Any] | None) -> dict[str, Any]:
+    fields = {
+        key: value for key, value in (extra_body or {}).items() if key in ("tools", "toolConfig")
+    }
+    return fields or {"toolConfig": {"functionCallingConfig": {"mode": "NONE"}}}
+
+
 def apply_gemini_tool_config(
     payload: dict[str, Any], extra_body: dict[str, Any] | None
 ) -> dict[str, Any] | None:
+    payload.update(gemini_tool_fields(extra_body))
     if extra_body:
-        payload.update(
-            {key: extra_body[key] for key in ("tools", "toolConfig") if key in extra_body}
-        )
-        extra_body = {
+        return {
             key: value for key, value in extra_body.items() if key not in ("tools", "toolConfig")
         }
-    if "tools" not in payload and "toolConfig" not in payload:
-        payload["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
     return extra_body
 
 

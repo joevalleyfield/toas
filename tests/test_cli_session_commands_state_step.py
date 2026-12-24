@@ -2935,6 +2935,8 @@ def test_generation_runner_projects_empty_native_tool_call_completion(tmp_path):
         operator_config=OperatorConfig(),
         base_settings=SimpleNamespace(
             llm_base_url="http://localhost",
+            llm_model="test-model",
+            llm_provider="openai",
             llm_transport_mode="chat_messages",
             llm_trace="minimal",
         ),
@@ -2944,8 +2946,9 @@ def test_generation_runner_projects_empty_native_tool_call_completion(tmp_path):
         stream_state={},
         on_llm_completion=completions.append,
     )
-    runner.prepare_request = lambda _working: SimpleNamespace(messages=[])
-    runner.build_artifacts = lambda _plan, result: result.node
+    runner.prepare_request = lambda _working: SimpleNamespace(
+        messages=[], selected_settings=runner.base_settings
+    )
     tool_calls = [
         {"id": "c1", "type": "function", "function": {"name": "echo", "arguments": '{"text":"hi"}'}}
     ]
@@ -2969,7 +2972,8 @@ def test_generation_runner_projects_empty_native_tool_call_completion(tmp_path):
         max_attempts=1,
     )
     runner.generate([])
-    assert completions[1].content == "Preamble."
+    assert "Preamble." in completions[1].content
+    assert completions[1].replaces_answer
 
 
 def test_generation_runner_canonicalizes_assistant_yaml_and_preserves_raw_response_content(

@@ -504,12 +504,7 @@ def resolve_runtime_generation_context(
     settings, settings_sources = deps.settings_for_runtime(
         operator_config, session_overrides=session_overrides
     )
-    for key in (
-        "capability_advertisement.lane",
-        "capability_advertisement.native_tools",
-        "capability_advertisement.native_echo",
-    ):
-        settings_sources[key] = config_sources.get(key, "default")
+    settings_sources.update(config_sources)
     policy = deps.generation_policy_from_config(operator_config)
     stream_state = cast(
         dict[str, object], {"enabled": False, "emitted": False, "ends_with_newline": True}

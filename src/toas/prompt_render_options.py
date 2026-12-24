@@ -69,7 +69,7 @@ class PromptRenderOptions:
         """Build render options from effective operator config and shell grants."""
         from .runtime.model_targets import resolve_branch_native_lane
 
-        config = resolve_branch_native_lane(config, working=working or [], events=events or [])
+        config, _ = resolve_branch_native_lane(config, working=working or [], events=events or [])
         return cls(
             policy=policy,
             capability_profile=config.capability_advertisement.profile,

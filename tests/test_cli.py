@@ -13,6 +13,16 @@ from toas.operator_api import StepOutcome
 from toas.runtime.result_nodes import make_result_node
 from toas.shell_intent import extract_yaml_blocks
 
+_DEFAULT_TOOL_EVIDENCE = {
+    "tool_acceptance": {"mode": "both", "source": "asset:defaults.toml"},
+    "native_tool_advertisement": {
+        "source": "default",
+        "request_fields": {},
+        "text_lane": "text-callable",
+        "text_lane_source": "asset:defaults.toml",
+    },
+}
+
 
 def _result(
     content: str, *, origin_role: str = "user", origin_kind: str = "slash_command", **extra
@@ -1763,6 +1773,7 @@ def test_run_step_uses_real_generation_callback_with_projected_llm_input(
         {
             "kind": "llm_call",
             "payload": {
+                **_DEFAULT_TOOL_EVIDENCE,
                 "requested_model": "local-model",
                 "trace_mode": "minimal",
                 "input_count": 1,
@@ -1808,9 +1819,23 @@ def test_run_step_records_llm_failure_and_exits(monkeypatch, tmp_path, offline):
         else:
             cli.run_step()
 
-    assert Path(".toas/events.jsonl").read_text(encoding="utf-8") == (
-        '{"kind": "llm_call", "payload": {"requested_model": "local-model", "trace_mode": "minimal", "input_count": 1, "error": "backend unavailable (endpoint=http://localhost:8080/v1, endpoint_source=env_or_default, model=local-model, model_source=env_or_default, api_key_source=env:TOAS_LLM_API_KEY, transport_source=default)", "error_class": "transient", "attempt": 1, "max_attempts": 1, "endpoint_base_url": "http://localhost:8080/v1", "api_protocol": "openai"}}\n'
-    )
+    assert _events_without_message_timestamps(Path(".toas/events.jsonl")) == [
+        {
+            "kind": "llm_call",
+            "payload": {
+                **_DEFAULT_TOOL_EVIDENCE,
+                "requested_model": "local-model",
+                "trace_mode": "minimal",
+                "input_count": 1,
+                "error": "backend unavailable (endpoint=http://localhost:8080/v1, endpoint_source=env_or_default, model=local-model, model_source=env_or_default, api_key_source=env:TOAS_LLM_API_KEY, transport_source=default)",
+                "error_class": "transient",
+                "attempt": 1,
+                "max_attempts": 1,
+                "endpoint_base_url": "http://localhost:8080/v1",
+                "api_protocol": "openai",
+            },
+        }
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1883,6 +1908,7 @@ def test_run_step_retries_transient_llm_failure_then_succeeds(monkeypatch, tmp_p
         {
             "kind": "llm_call",
             "payload": {
+                **_DEFAULT_TOOL_EVIDENCE,
                 "requested_model": "local-model",
                 "trace_mode": "minimal",
                 "input_count": 1,
@@ -1913,6 +1939,7 @@ def test_run_step_retries_transient_llm_failure_then_succeeds(monkeypatch, tmp_p
         {
             "kind": "llm_call",
             "payload": {
+                **_DEFAULT_TOOL_EVIDENCE,
                 "requested_model": "local-model",
                 "trace_mode": "minimal",
                 "input_count": 1,
@@ -2622,6 +2649,7 @@ def test_run_step_writes_full_llm_trace_when_enabled(monkeypatch, tmp_path):
         {
             "kind": "llm_call",
             "payload": {
+                **_DEFAULT_TOOL_EVIDENCE,
                 "requested_model": "local-model",
                 "trace_mode": "full",
                 "input_count": 1,

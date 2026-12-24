@@ -904,11 +904,10 @@ def _execute_frontier_consequences(
     )
     from .shell_runtime import active_shell_runtime
 
-    route_config = resolve_branch_native_lane(env.config, working=env.working, events=env.events)
     with (
         active_shell_runtime(env.config.runtime.shell_runtime),
         active_spill_policy(env.config.spill),
-        active_tool_visibility(capability=route_config.capability_advertisement),
+        active_tool_visibility(capability=env.config.capability_advertisement),
         delegation_runtime_context(
             operator_config=env.config, working=env.working, events=env.events
         ),
@@ -1454,7 +1453,7 @@ def _handle_user_or_control_frontier(
                         env,
                         config=resolve_route_native_lane_for_config(
                             apply_emitted_config_updates(env.config, node), working=env.working
-                        ),
+                        )[0],
                     )
     else:
         if intents.staged_plan and not any(
@@ -1700,10 +1699,11 @@ def run_step(  # noqa: PLR0913
             events=durable_events,
         )
     )
-    config = resolve_branch_native_lane(
+    config, config_sources = resolve_branch_native_lane(
         branch_config if is_rewrite or branch_config_present else config,
         working=handoff.working_for_frontier,
         events=durable_events,
+        settings_sources=config_sources,
     )
     if is_rewrite and branch_source_ids:
         # Keep command inspection and execution on the same reconstructed branch.

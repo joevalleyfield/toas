@@ -127,9 +127,9 @@ topics:
       plain:
         summary: "Extraction preserves authored source order and lane boundaries while selecting intent candidates; it does not execute them."
       config:
-        summary: "Adjust candidate fallback, lane participation, staging, and projection behavior. Auto and shell projection shapes use YAML for calls with additional arguments or execution/result controls."
-        related_keys: [extraction.yaml_position, extraction.loose_command_fallback, extraction.user_shell, extraction.operator_command, extraction.shell_staging, extraction.projection_shape, extraction.native_call_view]
-        next_actions: [/config show extraction]
+        summary: "Use extraction.model_tool_acceptance to choose which model actions can stage in ordinary conversation. Advertisement is independent. Auto and shell projection shapes use YAML for calls with additional arguments or execution/result controls."
+        related_keys: [extraction.yaml_position, extraction.loose_command_fallback, extraction.user_shell, extraction.operator_command, extraction.shell_staging, extraction.projection_shape, extraction.native_call_view, extraction.model_tool_acceptance]
+        next_actions: [/config show extraction, /config show extraction.model_tool_acceptance --sources, /help config extraction.model_tool_acceptance]
   - id: history
     aliases: [projections, durable-state]
     summary: "Durable-state inspection uses distinct projections for branch tips, lineage, topology, transcript reconstruction, and model-visible input."
@@ -268,6 +268,7 @@ topics:
           - "/config values spill.default_mode"
           - "/config set spill.safety_brake_lines 1000"
 key_descriptions:
+  extraction.model_tool_acceptance: "Which model actions may stage in ordinary conversation. both (default) prioritizes native calls, native accepts only provider calls, text accepts only text actions including YAML and executable fences, none observes both. Independent of capability_advertisement.lane. Direct operator intent and state packets use their own rules."
   extraction.native_call_view: "Presentation of newly staged native calls: json (default), python (editable referenced body blocks), or mixed (direct write/replace fences when the exact call can be recovered; JSON for other calls)."
   llm.target: "Selects the active named model target."
   llm.model: "Selects the active model for generation."
@@ -275,7 +276,7 @@ key_descriptions:
   llm.targets: "Defines durable named endpoint/model/generation selections."
   llm.base_url: "Sets the provider-compatible base URL."
   llm.provider: "Selects the wire protocol driver: openai (default, OpenAI Chat Completions), openai-responses (OpenAI /v1/responses with opaque reasoning continuity and native function_call/function_call_output items), or gemini-rest (Google Gemini REST)."
-  llm.wire.native_lanes: "Sparse route overrides in [llm.wire.native_lanes.endpoints.ID] and [llm.wire.native_lanes.targets.ID]; fields lane, native_tools, ingress, native_call_view inherit operator defaults, then endpoint, then target."
+  llm.wire.native_lanes: "Sparse route overrides in [llm.wire.native_lanes.endpoints.ID] and [llm.wire.native_lanes.targets.ID]; fields lane, native_tools, ingress, native_call_view, model_tool_acceptance inherit operator defaults, then endpoint, then target."
   llm.reasoning_roundtrip: "Controls prior assistant plaintext reasoning on OpenAI Chat Completions chat_messages routes. off (default) omits reasoning_content. same_route includes eligible reasoning from the same endpoint URL, protocol, and requested model. cross_route also includes eligible reasoning from other routes when the receiving URL and model appear in llm.wire.reasoning_roundtrip_destinations. Inspect the effective input with toas step --preview-request-pretty or toas llm-input --envelope."
   llm.wire.reasoning_roundtrip_destinations: 'Edit toas.toml under [llm.wire], for example reasoning_roundtrip_destinations = [{ base_url = "http://localhost:8081/v1", model = "Qwen 4 A3B Q8_K_XL" }]. Each entry authorizes that exact OpenAI Chat Completions chat_messages destination to receive eligible plaintext reasoning from earlier calls on the branch when llm.reasoning_roundtrip = "cross_route". Add only destinations you trust and have verified accept reasoning_content. The highest-precedence list replaces earlier lists. Use [] to clear it.'
   llm.wire: "Nested LLM wire-adaptation policies (effort_mappings and continuation KV-cache affinity)."

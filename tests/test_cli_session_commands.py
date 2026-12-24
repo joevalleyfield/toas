@@ -173,7 +173,10 @@ def test_native_tool_advertisement_on_step_wire(
         else:
             assert "lane" not in audit
     else:
-        assert "native_tool_advertisement" not in call
+        assert call["native_tool_advertisement"]["request_fields"] == {}
+        assert call["native_tool_advertisement"]["source"] == "default"
+        assert call["native_tool_advertisement"]["text_lane"] == "text-callable"
+    assert call["tool_acceptance"]["mode"] == "both"
     if status == 0:
         detail = (
             "no visible registry tools"
@@ -287,8 +290,11 @@ def test_gemini_native_advertisement_on_step_wire(
     assert "tools" not in wire.get("generationConfig", {})
     assert "toolConfig" not in wire.get("generationConfig", {})
     if not advertises:
-        assert audit["request_fields"] == {}
-        assert tool_fields == {"toolConfig": {"functionCallingConfig": {"mode": "NONE"}}}
+        assert (
+            audit["request_fields"]
+            == tool_fields
+            == {"toolConfig": {"functionCallingConfig": {"mode": "NONE"}}}
+        )
         return
     assert audit["request_fields"] == tool_fields
 
@@ -593,6 +599,7 @@ def test_gemini_malformed_function_call_recovery_persists_raw_finish_message_in_
         "json",
         "sse",
         "identical_calls",
+        "matching_text",
         "edited_plan",
         "copied_plan",
         "omitted",
@@ -631,9 +638,12 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     (tmp_path / "sample.txt").write_text("sample result", encoding="utf-8")
     stream = mode == "sse"
     config = state / "config.toml"
+    if stream:
+        monkeypatch.setenv("TOAS_STREAM_STDOUT", "1")
     config.write_text(
         f'[runtime]\nstreaming_mode = "{"enabled" if stream else "disabled"}"\n'
-        '[capability_advertisement]\nprofile = "full"\nlane = "native"\nnative_tools = ["echo", "read_file"]\n',
+        '[capability_advertisement]\nprofile = "full"\nlane = "native"\nnative_tools = ["echo", "read_file"]\n'
+        + ('[extraction]\nmodel_tool_acceptance = "text"\n' if mode == "matching_text" else ""),
         encoding="utf-8",
     )
     user_turn = "## TOAS:USER\n\nUse the native tools.\n\n"
@@ -677,6 +687,8 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
             {"text": "native result\n## TOAS:UNKNOWN\nend"}
         )
 
+    competing = "```yaml\noperation: echo\nargs: {text: native result}\n```"
+
     def reply(request):
         requests.append(json.loads(request.content))
         initial = len(requests) == 1
@@ -696,9 +708,22 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
                     }
                 ],
             }
-            return httpx.Response(200, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
+            prefix = ""
+            if initial:
+                preceding = {
+                    "model": "local",
+                    "choices": [{"index": 0, "delta": {"content": competing}}],
+                }
+                prefix = f"data: {json.dumps(preceding)}\n\n"
+            return httpx.Response(
+                200, text=f"{prefix}data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n"
+            )
         message = (
-            {"role": "assistant", "content": None, "tool_calls": calls}
+            {
+                "role": "assistant",
+                "content": competing if mode == "matching_text" else None,
+                "tool_calls": calls,
+            }
             if initial
             else {
                 "role": "assistant",
@@ -726,10 +751,13 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(llm, "get_client", lambda _settings: client)
     cli.run_step()
     staged = capsys.readouterr().out
-    if mode == "malformed":
+    if mode == "matching_text":
+        assert "[IGNORED] 2 native" in staged
+    elif mode == "malformed":
         assert "[ERROR] native tool calls:" in staged
     else:
         assert f"[READY] native tool calls: {len(calls)}" in staged
+    assert staged.startswith("## TOAS:ASSISTANT")
     journal_prefix = read_log(str(events))
     assert not any(event.get("kind") in {"tool_request", "tool_result"} for event in journal_prefix)
     if mode == "edited_plan":
@@ -750,6 +778,11 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
     records = read_log(str(events))
     assert records[: len(journal_prefix)] == journal_prefix
     recorded_results = [record for record in records if record.get("kind") == "tool_result"]
+    if mode == "matching_text":
+        assert [r["payload"]["text"] for r in recorded_results] == ["native result"]
+        assert not any(
+            record.get("metadata", {}).get("native_tool_round_trip") for record in records
+        )
     if mode == "invalid_result_marker":
         assert recorded_results[0]["metadata"]["transcript_digest"] is None
         output = output.replace("## TOAS:UNKNOWN", "## UNKNOWN")
@@ -827,7 +860,11 @@ def test_native_tool_result_round_trip_on_step_wire(tmp_path, monkeypatch, capsy
             "tool",
             "user",
         ]
-        assert messages[1] == {"role": "assistant", "content": None, "tool_calls": calls}
+        assert messages[1] == {
+            "role": "assistant",
+            "content": competing if stream else None,
+            "tool_calls": calls,
+        }
         assert messages[2] == {
             "role": "tool",
             "tool_call_id": "first",
@@ -891,6 +928,7 @@ def native_generation(tmp_path, monkeypatch):
     [
         "",
         "I will echo it.",
+        "```yaml\ncommand: echo competing\n```",
         "```yaml\noperation: echo\narguments: {text: competing}\n```",
         "```bash exec\nprintf competing\n```",
     ],
@@ -925,6 +963,92 @@ def test_native_generation_stages_once_then_uses_ordinary_assistant_execution(
     assert results[0]["origin_role"] == "assistant"
 
 
+@pytest.mark.parametrize(
+    ("mode", "text", "native", "expected"),
+    [
+        ("none", "", True, None),
+        ("none", "operation: echo\nargs: {text: competing}", False, None),
+        ("none", "```yaml\noperation: echo\nargs: {text: competing}\n```", True, None),
+        (
+            "native",
+            '```json exec\n{"tool_name": "echo", "args": {"text": "competing"}}\n```',
+            False,
+            None,
+        ),
+        ("native", "```bash exec\nprintf competing\n```", False, None),
+        ("native", '```python exec toolset=toas\ntoas.echo(text="competing")\n```', False, None),
+        (
+            "none",
+            "<tool_call><function=echo><parameter=text>competing</parameter></function></tool_call>",
+            False,
+            None,
+        ),
+        (
+            "none",
+            "```yaml\n- operation: replace_block\narguments:\npath: foo.py\nsearch_block: |\n  line 1\nreplacement_block: |\n  line 2\n```",
+            False,
+            None,
+        ),
+        (
+            "text",
+            "```inert\n```yaml\noperation: echo\nargs: {text: competing}\n```\n```",
+            True,
+            None,
+        ),
+        ("native", "```yaml\ncommand: echo competing\n```", False, None),
+        (
+            "none",
+            "<tool_call>\n<function=bash exec>\nprintf 'competing'\n</parameter>\n</function>\n</tool_call>",
+            False,
+            None,
+        ),
+        ("none", "I have no actions.", False, None),
+        ("text", "operation: echo\nargs: {text: competing}", True, "competing"),
+        ("text", "```yaml\noperation: echo\nargs: {text: competing}\n```", True, "competing"),
+        ("text", "I have no actions.", True, None),
+        ("native", "```yaml\noperation: echo\nargs: {text: competing}\n```", True, "native"),
+    ],
+)
+def test_model_tool_acceptance_on_adopted_frontier(native_generation, mode, text, native, expected):
+    from dataclasses import replace
+
+    from toas.graph import read_log
+    from toas.runtime.session_step_edges import persist_messages_and_llm_calls
+    from toas.step import step
+    from toas.transcript import render_transcript
+
+    runner, response = native_generation
+    runner.operator_config = replace(
+        runner.operator_config,
+        extraction=replace(runner.operator_config.extraction, model_tool_acceptance=mode),
+    )
+    response["content"] = text
+    if not native:
+        del response["tool_calls"]
+    completions = []
+    runner.on_llm_completion = completions.append
+    nodes, out = step("## TOAS:USER\necho please\n", [], generate=runner.generate)
+    working = persist_messages_and_llm_calls(runner.events_path, nodes)
+    audit = next(
+        e["payload"] for e in read_log(str(runner.events_path)) if e.get("kind") == "llm_call"
+    )
+    assert audit["tool_acceptance"]["mode"] == mode
+    assert audit["response"]["content"] == text
+    assert audit["response"].get("tool_calls") == response.get("tool_calls")
+    assert not out[0].get("metadata", {}).get("native_tool_round_trip")
+    if not native and text == "I have no actions.":
+        assert out[0]["content"] == text
+    else:
+        assert "model_tool_acceptance" in out[0]["content"]
+        assert completions[0].content == out[0]["content"]
+    _, executed = step(render_transcript(working), working)
+    if expected:
+        [result] = [node for node in executed if node["role"] == "result"]
+        assert result["payload"]["text"] == expected
+    else:
+        assert all(node["role"] == "user" and not node["content"] for node in executed)
+
+
 @pytest.mark.parametrize("edited", [False, True], ids=["persisted-frontier", "edited-frontier"])
 @pytest.mark.parametrize("legacy_yaml", [False, True])
 def test_native_partial_failure_journals_attempt_on_executed_frontier(
@@ -940,11 +1064,11 @@ def test_native_partial_failure_journals_attempt_on_executed_frontier(
 
     if legacy_yaml:
         # Reproduce historical projection, before native messages used JSON exec.
-        from toas.runtime import step_generation_runtime
+        from toas.runtime import native_tool_ingress
 
-        project = step_generation_runtime.project_native_tool_calls
+        project = native_tool_ingress.project_native_tool_calls
         monkeypatch.setattr(
-            step_generation_runtime,
+            native_tool_ingress,
             "project_native_tool_calls",
             lambda content, calls, **kwargs: project(content, calls, **kwargs).replace(
                 "```json exec", "```yaml"

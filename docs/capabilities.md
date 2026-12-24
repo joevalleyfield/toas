@@ -226,9 +226,9 @@ nested callable YAML or literal carriage returns) use an active JSON fence.
 Other tools also use JSON. A later ordinary step executes the adopted fences
 in source order under assistant capability policy and records one request
 batch. Plain `json` fences remain
-inert, and historical staged YAML and authored callable YAML still work. Native calls own operation intent in a mixed
-response, whose accompanying text remains visible in an inert block. Malformed
-native batches stage no requests, and incomplete native streams fail generation.
+inert, and historical staged YAML and authored callable YAML still work. When native calls win a mixed response, competing text stays visible in an inert
+block. Malformed accepted native batches stage no requests, and incomplete
+native streams fail generation.
 Original text and native calls remain in `llm_call.response`, including minimal
 trace mode. With native schemas active on a supported chat target, append the
 emitted result blocks unchanged to return one complete execution batch to the
@@ -238,12 +238,73 @@ result blocks, repeated attempts, partial batches, and older journals without
 execution evidence stay in the ordinary text projection. Gemini REST correlates
 faithfully adopted native calls and results using `functionCall` and
 `functionResponse`, retaining provider correlation fields. Full model-call trace
-shows the actual request messages. Literal XML in response text has its own
+shows the actual request messages. With text actions enabled, literal XML in response text has its own
 harvester. Malformed `<tool_call><function=<lang> exec ...>` misfires
 (outside protected fences and `[[inert]]` spans) normalize into executable
 Markdown fences at generation time while keeping raw model text in
 `llm_call.response`, and existing assistant misfires can be diagnosed on step
 or repaired into a runnable fence via `/extract`.
+
+### Choose which model actions may stage
+
+In ordinary conversation, `capability_advertisement.lane` selects what a new
+prompt teaches and which native schemas the request offers. Set
+`extraction.model_tool_acceptance` independently for the next model reply.
+
+| Acceptance | Native calls | Text actions |
+| --- | --- | --- |
+| `both` (default) | Stage even if unsolicited | Stage only when no native calls arrived |
+| `native` | Stage even if unsolicited | Keep inert |
+| `text` | Record and ignore | Stage through ordinary text extraction |
+| `none` | Record and ignore | Keep inert |
+
+Text includes raw and fenced YAML, JSON and toolset calls, XML, executable
+and file-operation fences, including healed proposals and loose command
+fallback. The normal extraction rules apply within the winning lane. When
+native calls win, even a malformed batch excludes the accompanying text.
+Suppression appears in the assistant turn. Ordinary prose remains readable.
+
+To inspect native suggestions without staging actions, use this configuration
+with a compatible chat target and visible tools.
+
+```toml
+[capability_advertisement]
+lane = "native"
+native_tools = ["read_file"]
+
+[extraction]
+model_tool_acceptance = "none"
+```
+
+For a text-only backend use `lane = "text-callable"` and
+`model_tool_acceptance = "text"`. Use `lane = "none"` and
+`model_tool_acceptance = "native"` to accept unsolicited calls without offering
+schemas. Existing `prompt.ingress`, `native_tools` and `native_echo` combinations
+still govern advertisement when `lane` is absent. A rejected request keeps
+its shape. Change settings and step again to try a different lane.
+
+Use `/config show extraction.model_tool_acceptance --sources` to inspect the
+effective setting. A target can override the endpoint, which can override the
+global value. `toas step --preview-request` shows the planned settings.
+`--preview-response` shows the raw response and, when different, the projected
+frontier. The journal records `llm_call.payload.tool_acceptance` with mode and
+source and `native_tool_advertisement.request_fields` with the provider fields.
+An empty object means no native fields. Gemini REST sends
+`toolConfig.functionCallingConfig.mode = "NONE"` when schemas are absent.
+Neither that mode nor an ignored native batch qualifies a result for native
+correlation. A matching text action retains text provenance.
+
+Acceptance applies to newly generated conversation turns. Direct operator
+commands, explicit edits and already staged plans use ordinary execution
+policy. State packets, inline channels and delegated workers have their own
+response contracts.
+
+For adoption from captured stdout, leave `TOAS_STREAM_STDOUT` unset. Native
+advertisement and restricted acceptance defer direct stdout until arbitration.
+With default acceptance and no native schemas, explicit live stdout still
+prints provisional deltas before the assistant turn. Capturing both can add
+text to the preceding user turn when a backend emits unsolicited calls.
+Provider streaming and typed callbacks remain available.
 
 ## Tooling And Execution Capabilities
 
@@ -467,11 +528,13 @@ Transport/runtime surfaces:
 
   [llm.wire.native_lanes.targets.openai-reasoning]
   native_call_view = "python"
+  model_tool_acceptance = "native"
 
   [llm.wire.native_lanes.targets.openai-text]
   lane = "text-callable"
   native_tools = []
   ingress = "text-callable"
+  model_tool_acceptance = "text"
   ```
 
   The route IDs refer to the endpoint and target catalog. Unspecified values inherit the operator configuration, then the selected endpoint, then the selected target. The effective `lane` takes precedence over `ingress` when rendering a new prompt; the provider function tool selection remains constrained by the operator's visible-tool policy. Set `native_call_view` to `json`, `python`, or `mixed` for newly staged native calls. Existing transcript content remains authored; use `/prompt` or `toas prompt` to render a new seed for the selected lane if needed. Inspect the configured tables with `/config show llm.wire.native_lanes --flat`.

@@ -32,15 +32,13 @@ from .model_invocation_contracts import (
     ModelInvocationPort,
     ResolvedModelInvocation,
     TerminalGenerationFailure,
-    build_native_tool_advertisement,
     build_request_sending_payload,
     plan_provenance_fields,
     resolve_model_invocation,
 )
 from .model_targets import resolve_route_native_lane
-from .native_tool_ingress import project_native_tool_calls
-from .xml_tool_call_lanes import normalize_xml_fence_tool_calls
-from .yaml_healing import heal_assistant_completion
+from .native_tool_advertisement import ModelToolPolicy, build_native_tool_advertisement
+from .native_tool_ingress import project_model_actions
 
 
 class StructuredGenerationFailure(TerminalGenerationFailure):
@@ -249,7 +247,7 @@ class GenerationRunner:
                 settings_sources=sources,
                 override_tools=channel_tools,
             )
-            return replace(plan, native_tool_advertisement=advertisement)
+            return replace(plan, tool_policy=replace(plan.tool_policy, advertisement=advertisement))
         return plan
 
     def generate_state_packet(
@@ -332,7 +330,6 @@ class GenerationRunner:
                     self.invocation_port.write_audit(
                         str(self.events_path),
                         request_messages=plan.messages,
-                        native_tool_advertisement=getattr(plan, "native_tool_advertisement", None),
                         requested_model=self.invocation_port.model_name(plan.selected_settings),
                         error=f"{classified} ({last_error_context})",
                         error_class=last_error_class,
@@ -455,25 +452,13 @@ class GenerationRunner:
         response = node.pop("response", {})
         node["provenance"] = {"source": "llm_generated"}
         raw_content = node["content"]
-        healed_content = (
-            normalize_xml_fence_tool_calls(heal_assistant_completion(raw_content))
-            if isinstance(raw_content, str)
-            else raw_content
-        )
         native_calls = response.get("tool_calls")
-        if native_calls:
-            healed_content = project_native_tool_calls(
-                raw_content,
-                native_calls,
-                view=resolve_route_native_lane(
-                    self.operator_config,
-                    endpoint_id=getattr(plan, "endpoint_id", None),
-                    target_id=getattr(plan, "target_id", None),
-                )[0].extraction.native_call_view,
-            )
-        elif isinstance(raw_content, str) and healed_content != raw_content:
+        tools = getattr(plan, "tool_policy", ModelToolPolicy())
+        node["content"] = project_model_actions(
+            raw_content, native_calls, mode=tools.mode, view=tools.native_call_view
+        )
+        if node["content"] != raw_content:
             node["projection_replaces_answer"] = True
-        node["content"] = healed_content
         model_call = {
             "request_messages": plan.messages,
             "requested_model": self.invocation_port.model_name(plan.selected_settings),
@@ -492,18 +477,12 @@ class GenerationRunner:
             else None,
             **plan_provenance_fields(plan),
         }
-        if (adv := getattr(plan, "native_tool_advertisement", None)) is not None:
-            model_call["native_tool_advertisement"] = adv
         for key in ("recovery", "reasoning_items"):
             if val := response.get(key):
                 model_call[key] = val
         if native_calls:
             model_call["response_tool_calls"] = native_calls
-            if (
-                plan.selected_settings.llm_provider in {"openai", "openai-responses", "gemini-rest"}
-                and adv
-                and adv["request_fields"]
-            ):
+            if tools.advertised and tools.mode in {"native", "both"}:
                 node.setdefault("metadata", {})["native_tool_round_trip"] = True
         return GenerationOutcome(
             node=node,
@@ -515,25 +494,16 @@ class GenerationRunner:
     def generate(self, working: list[dict]) -> dict:
         plan = self.prepare_request(working)
         result = self.execute_with_retry(plan)
+        response = result.node.get("response")
+        raw_content = result.node.get("content")
+        node = self.build_artifacts(plan, result)
         if self.on_llm_completion is not None:
-            response = (
-                raw_response
-                if isinstance((raw_response := result.node.get("response")), dict)
-                else {}
+            response = response if isinstance(response, dict) else {}
+            tools = getattr(plan, "tool_policy", ModelToolPolicy())
+            replaces = bool(response.get("tool_calls")) or bool(
+                tools.mode != "both" and node.get("projection_replaces_answer")
             )
-            content = result.node.get("content")
-            if (native_calls := response.get("tool_calls")) and not (
-                isinstance(content, str) and content.strip()
-            ):
-                content = project_native_tool_calls(
-                    content if isinstance(content, str) else "",
-                    native_calls,
-                    view=resolve_route_native_lane(
-                        self.operator_config,
-                        endpoint_id=getattr(plan, "endpoint_id", None),
-                        target_id=getattr(plan, "target_id", None),
-                    )[0].extraction.native_call_view,
-                )
+            content = node.get("content") if replaces else raw_content
             reasoning_content = response.get("reasoning_content")
             content_origin = response.get("content_origin", "answer")
             self.on_llm_completion(
@@ -545,9 +515,10 @@ class GenerationRunner:
                     content_origin=content_origin if isinstance(content_origin, str) else "",
                     attempt=result.attempt,
                     max_attempts=result.max_attempts,
+                    replaces_answer=replaces,
                 )
             )
-        return self.build_artifacts(plan, result)
+        return node
 
     def _notify_request_sending(self, plan, call_settings) -> None:
         if self.on_llm_request_sending is not None:
@@ -631,7 +602,10 @@ class GenerationRunner:
             if self.debug_prompt_progress_enabled is not None
             else _env_flag_enabled("TOAS_DEBUG_PROMPT_PROGRESS")
         )
-        if not stream_stdout:
+        if (
+            not stream_stdout
+            or not getattr(plan, "tool_policy", ModelToolPolicy()).stream_raw_stdout
+        ):
             return _call_generate(
                 messages=plan.messages,
                 settings=call_settings,

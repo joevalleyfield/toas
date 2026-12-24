@@ -118,8 +118,8 @@ History surfaces (read-only; choose by inspection question; see `/help history`)
   llm-input --envelope     also show the packet/system shaping live generation adds
                            above that core projection (transport re-rendering such as
                            single_user_blob is not reflected)
-  step --preview-request   print state-step request messages without calling the model
-  step --preview-response  call the model and print its unaltered response content
+  step --preview-request   inspect the planned model request without sending it
+  step --preview-response  inspect the raw reply and any changed conversation projection
 
 In a typed state transcript, edit `state` and optionally add a top-level
 `user_tool_calls` array using `{tool_name, args}` entries. `step` consolidates

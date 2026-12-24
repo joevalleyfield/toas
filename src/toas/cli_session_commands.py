@@ -111,6 +111,7 @@ def _make_preview_generation_fn(
             "base_url": plan.selected_settings.llm_base_url,
             "transport_mode": plan.selected_settings.llm_transport_mode,
             "messages": plan.messages,
+            "tool_acceptance": getattr(getattr(plan, "tool_policy", None), "acceptance", None),
             "effort_wire_outcome": getattr(plan.generation, "effort_outcome", "")
             or "suppressed (unset)",
             **(
@@ -132,9 +133,26 @@ def _make_preview_generation_fn(
             response_node = (
                 opts.generate(working)
                 if opts.generate is not None
-                else generation_runner.execute_with_retry(plan, record_failures=False).node
+                else generation_runner.build_artifacts(
+                    plan, generation_runner.execute_with_retry(plan, record_failures=False)
+                )
             )
-            print(response_node.get("content", ""))
+            projected = response_node.get("content", "")
+            if (audit := response_node.get("_llm_call")) and projected != audit["response_content"]:
+                print(
+                    preview_request_display(
+                        {
+                            "response": {
+                                "content": audit["response_content"],
+                                "tool_calls": audit.get("response_tool_calls", []),
+                            },
+                            "projected_content": projected,
+                        },
+                        pretty=False,
+                    )
+                )
+            else:
+                print(projected)
         return {"role": "assistant", "content": ""}
 
     return _preview_generation

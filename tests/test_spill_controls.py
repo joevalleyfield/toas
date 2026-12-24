@@ -8,7 +8,7 @@ from toas.capability_prompts import render_tool_definitions
 from toas.config import SpillPolicy
 from toas.graph import normalize_tool_plan
 from toas.runtime.action_plan import ActionPlan
-from toas.runtime.model_invocation_contracts import _native_tool_schema
+from toas.runtime.native_tool_advertisement import _native_tool_schema
 from toas.runtime.native_tool_ingress import normalize_native_tool_calls
 from toas.step import step
 from toas.tools import REGISTRY, execute_call, shape_result_content

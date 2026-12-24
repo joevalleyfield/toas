@@ -335,14 +335,14 @@ def _reconcile_typed_completion(run: AsyncRun, completion: GenerationCompletion)
         if run.terminal_event_emitted:
             return
         streamed_content = "".join(run.meta.get("answer_text_parts", []))
-        if completion.content_origin == "reasoning_fallback":
+        if not completion.replaces_answer and completion.content_origin == "reasoning_fallback":
             if completion.reasoning_content != final_content:
                 raise RuntimeError(
                     "stream invariant violated: reasoning fallback differs from typed reasoning content"
                 )
             run.meta["pending_reasoning_completion"] = completion
             return
-        if final_content == streamed_content:
+        if completion.replaces_answer or final_content == streamed_content:
             run.meta["answer_text_parts"] = []
             return
         if not final_content.startswith(streamed_content):

@@ -9,6 +9,20 @@ from .generation_effort import EffortMappings
 
 
 @dataclass(frozen=True)
+class GenerationPolicy:
+    thinking_mode: str = "disabled"
+    thinking_budget_tokens: int = 0
+    max_tokens: int = 0
+    avoid_terms: tuple[str, ...] = ("tool", "tool-call", "function", "function-call")
+    max_retries: int = 0
+    retry_delay_s: float = 1.0
+    transport_mode: str = "chat_messages"
+    id_slot: int | None = None
+    cache_prompt: bool | None = None
+    effort: str = "unset"
+
+
+@dataclass(frozen=True)
 class TargetGenerationOverrides:
     """Sparse generation settings carried by a named model target."""
 
@@ -163,6 +177,7 @@ def validate_native_lanes(raw: object) -> dict:
         "lane": ADVERTISEMENT_LANES,
         "ingress": _CHOICE_MAP["prompt.ingress"],
         "native_call_view": _CHOICE_MAP["extraction.native_call_view"],
+        "model_tool_acceptance": _CHOICE_MAP["extraction.model_tool_acceptance"],
     }
     result: dict = {}
     for group, routes in raw.items():
@@ -177,7 +192,7 @@ def validate_native_lanes(raw: object) -> dict:
                 or set(route_fields) - {*choices, "native_tools"}
             ):
                 raise ValueError(
-                    f"{scope}: expected lane, native_tools, ingress or native_call_view"
+                    f"{scope}: expected lane, native_tools, ingress, native_call_view or model_tool_acceptance"
                 )
             result[group][route_id] = {
                 key: (

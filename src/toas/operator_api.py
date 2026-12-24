@@ -527,7 +527,7 @@ def _active_channel_input_turns(
     if (channel := document.active_channel) is None:
         return None
     working, _, config = _lineage_branch_config(events, workdir=workdir, head_id=head_id)
-    effective = resolve_branch_native_lane(config, working=working, events=events)
+    effective, _ = resolve_branch_native_lane(config, working=working, events=events)
     return build_channel_projection(
         document, channel, tool_lane=effective.capability_advertisement.lane
     ).request_turns

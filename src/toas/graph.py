@@ -1024,16 +1024,15 @@ def write_llm_call_record(
         payload["messages"] = request_messages
     payload.update(
         {
-            k: v
-            for k, v in (
-                ("native_tool_advertisement", native_tool_advertisement),
-                ("continuation", _extra.get("continuation")),
-                ("recovery", _extra.get("recovery")),
-                ("response_model", response_model),
-            )
-            if v is not None
+            k: _extra[k]
+            for k in ("tool_acceptance", "continuation", "recovery")
+            if _extra.get(k) is not None
         }
     )
+    if native_tool_advertisement is not None:
+        payload["native_tool_advertisement"] = native_tool_advertisement
+    if response_model is not None:
+        payload["response_model"] = response_model
     effective_retention = (
         reasoning_retention
         if reasoning_retention is not None

@@ -102,8 +102,7 @@ Neither dated vote is a literal current queue.
 *Generated first-mention relationship tree; repeated tasks use `@task-id`.*
 
 <!-- WORKBOARD:RELATIONSHIP_TREE:START -->
-- 260803-tool-intent-ingress-separation Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
-  - 261224-independent-tool-ingress Claimed for implementation. At e1a085aa a local OpenAI-compatible response to `toas step` with `capability_advertisement.lane = "none"` returned a nat...
+- 260803-tool-intent-ingress-separation Use native calls where the provider supports them and retain text encodings where the channel is blocked, rewritten or unreliable. Recognition belongs... (related `260803-language-exec-fenced-block-lane`, `260412-json-callable-lane-parser-and-policy`, `260803-seed-prompt-composition-study`, `260803-first-failure-plan-recovery`, `260628-gemini-endpoint-discovery`, `171`, `174`)
 - 260614-architecture-follow-through-coordination Architecture Follow-Through Coordination
   - 260614-legacy-and-fidelity-adapter-precedence Legacy And Fidelity-Adapter Precedence
   - 260626-transcript-parallelism-design-pressures Transcript Parallelism Design Pressures (related `261204-skill-delegated-isolated-inference`, `561`, `260509-multi-operator-orchestration`, `260524-exploratory-work-representation-model`, `260626-events-jsonl-multiplicity-and-merge-provenance`)
@@ -130,13 +129,12 @@ Neither dated vote is a literal current queue.
 - **[T260626-transcript-parallelism-design-pressures]** Transcript Parallelism Design Pressures
 - **[T260627-history-affordances-semantic-restaging]** History Affordances And Semantic Restaging ⚠️ Stale
 - **[T260627-release-process-and-weekly-release-lane]** Release Process And Weekly Release Lane
-- **[T260803-tool-intent-ingress-separation]** Completed child: `261118-native-tool-response-harvest` implements inbound native response preservation and projection into the existing editable TOAS ...
+- **[T260803-tool-intent-ingress-separation]** Use native calls where the provider supports them and retain text encodings where the channel is blocked, rewritten or unreliable. Recognition belongs...
 - **[T260811-activity-health-telemetry]** Define and implement a low-volume activity-health signal that makes runtime and transport stalls diagnosable without using always-on wire logs as the ... ⚠️ Stale
 - **[T260813-transcript-highlighting-design]** Explore a role-aware syntax-highlighting model for TOAS transcripts in Vim. The transcript remains an ordinary Markdown document, but its role heading...
 - **[T260823-conversation-map-projection]** Explore an inspectable conversation-map projection that reifies intent-tracking events, focus changes, and related provenance without adding cognitive... ⚠️ Stale
 - **[T260823-intent-tail-focus-trace]** Explore how TOAS can derive a durable or inspectable trace of changing focus from intent-tracking tails and surrounding transcript evidence. ⚠️ Stale
 - **[T261125-allow-temporary-cd-into-subdirectory-for-inspection]** Check temporary subdirectory inspection
-- **[T261224-independent-tool-ingress]** Claimed for implementation. At e1a085aa a local OpenAI-compatible response to `toas step` with `capability_advertisement.lane = "none"` returned a nat...
 - **[T261224-toas-lsp-frontier-stage-and-surface-progress]** `toas lsp` support for pre-connect stage events and rich runtime surface constructs
 <!-- WORKBOARD:NOW:END -->
 

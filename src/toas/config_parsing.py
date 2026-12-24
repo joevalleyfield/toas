@@ -18,6 +18,7 @@ _CHOICE_MAP: dict[str, tuple[str, ...]] = {
     "extraction.shell_staging": ("auto", "manual"),
     "extraction.projection_shape": ("auto", "yaml", "shell"),
     "extraction.native_call_view": ("json", "python", "mixed"),
+    "extraction.model_tool_acceptance": ("both", "native", "text", "none"),
     "llm.api_key_source": ("env", "keyring"),
     "llm.reasoning_roundtrip": REASONING_ROUNDTRIP_MODES,
     "runtime.context_budget_mode": ("balanced", "strict"),
@@ -181,13 +182,7 @@ def parse_optional_bool(raw: str, *, dotted_key: str) -> bool | None:
 
 
 def parse_choice_value(raw: str, *, dotted_key: str) -> object:
-    """Parse a categorical value against the single declared choice set.
-
-    Both callers gate on key membership upstream: `parse_config_value` checks
-    `dotted_key in _CHOICE_MAP`, and the endpoint path is gated by
-    `_ENDPOINT_SETTABLE_FIELDS`. A missing entry is a caller bug, not user
-    input, so a KeyError from the subscript is the honest failure.
-    """
+    """Parse a registered categorical setting."""
     return _parse_choice(raw, dotted_key=dotted_key, choices=_CHOICE_MAP[dotted_key])
 
 
@@ -232,6 +227,8 @@ def _choice_validator(choices: tuple[str, ...]) -> Callable[[str, object], str]:
 
     return _validate
 
+
+validate_model_tool_acceptance = _choice_validator(_CHOICE_MAP["extraction.model_tool_acceptance"])
 
 _GENERATION_FIELD_SPECS: dict[str, tuple[bool, Callable[[str, object], object]]] = {
     "thinking_mode": (False, _choice_validator(_CHOICE_MAP["generation.thinking_mode"])),

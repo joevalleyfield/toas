@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shlex
 
+from ..shell_intent import extract_loose_command
 from ..tools_cluster.rendering import infer_fence_language, render_fenced_output
 from ..transcript import parse_transcript, render_transcript
 from .fence_activation import FENCE_TOOL_SPECS
@@ -12,6 +13,8 @@ from .intent_arbitration_edges import select_user_intent_candidates
 from .markdown_fence import scan_markdown_fences, sized_backtick_fence
 from .tool_plan_normalization import normalize_tool_plan
 from .toolset_fence_lanes import render_python_toolset_calls
+from .xml_tool_call_lanes import normalize_xml_fence_tool_calls
+from .yaml_healing import heal_assistant_completion
 
 
 def normalize_native_tool_calls(calls: list[dict]) -> list[dict]:
@@ -136,8 +139,19 @@ def _prose_is_safe_unfenced(
     ]
     if suffix_spans != [(fence.opening_offset, fence.closing_offset) for fence in staged_fences]:
         return False
-    [turn] = parse_transcript(render_transcript([{"role": "assistant", "content": candidate}]))
-    candidates = select_user_intent_candidates(
+    candidates = _assistant_candidates(candidate)
+    if extract_loose_command(candidate)[0] is not None:
+        return False
+    if expected_plan is None:
+        return not candidates
+    return all(cand["kind"] == "plan" for cand in candidates) and json.dumps(
+        [call for cand in candidates for call in cand["value"]], sort_keys=True
+    ) == json.dumps(expected_plan, sort_keys=True)
+
+
+def _assistant_candidates(content: str) -> list[dict]:
+    [turn] = parse_transcript(render_transcript([{"role": "assistant", "content": content}]))
+    return select_user_intent_candidates(
         content=turn["content"],
         plan=None,
         operator_command=None,
@@ -146,11 +160,6 @@ def _prose_is_safe_unfenced(
         yaml_position="tail",
         include_shell_candidates=False,
     )
-    if expected_plan is None:
-        return not candidates
-    return all(cand["kind"] == "plan" for cand in candidates) and json.dumps(
-        [call for cand in candidates for call in cand["value"]], sort_keys=True
-    ) == json.dumps(expected_plan, sort_keys=True)
 
 
 def _wrap_inert_prose(body: str) -> str:
@@ -158,11 +167,36 @@ def _wrap_inert_prose(body: str) -> str:
     return f"{fence}inert\n{body}\n{fence}"
 
 
-def project_native_tool_calls(content: str, calls: list[dict], *, view: str = "json") -> str:
+def project_model_actions(content: str, calls: list[dict] | None, *, mode: str, view: str) -> str:
+    """Choose one ingress before projecting editable actions. Preserve the raw reply in audit."""
+    if calls and mode in {"both", "native"}:
+        return project_native_tool_calls(content, calls, view=view, text_disabled=mode == "native")
+
+    healed = normalize_xml_fence_tool_calls(heal_assistant_completion(content))
+    notes = []
+    if calls:
+        notes.append(
+            f"# [IGNORED] {len(calls)} native tool call(s) disabled by extraction.model_tool_acceptance = {mode}."
+        )
+    if mode in {"both", "text"}:
+        # A YAML comment preserves an unfenced YAML plan in a mixed reply.
+        content = healed
+    elif healed != content or _assistant_candidates(content) or extract_loose_command(content)[0]:
+        notes.append(
+            f"# [IGNORED] Text actions disabled by extraction.model_tool_acceptance = {mode}."
+        )
+        content = _wrap_inert_prose(content)
+    return "\n\n".join(filter(None, [*notes, content]))
+
+
+def project_native_tool_calls(
+    content: str, calls: list[dict], *, view: str = "json", text_disabled: bool = False
+) -> str:
     try:
         plan = normalize_native_tool_calls(calls)
     except (KeyError, TypeError, ValueError) as exc:
-        outcome = f"[ERROR] native tool calls: {exc}; no requests staged."
+        detail = " ".join(str(exc).splitlines())
+        outcome = f"[ERROR] native tool calls: {detail}; no requests staged."
         staged = render_fenced_output(
             content=json.dumps(calls, ensure_ascii=False, indent=2),
             kind="native-calls",
@@ -190,4 +224,10 @@ def project_native_tool_calls(content: str, calls: list[dict], *, view: str = "j
         )
         else _wrap_inert_prose(body)
     )
+    if prose != body:
+        outcome += (
+            " Text actions disabled by extraction.model_tool_acceptance = native."
+            if text_disabled
+            else " Accompanying text is inert because native calls take priority."
+        )
     return f"{outcome}\n\n{prose}\n\n{staged}"

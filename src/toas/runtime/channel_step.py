@@ -350,7 +350,7 @@ def _try_channel_frontier_intents(
     from . import step_runtime
 
     step_mod = importlib.import_module("toas.step")
-    config = resolve_branch_native_lane(
+    config, _ = resolve_branch_native_lane(
         context.generation_runner.operator_config,
         working=context.main_lineage,
         events=request.events,
@@ -514,7 +514,7 @@ def run_channel_step(
 
     channel = request.document.active_channel
     assert channel is not None
-    effective_config = resolve_branch_native_lane(
+    effective_config, _ = resolve_branch_native_lane(
         context.generation_runner.operator_config,
         working=context.main_lineage,
         events=request.events,

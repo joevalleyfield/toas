@@ -219,7 +219,14 @@ reasoning_retention = "full"    # full | presence | none
 [capability_advertisement]
 profile = "core"                # core | full | debug
 lane = "text-callable"          # text-callable | native | none
+
+[extraction]
+model_tool_acceptance = "both"  # both | native | text | none
 ```
+
+Advertisement controls what TOAS offers. Acceptance controls which model
+actions can stage in ordinary conversation. Set acceptance to `none` to
+observe suggestions, or `text` to ignore unsolicited provider calls.
 
 Full CLI, slash-command, config, transport, and rollover reference lives in
 [docs/capabilities.md](docs/capabilities.md).

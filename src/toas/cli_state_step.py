@@ -405,7 +405,7 @@ def _make_execute_call_fn(env: _StateRuntimeEnv) -> Callable[[dict], list[dict]]
                 workspace_root=Path.cwd(), config=env.operator_config
             )
         )
-        effective_config = resolve_branch_native_lane(
+        effective_config, _ = resolve_branch_native_lane(
             env.operator_config,
             working=env.state_lineage,
             events=env.events,

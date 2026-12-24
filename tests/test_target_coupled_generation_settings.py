@@ -1259,12 +1259,80 @@ values = { high = "high" }
         {"targets": {"": {}}},
         {"targets": {"x": {"unknown": "value"}}},
         {"targets": {"x": {"lane": "invalid"}}},
+        {"targets": {"x": {"model_tool_acceptance": "invalid"}}},
         {"targets": {"x": {"native_tools": "echo"}}},
     ],
 )
 def test_native_lane_profiles_reject_invalid_configuration(bad):
     with pytest.raises(ValueError, match="llm.wire.native_lanes"):
         apply_overrides(OperatorConfig(), {"llm": {"wire": {"native_lanes": bad}}})
+
+
+def test_model_tool_acceptance_route_sources_and_preview(tmp_path, monkeypatch, capsys):
+    import json
+
+    from toas import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TOAS_RPC_MODE", "off")
+    state = tmp_path / ".toas"
+    state.mkdir()
+    (state / "config.toml").write_text(
+        """
+[extraction]
+model_tool_acceptance = "text"
+[capability_advertisement]
+profile = "full"
+[llm]
+target = "observe"
+[llm.endpoints.local]
+base_url = "http://localhost:8000/v1"
+[llm.targets.observe]
+endpoint = "local"
+model = "local"
+[llm.wire.native_lanes.endpoints.local]
+lane = "native"
+native_tools = ["echo"]
+model_tool_acceptance = "native"
+[llm.wire.native_lanes.targets.observe]
+model_tool_acceptance = "none"
+""",
+        encoding="utf-8",
+    )
+    session = state / "session.md"
+    session.write_text("## TOAS:USER\n\nCall echo.\n", encoding="utf-8")
+    cli.run_step(preview=True)
+    preview = json.loads(capsys.readouterr().out)
+    source = "llm.wire.native_lanes.targets.observe.model_tool_acceptance"
+    assert preview["tool_acceptance"] == {"mode": "none", "source": source}
+    assert (
+        preview["native_tool_advertisement"]["lane_source"]
+        == "llm.wire.native_lanes.endpoints.local.lane"
+    )
+    assert preview["native_tool_advertisement"]["request_fields"]["tools"]
+    from toas.runtime import step_generation_runtime
+
+    raw = "```yaml\noperation: echo\nargs: {text: ignored}\n```"
+    monkeypatch.setattr(
+        step_generation_runtime,
+        "generate_assistant_message",
+        lambda *_a, **_kw: {"role": "assistant", "content": raw, "response": {}},
+    )
+    cli.run_step(preview_response=True)
+    reply = json.loads(capsys.readouterr().out)
+    assert reply["response"]["content"] == raw
+    assert "[IGNORED]" in reply["projected_content"]
+    assert not (state / "events.jsonl").exists()
+    session.write_text(
+        "## TOAS:USER\n\n/config show extraction.model_tool_acceptance --sources\n",
+        encoding="utf-8",
+    )
+    cli.run_step()
+    assert (
+        f"extraction.model_tool_acceptance = none    [source={source}]" in capsys.readouterr().out
+    )
+    with pytest.raises(ValueError, match="extraction.model_tool_acceptance"):
+        apply_overrides(OperatorConfig(), {"extraction": {"model_tool_acceptance": "invalid"}})
 
 
 def test_sparse_native_lane_profiles_survive_layered_config_and_capture(tmp_path):

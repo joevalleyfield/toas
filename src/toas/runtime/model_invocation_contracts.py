@@ -11,7 +11,6 @@ from ..backend_policy import (
     apply_effort_mapping,
     generation_policy_from_config,
 )
-from ..capability_prompts import tool_summary, visible_tool_names
 from ..cli_streaming import StreamPresenter
 from ..config import EndpointRateLimitPolicy, OperatorConfig
 from ..graph import active_policy_state, message_lineage, read_log, write_llm_call_record
@@ -25,8 +24,6 @@ from ..llm import (
 )
 from ..secrets import resolve_secret
 from ..step import resolve_selected_endpoint, resolve_selected_model
-from ..tools import REGISTRY
-from ..tools_cluster.registry import SPILL_CONTROL_ENUMS, SPILL_CONTROL_TYPES
 from .context_assembly import build_context_packet, shape_messages_for_packet
 from .continuation_affinity import apply_continuation_affinity
 from .model_targets import (
@@ -37,6 +34,7 @@ from .model_targets import (
     resolve_route_native_lane,
     resolve_target_invocation,
 )
+from .native_tool_advertisement import ModelToolPolicy, build_native_tool_advertisement
 from .native_tool_results import project_native_tool_results
 from .reasoning_roundtrip import resolve_reasoning_by_message_id
 from .settled_claims import project_settled_claims
@@ -57,7 +55,11 @@ class ResolvedModelInvocation:
     target_id: str | None = None
     endpoint_id: str | None = None
     rate_limit: EndpointRateLimitPolicy = field(default_factory=EndpointRateLimitPolicy)
-    native_tool_advertisement: dict | None = None
+    tool_policy: ModelToolPolicy = field(default_factory=ModelToolPolicy)
+
+    @property
+    def native_tool_advertisement(self) -> dict | None:
+        return self.tool_policy.advertisement
 
 
 def plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, object]:
@@ -69,6 +71,9 @@ def plan_provenance_fields(plan: ResolvedModelInvocation) -> dict[str, object]:
         "endpoint_base_url": getattr(settings, "llm_base_url", None) or None,
         "api_protocol": getattr(settings, "llm_provider", None) or None,
     }
+    if (tools := getattr(plan, "tool_policy", None)) is not None:
+        fields["tool_acceptance"] = tools.acceptance
+        fields["native_tool_advertisement"] = tools.advertisement
     if (continuation := getattr(generation, "continuation", None)) is not None:
         fields["continuation"] = continuation.audit_dict()
     return fields
@@ -120,6 +125,7 @@ class GenerationCompletion:
     content_origin: str
     attempt: int
     max_attempts: int
+    replaces_answer: bool = False
 
 
 @dataclass(frozen=True)
@@ -143,140 +149,6 @@ def default_model_invocation_port() -> ModelInvocationPort:
         stream_presenter=StreamPresenter,
         write_audit=write_llm_call_record,
     )
-
-
-_NATIVE_ARGUMENT_SCHEMAS: dict[str, dict[str, Any]] = {
-    "str": {"type": "string"},
-    "int": {"type": "integer"},
-    "float": {"type": "number"},
-    "bool": {"type": "boolean"},
-    "list[str]": {"type": "array", "items": {"type": "string"}},
-    "list[Any]": {"type": "array"},
-    "dict[str, str]": {"type": "object", "additionalProperties": {"type": "string"}},
-    "dict[str, Any]": {"type": "object"},
-}
-
-
-def _native_tool_schema(name: str) -> dict:
-    tool = REGISTRY[name]
-    arg_types = {**tool.arg_types, **(SPILL_CONTROL_TYPES if tool.spill_controls else {})}
-    arg_enums = {**tool.arg_enums, **(SPILL_CONTROL_ENUMS if tool.spill_controls else {})}
-    properties = {
-        arg: {
-            **_NATIVE_ARGUMENT_SCHEMAS[kind],
-            **({"enum": list(arg_enums[arg])} if arg in arg_enums else {}),
-        }
-        for arg, kind in arg_types.items()
-    }
-    return {
-        "name": tool.name,
-        "description": tool_summary(name),
-        "parameters": {
-            "type": "object",
-            "properties": properties,
-            "required": list(tool.required_args),
-            "additionalProperties": False,
-        },
-    }
-
-
-def build_native_tool_advertisement(
-    *,
-    selected_settings: Settings,
-    operator_config: OperatorConfig,
-    settings_sources: dict[str, str],
-    override_tools: tuple[str, ...] | None = None,
-) -> tuple[dict | None, list[str]]:
-    capability = operator_config.capability_advertisement
-    lane = capability.lane
-    selected_tools = override_tools if override_tools is not None else capability.native_tools
-    source_key = "capability_advertisement.native_tools"
-    if (
-        override_tools is None
-        and lane is None
-        and selected_tools is None
-        and capability.native_echo
-    ):
-        selected_tools = ("echo",)
-        source_key = "capability_advertisement.native_echo"
-    if (override_tools is not None and lane != "native") or (
-        lane is None and selected_tools is None
-    ):
-        return None, []
-    request_fields: dict = {}
-    advertised_names: list[str] = []
-    openai_native = (
-        selected_settings.llm_transport_mode == "chat_messages"
-        and selected_settings.llm_provider in {"openai", "openai-responses"}
-    )
-    gemini_native = (
-        selected_settings.llm_transport_mode == "chat_messages"
-        and selected_settings.llm_provider == "gemini-rest"
-    )
-    if (openai_native and lane in (None, "native")) or (gemini_native and lane == "native"):
-        visible = visible_tool_names(
-            profile=capability.profile, hidden_tools=capability.hidden_tools
-        )
-        if lane == "native" and selected_tools is None:
-            advertised_names = list(visible)
-            source_key = "capability_advertisement.lane"
-        else:
-            advertised_names = [
-                name for name in dict.fromkeys(selected_tools or ()) if name in visible
-            ]
-    if advertised_names:
-        if gemini_native:
-            request_fields = {
-                "tools": [
-                    {
-                        "functionDeclarations": [
-                            {
-                                "name": s["name"],
-                                "description": s["description"],
-                                "parametersJsonSchema": s["parameters"],
-                            }
-                            for s in (_native_tool_schema(n) for n in advertised_names)
-                        ]
-                    }
-                ],
-                "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
-            }
-        elif selected_settings.llm_provider == "openai-responses":
-            request_fields = {
-                "tools": [
-                    {"type": "function", **_native_tool_schema(n), "strict": False}
-                    for n in advertised_names
-                ],
-                "tool_choice": "auto",
-            }
-        else:
-            request_fields = {
-                "tools": [
-                    {"type": "function", "function": _native_tool_schema(n)}
-                    for n in advertised_names
-                ],
-                "tool_choice": "auto",
-            }
-    advertisement: dict = {
-        "source": settings_sources.get(source_key, "operator_config"),
-        "request_fields": request_fields,
-    }
-    if lane is not None:
-        advertisement["lane"] = lane
-        advertisement["lane_source"] = settings_sources.get(
-            "capability_advertisement.lane", "operator_config"
-        )
-    if lane == "native" and not request_fields:
-        reason = (
-            "the effective native_tools selection has no visible registry tools"
-            if openai_native or gemini_native
-            else "the selected target does not use OpenAI-compatible chat_messages or Gemini REST chat_messages"
-        )
-        advertisement["error"] = (
-            f"native advertisement unavailable: {reason}. Configure an eligible target and visible tools "
-            "or set capability_advertisement.lane to text-callable or none."
-        )
-    return advertisement, advertised_names
 
 
 @dataclass(frozen=True)
@@ -613,7 +485,18 @@ def resolve_model_invocation(
         target_id=route.active_target_id,
         endpoint_id=route.resolved_endpoint_id,
         rate_limit=route.rate_limit,
-        native_tool_advertisement=native_tool_advertisement,
+        tool_policy=ModelToolPolicy(
+            advertisement=native_tool_advertisement,
+            acceptance={
+                "mode": operator_config.extraction.model_tool_acceptance,
+                "source": settings_sources.get(
+                    "extraction.model_tool_acceptance", "operator_config"
+                ),
+            }
+            if request_messages is None
+            else None,
+            native_call_view=operator_config.extraction.native_call_view,
+        ),
     )
 
 

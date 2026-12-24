@@ -193,6 +193,7 @@ def resolve_route_native_lane(
         "native_tools": "capability_advertisement",
         "ingress": "prompt",
         "native_call_view": "extraction",
+        "model_tool_acceptance": "extraction",
     }
     sources = dict(settings_sources or {})
     for group, route_id in (("endpoints", endpoint_id), ("targets", target_id)):
@@ -357,9 +358,9 @@ def resolve_branch_model_selection(
 
 
 def resolve_route_native_lane_for_config(
-    config: OperatorConfig, *, working: list[dict]
-) -> OperatorConfig:
-    """Resolve route-coupled native lane from already-resolved config.llm.target or transcript /endpoint."""
+    config: OperatorConfig, *, working: list[dict], settings_sources: dict[str, str] | None = None
+) -> tuple[OperatorConfig, dict[str, str]]:
+    """Resolve native lane and provenance from config.llm.target or transcript /endpoint."""
     from ..step import resolve_selected_endpoint
 
     target_id = config.llm.target or None
@@ -369,12 +370,20 @@ def resolve_route_native_lane_for_config(
         if target is not None
         else resolve_selected_endpoint(working)
     )
-    return resolve_route_native_lane(config, endpoint_id=endpoint_id, target_id=target_id)[0]
+    return resolve_route_native_lane(
+        config, endpoint_id=endpoint_id, target_id=target_id, settings_sources=settings_sources
+    )
 
 
 def resolve_branch_native_lane(
-    config: OperatorConfig, *, working: list[dict], events: list[dict]
-) -> OperatorConfig:
+    config: OperatorConfig,
+    *,
+    working: list[dict],
+    events: list[dict],
+    settings_sources: dict[str, str] | None = None,
+) -> tuple[OperatorConfig, dict[str, str]]:
     """Render prompts against the same branch-visible selection as model requests."""
     config, _ = resolve_branch_model_selection(working=working, events=events, config=config)
-    return resolve_route_native_lane_for_config(config, working=working)
+    return resolve_route_native_lane_for_config(
+        config, working=working, settings_sources=settings_sources
+    )

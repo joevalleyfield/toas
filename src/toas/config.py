@@ -8,6 +8,7 @@ from . import config_assets, config_parsing
 from .config_llm import (
     EndpointModelObservation,
     EndpointRateLimitPolicy,
+    GenerationPolicy,
     LLMContinuationPolicy,
     LLMPolicy,
     LLMWirePolicy,
@@ -32,20 +33,12 @@ class ExtractionPolicy:
     shell_staging: str = "auto"
     projection_shape: str = "auto"
     native_call_view: str = "json"
+    model_tool_acceptance: str = "both"
 
-
-@dataclass(frozen=True)
-class GenerationPolicy:
-    thinking_mode: str = "disabled"
-    thinking_budget_tokens: int = 0
-    max_tokens: int = 0
-    avoid_terms: tuple[str, ...] = ("tool", "tool-call", "function", "function-call")
-    max_retries: int = 0
-    retry_delay_s: float = 1.0
-    transport_mode: str = "chat_messages"
-    id_slot: int | None = None
-    cache_prompt: bool | None = None
-    effort: str = "unset"
+    def __post_init__(self) -> None:
+        config_parsing.validate_model_tool_acceptance(
+            "extraction.model_tool_acceptance", self.model_tool_acceptance
+        )
 
 
 @dataclass(frozen=True)
