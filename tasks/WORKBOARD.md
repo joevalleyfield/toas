@@ -7,25 +7,20 @@
 
 ### Current focus — 2026-12-23
 
-- **`state_step.py` burn-down gate cleared (`dc2d3b46`).** Reconciled `main*`
-  (`14f693d1` staged USER plan promotion) with `default@` (`06e50d78`), then
-  closed [the state_step decomposition task](closed/261223-decompose-state-step-burndown.md)
-  by splitting `state_step.py` (2,723 → 439 lines) into seven acyclic domain
-  modules (`state_step_format`, `state_step_templates`, `state_step_lineage`,
-  `state_step_history`, `state_step_references`, `state_step_observations`,
-  `state_step_packets`) with zero new design-metric violations. Repo debt
-  dropped from `341.39` to `319.59` (7.33% reduction vs `0.0.11.0`), clearing
-  the `<= 333.14` 3.4% release burn-down gate.
-- **Recent landed capabilities (`a442eb43`–`0143cc9d`):** Neovim editor
-  transport extraction, shell `[`/`[[` grants, continuation single-backtick
-  unwrap, YAML inline scalar healing, safe native tool-call prose unfencing, and
-  outline inert native-prose intention extraction are all landed on `main`.
-- **Next focus (release review DUE):** Run the `0.0.12.0` release review and
-  tag cut under `docs/release-process.md` (21 closed tasks >= 20 since
-  `0.0.11.0`, `--release-gate` green at `319.59 <= 333.14`), including doc
-  alignment for Neovim/`:ToasOutline` in `README.md` / `docs/capabilities.md`.
-  [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
-  remains queued behind the release cut.
+- **`0.0.12.0` release cut and line reconciliation:** Reconciled `main*`
+  (`8e02e957` + `48bf05ce`) with `default@` (`cd627103`), closed
+  [the Linux xtrace shell runtime task](closed/261223-linux-xtrace-shell-runtime.md),
+  aligned `README.md` and `docs/capabilities.md` for Neovim/VimR/`:ToasOutline`/`:ToasFlipView`,
+  and cut `0.0.12.0` (`docs/releases/0.0.12.0.md`,
+  [release review](recurring/runs/2026-12-23-release-review-weekly-tagged-lane.md)).
+- **Highlights since `0.0.11.0`:** Reversible staged call view flipping
+  (`mixed`/`python`/`yaml`/`diff`/`original`), `openai-responses` + sparse
+  native-lane routing, `toas outline` / `:ToasOutline`, bundled Neovim & VimR
+  launch + streaming render coalescing / syntax restore, Windows/Linux shell
+  parity, and `state_step.py` decomposition (`319.59` debt, 7.33% reduction vs
+  `0.0.11.0`).
+- **Next queued focus:** [Cross-route plaintext reasoning transfer](open/261214-model-input-reasoning-roundtrip.md)
+  and [Windows paths in `/shell add` and `/workspace add`](open/261223-windows-paths-in-shell-and-workspace-add.md).
 
 ### Queue reading
 
