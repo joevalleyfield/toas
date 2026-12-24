@@ -7,15 +7,18 @@
 
 ### Current focus — 2026-12-23
 
-- **Cross-route model continuity verified.** [Reasoning replay](closed/261214-model-input-reasoning-roundtrip.md)
-  carries eligible plaintext to an explicitly approved receiving URL and model.
-  A live Qwen trial used a code present only in the carried reasoning. Preview,
-  envelope, and actual requests agreed, including omission for an unapproved route.
-  The [reasoning lifecycle contract](closed/261214-reasoning-lifecycle-contract.md)
-  is complete.
-- **Next queued focus.** [Windows paths in `/shell add` and `/workspace add`](open/261223-windows-paths-in-shell-and-workspace-add.md).
-  Verify that copied native and MSYS paths survive operator controls, grant
-  matching, and continuation. Check platform evidence before claiming closure.
+- **Windows/MSYS paths in `/shell` and `/workspace` (implemented on macOS; awaiting Windows CI).**
+  [Windows paths in `/shell add` and `/workspace add`](open/261223-windows-paths-in-shell-and-workspace-add.md)
+  landed literal-backslash control parsing (`/shell` mutations, `Shell policy:`,
+  and successor replay), Windows/MSYS/UNC grant validation and normalization
+  (including spaces, parentheses, `~`, casefolding, and `/approve` dedup),
+  and Win32 MSYS `/c/...` resolution in `/workspace` and `/cd` (`lwtztylt`).
+  Remains open pending real `windows-2022` CI and MSYS host verification.
+- **Next queued focus.** Complete `windows-2022` / MSYS verification for
+  [261223-windows-paths-in-shell-and-workspace-add](open/261223-windows-paths-in-shell-and-workspace-add.md),
+  and schedule a bounded decomposition slice on the top design-metric debt files
+  (`cli_session_commands.py`, `step_runtime.py`, `operator_api.py`) to meet
+  the 3.4% burn-down gate (`<= 308.73`) before the next release tag.
 
 ### Queue reading
 
