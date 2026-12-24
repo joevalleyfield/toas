@@ -51,7 +51,8 @@ status via `$/progress`, and expose `toas outline` via
 
 ## Verified Spike Findings (2026-12-24, `hx 25.07.1`)
 
-Tested via PTY driver against a minimal stdio Python LSP stub on local
+Tested via PTY driver against both a configurable LSP probe and a real
+`toas-lsp` prototype wired to `toas host serve --stdio-json` on local
 `helix 25.07.1`:
 
 - **Direct keybinding (verified):** `[keys.normal.space] t = ":lsp-workspace-command toas.step"`
@@ -59,32 +60,98 @@ Tested via PTY driver against a minimal stdio Python LSP stub on local
   `arguments: []` (no document URI), so single-transcript use tracks
   `didOpen`/`didChange` and multi-transcript use needs either
   most-recently-edited targeting or a `codeAction` fallback.
-- **Concurrent Insert mode + `workspace/applyEdit` (verified):** While typing
-  above the `RUN` region at ~60ms/char, 5 server-initiated `workspace/applyEdit`
-  patches landed inside `<!-- TOAS:RUN:START -->`..`<!-- TOAS:RUN:END -->` on
-  attempt 0 (`applied: True`, ~1ms RTT). Helix stayed in Insert mode, kept the
-  cursor on line 2, and preserved both edits cleanly.
-- **Undo interleaving (verified caveat):** Each `workspace/applyEdit` creates
-  an undo checkpoint. Typing during a stream splits the Insert-mode edit at
-  incoming chunk boundaries (1st `u` undid typing after chunk 5; 2nd `u` undid
-  earlier typing together with chunk 5). Mitigatable via chunk coalescing and
-  short `didChange`-aware idle debounce (~300–500ms), though idle streaming
-  still leaves one undo step per flushed chunk.
+- **Concurrent Insert mode above and below `RUN` (verified):**
+  - *Above `RUN`:* While typing at ~60ms/char above the `RUN` region, 5
+    server-initiated `workspace/applyEdit` patches landed on attempt 0
+    (`applied: True`, ~1ms RTT). Helix stayed in Insert mode, kept the cursor
+    on line 2, and preserved both edits cleanly.
+  - *Below `RUN`:* While typing continuously at 50ms/char in Insert mode on a
+    `Draft follow-up:` line below `## /TOAS:RUN run_001`, 5 multi-line
+    `workspace/applyEdit` patches (15 inserted lines total) landed on attempt 0
+    (`applied: True`, 1–6ms RTT). Helix shifted the cursor down seamlessly with
+    the expanding lines above and preserved 100% of the typed line verbatim.
+- **Versioned edits & damaged `RUN` markers (verified):**
+  - Helix 25.07.1 natively enforces versioned `TextDocumentEdit` (`version`):
+    sending a stale version returns
+    `{"applied": false, "failedChange": 0, "failureReason": "document has changed"}`
+    (~0.4–2.3ms RTT), making versioned edit + short retry-on-conflict safe
+    against keystroke races.
+  - When the user deletes `## /TOAS:RUN <run_id>` mid-stream, the server's
+    `didChange` shadow buffer immediately detects missing markers and fails
+    closed without corrupting surrounding user text.
+  - *Statusline caveat:* `window/showMessage` (`type: 2`, Warning) did not
+    visibly render on screen even with `display-messages = true` (Helix logs it
+    rather than flashing a banner), whereas `$/progress` *does* render visibly
+    in the statusline.
+- **`$/progress` statusline & `<space>s` `documentSymbol` (verified):**
+  - `window/workDoneProgress/create` succeeded (`0.41ms` RTT) and `$/progress`
+    (`begin` / `report` / `end`) rendered live in Helix's statusline.
+  - `<space>s` (`textDocument/documentSymbol`) rendered transcript turns in
+    Helix's native fuzzy picker and jumped directly to the selected turn header.
+- **Chunk coalescing + `didChange`-aware debounce (verified):**
+  - Holding `workspace/applyEdit` while `(now - last_didChange_ts) < 350–450ms`
+    and coalescing buffered deltas (e.g., ~80ms cadence when idle) completely
+    prevents Insert-mode undo fragmentation: across 8 incoming chunks during
+    1.2s of continuous typing, chunks 2–8 coalesced into a single post-typing
+    flush. Pressing `u` once undid the coalesced stream chunk while keeping
+    100% of the user's typing intact; a second `u` undid the entire Insert-mode
+    edit as one atomic step.
+- **End-to-end prototype against real `toas host` (verified):**
+  - A ~300-line Python `toas-lsp` bridge using `AsyncHostClient` against
+    `toas host serve --stdio-json`, `step_async` (passing live shadow
+    `session_text`), `stream_subscribe` (with `since_seq` renewal), and
+    `build_transcript_outline()` streamed 155 real LLM tokens (696 chars) into
+    live `hx 25.07.1` across 7 coalesced flushes while the user concurrently
+    edited the prompt line in Insert mode.
+  - On completion (`status: "succeeded"`), the `## TOAS:RUN <run_id>` region
+    was cleanly replaced with `## TOAS:ASSISTANT`, durable records were written
+    to `.toas/events.jsonl` (5 records), and `<space>s` immediately surfaced
+    both the edited `USER` turn and the newly streamed `ASSISTANT` turn via
+    real `build_transcript_outline()`.
+  - *Cancel protocol note:* First `cancel` transitions `toas host` to
+    `status: "cancelling"` (graceful); `toas.cancel` in `toas-lsp` should
+    mirror `toas.vim`'s two-stage cancel (second invoke while `cancelling`
+    forces termination).
 
 ## Exploratory Questions (In Scope)
 
-- [ ] Verify behavior when typing *below* the `RUN` region while lines expand
+- [x] Verify behavior when typing *below* the `RUN` region while lines expand
   above the cursor, and when editing inside a damaged `RUN` marker region.
-- [ ] Verify `$/progress` statusline rendering and `<space>s`
+- [x] Verify `$/progress` statusline rendering and `<space>s`
   (`textDocument/documentSymbol`) outline projection in real `hx`.
-- [ ] Design chunk-coalescing and `didChange`-debounce policy to keep `u`
+- [x] Design chunk-coalescing and `didChange`-debounce policy to keep `u`
   ergonomic without feeling sluggish.
-- [ ] Prototype a minimal `toas-lsp` bridge wired to real `toas` async
+- [x] Prototype a minimal `toas-lsp` bridge wired to real `toas` async
   step/watch/cancel (`toas host` / runtime) rather than a mock stub, and test
   end-to-end in `hx` (and optionally one second LSP editor such as Neovim or
   Zed).
-- [ ] Decide go / no-go between `toas-lsp` and the Helix Steel fork (PR #8675)
+- [x] Decide go / no-go between `toas-lsp` and the Helix Steel fork (PR #8675)
   based on observed feel.
+
+## Go / No-Go Decision (2026-12-24)
+
+**Decision: GO for a bounded `toas-lsp` implementation follow-on (no Helix Steel fork needed).**
+
+- All hypothesized Helix UX walls (below-RUN cursor drift, concurrent Insert-mode
+  corruption, undo fragmentation during active typing, missing progress or
+  outline affordances) either did not occur or were cleanly solved inside
+  standard LSP (`TextDocumentEdit` version checks + retry, `didChange`-debounced
+  coalescing, `$/progress`, and `documentSymbol`).
+- `toas host serve --stdio-json` (`AsyncHostClient`) + `build_transcript_outline()`
+  already supply the full async step/stream/cancel/outline runtime without
+  changing core TOAS transcript or `events.jsonl` invariants.
+- **Recommended bounded follow-on scope:**
+  1. Thin `toas lsp` (or `toas-lsp`) stdio adapter over `toas host` with
+     `toas.step`, two-stage `toas.cancel`, `$/progress`, `documentSymbol`,
+     `didChange`-debounced coalescing (~350ms typing debounce / ~80ms idle
+     coalesce), and fail-closed damaged-marker handling.
+  2. Proper final-turn projection on completion (reusing TOAS's canonical
+     projected assistant/tool/result transcript formatting rather than raw
+     accumulated `llm_answer` text, and handling `session.md` sync/dirty-buffer
+     semantics cleanly).
+  3. Automated PTY/LSP protocol tests (plus an optional `hx` smoke test when
+     `hx` is on `PATH`) and concise Helix setup docs (`config.toml` +
+     `languages.toml`).
 
 ## Out of Scope
 
